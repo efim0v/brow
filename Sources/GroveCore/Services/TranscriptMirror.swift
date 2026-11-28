@@ -251,7 +251,7 @@ public struct TranscriptMirror: Sendable {
                     let cwdDir = keyDir + "/" + cwd
                     for name in (try? fm.contentsOfDirectory(atPath: cwdDir)) ?? [] where name.hasSuffix(".jsonl") {
                         let p = cwdDir + "/" + name
-                        if (nlink(p) ?? 2) == 1, let m = mtime(p) { mirrorOnly.append((p, m, size(p))) }
+                        if let file = FileStat(p), file.links == 1 { mirrorOnly.append((p, file.mtime, file.size)) }
                     }
                 }
             }
@@ -266,7 +266,11 @@ public struct TranscriptMirror: Sendable {
             let mp = st.mirrorPath ?? (mirrorRoot + "/\(ref.accountKey)/\(ref.encodedCwd)/\(ref.file)")
             // skip entries whose mirror was just size-evicted
             if let existing = st.mirrorPath, sizeEvicted.contains(existing) { continue }
-            let refMtime = st.livePath.flatMap(mtime) ?? st.mirrorPath.flatMap(mtime)
+            // One `lstat` for each of the entry's two paths: its age, the link check and the
+            // leftover check below all read these.
+            let liveStat = st.livePath.flatMap(FileStat.init)
+            let mirrorStat = st.mirrorPath.flatMap(FileStat.init)
+            let refMtime = liveStat?.mtime ?? mirrorStat?.mtime
             let ageDays = refMtime.map { now.timeIntervalSince($0) / 86400 } ?? 0
             let account = accountByKey[ref.accountKey]
             // Judged by every account that reaches the transcript, not only the one it
@@ -283,7 +287,7 @@ public struct TranscriptMirror: Sendable {
             if let live = st.livePath {
                 if st.mirrorPath == nil {
                     placeMirror(src: live, dst: mp, report: &report)
-                } else if inode(live) != inode(mp) {
+                } else if liveStat?.inode != mirrorStat?.inode {
                     try? fm.removeItem(atPath: mp); placeMirror(src: live, dst: mp, report: &report)
                 }
             } else if let existingMirror = st.mirrorPath {
@@ -298,7 +302,7 @@ public struct TranscriptMirror: Sendable {
                 // very same inode is a redundant link: drop it rather than fail on it
                 // every ninety seconds ("… couldn't be linked to …" was exactly this).
                 if fm.fileExists(atPath: live) {
-                    if inode(live) == inode(existingMirror) {
+                    if FileStat(live)?.inode == mirrorStat?.inode {
                         try? fm.removeItem(atPath: existingMirror)
                         report.evicted.append(existingMirror)
                     }
@@ -365,9 +369,26 @@ public struct TranscriptMirror: Sendable {
             }
         }
     }
+}
 
-    func inode(_ path: String) -> Int? { (try? FileManager.default.attributesOfItem(atPath: path))?[.systemFileNumber] as? Int }
-    func nlink(_ path: String) -> Int? { (try? FileManager.default.attributesOfItem(atPath: path))?[.referenceCount] as? Int }
-    func size(_ path: String) -> Int64 { ((try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? NSNumber)?.int64Value ?? 0 }
-    func mtime(_ path: String) -> Date? { (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date }
+/// What `reconcile` asks about a path, from one `lstat`. `FileManager.attributesOfItem` makes a
+/// `getattrlist` and a `listxattr` and builds a dictionary for each question, and the reconcile
+/// every ninety seconds asked up to five of them about each of thousands of transcripts.
+struct FileStat: Equatable {
+    let inode: UInt64
+    let links: Int
+    let size: Int64
+    let mtime: Date
+
+    /// nil when nothing is at `path`. A symbolic link is described itself, not what it points to,
+    /// as `attributesOfItem` describes it.
+    init?(_ path: String) {
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return nil }
+        inode = UInt64(info.st_ino)
+        links = Int(info.st_nlink)
+        size = Int64(info.st_size)
+        mtime = Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec)
+                     + TimeInterval(info.st_mtimespec.tv_nsec) / 1_000_000_000)
+    }
 }

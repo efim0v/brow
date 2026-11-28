@@ -647,7 +647,7 @@ public enum PetTuning {
         /// `PetRig.pose`: mean and p99.
         public static let poseMean: TimeInterval = 0.05e-3
         public static let poseP99: TimeInterval = 0.15e-3
-        /// Main thread per frame (TimelineView body and Canvas recording): mean and p99.
+        /// Main thread per frame (the frame view's body and Canvas recording): mean and p99.
         public static let frameMean: TimeInterval = 0.40e-3
         public static let frameP99: TimeInterval = 1.0e-3
         /// Process CPU over 60 s, pet on minus pet off, in percent of one core.

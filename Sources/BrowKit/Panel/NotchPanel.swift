@@ -305,6 +305,8 @@ public final class NotchPanelController: NotchPresenting {
                                onRefresh: { [store] in Task { await store.refresh(force: true) } })
         host = FirstMouseHostingView(rootView: NotchRootView(model: model))
         panel.contentView = host
+        // The pet's frames come from this view's display, at the pet's own rate.
+        pet?.layer.clock.attach(to: host)
         space = SkyLightSpace()
         if space == nil {
             BrowLog.panel.error("SkyLight space unavailable; the strip will move with Spaces transitions")

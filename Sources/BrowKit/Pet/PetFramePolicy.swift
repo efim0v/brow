@@ -4,17 +4,18 @@
 import CoreGraphics
 import Foundation
 
-/// How often the pet layer's `TimelineView` draws.
+/// How often the pet layer draws: the rate of its frame clock's display link (`PetFrameClock`), which
+/// wakes the main thread that often and no more.
 public enum PetFrameRate: Sendable, Equatable {
-    /// No frames at all.
+    /// No frames at all: the link is paused.
     case paused
-    /// At most this many frames a second. 30, 15 and 10 divide 60 and 120 Hz evenly, so
-    /// `.animation(minimumInterval:)` keeps them on the display link without judder.
+    /// This many frames a second. 30, 15 and 10 divide 60 and 120 Hz evenly, so the link fires every
+    /// so many refreshes of the display, the same number each time, without judder.
     case fps(Double)
-    /// The display's own rate (120 Hz on ProMotion): `minimumInterval: nil`.
+    /// The display's own rate (120 Hz on ProMotion).
     case native
 
-    /// For `TimelineView(.animation(minimumInterval: minimumInterval, paused: paused))`.
+    /// The time between two frames, `1 / fps`; nil at the display's own rate and when paused.
     public var minimumInterval: TimeInterval? {
         if case .fps(let fps) = self { return 1 / fps }
         return nil

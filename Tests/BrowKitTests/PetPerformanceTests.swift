@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Artem Efimov
 
+import AppKit
 import SwiftUI
 import XCTest
 @testable import BrowKit
@@ -149,5 +150,67 @@ final class PetPerformanceTests: XCTestCase {
         let sorted = timer.sorted()
         print(String(format: "pet canvas through ImageRenderer at 2x: mean %.3f ms, p95 %.3f ms per frame",
                      timer.reduce(0, +) / Double(timer.count) * 1e3, sorted[Int(Double(sorted.count) * 0.95)] * 1e3))
+    }
+
+    /// How often the view hosting the pet is laid out while the pet draws at 10 and at 30 frames a second, and
+    /// while it is paused: as often as the pet draws, never at the display's refresh rate. A `TimelineView`
+    /// had its host run a display cycle at every refresh, 120 a second on ProMotion, whatever its interval;
+    /// at 10 frames a second 11 of every 12 changed nothing. The pet is drawn in a real, transparent window in
+    /// a corner of the main screen, two seconds a rate.
+    @MainActor
+    func testTheWindowWakesAtThePetsRateNotTheDisplays() throws {
+        guard Self.enabled else { throw XCTSkip("set PET_PERF=1 to count the pet's display cycles in a real window") }
+        _ = NSApplication.shared
+        let screen = try XCTUnwrap(NSScreen.main, "a display to draw on")
+        let frames = PetStage.frames(.beside)
+        let layer = PetLayer()
+        let start = ProcessInfo.processInfo.systemUptime
+        layer.timeline = PetReelScript([(0, .idle(.content))]).timeline
+        layer.zones = PetStage.zones(frames, PetStage.aggregate(left: 41))
+        layer.seed = 7
+        layer.now = { ProcessInfo.processInfo.systemUptime - start }
+        let host = CountingHost(rootView: PetLayerView(layer: layer, size: frames.expanded.size, expanded: false))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: CGRect(origin: screen.frame.origin, size: frames.expanded.size),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.contentView = host
+        layer.clock.attach(to: host)
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+
+        func perSecond(_ rate: PetFrameRate, over seconds: TimeInterval = 2) -> (layouts: Double, ticks: Double) {
+            layer.rate = rate
+            RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+            let (layouts, ticks) = (host.layouts, layer.clock.ticks)
+            RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+            return (Double(host.layouts - layouts) / seconds, Double(layer.clock.ticks - ticks) / seconds)
+        }
+        for fps in [10.0, 30.0] {
+            let measured = perSecond(.fps(fps))
+            print(String(format: "pet at %.0f fps: %.1f layouts a second, %.1f ticks a second", fps, measured.layouts,
+                         measured.ticks))
+            XCTAssertEqual(measured.ticks, fps, accuracy: fps * 0.25 + 1, "the link fires at the pet's rate")
+            XCTAssertGreaterThanOrEqual(measured.layouts, fps * 0.5, "each frame is drawn")
+            XCTAssertLessThanOrEqual(measured.layouts, fps * 1.25 + 2, "no display cycle without a frame")
+        }
+        let paused = perSecond(.paused, over: 1)
+        print(String(format: "pet paused: %.1f layouts a second, %.1f ticks a second", paused.layouts, paused.ticks))
+        XCTAssertEqual(paused.ticks, 0)
+        XCTAssertLessThanOrEqual(paused.layouts, 1)
+    }
+}
+
+/// A hosting view that counts its layout passes: one per display cycle that updates it.
+private final class CountingHost<Content: View>: NSHostingView<Content> {
+    private(set) var layouts = 0
+
+    override func layout() {
+        super.layout()
+        layouts += 1
     }
 }

@@ -455,6 +455,27 @@ final class NotchShellTests: XCTestCase {
         XCTAssertEqual(moves(onLimits), [.expand], "opened on Limits: into the header")
     }
 
+    /// The pet's frames come from a display link on the panel's own view, at the pet's rate, and the link
+    /// is paused while nobody can see the pet: the window occluded, or the readouts off with the panel
+    /// closed. Paused, it does not wake the main thread at all.
+    func testThePetsFramesComeFromThePanelAndStopWhileNobodyCanSeeIt() async throws {
+        let store = try store()
+        let pet = try pet(for: store)
+        _ = controller(store, pet: pet)
+        let link = try XCTUnwrap(pet.layer.clock.link, "the panel attached the pet's clock to its view")
+        XCTAssertEqual(pet.layer.rate, .fps(30))
+        XCTAssertFalse(link.isPaused)
+        XCTAssertEqual(link.preferredFrameRateRange, CAFrameRateRange(minimum: 30, maximum: 30, preferred: 30))
+        pet.windowVisibility(false)
+        XCTAssertTrue(link.isPaused, "occluded")
+        pet.windowVisibility(true)
+        XCTAssertFalse(link.isPaused)
+        // The pet fades out of the strip first, as at any relayout.
+        store.settings.showEars = false
+        await settle(PetTuning.Hop.relayoutFadeOut + PetTuning.Hop.relayoutFadeIn + 0.25)
+        XCTAssertTrue(link.isPaused, "the readouts off and the panel closed: nothing shows the pet")
+    }
+
     /// With the readouts off there is no ledge beside the camera: off Limits the pet is not drawn.
     func testWithTheReadoutsOffThePetShowsOnlyOnLimits() throws {
         let store = try store { $0.showEars = false }

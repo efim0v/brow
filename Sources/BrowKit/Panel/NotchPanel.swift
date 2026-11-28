@@ -329,7 +329,7 @@ public final class NotchPanelController: NotchPresenting {
                                        quit: { NSApp.terminate(nil) })))
         sizer.sizingOptions = []
         store.objectWillChange.sink { [weak self] _ in
-            Task { @MainActor in self?.render() }
+            MainActor.assumeIsolated { self?.storeChanged() }
         }.store(in: &cancellables)
         // A section registered or gone changes the switch row, and with it the height.
         model.sections.objectWillChange.sink { [weak self] _ in
@@ -399,8 +399,10 @@ public final class NotchPanelController: NotchPresenting {
     }
 
     /// The display changed: re-render, don't just move the window. The hosted view
-    /// carries the previous screen's `earWidth`/`hasNotch` until it is rebuilt.
+    /// carries the previous screen's `earWidth`/`hasNotch` until it is rebuilt, and the
+    /// Limits section is laid out again for the new screen.
     public func relayout() {
+        measured = nil
         render()
     }
 
@@ -747,6 +749,23 @@ public final class NotchPanelController: NotchPresenting {
 
     // MARK: - Layout
 
+    /// The store published. `objectWillChange` fires before the values change, so the render runs
+    /// a turn later, and once however many publishes that turn brought: the 30 s cycle's
+    /// `isRefreshing` and `isForcing`, the results that land with them.
+    private func storeChanged() {
+        guard !renderPending else { return }
+        renderPending = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.renderPending = false
+            self.render()
+        }
+    }
+
+    private var renderPending = false
+    /// What the strip was last drawn from.
+    private var earsDrawn: (aggregate: LimitsAggregate, frames: NotchFrames)?
+
     private func sectionsChanged() {
         // A section that went away cannot stay in front.
         if sections.section(model.tab) == nil {
@@ -769,13 +788,17 @@ public final class NotchPanelController: NotchPresenting {
         let height = expandedHeight(layout: layout, screen: metrics)
         frames = NotchGeometry.frames(for: metrics, expandedHeight: height, placement: placement)
         let final = NotchShellLayout(frames: frames, showsSwitch: sections.showsSwitch, showEars: showEars)
-        // The strip draws NO background of its own: `NotchRootView` owns the one animated
-        // outline it lives in. The panel is the shell, installed once in `init`.
-        let ears = EarsView(aggregate: store.aggregate, frames: frames, drawsBackground: false)
-            .frame(width: frames.collapsed.width, height: frames.collapsed.height)
         if model.frames != frames { model.frames = frames }
         if model.showEars != showEars { model.showEars = showEars }
-        model.ears = AnyView(ears)
+        // The strip draws NO background of its own: `NotchRootView` owns the one animated
+        // outline it lives in. The panel is the shell, installed once in `init`. A new strip only
+        // for new readouts or new frames: setting it publishes the model, and the whole root is
+        // evaluated again.
+        if earsDrawn?.aggregate != store.aggregate || earsDrawn?.frames != frames {
+            earsDrawn = (store.aggregate, frames)
+            model.ears = AnyView(EarsView(aggregate: store.aggregate, frames: frames, drawsBackground: false)
+                .frame(width: frames.collapsed.width, height: frames.collapsed.height))
+        }
         // The pet's zones come from the very frames and readouts just drawn, so they match the screen;
         // its stage is the Limits header's first row.
         pet?.layout(frames: frames, aggregate: store.aggregate, showEars: showEars,
@@ -807,11 +830,37 @@ public final class NotchPanelController: NotchPresenting {
     }
 
     /// The Limits section's own height at `width`, laid out offscreen; 0 before it can be.
+    /// The last height is used again until something the section lays out from changes: every
+    /// store publish renders, and each render laid the whole section out, its month included,
+    /// though nothing in it had changed, the panel closed or not.
     func measuredLimitsHeight(width: CGFloat) -> CGFloat {
+        let key = LimitsHeightKey(width: width, rows: store.rows, aggregate: store.aggregate, settings: store.settings,
+                                  detection: store.claudeDetection,
+                                  day: Calendar.autoupdatingCurrent.startOfDay(for: clock.now))
+        if let measured, measured.key == key { return measured.height }
+        limitsLayouts += 1
         sizer.rootView = AnyView(limits.measuringView(width: width))
         let size = sizer.sizeThatFits(in: CGSize(width: width, height: 100_000))
-        return size.height.isFinite && size.height > 0 && size.height < 100_000 ? size.height : 0
+        let height = size.height.isFinite && size.height > 0 && size.height < 100_000 ? size.height : 0
+        // Nothing laid out is asked again next time.
+        measured = height > 0 ? (key, height) : nil
+        return height
     }
+
+    /// What `LimitsSection.measuringView` lays out from, and the width it is laid out at.
+    struct LimitsHeightKey: Equatable {
+        var width: CGFloat
+        var rows: [AccountRow]
+        var aggregate: LimitsAggregate
+        var settings: BrowSettings
+        var detection: ClaudeDetection
+        /// The month and today's day cards come from the date.
+        var day: Date
+    }
+
+    private var measured: (key: LimitsHeightKey, height: CGFloat)?
+    /// How many times the Limits section has been laid out offscreen; for the tests.
+    private(set) var limitsLayouts = 0
 
     /// A layout-independent estimate of the panel's height, from the model the Limits section
     /// draws, for the one moment nothing has been laid out: the chrome (`NotchShellLayout`),

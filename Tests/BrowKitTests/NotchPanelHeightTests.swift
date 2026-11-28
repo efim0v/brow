@@ -142,6 +142,28 @@ final class NotchPanelHeightTests: XCTestCase {
 
     // MARK: - What it costs
 
+    /// The store publishes for every flag of every cycle (`isRefreshing`, `isForcing`) and for every result
+    /// as it lands, the panel closed or not. A publish that changes nothing the Limits section is laid out
+    /// from does not lay it out again; one that does (the month turned off) is laid out once, and the panel
+    /// follows it.
+    func testTheSectionIsLaidOutAgainOnlyWhenWhatItShowsChanges() async throws {
+        let store = try MadeUpLimits.store(count: 3, now: now, appDir: appDir)
+        let panel = controller(store)
+        let height = panel.model.frames.expanded.height
+        let layouts = panel.limitsLayouts
+        XCTAssertGreaterThan(layouts, 0, "the first render laid the section out")
+        // What a cycle's flags do to the store: publish, and change nothing the section draws.
+        for _ in 0..<4 { store.objectWillChange.send() }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(panel.limitsLayouts, layouts, "nothing it draws changed: not laid out again")
+        XCTAssertEqual(panel.model.frames.expanded.height, height)
+        store.settings.showCalendar = false
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(panel.limitsLayouts, layouts + 1, "the month went: laid out once")
+        XCTAssertLessThan(panel.model.frames.expanded.height, height - CalendarView.estimatedHeight / 2,
+                          "and the panel is shorter by it")
+    }
+
     /// The window is `applyFrame`'s alone. The host takes no size from SwiftUI (with its default options it
     /// laid the panel out at every display cycle to tell the window its smallest and largest size), the
     /// window is the expanded frame however tall the panel grows and on another screen, and the host fills

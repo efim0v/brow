@@ -235,7 +235,8 @@ public final class NotchPanelController: NotchPresenting {
     /// Holds the notch shut after a close until the pointer has left the panel's area.
     private var latch = NotchHoverLatch()
     private let panel: BrowPanel
-    private let host: FirstMouseHostingView<NotchRootView>
+    /// The panel's content view. Not private, for the tests.
+    let host: FirstMouseHostingView<NotchRootView>
     let model: NotchPanelModel
     private let hover = CalendarHoverTracker()
     private let limits: LimitsSection
@@ -304,6 +305,11 @@ public final class NotchPanelController: NotchPresenting {
         limits = LimitsSection(store: store, clock: clock, hover: hover, pet: pet?.panel, badges: model.badges,
                                onRefresh: { [store] in Task { await store.refresh(force: true) } })
         host = FirstMouseHostingView(rootView: NotchRootView(model: model))
+        // The window's size is `applyFrame`'s, and the root view is exactly that size. With the
+        // default options the host also worked out the root's smallest and largest size for the
+        // window at every display cycle, laying the whole panel out again each time to learn what
+        // it already knew.
+        host.sizingOptions = []
         panel.contentView = host
         // The pet's frames come from this view's display, at the pet's own rate.
         pet?.layer.clock.attach(to: host)

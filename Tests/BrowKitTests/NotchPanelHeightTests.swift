@@ -140,6 +140,38 @@ final class NotchPanelHeightTests: XCTestCase {
         XCTAssertEqual(NotchPanelController.barCount(row(nil)), 2)
     }
 
+    // MARK: - What it costs
+
+    /// The window is `applyFrame`'s alone. The host takes no size from SwiftUI (with its default options it
+    /// laid the panel out at every display cycle to tell the window its smallest and largest size), the
+    /// window is the expanded frame however tall the panel grows and on another screen, and the host fills
+    /// it.
+    func testTheWindowIsTheExpandedFrameAndTheHostFillsIt() throws {
+        let store = try MadeUpLimits.store(count: 2, now: now, appDir: appDir) { $0.showCalendar = false }
+        let panel = controller(store)
+        XCTAssertEqual(panel.host.sizingOptions, [])
+        func check(_ label: String) throws {
+            let window = try XCTUnwrap(panel.host.window)
+            // The passes every display cycle runs. In them, with its default options, the host set the
+            // window's smallest and largest content size to the root's.
+            window.updateConstraintsIfNeeded()
+            window.layoutIfNeeded()
+            XCTAssertEqual(window.frame, panel.model.frames.expanded, label)
+            XCTAssertEqual(panel.host.frame.size, panel.model.frames.expanded.size, label)
+            XCTAssertEqual(window.contentMinSize, .zero, "\(label): the window's limits are not the root's")
+        }
+        try check("first render")
+        let short = panel.model.frames.expanded.height
+        store.settings.showCalendar = true
+        panel.render()
+        XCTAssertGreaterThan(panel.model.frames.expanded.height, short + CalendarView.estimatedHeight / 2)
+        try check("taller, with the month")
+        panel.screen = { MadeUpLimits.externalScreen }
+        panel.relayout()
+        XCTAssertEqual(panel.model.frames.expanded.maxY, MadeUpLimits.externalScreen.frame.maxY)
+        try check("on another screen")
+    }
+
     // MARK: - Helpers
 
     private func newAppDir() throws -> String { try Fixture.tempDir("notch-height").path }

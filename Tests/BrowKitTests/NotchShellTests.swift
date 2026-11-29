@@ -45,6 +45,13 @@ final class NotchShellTests: XCTestCase {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
     }
 
+    /// Waits until `condition` holds, polling, for up to `seconds`: a slow machine may take longer than the
+    /// animation it waits for, so the bound is generous and the wait ends as soon as the state is reached.
+    private func settle(until condition: () -> Bool, within seconds: TimeInterval) async {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !condition(), Date() < deadline { await settle(0.02) }
+    }
+
     // MARK: - The switch row
 
     /// With Workspaces off there is one section and no switch: the panel is today's Limits panel.
@@ -470,9 +477,9 @@ final class NotchShellTests: XCTestCase {
         XCTAssertTrue(link.isPaused, "occluded")
         pet.windowVisibility(true)
         XCTAssertFalse(link.isPaused)
-        // The pet fades out of the strip first, as at any relayout.
+        // The pet fades out of the strip first, as at any relayout; the link pauses once that fade is over.
         store.settings.showEars = false
-        await settle(PetTuning.Hop.relayoutFadeOut + PetTuning.Hop.relayoutFadeIn + 0.25)
+        await settle(until: { link.isPaused }, within: 5)
         XCTAssertTrue(link.isPaused, "the readouts off and the panel closed: nothing shows the pet")
     }
 

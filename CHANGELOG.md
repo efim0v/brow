@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-11-29
+
+Brow takes much less CPU while it sits under the notch.
+
+### Fixed
+
+- Glim's layer made the notch window go through a whole display cycle at every refresh of the display, 120 times a second on a ProMotion MacBook, though Glim is drawn at 10 to 30 frames a second. The notch is now redrawn as often as Glim moves, and not at all while it rests. On a MacBook Pro with a ProMotion display, Brow went from about 10 % to about 3 % of a core while you are away for a few minutes, and from about 14 % to about 10 % while you work.
+- The notch window no longer works its size out again at every frame, and a refresh that changes nothing no longer lays the panel out: the Limits section is laid out again only when its accounts, readouts or settings, the width or the day change, or the screen does.
+- The transcript safety net asks for one `lstat` per file in its 90-second check, instead of up to five lookups, which adds up with thousands of transcripts.
+
 ## [0.5.0] - 2026-10-21
 
 Workspaces moves into the notch panel: one window for the limits, the projects and the agents, and no menu-bar item. Projects shows what each session said last and what needs you, Agents shows who talks to whom, Glim gets two new moods, and Brow refreshes tokens again while Claude Code sessions sit open.
@@ -151,7 +161,8 @@ First public release: the usage and rate limits of every Claude Code account, in
 - Background token refresh for idle accounts. If it stops working, Brow falls back to a tiny `claude -p` request, which spends a little limit and starts that account's 5-hour window. The fallback is on by default; turn it off in Settings → Accounts.
 - A prebuilt `Brow.zip` for macOS 26 or later on Apple silicon, signed ad hoc and not notarized, with `SHA256SUMS.txt` to verify it.
 
-[Unreleased]: https://github.com/efim0v/brow/compare/0.5.0...HEAD
+[Unreleased]: https://github.com/efim0v/brow/compare/0.5.1...HEAD
+[0.5.1]: https://github.com/efim0v/brow/compare/0.5.0...0.5.1
 [0.5.0]: https://github.com/efim0v/brow/compare/0.4.0...0.5.0
 [0.4.0]: https://github.com/efim0v/brow/compare/0.3.1...0.4.0
 [0.3.1]: https://github.com/efim0v/brow/compare/0.3.0...0.3.1

@@ -12,14 +12,19 @@ import Foundation
 // MARK: - What the views read
 
 /// Everything the pet layer poses a frame from, held for it by `PetController` and read by
-/// `PetLayerView` at every tick of its `TimelineView`. Only what should rebuild the view is published:
+/// `PetLayerView` at every tick of its frame clock. Only what should rebuild the view is published:
 /// the frame rate, a redraw while paused, and the VoiceOver value. The timeline, the tracks and the
 /// zones change far more often than that, and every tick reads them afresh anyway.
 @MainActor
 public final class PetLayer: ObservableObject {
-    /// The `TimelineView`'s schedule. It changes at behaviour boundaries and gate changes, a few times a
+    /// The frame clock's rate. It changes at behaviour boundaries and gate changes, a few times a
     /// minute.
-    @Published public internal(set) var rate: PetFrameRate = .paused
+    @Published public internal(set) var rate: PetFrameRate = .paused {
+        didSet { clock.rate = rate }
+    }
+    /// The ticks the layer draws at: a display link at `rate`, once `NotchPanelController` has attached
+    /// it to the window's view. Offscreen renders draw without it.
+    let clock = PetFrameClock()
     /// Bumped to draw one more frame while paused: something changed under a frame that would
     /// otherwise stay on screen as it is (new zones, a new plan, the pet turned off).
     @Published public internal(set) var redraws = 0
@@ -38,8 +43,8 @@ public final class PetLayer: ObservableObject {
     /// The instant a paused layer shows: where the behaviour it rests in has settled, so the frame left
     /// on screen is the doze or the den, not the first frame of a blend into it.
     var frozenAt: TimeInterval?
-    /// The rig's clock, `ProcessInfo.systemUptime`: never `TimelineView`'s `context.date`, which is wall
-    /// time. Offscreen renders pin it.
+    /// The rig's clock, `ProcessInfo.systemUptime` (the brain's `PetTime.mono`), read as each frame is
+    /// posed: never wall time, nor the display link's own timestamp. Offscreen renders pin it.
     var now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     /// `-petPerfLog`'s counters; nil unless it was asked for.
     var perf: PetPerfLog?

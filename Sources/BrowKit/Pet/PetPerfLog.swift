@@ -10,7 +10,7 @@ import Foundation
 ///
 ///     log stream --predicate 'subsystem == "dev.artemefimov.brow" AND category == "pet"'
 ///
-/// Fed from the main thread only (the layer's `TimelineView` and its `Canvas`), so it needs no lock.
+/// Fed from the main thread only (the layer's frame view and its `Canvas`), so it needs no lock.
 final class PetPerfLog: @unchecked Sendable {
     private var frames: [PetFrameClass: Int] = [:]
     private var bodies: [Double] = []

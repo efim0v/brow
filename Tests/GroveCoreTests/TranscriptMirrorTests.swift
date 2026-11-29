@@ -90,6 +90,34 @@ final class TranscriptMirrorTests: XCTestCase {
         XCTAssertEqual(try String(contentsOfFile: mp, encoding: .utf8), "v2\n")
     }
 
+    /// `reconcile` asks one `lstat` per path where it asked `attributesOfItem` up to five times: the same
+    /// inode, link count, size and modification time, a symbolic link described itself as
+    /// `attributesOfItem` describes it, and nothing for a path that is gone.
+    func testOneLstatTellsWhatAttributesOfItemDid() throws {
+        let live = try writeTranscript(configDir: canonical, cwd: "-Users-x-proj", id: "ffff", "line1\n")
+        let hard = root.appendingPathComponent("hard.jsonl").path
+        try fm.linkItem(atPath: live, toPath: hard)
+        try fm.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_800_000_000.25)], ofItemAtPath: live)
+        let file = try XCTUnwrap(FileStat(live))
+        let attributes = try fm.attributesOfItem(atPath: live)
+        XCTAssertEqual(Int(file.inode), attributes[.systemFileNumber] as? Int)
+        XCTAssertEqual(file.links, 2)
+        XCTAssertEqual(file.links, attributes[.referenceCount] as? Int)
+        XCTAssertEqual(file.size, 6)
+        XCTAssertEqual(file.size, (attributes[.size] as? NSNumber)?.int64Value)
+        let modified = try XCTUnwrap(attributes[.modificationDate] as? Date)
+        XCTAssertEqual(file.mtime.timeIntervalSince1970, modified.timeIntervalSince1970, accuracy: 1e-6)
+        XCTAssertEqual(file.mtime.timeIntervalSince1970, 1_800_000_000.25, accuracy: 1e-6)
+        XCTAssertEqual(FileStat(hard)?.inode, file.inode, "a hard link is the same file")
+
+        let soft = root.appendingPathComponent("soft.jsonl").path
+        try fm.createSymbolicLink(atPath: soft, withDestinationPath: live)
+        let link = try XCTUnwrap(FileStat(soft))
+        XCTAssertNotEqual(link.inode, file.inode, "a symbolic link is itself, not what it points to")
+        XCTAssertEqual(Int(link.inode), try fm.attributesOfItem(atPath: soft)[.systemFileNumber] as? Int)
+        XCTAssertNil(FileStat(root.appendingPathComponent("gone.jsonl").path))
+    }
+
     private func setMtime(_ path: String, daysAgo: Int, now: Date) throws {
         let d = now.addingTimeInterval(-Double(daysAgo) * 86400)
         try fm.setAttributes([.modificationDate: d], ofItemAtPath: path)

@@ -140,6 +140,60 @@ final class NotchPanelHeightTests: XCTestCase {
         XCTAssertEqual(NotchPanelController.barCount(row(nil)), 2)
     }
 
+    // MARK: - What it costs
+
+    /// The store publishes for every flag of every cycle (`isRefreshing`, `isForcing`) and for every result
+    /// as it lands, the panel closed or not. A publish that changes nothing the Limits section is laid out
+    /// from does not lay it out again; one that does (the month turned off) is laid out once, and the panel
+    /// follows it.
+    func testTheSectionIsLaidOutAgainOnlyWhenWhatItShowsChanges() async throws {
+        let store = try MadeUpLimits.store(count: 3, now: now, appDir: appDir)
+        let panel = controller(store)
+        let height = panel.model.frames.expanded.height
+        let layouts = panel.limitsLayouts
+        XCTAssertGreaterThan(layouts, 0, "the first render laid the section out")
+        // What a cycle's flags do to the store: publish, and change nothing the section draws.
+        for _ in 0..<4 { store.objectWillChange.send() }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(panel.limitsLayouts, layouts, "nothing it draws changed: not laid out again")
+        XCTAssertEqual(panel.model.frames.expanded.height, height)
+        store.settings.showCalendar = false
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(panel.limitsLayouts, layouts + 1, "the month went: laid out once")
+        XCTAssertLessThan(panel.model.frames.expanded.height, height - CalendarView.estimatedHeight / 2,
+                          "and the panel is shorter by it")
+    }
+
+    /// The window is `applyFrame`'s alone. The host takes no size from SwiftUI (with its default options it
+    /// laid the panel out at every display cycle to tell the window its smallest and largest size), the
+    /// window is the expanded frame however tall the panel grows and on another screen, and the host fills
+    /// it.
+    func testTheWindowIsTheExpandedFrameAndTheHostFillsIt() throws {
+        let store = try MadeUpLimits.store(count: 2, now: now, appDir: appDir) { $0.showCalendar = false }
+        let panel = controller(store)
+        XCTAssertEqual(panel.host.sizingOptions, [])
+        func check(_ label: String) throws {
+            let window = try XCTUnwrap(panel.host.window)
+            // The passes every display cycle runs. In them, with its default options, the host set the
+            // window's smallest and largest content size to the root's.
+            window.updateConstraintsIfNeeded()
+            window.layoutIfNeeded()
+            XCTAssertEqual(window.frame, panel.model.frames.expanded, label)
+            XCTAssertEqual(panel.host.frame.size, panel.model.frames.expanded.size, label)
+            XCTAssertEqual(window.contentMinSize, .zero, "\(label): the window's limits are not the root's")
+        }
+        try check("first render")
+        let short = panel.model.frames.expanded.height
+        store.settings.showCalendar = true
+        panel.render()
+        XCTAssertGreaterThan(panel.model.frames.expanded.height, short + CalendarView.estimatedHeight / 2)
+        try check("taller, with the month")
+        panel.screen = { MadeUpLimits.externalScreen }
+        panel.relayout()
+        XCTAssertEqual(panel.model.frames.expanded.maxY, MadeUpLimits.externalScreen.frame.maxY)
+        try check("on another screen")
+    }
+
     // MARK: - Helpers
 
     private func newAppDir() throws -> String { try Fixture.tempDir("notch-height").path }

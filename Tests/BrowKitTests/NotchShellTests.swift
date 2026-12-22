@@ -147,9 +147,11 @@ final class NotchShellTests: XCTestCase {
         let (panel, _) = controller(try store(), sections: [.projects])
         panel.openPinned(on: .projects)
         let hover = panel.model.cardHover
-        hover.setFrames(["s-one": CGRect(x: 20, y: 200, width: 432, height: 60),
-                         "s-two": CGRect(x: 20, y: 268, width: 432, height: 60)])
+        // In the host's space, as the cards say them: the panel stands in the host's middle.
         let window = panel.model.frames.expanded
+        let left = (panel.host.bounds.width - window.width) / 2 + 20
+        hover.setFrames(["s-one": CGRect(x: left, y: 200, width: 432, height: 60),
+                         "s-two": CGRect(x: left, y: 268, width: 432, height: 60)])
         func screen(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: window.minX + x, y: window.maxY - y) }
         panel.pointerMoved(to: screen(100, 230))
         XCTAssertEqual(hover.session, "s-one")
@@ -159,7 +161,7 @@ final class NotchShellTests: XCTestCase {
         XCTAssertNil(hover.session, "between two cards")
         panel.pointerMoved(to: screen(100, 300))
         // The cards move under a pointer that stays (a scroll): looked for again.
-        hover.setFrames(["s-one": CGRect(x: 20, y: 280, width: 432, height: 60)])
+        hover.setFrames(["s-one": CGRect(x: left, y: 280, width: 432, height: 60)])
         await settle(0.05)
         XCTAssertEqual(hover.session, "s-one")
         panel.dismiss(.escape)

@@ -43,6 +43,12 @@ options, the keyboard, the strip opening into each section, and Limits at every 
 
     ONE_WINDOW_REVIEW_DIR=/tmp/one-window-review Scripts/test-in-empty-home.sh --filter OneWindowSessionsRenderTests
 
+Every page of the panel at the width it asks for, with the real menus and fields, is rendered by
+`PanelPagesTests`, from made-up projects with long names and a graph of 46 lanes. Its other test
+needs no folder and always runs: no page needs more width than it is given.
+
+    PANEL_PAGES_DIR=/tmp/panel-pages Scripts/test-in-empty-home.sh --filter PanelPagesTests
+
 Offscreen, `FadingScrollView` draws its content clipped to the room it is given, scrolled
 by `renderScrollOffset` (never past the end), with its fades, and its indicator only when
 scrolled, as macOS shows it: ImageRenderer draws no `ScrollView`. Views with AppKit-backed controls check `isSnapshotRender` (set with

@@ -44,6 +44,9 @@ public enum NotchKey: Equatable, Sendable {
 /// its own state: the panel installs them once and never rebuilds them on a publish.
 @MainActor
 public protocol NotchSection: AnyObject {
+    /// How wide the page in front wants its content. The panel gives it that, or what the
+    /// screen has. A section whose page changes says so (`NotchSections.pageChanged()`).
+    var preferredContentWidth: CGFloat { get }
     /// The section's content: under the switch row, above the footer, `layout.contentWidth`
     /// wide. Scrolls on its own where it is taller than its room.
     func content(layout: NotchShellLayout) -> AnyView
@@ -74,6 +77,7 @@ public protocol NotchSection: AnyObject {
 }
 
 public extension NotchSection {
+    var preferredContentWidth: CGFloat { NotchGeometry.contentWidth }
     func switchAccessory() -> AnyView { AnyView(EmptyView()) }
     func footerAccessory() -> AnyView { AnyView(EmptyView()) }
     func escape() -> Bool { false }
@@ -100,6 +104,9 @@ public final class NotchSections: ObservableObject {
         guard registered[tab] != nil else { return }
         registered[tab] = nil
     }
+
+    /// A section shows another page: the panel asks for its width again.
+    public func pageChanged() { objectWillChange.send() }
 
     public func section(_ tab: NotchTab) -> (any NotchSection)? { registered[tab] }
 

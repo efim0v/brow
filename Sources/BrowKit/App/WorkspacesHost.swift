@@ -73,6 +73,8 @@ public final class WorkspacesHost: ObservableObject {
     private var storeWatch: AnyCancellable?
     /// Keeps the switch's "needs you" count and the "N live" chips on what runs.
     private var liveWatch: AnyCancellable?
+    /// Keeps the panel as wide as the page in front asks.
+    private var pageWatch: AnyCancellable?
     /// Keeps the rows' previews on or off as Settings has them.
     private var previewsWatch: AnyCancellable?
     /// Brings the panel back for an error that follows a hand-off.
@@ -140,6 +142,7 @@ public final class WorkspacesHost: ObservableObject {
         storeWatch = nil
         errorWatch = nil
         liveWatch = nil
+        pageWatch = nil
         previewsWatch = nil
         clearBadges()
         notch?.sections.unregister(.projects)
@@ -194,6 +197,7 @@ public final class WorkspacesHost: ObservableObject {
             storeWatch = nil
             errorWatch = nil
             liveWatch = nil
+            pageWatch = nil
             previewsWatch = nil
             clearBadges()
             store.runtimeExtraDirs = []
@@ -213,6 +217,7 @@ public final class WorkspacesHost: ObservableObject {
                 storeWatch = nil
                 errorWatch = nil
                 liveWatch = nil
+                pageWatch = nil
                 previewsWatch = nil
             }
             let engine = ensureEngine()
@@ -233,6 +238,8 @@ public final class WorkspacesHost: ObservableObject {
             }
         }
         syncSection()
+        // A notice in place of the page, or the page in place of the notice.
+        if next != previous { notch?.sections.pageChanged() }
         reloadDormantAccounts()
     }
 
@@ -459,7 +466,7 @@ public final class WorkspacesHost: ObservableObject {
     // MARK: - The switch's marks and the chips
 
     /// Keeps the switch's "needs you" count and each account's "N live" chip on what runs,
-    /// and the rows' previews on what Settings says.
+    /// the panel's width on the page in front, and the rows' previews on what Settings says.
     private func watchLive(_ state: AppState) {
         liveWatch = state.$liveSessions
             .receive(on: RunLoop.main)
@@ -468,6 +475,16 @@ public final class WorkspacesHost: ObservableObject {
                     guard let self, let state else { return }
                     self.syncBadges(live: live, state: state)
                 }
+            }
+        // The value each publisher sends is the one about to be set, so the width is compared
+        // on what it sends, and the section asked for it a turn later.
+        pageWatch = Publishers.CombineLatest3(state.$route, state.$selectedTab, state.$graphNodes)
+            .map { route, tab, graph in route.preferredContentWidth(tab: tab, graph: graph) }
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.notch?.sections.pageChanged() }
             }
         previewsWatch = store.$settings
             .map(\.workspaces.showMessagePreviews)

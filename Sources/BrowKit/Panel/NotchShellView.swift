@@ -18,8 +18,8 @@ struct NotchShellActions {
 /// The open panel, installed ONCE in `NotchPanelModel.panel` and never rebuilt on a publish:
 /// the band at the top (the strip's own readouts, on every section but Limits), the switch
 /// row (while there are sections to switch between), the section's content and the footer.
-/// One width and one height for every section, the outline's: switching sections or
-/// pushing a screen never moves it.
+/// One height for every section, and the width of the page in front: the chrome moves out with
+/// the outline, the page is laid out at its width once and uncovered.
 struct NotchShellView: View {
     @ObservedObject var model: NotchPanelModel
     @ObservedObject var sections: NotchSections
@@ -40,20 +40,22 @@ struct NotchShellView: View {
         let layout = layout
         let frames = model.frames
         ZStack(alignment: .topLeading) {
-            VStack(alignment: .leading, spacing: 0) {
+            // Centred, as the outline is: a row on its way to another width stays on the notch's axis.
+            VStack(spacing: 0) {
                 Color.clear.frame(height: layout.showsSwitch ? layout.switchTop : layout.contentTop)
                 if layout.showsSwitch {
                     NotchTabSwitch(tabs: sections.tabs, selected: tab, badges: badges, showsKeys: model.showsKeys,
                                    onSelect: actions.select) {
                         sections.section(tab)?.switchAccessory()
                     }
-                    .frame(width: layout.contentWidth, height: NotchShellLayout.switchHeight)
+                    .chromeRow(width: layout.contentWidth)
+                    .frame(height: NotchShellLayout.switchHeight)
                     .background(GeometryReader { geo in
                         Color.clear.preference(key: NotchSwitchFrame.self, value: geo.frame(in: .named(Self.space)))
                     })
                     Color.clear.frame(height: NotchShellLayout.contentGap)
                 }
-                content
+                content(layout)
                     .frame(width: layout.contentWidth)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .clipped()
@@ -62,14 +64,13 @@ struct NotchShellView: View {
                     NotchFooter(status: section.footerStatus(), accessory: section.footerAccessory(),
                                 refresh: section.refreshButton(), pinned: model.pinned, showsKeys: model.showsKeys,
                                 onPin: actions.togglePin, onSettings: actions.openSettings, onQuit: actions.quit)
-                        .frame(width: layout.contentWidth)
+                        .chromeRow(width: layout.contentWidth)
                         .background(GeometryReader { geo in
                             Color.clear.preference(key: NotchFooterFrame.self, value: geo.frame(in: .named(Self.space)))
                         })
                 }
             }
-            .padding(.leading, layout.contentInsetX)
-            .frame(width: frames.expanded.width, height: frames.expanded.height, alignment: .topLeading)
+            .frame(width: frames.expanded.width, height: frames.expanded.height, alignment: .top)
             if tab != .limits, model.showEars {
                 band(layout)
             }
@@ -84,17 +85,19 @@ struct NotchShellView: View {
         .tint(NotchTheme.cream)
     }
 
-    /// The shell's own coordinate space: the window's, origin top-left.
+    /// The shell's own coordinate space: the outline's, origin top-left.
     static let space = "NotchShell"
 
     /// The section's content, crossfading with a 6 pt slide when the switch moves (a fade
-    /// only under Reduce Motion).
+    /// only under Reduce Motion). The one that leaves keeps the width it had; the one in front
+    /// has its new width at once, not a new layout at every frame of the outline's spring.
     @ViewBuilder
-    private var content: some View {
+    private func content(_ layout: NotchShellLayout) -> some View {
         let tab = tab
         ZStack(alignment: .top) {
             if let section = sections.section(tab) {
                 CardHoverScope(hover: model.cardHover, content: section.content(layout: layout))
+                    .frame(width: layout.contentWidth)
                     .id(tab)
                     .transition(reduceMotion ? .opacity
                                 : .asymmetric(insertion: .opacity.combined(with: .offset(x: 6)),
@@ -102,6 +105,7 @@ struct NotchShellView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: tab)
+        .animation(nil, value: layout.contentWidth)
     }
 
     /// The strip's own readouts, at the strip's own place: the panel opened on another section
@@ -126,6 +130,27 @@ struct NotchFooterFrame: PreferenceKey {
 struct NotchSwitchFrame: PreferenceKey {
     static let defaultValue: CGRect? = nil
     static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) { value = nextValue() ?? value }
+}
+
+/// A row of the chrome at the width the outline has on its way to another page's: laid out at
+/// every frame of the spring, so its trailing buttons stay at the outline's edge. The page is
+/// not (see `content`): it is far more to lay out, and it is uncovered instead.
+private struct ChromeRowWidth: ViewModifier, Animatable {
+    var width: CGFloat
+    nonisolated var animatableData: CGFloat {
+        get { width }
+        set { width = newValue }
+    }
+
+    func body(content: Content) -> some View { content.frame(width: width) }
+}
+
+private extension View {
+    /// What the row says changes at once: the spring would otherwise fade the old words into
+    /// the new ones and take each to its place its own way.
+    func chromeRow(width: CGFloat) -> some View {
+        animation(nil, value: width).modifier(ChromeRowWidth(width: width))
+    }
 }
 
 // MARK: - The switch

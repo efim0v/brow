@@ -172,6 +172,46 @@ final class NotchGeometryTests: XCTestCase {
         XCTAssertLessThanOrEqual(f.expanded.maxX, 500)
     }
 
+    // MARK: the open panel's width
+
+    /// A page gets what it asks for on every screen Brow meets, the panel on the notch's axis
+    /// and clear of the screen's edges; what the notch and its strip are does not depend on it.
+    func testAPageGetsItsWidthOnEveryScreenAndTheNotchStaysWhereItIs() {
+        for screen in PanelPagesTests.screens {
+            let narrow = NotchGeometry.frames(for: screen, expandedHeight: 600)
+            for content: CGFloat in [432, 560, 720] {
+                let width = NotchGeometry.panelWidth(content: content, screen: screen)
+                XCTAssertEqual(width, content + 28)
+                let frames = NotchGeometry.frames(for: screen, expandedHeight: 600, expandedWidth: width)
+                XCTAssertEqual(NotchShellLayout(frames: frames, showsSwitch: true, showEars: true).contentWidth, content)
+                XCTAssertEqual(frames.expanded.midX, narrow.expanded.midX)
+                XCTAssertEqual(frames.expanded.maxY, screen.frame.maxY)
+                XCTAssertGreaterThanOrEqual(frames.expanded.minX, screen.frame.minX + NotchGeometry.sideMargin)
+                XCTAssertLessThanOrEqual(frames.expanded.maxX, screen.frame.maxX - NotchGeometry.sideMargin)
+                XCTAssertEqual(frames.collapsed, narrow.collapsed)
+                XCTAssertEqual(frames.notch, narrow.notch)
+            }
+        }
+    }
+
+    /// Never narrower than Limits, and never wider than the screen allows on both sides of the
+    /// notch — which is not always in its middle.
+    func testThePanelsWidthIsBoundedByLimitsAndByTheScreen() {
+        XCTAssertEqual(NotchGeometry.panelWidth(content: 100, screen: notched), NotchGeometry.expandedWidth)
+        XCTAssertEqual(NotchGeometry.panelWidth(content: NotchGeometry.contentWidth, screen: notched), NotchGeometry.expandedWidth)
+        XCTAssertEqual(NotchGeometry.panelWidth(content: 5_000, screen: notched), 1512 - 2 * 12 - 2 * NotchGeometry.flare)
+        XCTAssertEqual(NotchGeometry.panelWidth(content: 5_000, screen: plain), 2560 - 2 * 12)
+        let offCentre = ScreenMetrics(frame: CGRect(x: 0, y: 0, width: 1000, height: 700),
+                                      topLeftArea: CGRect(x: 0, y: 668, width: 300, height: 32),
+                                      topRightArea: CGRect(x: 500, y: 668, width: 500, height: 32),
+                                      menuBarHeight: 33, notchHeight: 32)
+        let width = NotchGeometry.panelWidth(content: 5_000, screen: offCentre)
+        let frames = NotchGeometry.frames(for: offCentre, expandedHeight: 300, expandedWidth: width)
+        XCTAssertEqual(frames.expanded.midX, 400)
+        XCTAssertEqual(frames.expanded.minX, 12)
+        XCTAssertEqual(NotchGeometry.panelWidth(content: 561.2, screen: notched), 590, "whole and even")
+    }
+
     // MARK: the open panel's height
 
     /// The 14": 982 pt tall, the Dock taking the bottom 70. The panel stops 12 pt above it.

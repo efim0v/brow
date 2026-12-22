@@ -1,0 +1,166 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Artem Efimov
+
+import AppKit
+import SwiftUI
+import XCTest
+@testable import GroveAppKit
+import GroveCore
+@testable import BrowKit
+
+/// Every page the panel shows, on the made-up world of `SessionsWorld` with what a used project
+/// brings: a commit graph 46 lanes wide, branch names of 65 characters, repositories with long
+/// names. Every name is invented.
+@MainActor
+enum PanelPages {
+    enum Page: String, CaseIterable {
+        case limits, projects, otherFolders, launch, workspaces, graph, stats, statsSettings, settings, createWorkspace
+
+        var tab: NotchTab { self == .limits ? .limits : .projects }
+    }
+
+    static let longBranch = "feature/PAY-2041-split-payments-with-partial-refunds-and-receipts"
+    static let branches = ["main", "develop", longBranch,
+                           "fix/webhooks-retry-with-exponential-backoff-and-a-dead-letter-que",
+                           "release/2026.12-holiday-campaign-price-rules-and-translated-texts"]
+    static let repositories = ["acme-storefront-web-client-with-the-design-system-and-storybook",
+                               "acme-payments-and-subscriptions-gateway-service", "acme-server"]
+
+    static func world(_ page: Page, now: Date) throws -> SessionsWorld {
+        var options = SessionsWorld.Options()
+        options.longNames = true
+        let world = try SessionsWorld.make(now: now, options)
+        let state = world.state
+        let shop = world.shopID
+        if let old = state.snapshots[shop] {
+            var project = old.project
+            project.baseBranchOverrides = [repositories[0]: longBranch]
+            state.config.projects[0].baseBranchOverrides = project.baseBranchOverrides
+            let repos = repositories.map { RepoInfo(path: project.path + "/" + $0, dirName: $0) }
+            state.snapshots[shop] = ProjectSnapshot(project: project, repos: repos, workspaces: old.workspaces,
+                                                    loose: old.loose, errors: old.errors)
+        }
+        state.graphRepoPath = state.snapshots[shop]?.repos.first?.path
+        fillBranches(state)
+        switch page {
+        case .limits, .projects: break
+        case .otherFolders: state.route = .otherSessions
+        case .launch:
+            state.route = .project(shop)
+            state.beginResume(try XCTUnwrap(state.recentSessionsByProject[shop]?.first { $0.sessionId == "s-promo" }))
+        case .workspaces:
+            state.route = .project(shop)
+            state.selectedTab = .workspaces
+        case .graph:
+            state.route = .project(shop)
+            state.selectedTab = .graph
+            state.graphNodes = commits(lanes: 46, now: now)
+            state.graphCanLoadMore = true
+        case .stats:
+            state.route = .project(shop)
+            state.selectedTab = .stats
+        case .statsSettings: state.route = .statsSettings(shop)
+        case .settings:
+            state.route = .projectSettings(shop)
+            state.config.projects[0].seedFiles = [SeedFile(source: "CLAUDE.md", mode: .symlink, dest: .umbrella)]
+            state.config.projects[0].postCreateHooks = [repositories[1]: "cp ../../shop/.env.local .env && make bootstrap"]
+        case .createWorkspace:
+            state.createPrefill = CreatePrefill(name: "loyalty-points")
+            state.route = .createWorkspace(shop)
+        }
+        return world
+    }
+
+    /// What `git branch` would answer in each repository. A page drawn in a window asks git itself
+    /// about folders that are not there, so a render fills them in again before it is taken.
+    static func fillBranches(_ state: AppState) {
+        for repo in state.snapshots.values.flatMap(\.repos) { state.branchesByRepo[repo.path] = branches }
+    }
+
+    /// `lanes` branches open at once, newest first: a tip every few commits of the main line, each
+    /// branch's older half under them all, and the fork points last. Laid out by the app's own
+    /// `layoutLanes`.
+    static func commits(lanes: Int, now: Date) -> [CommitNode] {
+        let subjects = ["Retry a failed webhook with backoff and move it to the dead-letter queue after five attempts",
+                        "Address step: validate inline", "Split a payment across two cards and refund each part on its own",
+                        "Bump the payments SDK", "Receipts: show the tax line for every currency we support"]
+        var raw: [RawCommit] = []
+        func add(_ hash: String, _ parents: [String], _ refs: [String] = []) {
+            let row = raw.count
+            raw.append(RawCommit(hash: hash, parents: parents, author: ["Ada Demo", "Sam Sample", "Kit"][row % 3],
+                                 date: now.addingTimeInterval(-Double(row) * 5_400), refs: refs,
+                                 subject: subjects[row % subjects.count]))
+        }
+        add("m0", ["m1"], ["HEAD -> main", "origin/main", "tag: v2.6.0", "release/current"])
+        for lane in 1..<max(2, lanes) {
+            let name = lane % 3 == 0 ? "fix/short-\(lane)" : longBranch.replacingOccurrences(of: "2041", with: "\(2000 + lane)")
+            add("t\(lane)", ["o\(lane)"], lane % 4 == 0 ? [] : lane % 2 == 0 ? [name] : [name, "origin/" + name])
+            add("m\(lane)", ["m\(lane + 1)"])
+        }
+        for lane in 1..<max(2, lanes) { add("o\(lane)", ["root"]) }
+        add("m\(max(2, lanes))", ["root"])
+        add("root", [])
+        return layoutLanes(raw)
+    }
+
+    /// The open panel on `page`.
+    static func open(_ page: Page, now: Date, screen: ScreenMetrics = MadeUpLimits.screen14)
+        throws -> (world: SessionsWorld, notch: NotchRender) {
+        let world = try world(page, now: now)
+        let notch = try NotchRender.open(store: world.store, clock: PanelClock(now: { now }), tab: page.tab,
+                                         screen: screen, host: world.host, pinned: true)
+        return (world, notch)
+    }
+
+    /// The width `state`'s screen takes when it is offered `granted`: more, if a row of it has no
+    /// way to be that narrow, inside a scroll view too. Its controls are the real ones, in an
+    /// offscreen window, since a menu's width is AppKit's own.
+    static func neededWidth(_ state: AppState, granted: CGFloat, height: CGFloat = 600) -> CGFloat {
+        _ = NSApplication.shared
+        let view = RootView(state: state).screen
+            .environment(\.groveHost, .notch(width: granted))
+            .environment(\.colorScheme, .dark)
+        let controller = NSHostingController(rootView: view)
+        controller.sizingOptions = []
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: granted, height: height),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = controller.view
+        window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+        window.orderFrontRegardless()
+        defer { window.close() }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+        fillBranches(state)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+        window.layoutIfNeeded()
+
+        return controller.sizeThatFits(in: CGSize(width: granted, height: height)).width
+    }
+
+    /// `view` with its real controls — no offscreen stand-ins — in a window far off every screen,
+    /// written @2x. `settle` runs before it is taken, after the page's own tasks have.
+    static func shoot<V: View>(_ view: V, size: CGSize, settle: () -> Void = {}, to url: URL) throws {
+        _ = NSApplication.shared
+        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height, alignment: .top)
+            .environment(\.colorScheme, .dark))
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.contentView = host
+        window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+        window.orderFrontRegardless()
+        defer { window.close() }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.8))
+        settle()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.4))
+        window.displayIfNeeded()
+        let rep = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        rep.size = size
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: url)
+    }
+}

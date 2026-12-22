@@ -106,7 +106,8 @@ final class ProjectsLiveTests: XCTestCase {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertEqual(notch.badges.projectsNeedYou, 1)
-        XCTAssertEqual(state.liveSessions.map(\.sessionId), ["s-ask"])
+        // The Mac's own Claude Code sessions are read too; the record is one of them.
+        XCTAssertEqual(state.liveSessions.first { $0.pid == sleeper.processIdentifier }?.sessionId, "s-ask")
     }
 
     /// ↓ reaches a suggestion before the sessions; ↩ adds it, ⌫ turns it down.

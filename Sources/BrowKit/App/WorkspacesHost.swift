@@ -87,6 +87,9 @@ public final class WorkspacesHost: ObservableObject {
     /// brings the panel back to show it.
     private var lastHandOff: Date?
     private var started = false
+    /// Told what runs whenever that changes, and that nothing does once Workspaces is off: the pet's.
+    public var liveChanged: (([LiveProcess]) -> Void)?
+    private var sessionRecords = PetSessionRecords()
 
     /// Starts telling `onChange` about every app that launches or quits, for as long as
     /// the returned object is kept.
@@ -570,12 +573,27 @@ public final class WorkspacesHost: ObservableObject {
             if count > 0 { byDir[NotchBadges.key(row.account.configDir)] = count }
         }
         if badges.liveByConfigDir != byDir { badges.liveByConfigDir = byDir }
+        liveChanged?(live)
+    }
+
+    /// The pet's look at the sessions while the panel is closed, when nothing else reads them: it rides
+    /// the presence check that wakes Brow every 5 s anyway, and reads the records only when one changed.
+    public func lookAtSessions() {
+        guard activation == .on, let state, let liveChanged, !state.isPanelOpen else { return }
+        let dirs = Set(state.config.accounts.flatMap(\.allConfigDirs).map(expandTilde)).sorted()
+        guard sessionRecords.changed(in: dirs) else { return }
+        Task { [weak self] in
+            let live = await Task.detached(priority: .utility) { PetSessionRecords.live(in: dirs) }.value
+            guard let self, self.activation == .on else { return }
+            liveChanged(live)
+        }
     }
 
     private func clearBadges() {
         guard let badges = notch?.badges else { return }
         if badges.projectsNeedYou != 0 { badges.projectsNeedYou = 0 }
         if !badges.liveByConfigDir.isEmpty { badges.liveByConfigDir = [:] }
+        liveChanged?([])
     }
 
     /// An account's "N live" chip: Projects, narrowed to that account.

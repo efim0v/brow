@@ -127,21 +127,45 @@ final class McpLimitsTests: XCTestCase {
         try home.session(in: work)
         try home.reading(org: "org-work", week: (40, 54), fable: (88, 54), age: 3 * 3600)
         try home.browWrote(ago: 3 * 3600)
-        let iso = ISO8601DateFormatter()
-        let transcript = home.home + "/s-1.jsonl"
-        try Data(#"{"type":"assistant","timestamp":"\#(iso.string(from: home.clock.now.addingTimeInterval(-61)))","message":{"model":"x"}}"#.utf8 + [0x0A])
-            .write(to: URL(fileURLWithPath: transcript))
-        try FileManager.default.createDirectory(atPath: work + "/grove/usage", withIntermediateDirectories: true)
-        try home.write(["capturedAt": iso.string(from: home.clock.now.addingTimeInterval(-60)),
-                        "raw": ["session_id": "s-1", "transcript_path": transcript,
-                                "rate_limits": ["seven_day": ["used_percentage": 55, "resets_at": home.clock.now.timeIntervalSince1970 + 54 * 3600]]] as [String: Any]],
-                       to: work + "/grove/usage/s-1.json")
+        try home.capture(in: work, week: 55, resetsIn: 54, age: 60)
 
         let answer = McpServer(context: home.context).call("limits").structured
         XCTAssertEqual(limits(answer)["week"]?["used"] as? Int, 55)
         XCTAssertEqual(answer["read"] as? String, "1m ago")
         XCTAssertEqual(limits(answer)["Fable week"]?["read"] as? String, "3h 0m ago", "a status line has no such number")
         XCTAssertTrue((answer["note"] as? String ?? "").contains("status line"))
+    }
+
+    /// `/login` signs a folder in to another account; what the status lines said of the one
+    /// before is still in it.
+    func testACaptureFromBeforeTheLoginIsNotThisAccounts() throws {
+        let home = try McpHome()
+        let work = try home.account("work", org: "org-new", confirmed: home.clock.now.addingTimeInterval(-1800))
+        try home.session(in: work)
+        try home.reading(org: "org-new", week: (5, 90), age: 3 * 3600)
+        try home.browWrote(ago: 3 * 3600)
+        try home.capture(in: work, week: 93, resetsIn: 54, age: 3600)
+        let old = McpServer(context: home.context).call("limits").structured
+        XCTAssertEqual(limits(old)["week"]?["used"] as? Int, 5)
+        XCTAssertEqual(old["read"] as? String, "3h 0m ago")
+
+        try home.capture("s-2", in: work, week: 7, resetsIn: 90, age: 600)
+        XCTAssertEqual(limits(McpServer(context: home.context).call("limits").structured)["week"]?["used"] as? Int, 7, "from after it")
+    }
+
+    func testAnAccountFileThatCannotBeReadIsNotSignedOut() throws {
+        let home = try McpHome()
+        let work = try home.account("work", org: "org-work")
+        try home.session(in: work)
+        try home.reading(org: "org-work", week: (40, 54))
+        let server = McpServer(context: home.context)
+        try Data(#"{"oauthAccount":{"organ"#.utf8).write(to: URL(fileURLWithPath: work + "/.claude.json"))
+        for answer in [server.call("limits"), server.call("wait", ["until": "reset"])] {
+            XCTAssertEqual(answer["isError"] as? Bool, true)
+            XCTAssertTrue(answer.text.contains("cannot be read"), answer.text)
+        }
+        try home.write([:], to: work + "/.claude.json")
+        XCTAssertTrue(server.call("limits").text.contains("not signed in"))
     }
 
     // MARK: - wait
@@ -159,10 +183,9 @@ final class McpLimitsTests: XCTestCase {
         let (home, server, task) = try waiting(["until": "reset"], five: (99, 2), week: (40, 54))
         XCTAssertEqual(task["resultType"] as? String, "task", "the call returns at once")
         XCTAssertEqual(task["status"] as? String, "working")
-        XCTAssertEqual(task["statusMessage"] as? String, "Until 2026-12-22T21:00+03:00")
+        XCTAssertEqual(task["statusMessage"] as? String, "Until 2026-12-22T21:00+03:00, the 5-hour limit")
         XCTAssertEqual(task["pollIntervalMs"] as? Int, 60_000)
         let id = try XCTUnwrap(task["taskId"] as? String)
-        XCTAssertLessThan(id.count, 128)
         XCTAssertNil(server.nextTick, "the client asks; the server itself has nothing to wake for")
 
         home.clock.now += 2 * 3600 - 10
@@ -180,24 +203,64 @@ final class McpLimitsTests: XCTestCase {
         func status(_ arguments: [String: Any] = [:], five: (Double, Double)?, week: (Double, Double)?) throws -> String? {
             try waiting(arguments.merging(["until": "reset"]) { a, _ in a }, five: five, week: week, fable: (100, 30)).task["statusMessage"] as? String
         }
-        XCTAssertEqual(try status(five: (10, 2), week: (40, 54)), "Until 2026-12-22T21:00+03:00", "none is full: the next one")
-        XCTAssertEqual(try status(five: (10, 2), week: (96, 54)), "Until 2026-12-25T01:00+03:00", "the full one")
-        XCTAssertEqual(try status(five: (100, 2), week: (96, 54)), "Until 2026-12-25T01:00+03:00", "both full: room comes with the later")
-        XCTAssertEqual(try status(["limit": "fable week"], five: (10, 2), week: (40, 54)), "Until 2026-12-24T01:00+03:00", "one model's, only by name")
+        XCTAssertEqual(try status(five: (10, 2), week: (40, 54)), "Until 2026-12-22T21:00+03:00, the 5-hour limit", "none is full: the next one")
+        XCTAssertEqual(try status(five: (10, 2), week: (96, 54)), "Until 2026-12-25T01:00+03:00, the week limit", "the full one")
+        XCTAssertEqual(try status(five: (100, 2), week: (96, 54)), "Until 2026-12-25T01:00+03:00, the week limit", "both full: room comes with the later")
+        XCTAssertEqual(try status(["limit": "fable week"], five: (10, 2), week: (40, 54)), "Until 2026-12-24T01:00+03:00, the Fable week limit", "one model's, only by name")
         let wrong = try waiting(["until": "reset", "limit": "month"], week: (40, 54)).task
         XCTAssertEqual(wrong["isError"] as? Bool, true)
         XCTAssertTrue(wrong.text.contains("\"week\""), "says what there is")
     }
 
+    /// The full limit has reset since the reading: there is room now, and the week's reset is
+    /// not what the session wants.
+    func testAFullLimitThatHasResetIsNotWaitedFor() throws {
+        func ask(five: (Double, Double), week: (Double, Double), age: TimeInterval = 14, browClosed: Bool = false) throws -> [String: Any] {
+            let home = try McpHome()
+            try home.session(in: try home.account("work", org: "org-work"))
+            try home.reading(org: "org-work", five: five, week: week, age: age)
+            if browClosed { try home.browWrote(ago: age) }
+            return McpServer(context: home.context).call("wait", ["until": "reset"], meta: McpServer.modern)
+        }
+        let fresh = try ask(five: (100, -0.05), week: (40, 54))
+        XCTAssertEqual(fresh["resultType"] as? String, "complete", "an answer, not a task")
+        XCTAssertEqual(fresh.structured["done"] as? String, "The 5-hour limit reset 3m ago. Go on.")
+        XCTAssertEqual(try ask(five: (100, -1), week: (40, 54), age: 3 * 3600, browClosed: true).structured["done"] as? String,
+                       "The 5-hour limit reset 1h 0m ago. Go on.")
+        XCTAssertEqual(try ask(five: (100, -1), week: (97, 54))["statusMessage"] as? String,
+                       "Until 2026-12-25T01:00+03:00, the week limit", "the week is still full")
+        XCTAssertEqual(try ask(five: (30, -1), week: (40, 54))["statusMessage"] as? String,
+                       "Until 2026-12-25T01:00+03:00, the week limit", "it was not full: the next reset is meant")
+    }
+
+    func testTheLongestTaskIdFits() throws {
+        let home = try McpHome()
+        try home.session(in: try home.account("work", org: "0f9e8d7c-1111-2222-3333-444455556666"))
+        try home.reading(org: "0f9e8d7c-1111-2222-3333-444455556666", week: (100, 54), fable: (100, 54), model: String(repeating: "Long ", count: 20))
+        let server = McpServer(context: home.context)
+        let limit = String(repeating: "Long ", count: 20) + " week"
+        let id = try XCTUnwrap(server.call("wait", ["until": "reset", "limit": limit], meta: McpServer.modern)["taskId"] as? String)
+        XCTAssertLessThanOrEqual(id.utf8.count, 128)
+        XCTAssertLessThanOrEqual(McpWait(payload: id.split(separator: ".", maxSplits: 3).last.map(String.init)!)!.payload.utf8.count, 80)
+        XCTAssertEqual(server.result("tasks/get", ["taskId": id], meta: McpServer.modern)["status"] as? String, "working")
+    }
+
     func testAWaitEndsEarlyWhenItsReasonIsGone() throws {
-        func end(_ change: (McpHome) throws -> Void) throws -> String? {
-            let (home, server, task) = try waiting(["until": "reset"], week: (99, 54))
+        func end(from used: Double = 99, _ change: (McpHome) throws -> Void) throws -> String? {
+            let (home, server, task) = try waiting(["until": "reset"], week: (used, 54))
             try change(home)
             let now = server.result("tasks/get", ["taskId": task["taskId"]!], meta: McpServer.modern)
             return (now["result"] as? [String: Any])?.structured["done"] as? String
         }
         XCTAssertNil(try end { _ in })
-        XCTAssertEqual(try end { try $0.reading(org: "org-work", week: (0, 168)) }, "The week limit has reset early. Go on.")
+        let early = "The week limit has reset early. Go on."
+        XCTAssertEqual(try end { try $0.reading(org: "org-work", week: (0, 168), age: 5) }, early)
+        XCTAssertEqual(try end { try $0.reading(org: "org-work", week: (0, nil), age: 5) }, early, "nobody has used the account since")
+        XCTAssertEqual(try end(from: 3) { try $0.reading(org: "org-work", week: (0, nil), age: 5) }, early, "little was used before, too")
+        XCTAssertEqual(try end { try $0.reading(org: "org-work", week: (12, 54), age: 5) }, early, "the date stayed, the use did not")
+        XCTAssertNil(try end { try $0.reading(org: "org-work", week: (98, 54), age: 5) }, "the other source rounds differently")
+        XCTAssertNil(try end { try $0.reading(org: "org-work", week: (100, nil), age: 5) }, "full is full")
+        XCTAssertNil(try end { try $0.reading(org: "org-work", week: (60, 54), age: 900) }, "a reading from before the wait says nothing")
         XCTAssertEqual(try end { try $0.account("work", org: "org-new"); try $0.reading(org: "org-new", week: (5, 90), order: 1) },
                        "This session now runs as Account 2. Call `limits`, then go on.")
     }
@@ -220,6 +283,16 @@ final class McpLimitsTests: XCTestCase {
         let id = ["taskId": task["taskId"]!]
         _ = server.result("tasks/cancel", id, meta: McpServer.modern)
         XCTAssertEqual(server.result("tasks/get", id, meta: McpServer.modern)["status"] as? String, "cancelled")
+    }
+
+    /// Two agents of a session may wait for the same thing, asked for in the same second.
+    func testTwoEqualWaitsAreTwoTasks() throws {
+        let (_, server, first) = try waiting(["until": "21:30"])
+        let second = server.call("wait", ["until": "21:30"], meta: McpServer.modern)
+        XCTAssertNotEqual(first["taskId"] as? String, second["taskId"] as? String)
+        _ = server.result("tasks/cancel", ["taskId": first["taskId"]!], meta: McpServer.modern)
+        XCTAssertEqual(server.result("tasks/get", ["taskId": first["taskId"]!], meta: McpServer.modern)["status"] as? String, "cancelled")
+        XCTAssertEqual(server.result("tasks/get", ["taskId": second["taskId"]!], meta: McpServer.modern)["status"] as? String, "working")
     }
 
     /// A client without tasks: the call stays open, says now and then that it lives, and ends.

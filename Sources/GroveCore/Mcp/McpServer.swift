@@ -123,7 +123,8 @@ public final class McpServer {
             let now = context.now()
             let capabilities = meta[Self.meta("clientCapabilities")] as? [String: Any]
             if isModern, (capabilities?["extensions"] as? [String: Any])?[Self.tasks] != nil {
-                let taskId = Task(tool: name, created: Int(now.timeIntervalSince1970), payload: payload).id
+                let taskId = Task(tool: name, created: Int(now.timeIntervalSince1970),
+                                  mark: String(UInt32.random(in: .min ... .max), radix: 36), payload: payload).id
                 guard var task = task(taskId) else { return [error(-32603, "\(name) cannot follow its own wait", id: id)] }
                 // Over already: then the answer itself, and no task.
                 if let finished = task["result"] as? [String: Any] { return [result(finished, id: id, isModern: true)] }
@@ -151,19 +152,22 @@ public final class McpServer {
         let tool: String
         /// Seconds since 1970.
         let created: Int
+        /// Random: two agents may ask for the same wait in the same second, and one of them
+        /// may take its own back.
+        let mark: String
         let payload: String
 
-        init(tool: String, created: Int, payload: String) {
-            (self.tool, self.created, self.payload) = (tool, created, payload)
+        init(tool: String, created: Int, mark: String, payload: String) {
+            (self.tool, self.created, self.mark, self.payload) = (tool, created, mark, payload)
         }
 
         init?(_ id: String) {
-            let parts = id.split(separator: ".", maxSplits: 2).map(String.init)
-            guard parts.count == 3, let created = Int(parts[1]) else { return nil }
-            self.init(tool: parts[0], created: created, payload: parts[2])
+            let parts = id.split(separator: ".", maxSplits: 3).map(String.init)
+            guard parts.count == 4, let created = Int(parts[1]) else { return nil }
+            self.init(tool: parts[0], created: created, mark: parts[2], payload: parts[3])
         }
 
-        var id: String { "\(tool).\(created).\(payload)" }
+        var id: String { "\(tool).\(created).\(mark).\(payload)" }
     }
 
     private func task(_ id: String) -> [String: Any]? {

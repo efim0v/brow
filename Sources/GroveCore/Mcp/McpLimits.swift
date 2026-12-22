@@ -30,7 +30,9 @@ struct McpReading {
 
     /// nil: the folder is not signed in to claude.ai.
     static func of(configDir: String, context: McpContext) -> McpReading? {
-        guard let org = AccountDirectory.identity(configDir: configDir, home: context.home)?.org else { return nil }
+        func identity() -> AccountDirectory.Identity? { AccountDirectory.identity(configDir: configDir, home: context.home) }
+        // A second look, for a file that was just being written.
+        guard let org = (identity() ?? (unreadable(configDir: configDir, context: context) == nil ? identity() : nil))?.org else { return nil }
         let now = context.now()
         let file = LimitSnapshotStore(directory: context.browFolder).loadFile()
         let written = (try? FileManager.default.attributesOfItem(atPath: context.browFolder + "/limits.json"))?[.modificationDate] as? Date
@@ -46,6 +48,15 @@ struct McpReading {
                           hasNoFiveHourLimit: snapshot?.noFiveHourLimit ?? false,
                           readAt: snapshot?.fetchedAt,
                           isBrowRunning: written.map { now.timeIntervalSince($0) < browIsRunningWithin } ?? false)
+    }
+
+    /// What to say when it cannot be known who the folder is signed in as, for its file
+    /// cannot be read; nil when it can.
+    static func unreadable(configDir: String, context: McpContext) -> String? {
+        do { _ = try McpFiles.read(McpFiles.account(configDir: configDir, home: context.home)) } catch {
+            return "Claude Code's file of this account cannot be read, so Brow cannot tell which account it is. Try again in a minute."
+        }
+        return nil
     }
 
     private static func limits(_ snapshot: LimitSnapshot) -> [Limit] {
@@ -108,7 +119,8 @@ extension McpTool {
         call: { _, context in
             guard let caller = context.caller() else { return .problem(McpText.unknownCaller) }
             guard let reading = McpReading.of(configDir: caller.configDir, context: context) else {
-                return .problem("This session's account is not signed in to claude.ai, so it has no limits to read.")
+                return .problem(McpReading.unreadable(configDir: caller.configDir, context: context)
+                    ?? "This session's account is not signed in to claude.ai, so it has no limits to read.")
             }
             guard reading.readAt != nil else {
                 return .problem(reading.isBrowRunning

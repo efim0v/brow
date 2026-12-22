@@ -121,6 +121,8 @@ Each project has a default account, and every launch can pick its own account, m
 
 It ships as `brow-cli.zip` in each release (and `brew install efim0v/tap/brow-cli`), with `grove` as a second name for the same tool, so scripts written for Grove's tool keep working: same subcommands, flags, JSON and exit codes. Run as `grove`, its usage text says `grove`.
 
+`brow mcp` is a server that gives Claude Code sessions tools of Brow's, the account's limits first: see [Brow's tools for Claude Code sessions](mcp.md).
+
 The tool does not read the app's settings: `create` and `workspaces` use the defaults (`~/Workspaces/{project}`, `feat/{name}`) for the path you give, and `sessions` reads `~/.claude` only.
 
 ## Why not Claude Code's built-in worktrees?

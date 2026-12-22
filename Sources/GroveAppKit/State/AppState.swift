@@ -534,6 +534,8 @@ public final class AppState: ObservableObject {
             resetGraph()
         }
         persist()
+        // Its sessions leave the disk as well.
+        saveCacheSoon()
     }
 
     /// "Remove" on a project whose folder is missing. The folder is looked for once more: a

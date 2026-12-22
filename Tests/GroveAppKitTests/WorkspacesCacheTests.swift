@@ -185,6 +185,19 @@ final class WorkspacesCacheTests: XCTestCase {
         XCTAssertTrue(makeState().snapshots.isEmpty, "a scan by other rules is not this project's")
     }
 
+    /// The last project removed takes its conversations off the disk with it.
+    func testTheLastProjectRemovedLeavesNothingInTheFile() async throws {
+        let before = makeState()
+        fill(before)
+        before.flushCache()
+        let state = makeState()
+        state.removeProject(id: project.id)
+        XCTAssertNotNil(state.cacheSave, "written without waiting for the next change")
+        state.flushCache()
+        XCTAssertFalse(try text().contains("secret"))
+        XCTAssertFalse(try text().contains("acme-shop"))
+    }
+
     /// Stopping before anything was read must not trade a good file for an empty one.
     func testNothingReadLeavesTheFile() throws {
         let state = makeState()

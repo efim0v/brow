@@ -200,8 +200,9 @@ extension AppState {
     func saveCache() {
         cacheSave?.cancel()
         cacheSave = nil
-        // Before anything was read there is nothing the file does not know better.
-        guard !recentSessionsByProject.isEmpty || !snapshots.isEmpty else { return }
+        // Before anything was read there is nothing the file does not know better. An empty
+        // list later is one whose last project was removed.
+        guard hasIndex || savedCache != nil || !recentSessionsByProject.isEmpty || !snapshots.isEmpty else { return }
         let cache = currentCache()
         guard cache != savedCache else { return }
         savedCache = cache

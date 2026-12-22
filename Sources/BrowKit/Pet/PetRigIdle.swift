@@ -151,7 +151,7 @@ enum PetRigIdle {
     static let rares = PetRigSchedule(period: PetTuning.Idle.rareBase + PetTuning.Idle.rareSpread / 2,
                                       minimumGap: PetTuning.Idle.rareBase, channel: PetRigChannel.rareAt)
     /// The glutton's small habits between the rare idles: a lick at the number, a brow flick, a squish.
-    static let smalls = PetRigSchedule(period: 20, minimumGap: 9, channel: PetRigChannel.smallAt)
+    static let smalls = PetRigSchedule(period: 14, minimumGap: 6, channel: PetRigChannel.smallAt)
     static let rumbles = PetRigSchedule(period: (PetTuning.Idle.rumbleMinimum + PetTuning.Idle.rumbleMaximum) / 2,
                                         minimumGap: PetTuning.Idle.rumbleMinimum, channel: PetRigChannel.rumbleAt)
     static let bounces = PetRigSchedule(period: (PetTuning.Eager.bounceMinimum + PetTuning.Eager.bounceMaximum) / 2,
@@ -310,7 +310,7 @@ enum PetRigIdle {
     }
 
     /// The small habits are drawn at the idle's 30 fps, where ambient motion keeps to half a point a frame:
-    /// each one is timed to move no faster, or it ticks instead of moving, every 20 s all day.
+    /// each one is timed to move no faster, or it ticks instead of moving, every 14 s all day.
     static func smallIdle(_ p: inout PetBody, beat: PetRigBeat, scene: PetRigPoser) {
         let t = scene.t, seed = scene.seed
         let dir = scene.foodSide
@@ -329,8 +329,8 @@ enum PetRigIdle {
                 // The nibble's lick at half its pace, the head turning less.
                 PetRigActions.lick(&p, e: tau / 2, dir: dir, turn: 0.16)
             case .browFlick:
-                p.browLiftL += 0.9 * PetCurve.envelope(tau, 0, 0.1, 0.12, 0.26)
-                p.browLiftR += 0.85 * PetCurve.envelope(tau, 0.01, 0.11, 0.13, 0.27)
+                p.browLiftL += 0.9 * PetCurve.envelope(tau, 0, 0.15, 0.24, 0.42)
+                p.browLiftR += 0.85 * PetCurve.envelope(tau, 0.01, 0.16, 0.25, 0.43)
             case .squish:
                 // The squint goes all the way to the happy arcs: held part way, the eye shows two drawings.
                 p.squash -= 0.04 * PetCurve.envelope(tau, 0, 0.16, 0.2, 0.44)

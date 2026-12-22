@@ -228,7 +228,10 @@ final class AppStateCodeStatsTests: XCTestCase {
         /// Commands with this argument wait: until released, or until they are cancelled.
         private var held: String?
         private(set) var cancelled = 0
+        /// Commands with this argument take too long.
+        private var late: String?
 
+        func delay(_ argument: String?) { lock.withLock { late = argument } }
         var commands: [String] { lock.withLock { asked } }
         func hold(_ argument: String?) { lock.withLock { held = argument } }
         func forget() { lock.withLock { asked = [] } }
@@ -245,6 +248,7 @@ final class AppStateCodeStatsTests: XCTestCase {
                 lock.withLock { cancelled += 1 }
                 throw error
             }
+            if let late = lock.withLock({ late }), args.contains(late) { throw GroveError.timeout(command: "git") }
             return try await ProcessRunner().runData(executable, args, stdin: stdin, cwd: cwd, env: env, timeout: timeout)
         }
     }
@@ -343,6 +347,29 @@ final class AppStateCodeStatsTests: XCTestCase {
         XCTAssertEqual(state.repoStats[both.id]?.map(\.stats.code), [7, 6])
     }
 
+    /// Taken out of the project while it is counted: the count ends, and does not put it back.
+    func testExcludedRepositoryDoesNotComeBack() async throws {
+        let parent = root.appendingPathComponent("both")
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        try FixtureLite.sh("cp -R \(shellQuote(projectDir.path)) one && cp -R \(shellQuote(projectDir.path)) two", cwd: parent)
+        let both = ProjectConfig(name: "both", path: parent.path)
+        let git = HeldGit()
+        let state = makeState(git: git)
+        state.config.projects.append(both)
+        git.hold("diff-tree")
+        let refresh = Task { await state.refreshCodeStats(projectID: both.id) }
+        try await waitUntil { git.commands.filter { $0 == "diff-tree" }.count == 2 }
+        state.config.projects[1].excludedRepos = ["one"]
+        let next = Task { await state.refreshCodeStats(projectID: both.id) }
+        try await waitUntil { state.repoStats[both.id]?.count == 1 }
+        git.hold(nil)
+        await refresh.value
+        await next.value
+        XCTAssertEqual(git.cancelled, 1)
+        XCTAssertEqual(state.repoStats[both.id]?.map(\.repoName), ["two"])
+        XCTAssertFalse(state.isStatsScanning)
+    }
+
     /// The branch picked was deleted since: the count is of the current one, and says so.
     func testPickOfADeletedBranchIsDropped() async throws {
         try makeOtherBranch()
@@ -409,14 +436,19 @@ final class AppStateCodeStatsTests: XCTestCase {
 
     // MARK: - A partial clone
 
-    func testHistoryOfAPartialCloneIsDownloadedOnRequest() async throws {
+    /// A project with one repository, a clone without its old files.
+    private func partialClone() throws -> ProjectConfig {
         let folder = root.appendingPathComponent("clones")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try "let more = 1\n".write(to: projectDir.appendingPathComponent("main.swift"), atomically: true, encoding: .utf8)
         try commitAll("c2", date: "2025-03-05T12:00:00Z")
         try FixtureLite.sh("git config uploadpack.allowFilter true && git config uploadpack.allowAnySHA1InWant true", cwd: projectDir)
         try FixtureLite.sh("git clone -q --filter=blob:none file://\(projectDir.path) partial", cwd: folder)
-        let clone = ProjectConfig(name: "clones", path: folder.path)
+        return ProjectConfig(name: "clones", path: folder.path)
+    }
+
+    func testHistoryOfAPartialCloneIsDownloadedOnRequest() async throws {
+        let clone = try partialClone()
         let state = makeState()
         state.config.projects.append(clone)
         await state.refreshCodeStats(projectID: clone.id)
@@ -431,6 +463,57 @@ final class AppStateCodeStatsTests: XCTestCase {
         try await waitUntil(timeout: 20) { state.statsDownloads.isEmpty && !state.isStatsScanning }
         XCTAssertEqual(state.repoStats[clone.id]?.first?.historyState, .complete)
         XCTAssertEqual(state.codeStatsHistory[clone.id]?.map(\.totalLines), [8, 4])
+    }
+
+    /// Told until something else is asked of the repository, and not for ever after.
+    func testFailedDownloadIsToldOnce() async throws {
+        let clone = try partialClone()
+        try FixtureLite.sh("git -C partial branch other", cwd: URL(fileURLWithPath: clone.path))
+        let git = HeldGit()
+        git.delay("backfill")
+        let state = makeState(git: git)
+        state.config.projects.append(clone)
+        await state.refreshCodeStats(projectID: clone.id)
+        let path = try XCTUnwrap(state.repoStats[clone.id]?.first?.repoPath)
+        func failDownload() async throws {
+            state.downloadStatsHistory(projectID: clone.id, repoPath: path)
+            try await waitUntil { state.statsDownloads[path] != .running }
+            XCTAssertEqual(state.statsDownloads[path], .failed("The download took too long."))
+        }
+        try await failDownload()
+        state.setStatsBranch(projectID: clone.id, repoPath: path, branch: "other")
+        XCTAssertNil(state.statsDownloads[path], "another branch")
+        try await waitUntil { !state.isStatsScanning }
+        try await failDownload()
+        await state.refreshCodeStats(projectID: clone.id)
+        XCTAssertNil(state.statsDownloads[path], "a new count")
+
+        // One that fails after a pick is not told of the branch picked.
+        git.hold("backfill")
+        state.downloadStatsHistory(projectID: clone.id, repoPath: path)
+        state.setStatsBranch(projectID: clone.id, repoPath: path, branch: "main")
+        git.hold(nil)
+        try await waitUntil { state.statsDownloads[path] != .running && !state.isStatsScanning }
+        XCTAssertNil(state.statsDownloads[path])
+
+        try await failDownload()
+        state.removeProject(id: clone.id)
+        XCTAssertNil(state.statsDownloads[path], "nothing is left of a removed project")
+    }
+
+    /// Whether git can download is asked again when it was too busy to say.
+    func testUnansweredQuestionAboutTheDownloadIsAskedAgain() async throws {
+        let clone = try partialClone()
+        let git = HeldGit()
+        git.delay("backfill")
+        let state = makeState(git: git)
+        state.config.projects.append(clone)
+        await state.refreshCodeStats(projectID: clone.id)
+        try await waitUntil { git.commands.contains("backfill") && !state.statsWork.askedAboutDownload }
+        XCTAssertNil(state.canDownloadStatsHistory)
+        git.delay(nil)
+        await state.refreshCodeStats(projectID: clone.id)
+        try await waitUntil { state.canDownloadStatsHistory != nil }
     }
 
     // MARK: - Reading ahead
@@ -577,5 +660,20 @@ final class AppStateCodeStatsTests: XCTestCase {
         await state.statsWork.saving?.value
         XCTAssertFalse(FileManager.default.fileExists(atPath: historyFile.path),
                        "the per-project history file must be deleted on removeProject")
+    }
+
+    /// Removed before its Stats were opened since launch: its repositories are known only to
+    /// the file.
+    func testRemoveProjectNotOpenedSinceLaunchDeletesItsCaches() async throws {
+        let first = makeState()
+        await first.refreshCodeStats(projectID: project.id)
+        await first.statsWork.saving?.value
+        let caches = statsDir.appendingPathComponent("repositories").path
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: caches).count, 1)
+
+        let state = makeState()
+        state.removeProject(id: project.id)
+        await state.statsWork.saving?.value
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: caches), [])
     }
 }

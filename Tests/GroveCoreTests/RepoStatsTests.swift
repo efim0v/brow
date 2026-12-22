@@ -282,7 +282,7 @@ final class RepoStatsTests: XCTestCase {
         let repo = RepoInfo(path: clone.path, dirName: "partial")
         let service = GitStatsService(runner: ProcessRunner())
         let can = await service.canDownloadHistory(of: repo)
-        try XCTSkipUnless(can, "this git has no backfill")
+        try XCTSkipUnless(can == true, "this git has no backfill")
         let cache = RepoStatsCache(file: nil)
         let before = try await count(clone, cache: cache)
         XCTAssertEqual(before.historyState, .notDownloaded)
@@ -293,6 +293,90 @@ final class RepoStatsTests: XCTestCase {
         XCTAssertEqual(after.history.map(\.netLines), [1, 2, 3, 4])
         let gone = try await service.downloadHistory(of: repo, branch: "nosuch", cache: cache)
         XCTAssertNotNil(gone)
+    }
+
+    /// The folders left out of the checkout have a history too.
+    func testDownloadingTheHistoryOfASparsePartialClone() async throws {
+        let origin = try makeRepo("origin")
+        try Fixture.sh("git config uploadpack.allowFilter true && git config uploadpack.allowAnySHA1InWant true", cwd: origin)
+        for day in 1...3 {
+            try write(swift(day), "in/a.swift", in: origin); try write(swift(day * 10), "outside/b.swift", in: origin)
+            try commit(origin, day: day)
+        }
+        try Fixture.sh("git clone -q --filter=blob:none --sparse file://\(origin.path) sparse && git -C sparse sparse-checkout set in", cwd: root)
+        let clone = root.appendingPathComponent("sparse")
+        let repo = RepoInfo(path: clone.path, dirName: "sparse")
+        let service = GitStatsService(runner: ProcessRunner())
+        let can = await service.canDownloadHistory(of: repo)
+        try XCTSkipUnless(can == true, "this git has no backfill")
+        let cache = RepoStatsCache(file: nil)
+        let before = try await count(clone, cache: cache)
+        XCTAssertEqual(before.historyState, .notDownloaded)
+        let problem = try await service.downloadHistory(of: repo, branch: "main", cache: cache)
+        XCTAssertNil(problem)
+        let after = try await count(clone, known: ["main": before], cache: cache)
+        XCTAssertEqual(after.historyState, .complete)
+        XCTAssertEqual(after.history.map(\.netLines), [11, 22, 33])
+        XCTAssertEqual(after.stats.code, 3, "the lines are of what is checked out")
+    }
+
+    /// A git that is slow has not said that anything is missing.
+    func testTimeoutInAPartialCloneIsATimeout() async throws {
+        let clone = try partialClone()
+        let cache = RepoStatsCache(file: nil)
+        let stats = try await count(clone, cache: cache, runner: FailingGit(failing: "diff-tree", error: .timeout(command: "git")))
+        XCTAssertEqual(stats.historyState, .failed("git took too long to answer."))
+        XCTAssertFalse(cache.lacksHistory)
+    }
+
+    /// The branch moved to commits whose files are not here: what is here is not the branch.
+    func testLinesOfAPartOfTheFilesDoNotReplaceThemAll() async throws {
+        let clone = try partialClone()
+        let origin = root.appendingPathComponent("origin")
+        func moveOld(day: Int, _ change: () throws -> Void) throws {
+            try Fixture.sh("git checkout -q old", cwd: origin)
+            try change()
+            try commit(origin, day: day)
+            try Fixture.sh("git fetch -q && git branch -qf old origin/old", cwd: clone)
+        }
+        try moveOld(day: 10) { try write(swift(2), "b.swift", in: origin) }
+        // Its files, from the origin.
+        try Fixture.sh("git cat-file -p old:a.swift && git cat-file -p old:b.swift", cwd: clone)
+        let whole = try await count(clone, branch: "old")
+        XCTAssertEqual(whole.linesState, .complete)
+        XCTAssertEqual(whole.stats.code, 5)
+
+        try moveOld(day: 11) { try write(swift(6), "b.swift", in: origin) }
+        let kept = try await count(clone, branch: "old", known: ["old": whole])
+        XCTAssertEqual(kept.linesState, .notDownloaded)
+        XCTAssertEqual(kept.stats, whole.stats)
+        let again = try await count(clone, branch: "old", known: ["old": kept])
+        XCTAssertEqual(again.stats, whole.stats)
+
+        // Never counted whole: what is here, and said to be that, after a relaunch too.
+        let part = try await count(clone, branch: "old")
+        XCTAssertEqual(part.linesState, .partial)
+        XCTAssertEqual(part.stats.code, 3)
+        let failed = try await count(clone, branch: "old", known: ["old": part], runner: FailingGit(failing: "ls-tree"))
+        XCTAssertNotEqual(failed.linesState, .partial)
+        XCTAssertEqual(failed.lastGood?.linesState, .partial)
+
+        try Fixture.sh("git cat-file -p old:b.swift", cwd: clone)
+        let healed = try await count(clone, branch: "old", known: ["old": kept])
+        XCTAssertEqual(healed.linesState, .complete)
+        XCTAssertEqual(healed.stats.code, 9)
+    }
+
+    /// Even the list of what not to count can be a file that was left out.
+    func testIgnoreListThatIsNotDownloaded() async throws {
+        let clone = try partialClone()
+        let origin = root.appendingPathComponent("origin")
+        try Fixture.sh("git checkout -q old", cwd: origin)
+        try write("a.swift\n", ".ignorestats", in: origin)
+        try commit(origin, day: 10)
+        try Fixture.sh("git fetch -q && git branch -qf old origin/old", cwd: clone)
+        let stats = try await count(clone, branch: "old")
+        XCTAssertEqual(stats.linesState, .notDownloaded)
     }
 
     // MARK: - Failures
@@ -337,6 +421,18 @@ final class RepoStatsTests: XCTestCase {
         let healed = try await count(repo, known: ["main": failed])
         XCTAssertEqual(healed.historyState, .complete)
         XCTAssertEqual(healed.history.map(\.netLines), [3, 4])
+    }
+
+    /// Asked for HEAD and not answering, git has not said that there is no commit.
+    func testTimeoutOnADetachedHeadKeepsTheHistory() async throws {
+        let repo = try makeRepo()
+        try write(swift(3), "a.swift", in: repo); try commit(repo, day: 1)
+        try Fixture.sh("git checkout -q --detach && git branch -qD main", cwd: repo)
+        let good = try await count(repo)
+        XCTAssertEqual(good.history.count, 1)
+        let stats = try await count(repo, known: [good.defaultBranch: good], runner: FailingGit(failing: "rev-parse", error: .timeout(command: "git")))
+        XCTAssertEqual(stats.history, good.history)
+        XCTAssertEqual(stats.historyState, .failed("git took too long to answer."))
     }
 
     /// The numbers of one branch never stand in for another's.

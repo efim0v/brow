@@ -116,6 +116,12 @@ extension AppState {
         let found = Set(repos.map(\.path))
         let shown = repoStats[projectID]
         let left = (shown ?? []).filter { found.contains($0.repoPath) }
+        // A repository taken out of the project does not come back with what is still running.
+        for (key, run) in statsWork.runs where key.project == projectID && !found.contains(key.repo) {
+            run.task.cancel()
+            statsWork.runs[key] = nil
+        }
+        for repo in shown ?? [] where !found.contains(repo.repoPath) { stopStatsDownload(repoPath: repo.repoPath) }
         if shown.map({ $0.count != left.count }) ?? repos.isEmpty { showStats(left, projectID: projectID) }
         let tasks = repos.map { countStats(of: $0, in: project, listingFiles: listingFiles) }
         showStatsScanning()
@@ -182,13 +188,21 @@ extension AppState {
         let service = statsWork.service
         let cache = statsWork.cache(for: repoPath, in: statsStore)
         let info = RepoInfo(path: repoPath, dirName: repo.repoName)
+        let pick = selectedStatsBranchByRepo[repoPath]
         statsWork.downloads[repoPath] = Task { [weak self] in
             var problem: String?
             do { problem = try await service.downloadHistory(of: info, branch: repo.defaultBranch, cache: cache) } catch {}   // stopped
             guard let self else { return }
             statsWork.downloads[repoPath] = nil
-            statsDownloads[repoPath] = problem.map { .failed($0) }
-            guard problem == nil, let project = config.projects.first(where: { $0.id == projectID }) else { return }
+            statsDownloads[repoPath] = nil
+            // Taken out of the project meanwhile, or the project itself was.
+            guard repoStats[projectID]?.contains(where: { $0.repoPath == repoPath }) == true,
+                  let project = config.projects.first(where: { $0.id == projectID }) else { return }
+            if let problem {
+                // Not told of a branch picked since.
+                if selectedStatsBranchByRepo[repoPath] == pick { statsDownloads[repoPath] = .failed(problem) }
+                return
+            }
             _ = countStats(of: info, in: project, listingFiles: false)
             showStatsScanning()
         }
@@ -200,7 +214,8 @@ extension AppState {
 
     /// Stops the project's counts and forgets its numbers, on disk too.
     func forgetStats(projectID: UUID) {
-        let repos = (repoStats[projectID] ?? []).map(\.repoPath)
+        // Not shown since launch, it is known only to its file.
+        let repos = (repoStats[projectID] ?? statsStore.load(projectID: projectID)?.repos ?? []).map(\.repoPath)
         var stopped: [Task<Void, Never>] = []
         for (key, run) in statsWork.runs where key.project == projectID {
             run.task.cancel()
@@ -213,6 +228,7 @@ extension AppState {
         }
         for path in repos {
             stopStatsDownload(repoPath: path)
+            statsDownloads[path] = nil
             selectedStatsBranchByRepo[path] = nil
             statsBranchesByRepo[path] = nil
         }
@@ -231,6 +247,8 @@ extension AppState {
 
     /// Starts counting `repo` as it is asked for now, unless that is being done.
     private func countStats(of repo: RepoInfo, in project: ProjectConfig, listingFiles: Bool) -> Task<Void, Never> {
+        // A download that failed was told of; from here on the page says what the count finds.
+        if case .failed = statsDownloads[repo.path] { statsDownloads[repo.path] = nil }
         let key = StatsWork.Key(project: project.id, repo: repo.path)
         let plan = StatsWork.Plan(branch: selectedStatsBranchByRepo[repo.path],
                                   excludedFolders: Set(project.statsIgnoredFolders), listsFiles: listingFiles)
@@ -280,7 +298,7 @@ extension AppState {
             // The branch picked was deleted, and the count fell back to the current one.
             if let pick = run.plan.branch, stats.defaultBranch != pick { selectedStatsBranchByRepo[key.repo] = nil }
             showStats(stats, projectID: key.project)
-            if stats.historyState == .notDownloaded { askWhetherHistoryCanBeDownloaded(key) }
+            if [stats.linesState, stats.historyState].contains(where: { $0 == .notDownloaded || $0 == .partial }) { askWhetherHistoryCanBeDownloaded(key) }
         }
         showStatsScanning()
         if !statsWork.runs.keys.contains(where: { $0.project == key.project }) { saveStats(projectID: key.project) }
@@ -293,6 +311,8 @@ extension AppState {
         Task { [weak self] in
             let answer = await service.canDownloadHistory(of: RepoInfo(path: key.repo, dirName: ""))
             self?.canDownloadStatsHistory = answer
+            // No answer is not a no: the next count that needs it asks again.
+            if answer == nil { self?.statsWork.askedAboutDownload = false }
         }
     }
 

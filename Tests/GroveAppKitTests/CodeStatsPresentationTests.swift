@@ -1088,6 +1088,11 @@ final class CodeStatsPresentationTests: XCTestCase {
         // One failure of both is told once.
         XCTAssertEqual(notice(repo("a", lines: .failed("git broke."), historyState: .failed("git broke.")))?.text, "git broke. These are the last numbers.")
         XCTAssertEqual(notice(repo("a", lines: .failed("git broke."), files: 0))?.text, "git broke.")
+        // A clone without some of the files: the last whole numbers, those of the rest, or none.
+        XCTAssertEqual(notice(repo("a", lines: .notDownloaded, historyState: .notDownloaded))?.text, "Some files of main are not downloaded. These are the last numbers.")
+        XCTAssertEqual(notice(repo("a", lines: .partial))?.text, "Some files of main are not downloaded. Its lines are counted without them.")
+        XCTAssertEqual(notice(repo("a", lines: .partial))?.action, .download)
+        XCTAssertEqual(notice(repo("a", lines: .notDownloaded, files: 0))?.text, "The files of main are not downloaded.")
         // Among several, whose it is.
         XCTAssertEqual(statsNotices([repo("a"), partial], downloads: [:], canDownload: true).map(\.text), ["a: History is not downloaded."])
     }

@@ -218,6 +218,10 @@ final class CodeStatsRenderTests: XCTestCase {
         partial.statsDownloads[partial.repoStats[projectID(partial)]![0].repoPath] = .running
         pictures["downloading"] = try draw("downloading", partial)
 
+        let rest = state { $0 = self.changed($0, history: [], lines: .partial, historyState: .notDownloaded) }
+        rest.canDownloadStatsHistory = true
+        pictures["rest"] = try draw("some-files-not-downloaded", rest)
+
         let failed = state { $0 = self.changed($0, historyState: .failed("git took too long to answer.")) }
         pictures["failed"] = try draw("failed", failed)
 

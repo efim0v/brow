@@ -915,14 +915,18 @@ public func statsNotices(_ repos: [RepoStats], downloads: [String: StatsDownload
         if case .failed(let reason) = repo.linesState {
             return notice(reason + (repo.stats.totalFiles > 0 ? " These are the last numbers." : ""), .retry, isProblem: true)
         }
+        if repo.linesState == .partial {
+            return notice("Some files of \(repo.defaultBranch) are not downloaded. Its lines are counted without them.", canDownload ? .download : nil)
+        }
         if repo.linesState == .notDownloaded {
-            return notice("The files of \(repo.defaultBranch) are not downloaded.", canDownload ? .download : nil)
+            return notice(repo.stats.totalFiles > 0 ? "Some files of \(repo.defaultBranch) are not downloaded. These are the last numbers."
+                                                    : "The files of \(repo.defaultBranch) are not downloaded.", canDownload ? .download : nil)
         }
         switch repo.historyState {
         case .failed(let reason):
             return notice(reason + (repo.history.isEmpty ? "" : " This is the last history read."), .retry, isProblem: true)
         case .notDownloaded: return notice("History is not downloaded.", canDownload ? .download : nil)
-        case .complete, .reading: return nil
+        case .complete, .partial, .reading: return nil
         }
     }
 }

@@ -74,8 +74,12 @@ public enum StatsState: Sendable, Equatable, Codable {
     case complete
     /// Being read: `done` of `total` commits so far.
     case reading(done: Int, total: Int)
-    /// A partial clone without the files these numbers are made of.
+    /// A partial clone without the files these numbers are made of. The numbers beside it, if
+    /// any, are the last whole ones.
     case notDownloaded
+    /// A partial clone without some of the files, and never counted whole: the lines beside
+    /// it are of the others.
+    case partial
     /// Could not be read. The numbers beside it, if any, are the last good ones.
     case failed(String)
 }
@@ -93,7 +97,8 @@ public struct RepoStats: Sendable, Equatable, Codable {
     public var files: [StatFileEntry]?
     public internal(set) var linesState: StatsState
     public internal(set) var historyState: StatsState
-    /// What `stats` was counted from; the same key next time means the same numbers.
+    /// What `stats` was counted from; the same key next time means the same numbers. nil
+    /// while they are not of every file.
     var linesKey: String?
     /// The same for `history`, once all of it is read.
     var historyKey: String?
@@ -114,9 +119,9 @@ public struct RepoStats: Sendable, Equatable, Codable {
     /// The numbers worth showing after a relaunch: without the failure that followed them,
     /// which the next count will meet again or not. nil when no lines were ever counted.
     var lastGood: RepoStats? {
-        guard linesKey != nil else { return nil }
+        guard linesKey != nil || stats.totalFiles > 0 else { return nil }
         var good = self
-        if case .failed = linesState { good.linesState = .complete }
+        if case .failed = linesState { good.linesState = linesKey == nil ? .partial : .complete }
         if case .failed = historyState { good.historyState = historyKey == nil ? .reading(done: 0, total: 0) : .complete }
         return good
     }
@@ -246,8 +251,9 @@ public struct GitStatsService: Sendable {
         cache.save()
     }
 
-    /// Whether the files a partial clone lacks can be fetched in one go here.
-    public func canDownloadHistory(of repo: RepoInfo) async -> Bool {
+    /// Whether the files a partial clone lacks can be fetched in one go here; nil when git did
+    /// not say.
+    public func canDownloadHistory(of repo: RepoInfo) async -> Bool? {
         await RepoStatsReader(runner: runner, path: repo.path, cache: RepoStatsCache(file: nil)).canDownload()
     }
 
@@ -335,10 +341,15 @@ public struct GitStatsService: Sendable {
             LanguageStats(language: language.name, files: total.files, code: total.code, comment: total.comment,
                           blank: total.blank, total: total.code + total.comment + total.blank)
         }
-        result.stats = Self.stats(of: byLanguage, skippedBinary: skippedBinary, now: now)
         result.files = files
-        result.linesState = missing > 0 ? .notDownloaded : .complete
-        result.linesKey = key
+        // A part of the files does not replace a count of them all.
+        if missing > 0, result.linesKey != nil {
+            result.linesState = .notDownloaded
+            return
+        }
+        result.stats = Self.stats(of: byLanguage, skippedBinary: skippedBinary, now: now)
+        result.linesState = missing == 0 ? .complete : files.isEmpty ? .notDownloaded : .partial
+        result.linesKey = missing == 0 ? key : nil
     }
 
     private struct LanguageTotal {
@@ -503,7 +514,7 @@ private extension StatsFailure {
     var state: StatsState {
         switch self {
         case .notDownloaded: return .notDownloaded
-        case .failed(let reason): return .failed(reason)
+        case .refused(let reason), .failed(let reason): return .failed(reason)
         }
     }
 }

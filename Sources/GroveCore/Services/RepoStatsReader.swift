@@ -27,6 +27,9 @@ public struct BranchTip: Sendable, Equatable {
 enum StatsFailure: Error, Equatable {
     /// A partial clone whose files git would have to fetch, one commit at a time.
     case notDownloaded
+    /// git ran and would not read what it was asked for.
+    case refused(String)
+    /// git gave no answer: it took too long, or did not start.
     case failed(String)
 }
 
@@ -63,7 +66,7 @@ struct RepoStatsReader: Sendable {
         try Task.checkCancellation()
         guard output.exitCode == 0 else {
             let reason = output.stderr.split(separator: "\n").last { !$0.hasPrefix("hint:") }.map(String.init) ?? ""
-            throw StatsFailure.failed("git could not read this repository." + (reason.isEmpty ? "" : " " + reason))
+            throw StatsFailure.refused("git could not read this repository." + (reason.isEmpty ? "" : " " + reason))
         }
         return output.stdout
     }
@@ -90,7 +93,7 @@ struct RepoStatsReader: Sendable {
         do {
             let name = try await git(["rev-parse", "--verify", "--quiet", revision + "^{commit}"])
             return String(decoding: name, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        } catch StatsFailure.failed {
+        } catch StatsFailure.refused {
             return nil
         }
     }
@@ -187,7 +190,10 @@ struct RepoStatsReader: Sendable {
             let contents: Data?
             switch source {
             case .folder(let folder): contents = try? Data(contentsOf: URL(fileURLWithPath: folder + "/" + list))
-            case .commit(let commit): contents = try await git(["cat-file", "blob", commit + ":" + list])
+            case .commit(let commit):
+                do { contents = try await git(["cat-file", "blob", commit + ":" + list]) } catch let failure as StatsFailure {
+                    throw await meaning(of: failure)
+                }
             }
             guard let contents else { continue }
             frames.append(GitignoreScope.Frame(directory: (list as NSString).deletingLastPathComponent,
@@ -288,9 +294,9 @@ struct RepoStatsReader: Sendable {
             }
             cache.lacksHistory = false
         } catch let failure as StatsFailure {
-            guard await isPartialClone() else { throw failure }
-            cache.lacksHistory = true
-            throw StatsFailure.notDownloaded
+            let failure = await meaning(of: failure)
+            if failure == .notDownloaded { cache.lacksHistory = true }
+            throw failure
         }
     }
 
@@ -312,6 +318,13 @@ struct RepoStatsReader: Sendable {
         return Set(String(decoding: edge, as: UTF8.self).split(separator: "\n").map { ObjectID(String($0)) })
     }
 
+    /// What git refuses to read in a partial clone was never downloaded. A git that took too
+    /// long says nothing about that.
+    private func meaning(of failure: StatsFailure) async -> StatsFailure {
+        guard case .refused = failure, await isPartialClone() else { return failure }
+        return .notDownloaded
+    }
+
     private func isPartialClone() async -> Bool {
         let settings = #"^(extensions\.partialclone|remote\..*\.(promisor|partialclonefilter))$"#
         return (try? await git(["config", "--get-regexp", settings])).map { !$0.isEmpty } ?? false
@@ -319,18 +332,20 @@ struct RepoStatsReader: Sendable {
 
     // MARK: - Downloading
 
-    /// Whether this git can fetch a partial clone's files in one go. Asked for its help, a
-    /// command git has answers 129 and one it lacks answers 1.
-    func canDownload() async -> Bool {
+    /// Whether this git can fetch a partial clone's files in one go; nil when it did not
+    /// answer. Asked for its help, a command git has answers 129 and one it lacks answers 1.
+    func canDownload() async -> Bool? {
         let answer = try? await runner.runData("git", ["backfill", "-h"], stdin: nil, cwd: nil, env: Self.offline, timeout: 10)
-        return answer?.exitCode == 129
+        return answer.map { $0.exitCode == 129 }
     }
 
     /// Fetches every file in `tip`'s history: the one command here that uses the network and
     /// writes to the repository, run only when the user asks for it.
     func download(_ tip: String) async throws {
         func backfill(_ revisions: [String]) async throws -> ProcessOutput {
-            try await runner.runData("git", ["-C", path, "backfill"] + revisions, stdin: nil, cwd: nil,
+            // Left to itself it fetches only the folders of a sparse checkout; the history is
+            // of them all.
+            try await runner.runData("git", ["-C", path, "backfill", "--no-sparse"] + revisions, stdin: nil, cwd: nil,
                                      env: ["GIT_OPTIONAL_LOCKS": "1"], timeout: 1800)
         }
         do {

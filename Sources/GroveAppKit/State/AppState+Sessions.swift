@@ -142,6 +142,7 @@ extension AppState {
         let isNewest = liveRead.map { $0 > liveReadShown } ?? true
         let live = isNewest ? index.live : liveSessions
         let rows = isNewest ? index.rows : Self.restated(index.rows, live: live)
+        refreshSnapshotSessions()
         if recentSessionsByProject != rows { recentSessionsByProject = rows }
         if sessionCountByProject != index.counts { sessionCountByProject = index.counts }
         if externalSessionsByProject != index.byProject { externalSessionsByProject = index.byProject }
@@ -227,6 +228,16 @@ extension AppState {
             }
         }
         if next != recentSessionsByProject { recentSessionsByProject = next }
+        refreshSnapshotSessions()
+    }
+
+    /// The sessions the projects' snapshots hold, as their transcripts have been read since: a
+    /// project's page must not show an older prompt than the list, nor keep one until its next
+    /// scan. Reads no file.
+    func refreshSnapshotSessions() {
+        for (id, snapshot) in snapshots {
+            if let next = snapshot.replacingSessions({ claude.newest($0) }) { snapshots[id] = next }
+        }
     }
 
     /// A session's state for a screen that lists it from the disk-wide pass (the project's

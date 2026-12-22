@@ -274,6 +274,18 @@ public final class ClaudeService: @unchecked Sendable {
         }
     }
 
+    /// `session` with what is known of its transcript by now, or itself when that is nothing new:
+    /// for a list that is kept while others are read. Reads nothing.
+    public func newest(_ session: ClaudeSession) -> ClaudeSession {
+        guard let path = session.transcriptPath, let known = cacheLock.withLock({ previewCache[path] }),
+              known.preview != session.preview else { return session }
+        let preview = known.preview
+        return ClaudeSession(id: session.id, cwd: session.cwd, title: preview?.title,
+                             lastActivity: Self.lastActivity(preview, modified: known.stamp.mtime),
+                             accountName: session.accountName, gitBranch: preview?.gitBranch, createdAt: session.createdAt,
+                             turnCount: session.turnCount, model: preview?.model, preview: preview, transcriptPath: path)
+    }
+
     /// The last messages of the transcript at `path`: up to `SessionMessages.kept` of the user's
     /// prompts, with what Claude ended each turn with. Goes on from what the preview's search
     /// has read. Blocks while it reads: not for the main thread.

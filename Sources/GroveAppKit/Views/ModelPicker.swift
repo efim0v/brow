@@ -32,7 +32,6 @@ final class ModelCatalogSource: ObservableObject {
 /// know — typed earlier, or written by another build — is shown as it is rather than as a
 /// blank picker.
 public struct ModelPicker: View {
-    @Environment(\.isSnapshotRender) private var isSnapshotRender
     @ObservedObject private var source = ModelCatalogSource.shared
     @Binding var model: String?
     /// Whose folders Claude Code's list is looked for in.
@@ -63,13 +62,14 @@ public struct ModelPicker: View {
 
     public var body: some View {
         VStack(alignment: alignment, spacing: 4) {
-            HStack(spacing: 6) {
-                if isSnapshotRender {
-                    SnapshotPickerLookalike(text: model.map(source.catalog.label) ?? "(default)", monospaced: false)
-                } else {
-                    picker
+            if typing {
+                // Under the picker where a page has no room for both beside a row's label.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { picker; idField }
+                    VStack(alignment: alignment, spacing: 4) { picker; idField }
                 }
-                if typing { idField }
+            } else {
+                picker
             }
             if offersNewer, let newer = model.flatMap(source.catalog.newer(than:)) {
                 HStack(spacing: 6) {
@@ -81,9 +81,10 @@ public struct ModelPicker: View {
         .task { await source.refresh(accounts: accounts) }
     }
 
+    /// Capped: a typed id is as long as its author likes.
     private var picker: some View {
         let catalog = source.catalog
-        return Picker("", selection: choice) {
+        return CappedPicker(text: typing ? "Other…" : model.map(catalog.label) ?? "(default)", selection: choice) {
             Text("(default)").tag(Choice.automatic)
             Section("Latest of each") {
                 ForEach(catalog.aliases, id: \.name) { Text(catalog.label($0.name)).tag(Choice.id($0.name)) }
@@ -97,7 +98,7 @@ public struct ModelPicker: View {
             Divider()
             Text("Other…").tag(Choice.other)
         }
-        .pickerStyle(.menu).labelsHidden().controlSize(size).fixedSize()
+        .controlSize(size)
     }
 
     private var idField: some View {
@@ -130,6 +131,13 @@ public struct ModelPicker: View {
         guard let id = ModelCatalog.customID(typed) else { return }
         model = id
         typing = false
+    }
+
+    /// As it is after "Other…", for a picture or a measurement of it.
+    func typingAnID() -> Self {
+        var copy = self
+        copy._typing = State(initialValue: true)
+        return copy
     }
 }
 

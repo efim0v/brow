@@ -185,7 +185,7 @@ struct LaunchFormScreen: View {
             optionRow("Model") {
                 ModelPicker(model: Binding(get: { request?.model ?? current.model },
                                            set: { request?.model = $0 }),
-                            accounts: state.config.accounts, size: .small)
+                            accounts: state.config.accounts, size: .small, alignment: .trailing)
             }
             divider
             optionRow("Effort") {
@@ -222,7 +222,7 @@ struct LaunchFormScreen: View {
             Spacer(minLength: 12)
             control()
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 12).padding(.vertical, 6)
         .frame(minHeight: 36)
     }
 }

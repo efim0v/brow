@@ -26,6 +26,9 @@ enum PanelPages {
     static let repositories = ["acme-storefront-web-client-with-the-design-system-and-storybook",
                                "acme-payments-and-subscriptions-gateway-service", "acme-server"]
 
+    /// A model id somebody typed in.
+    static let longModel = "acme-gateway/claude-opus-5-6-long-context-for-the-payments-monorepo"
+
     static func world(_ page: Page, now: Date) throws -> SessionsWorld {
         var options = SessionsWorld.Options()
         options.longNames = true
@@ -48,6 +51,7 @@ enum PanelPages {
         case .launch:
             state.route = .project(shop)
             state.beginResume(try XCTUnwrap(state.recentSessionsByProject[shop]?.first { $0.sessionId == "s-promo" }))
+            state.launchRequest?.model = longModel
         case .workspaces:
             state.route = .project(shop)
             state.selectedTab = .workspaces
@@ -62,6 +66,7 @@ enum PanelPages {
         case .statsSettings: state.route = .statsSettings(shop)
         case .settings:
             state.route = .projectSettings(shop)
+            state.config.projects[0].defaultModel = longModel
             state.config.projects[0].seedFiles = [SeedFile(source: "CLAUDE.md", mode: .symlink, dest: .umbrella)]
             state.config.projects[0].postCreateHooks = [repositories[1]: "cp ../../shop/.env.local .env && make bootstrap"]
         case .createWorkspace:

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-22
+
+Brow follows how current Claude Code versions keep sessions.
+
+### Fixed
+
+- A session in a workspace shared between accounts is listed under the account it belongs to, and Resume runs it as that account. Claude Code now records the login in the transcript and stops to ask when a session is opened under another one; Brow showed every shared session as the default account's and resumed it there.
+- A session's age and place in the list come from its newest message, not from the file's date. Claude Code now writes to a transcript when it only opens the session, so sessions unused for a week came first as if from today.
+- Claude Code's background service, its terminal hosts and the spare process it keeps ready are no longer taken for running sessions.
+
 ## [0.5.1] - 2026-11-29
 
 Brow takes much less CPU while it sits under the notch.

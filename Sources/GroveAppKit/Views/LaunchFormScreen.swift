@@ -183,25 +183,15 @@ struct LaunchFormScreen: View {
             }
             divider
             optionRow("Model") {
-                if isSnapshotRender {
-                    SnapshotPickerLookalike(text: current.model ?? "(default)", monospaced: false)
-                } else {
-                    ModelPicker(model: Binding(get: { request?.model ?? current.model },
-                                               set: { request?.model = $0 }), size: .small)
-                }
+                ModelPicker(model: Binding(get: { request?.model ?? current.model },
+                                           set: { request?.model = $0 }),
+                            accounts: state.config.accounts, size: .small)
             }
             divider
             optionRow("Effort") {
-                if isSnapshotRender {
-                    SnapshotPickerLookalike(text: current.effort ?? "(default)", monospaced: false)
-                } else {
-                    Picker("", selection: Binding(get: { request?.effort ?? current.effort },
-                                                  set: { request?.effort = $0 })) {
-                        Text("(default)").tag(String?.none)
-                        ForEach(ClaudeService.effortLevels, id: \.self) { Text($0).tag(String?.some($0)) }
-                    }
-                    .pickerStyle(.menu).labelsHidden().controlSize(.small).fixedSize()
-                }
+                EffortPicker(effort: Binding(get: { request?.effort ?? current.effort },
+                                             set: { request?.effort = $0 }),
+                             model: current.model, size: .small)
             }
             divider
             optionRow("Skip permission prompts") {

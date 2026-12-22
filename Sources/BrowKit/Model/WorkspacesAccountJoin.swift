@@ -31,6 +31,18 @@ public enum WorkspacesAccountJoin {
         return accounts.filter { !shown.contains($0.name) }
     }
 
+    /// The accounts whose status line nobody has been asked about, once another account's is
+    /// captured. Brow installs its wrapper only when told to, so an account that signs in
+    /// after that choice was made would stay uncaptured with nothing to say so: Settings
+    /// offers it the same. One the user turned off has had its answer.
+    public static func awaitingCapture(_ accounts: [AccountConfig], cards: [DiscoveredAccount],
+                                       isGone: (AccountConfig) -> Bool = { WorkspacesAccountJoin.isGone($0) }) -> [AccountConfig] {
+        guard accounts.contains(where: \.monitoring) else { return [] }
+        return accounts.filter { account in
+            !account.monitoring && !account.monitoringDisabledByUser && match(account, in: cards) != nil && !isGone(account)
+        }
+    }
+
     /// Whether every folder of `account` is gone — deleted, or on a volume no longer
     /// there. Nothing re-creates it any more (grove#12), so Settings offers to take the
     /// account out of Workspaces.

@@ -113,7 +113,7 @@ final class LimitWarningsTests: XCTestCase {
         XCTAssertEqual(eval(&w, [row(five: 0, fiveResets: next, fetchedAt: later)], now: later), [])
         let again = eval(&w, [row(five: 81, fiveResets: next, fetchedAt: later2)], now: later2)
         XCTAssertEqual(kinds(again), [.warning(level: 80)])
-        XCTAssertTrue((again.first?.id ?? "").hasSuffix(".\(Int(Formatting.resetInstant(next)!.timeIntervalSince1970))"), again.first?.id ?? "-")
+        XCTAssertTrue((again.first?.id ?? "").hasSuffix(".\(Int(RateLimitModel.resetInstant(next)!.timeIntervalSince1970))"), again.first?.id ?? "-")
     }
 
     func testTheFirstReadingOfANewPeriodIsNotABaseline() {
@@ -274,8 +274,8 @@ final class LimitWarningsTests: XCTestCase {
         let crossed = eval(&w, [row(five: 82)], settings)
         XCTAssertEqual(kinds(crossed), [.warning(level: 80), .reset])
         let reset = try XCTUnwrap(crossed.last)
-        XCTAssertEqual(reset.deliverAt, Formatting.resetInstant(fiveReset))
-        XCTAssertEqual(reset.id, "reset.org-a.fiveHour.\(Int(Formatting.resetInstant(fiveReset)!.timeIntervalSince1970))")
+        XCTAssertEqual(reset.deliverAt, RateLimitModel.resetInstant(fiveReset))
+        XCTAssertEqual(reset.id, "reset.org-a.fiveHour.\(Int(RateLimitModel.resetInstant(fiveReset)!.timeIntervalSince1970))")
         XCTAssertEqual(reset.title, "Account 1")
         XCTAssertEqual(kinds(eval(&w, [row(five: 96)], settings)), [.warning(level: 95)], "one per period")
     }
@@ -308,10 +308,10 @@ final class LimitWarningsTests: XCTestCase {
     // MARK: - 11. Copy
 
     func testWarningCopy() {
-        let reset = Formatting.resetInstant(fiveReset)!
+        let reset = RateLimitModel.resetInstant(fiveReset)!
         XCTAssertEqual(NoticeText.warningBody(used: 82, kind: .fiveHour, model: nil, reset: reset, now: t0, timeZone: utc),
                        "82% of the 5-hour limit used. Resets at 18:40.")
-        let week = Formatting.resetInstant(weekReset)!
+        let week = RateLimitModel.resetInstant(weekReset)!
         XCTAssertEqual(NoticeText.warningBody(used: 96, kind: .weekly, model: nil, reset: week, now: t0, timeZone: utc),
                        "96% of the weekly limit used. Resets 22 Oct 02:00.")
         XCTAssertEqual(NoticeText.warningBody(used: 91, kind: .weeklyScoped, model: "Fable", reset: week, now: t0, timeZone: utc),
@@ -320,7 +320,7 @@ final class LimitWarningsTests: XCTestCase {
 
     /// "The same day" is the reader's day, not UTC's.
     func testSameDayIsJudgedInTheGivenTimeZone() {
-        let reset = Formatting.resetInstant("2026-10-15T23:30:00Z")!
+        let reset = RateLimitModel.resetInstant("2026-10-15T23:30:00Z")!
         XCTAssertEqual(NoticeText.warningBody(used: 82, kind: .fiveHour, model: nil, reset: reset, now: t0, timeZone: utc),
                        "82% of the 5-hour limit used. Resets at 23:30.")
         XCTAssertEqual(NoticeText.warningBody(used: 82, kind: .fiveHour, model: nil, reset: reset, now: t0,
@@ -406,7 +406,7 @@ final class LimitWarningsTests: XCTestCase {
             testATitleIsTheSetNameOrTheAccountsPlaceInThePanel, testNoEmailOrFolderInANotice,
         ]
         for scenario in scenarios { try scenario() }
-        let reset = Formatting.resetInstant(weekReset)!
+        let reset = RateLimitModel.resetInstant(weekReset)!
         var texts = Self.produced.flatMap { [$0.title, $0.body] }
         for kind in LimitWindowKind.allCases {
             texts.append(NoticeText.windowName(kind, model: "Opus"))

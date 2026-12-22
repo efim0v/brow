@@ -2,6 +2,9 @@
 // Copyright (C) 2026 Artem Efimov
 
 import Foundation
+import os
+
+private let limitsLog = Logger(subsystem: "dev.artemefimov.brow", category: "limits")
 
 /// Everything `limits.json` holds: the per-organisation snapshots and the
 /// accounts the last scan found. Both halves are written together so a relaunch
@@ -33,7 +36,7 @@ public struct LimitsFile: Codable, Sendable, Equatable {
             accounts = try container.decodeIfPresent([PersistedAccount].self, forKey: .accounts) ?? []
         } catch {
             // Best-effort is not silent: the snapshots survive, but the seed was lost.
-            BrowLog.limits.error("""
+            limitsLog.error("""
                 limits cache: accounts unreadable, keeping the snapshots alone: \
                 \(String(describing: error), privacy: .public)
                 """)
@@ -45,12 +48,13 @@ public struct LimitsFile: Codable, Sendable, Equatable {
 }
 
 /// `<directory>/limits.json`. Atomic writes; any read error is an empty file —
-/// a corrupt cache must never keep the app from starting.
+/// a corrupt cache must never keep the app from starting. In GroveCore so the command-line
+/// tool reads the file with the app's own decoder.
 public struct LimitSnapshotStore: Sendable {
     public static let defaultDirectory =
         NSHomeDirectory() + "/Library/Application Support/Brow"
 
-    private let directory: String
+    public let directory: String
     private var file: String { directory + "/limits.json" }
 
     public init(directory: String = LimitSnapshotStore.defaultDirectory) {
@@ -78,7 +82,7 @@ public struct LimitSnapshotStore: Sendable {
             // still a failure: log it rather than swallow it. BOTH errors go in the
             // line — either shape could be the one that was meant, so reporting only
             // one of them points at the wrong problem half the time.
-            BrowLog.limits.error("""
+            limitsLog.error("""
                 limits cache unreadable at \(path, privacy: .public): \
                 \(String(describing: currentShapeError), privacy: .public); \
                 legacy snapshot-map fallback also failed: \(String(describing: error), privacy: .public)

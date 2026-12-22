@@ -114,14 +114,17 @@ struct LimitsHeader: View {
             Spacer()
             // Greyed out when the aggregate is stale: a three-day-old 32 % must not
             // render as confident green (spec, Staleness).
-            stat("5h", store.aggregate.fiveHour, reportsFrame: pet != nil && reportsPetFrame)
-            stat("Weekly", store.aggregate.weekly)
+            // The first figure is the one the pet eats from: the 5-hour one, or the week when no
+            // account has a 5-hour limit.
+            let fiveHour = store.aggregate.fiveHour
+            if let fiveHour { stat("5h", fiveHour, reportsFrame: pet != nil && reportsPetFrame) }
+            stat("Weekly", store.aggregate.weekly, reportsFrame: fiveHour == nil && pet != nil && reportsPetFrame)
             if let s = store.aggregate.weeklyScoped { stat(s.model, s.percentage) }
         }
         .frame(height: 20)
     }
 
-    /// `reportsFrame`: the 5-hour figure is where the pet's food comes from in the panel, so its frame
+    /// `reportsFrame`: this figure is where the pet's food comes from in the panel, so its frame
     /// goes up as a preference, the way `CalendarView` reports its cells.
     private func stat(_ label: String, _ value: Double, reportsFrame: Bool = false) -> some View {
         let readout = EarReadout(usedPercentage: value, modelInitial: nil,

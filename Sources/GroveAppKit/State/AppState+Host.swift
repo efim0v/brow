@@ -10,7 +10,7 @@ import GroveCore
 public struct HostAccount: Equatable, Sendable {
     /// What the user called it (else its email).
     public var name: String
-    /// "Max 20x"; nil when the host does not know.
+    /// "Ultra"; nil when the host does not know.
     public var plan: String?
     /// The login's email, which names the account in Grove's config.
     public var email: String?

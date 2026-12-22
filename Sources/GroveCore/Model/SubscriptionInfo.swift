@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Artem Efimov
 
 import Foundation
-import GroveCore
 
 /// The billing facts `api/oauth/profile` gives for one organisation, dated by the
 /// fetch. Persisted beside the snapshots and refreshed about once a day.

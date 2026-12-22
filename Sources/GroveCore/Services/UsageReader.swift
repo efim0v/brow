@@ -27,6 +27,10 @@ public struct UsageSnapshot: Sendable, Equatable {
     public let contextUsedPercentage: Double?
     public let totalInputTokens: Int?
     public let totalCostUSD: Double?
+    /// The time the session has spent waiting for responses, so it grows with each one, and
+    /// not when the status line is only drawn again.
+    public let totalAPIDurationMs: Double?
+    public let transcriptPath: String?
     public let fiveHour: CapturedWindow?
     public let sevenDay: CapturedWindow?
     /// 7-day Sonnet-specific window. The statusline never emits it; it's populated
@@ -50,7 +54,9 @@ public struct UsageSnapshot: Sendable, Equatable {
                 sevenDayOpus: CapturedWindow? = nil,
                 sevenDayFable: CapturedWindow? = nil,
                 weeklyScopedWindow: CapturedWindow? = nil,
-                weeklyScopedModel: String? = nil) {
+                weeklyScopedModel: String? = nil,
+                totalAPIDurationMs: Double? = nil,
+                transcriptPath: String? = nil) {
         self.accountName = accountName
         self.sessionId = sessionId
         self.capturedAt = capturedAt
@@ -61,6 +67,8 @@ public struct UsageSnapshot: Sendable, Equatable {
         self.contextUsedPercentage = contextUsedPercentage
         self.totalInputTokens = totalInputTokens
         self.totalCostUSD = totalCostUSD
+        self.totalAPIDurationMs = totalAPIDurationMs
+        self.transcriptPath = transcriptPath
         self.fiveHour = fiveHour
         self.sevenDay = sevenDay
         self.sevenDaySonnet = sevenDaySonnet
@@ -105,7 +113,8 @@ public struct UsageReader: Sendable {
             let contextWindow = raw["context_window"] as? [String: Any]
             let contextUsedPercentage = (contextWindow?["used_percentage"] as? NSNumber)?.doubleValue
             let totalInputTokens = (contextWindow?["total_input_tokens"] as? NSNumber)?.intValue
-            let totalCostUSD = ((raw["cost"] as? [String: Any])?["total_cost_usd"] as? NSNumber)?.doubleValue
+            let cost = raw["cost"] as? [String: Any]
+            let totalCostUSD = (cost?["total_cost_usd"] as? NSNumber)?.doubleValue
 
             let rateLimits = raw["rate_limits"] as? [String: Any]
             let fiveHour = Self.window(rateLimits?["five_hour"] as? [String: Any])
@@ -125,7 +134,9 @@ public struct UsageReader: Sendable {
                 totalCostUSD: totalCostUSD,
                 fiveHour: fiveHour,
                 sevenDay: sevenDay,
-                sevenDaySonnet: sevenDaySonnet))
+                sevenDaySonnet: sevenDaySonnet,
+                totalAPIDurationMs: (cost?["total_api_duration_ms"] as? NSNumber)?.doubleValue,
+                transcriptPath: raw["transcript_path"] as? String))
         }
         return snapshots.sorted { $0.sessionId < $1.sessionId }
     }

@@ -65,7 +65,7 @@ public enum DemoAccounts {
     public static let personal = DemoAccount(
         folder: ".claude", name: "Personal", email: "alex@example.com",
         organizationUUID: "org-demo-personal", organizationName: "Personal",
-        tier: "default_claude_max_5x", plan: "Max 5x",
+        tier: "default_claude_max_5x", plan: "Max",
         fiveHour: 12, fiveHourResetHours: 3.7, weekly: 34, weeklyResetDays: 4.3, opusWeekly: nil,
         tokenHours: 6.4, renewsInDays: 9,
         shared: false, capturing: true, defaultModel: "sonnet", defaultEffort: nil)
@@ -73,7 +73,7 @@ public enum DemoAccounts {
     public static let work = DemoAccount(
         folder: ".claude-accounts/work", name: "Work", email: "alex.morgan@example.com",
         organizationUUID: "org-demo-work", organizationName: "Acme Shop",
-        tier: "default_claude_max_20x", plan: "Max 20x",
+        tier: "default_claude_max_20x", plan: "Ultra",
         fiveHour: 78, fiveHourResetHours: 1.2, weekly: 61, weeklyResetDays: 2.1, opusWeekly: 45,
         tokenHours: 3.1, renewsInDays: 20,
         shared: true, capturing: true, defaultModel: "opus", defaultEffort: "high")
@@ -81,7 +81,7 @@ public enum DemoAccounts {
     public static let team = DemoAccount(
         folder: ".claude-accounts/team", name: "Team", email: "platform-team@example.com",
         organizationUUID: "org-demo-team", organizationName: "Acme Platform",
-        tier: "default_claude_max_20x", plan: "Max 20x",
+        tier: "default_claude_max_20x", plan: "Ultra",
         fiveHour: 41, fiveHourResetHours: 4.4, weekly: 93, weeklyResetDays: 0.9, opusWeekly: nil,
         tokenHours: 7.8, renewsInDays: nil,
         shared: true, capturing: false, defaultModel: nil, defaultEffort: nil)

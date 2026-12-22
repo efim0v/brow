@@ -260,15 +260,13 @@ struct WorkspacesAccountSection: View {
             .help(CaptureFootnote.capturing)
         LabeledContent("Default model") {
             ModelPicker(model: Binding(get: { current.defaultModel },
-                                           set: { model in run { state.setAccountModel(name: account.name, model: model) } }))
+                                       set: { model in run { state.setAccountModel(name: account.name, model: model) } }),
+                        accounts: state.config.accounts, offersNewer: true, alignment: .trailing)
         }
         LabeledContent("Default effort") {
-            Picker("", selection: Binding(get: { current.defaultEffort },
-                                          set: { effort in run { state.setAccountEffort(name: account.name, effort: effort) } })) {
-                Text("(default)").tag(String?.none)
-                ForEach(ClaudeService.effortLevels, id: \.self) { Text($0).tag(String?.some($0)) }
-            }
-            .labelsHidden().fixedSize()
+            EffortPicker(effort: Binding(get: { current.defaultEffort },
+                                         set: { effort in run { state.setAccountEffort(name: account.name, effort: effort) } }),
+                         model: account.defaultModel)
         }
         if let failure { FailureNote(text: failure) }
     }

@@ -441,7 +441,7 @@ public final class WorkspacesHost: ObservableObject {
     /// The notch's visible accounts, in its order, with its names, plans and colours.
     func hostAccounts() -> [HostAccount] {
         store.rows.enumerated().map { index, row in
-            HostAccount(name: row.name, plan: row.account.tier.map(PanelText.tierLabel), email: row.account.email,
+            HostAccount(name: row.name, plan: row.account.knownPlan, email: row.account.email,
                         configDirs: [row.account.configDir] + row.account.aliasDirs,
                         dot: NotchTheme.account(index))
         }

@@ -13,13 +13,14 @@ final class AccountDirectoryTests: XCTestCase {
 
     /// Writes a config dir with a .claude.json carrying an oauthAccount.
     @discardableResult
-    private func makeDir(_ rel: String, org: String?, email: String? = nil, tier: String? = "default_claude_max_20x") throws -> String {
+    private func makeDir(_ rel: String, org: String?, email: String? = nil, tier: String? = "default_claude_max_20x", plan: String? = nil) throws -> String {
         let dir = home.appendingPathComponent(rel)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var oauth: [String: Any] = [:]
         if let org { oauth["organizationUuid"] = org }
         if let email { oauth["emailAddress"] = email }
         if let tier { oauth["organizationRateLimitTier"] = tier }
+        if let plan { oauth["planDisplayName"] = plan }
         let json = try JSONSerialization.data(withJSONObject: ["oauthAccount": oauth])
         // Default account keeps .claude.json in $HOME; custom dirs keep it inside the dir.
         let path = rel == ".claude" ? home.appendingPathComponent(".claude.json") : dir.appendingPathComponent(".claude.json")
@@ -46,6 +47,19 @@ final class AccountDirectoryTests: XCTestCase {
         XCTAssertEqual(found[0].email, "a@x")
         XCTAssertEqual(found[0].tier, "default_claude_max_20x")
         XCTAssertNil(found[0].tokenExpiresAt, "no readable token → nil expiry, account still listed")
+    }
+
+    /// The plan's own name, from whichever of the account's dirs has it, and kept for the
+    /// first frame of the next launch.
+    func testThePlanIsReadAndKept() throws {
+        try makeDir(".claude", org: "org-A")
+        try makeDir(".claude-accounts/alias", org: "org-A", plan: "Ultra")
+        let found = try XCTUnwrap(AccountDirectory(home: home.path, credentials: TokenTable()).scan().first)
+        XCTAssertEqual(found.plan, "Ultra")
+        let data = try JSONEncoder().encode(PersistedAccount(from: found, order: 0))
+        XCTAssertEqual(try JSONDecoder().decode(PersistedAccount.self, from: data).discovered.plan, "Ultra")
+        let old = #"{"organizationUuid":"o","configDir":"/x","order":0}"#
+        XCTAssertNil(try JSONDecoder().decode(PersistedAccount.self, from: Data(old.utf8)).plan)
     }
 
     /// A dir whose Keychain item is withheld is still an account — one that needs a

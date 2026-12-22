@@ -50,6 +50,26 @@ final class SettingsJoinTests: XCTestCase {
         XCTAssertTrue(WorkspacesAccountJoin.unmatched([], cards: cards).isEmpty)
     }
 
+    /// An account that signed in after the others' status lines were captured is offered the
+    /// same. Nothing is offered before anything was captured, for an account the user turned
+    /// off, for one no card shows, or for one whose folder is gone.
+    func testAnAccountAddedAfterTheOthersIsOfferedTheirCapture() {
+        var captured = AccountConfig(name: "default", configDir: "/x/main")
+        captured.monitoring = true
+        var refused = AccountConfig(name: "refused", configDir: "/x/refused")
+        refused.monitoringDisabledByUser = true
+        let added = AccountConfig(name: "added", configDir: "/x/added")
+        let unseen = AccountConfig(name: "unseen", configDir: "/x/unseen")
+        let gone = AccountConfig(name: "gone", configDir: "/x/gone")
+        let cards = ["/x/main", "/x/refused", "/x/added", "/x/gone"].map { discovered($0) }
+        func offered(_ accounts: [AccountConfig]) -> [String] {
+            WorkspacesAccountJoin.awaitingCapture(accounts, cards: cards, isGone: { $0.name == "gone" }).map(\.name)
+        }
+        XCTAssertEqual(offered([captured, refused, added, unseen, gone]), ["added"])
+        XCTAssertEqual(offered([refused, added]), [], "nobody chose capturing here")
+        XCTAssertEqual(offered([captured]), [])
+    }
+
     /// An account is gone only when every folder of it is: Settings then offers to take it
     /// out of Workspaces, since nothing re-creates a deleted folder any more.
     func testAnAccountIsGoneWhenEveryFolderOfItIs() {

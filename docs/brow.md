@@ -110,6 +110,22 @@ Workspaces, which is the panel's Projects side, is in
   panel is open or shut, plus on wake, on the network returning, and on hover when
   the data on screen is more than 30 s old. The footer always leads with the age
   (`Updated 3 h ago`), so a number you can see is a number you can date.
+- A session's status line gives a reading too, where **Capture the status line** is on
+  (Settings → Accounts; an account added later than the others is offered it there).
+  Claude Code runs that line for many reasons besides an answer, so a capture has the
+  time of the response its limits came with, not the time it was drawn, and an older
+  window never replaces a newer one.
+- **An account without a 5-hour limit** has no 5-hour bar and is left out of the
+  readout's average. Brow takes an account for one only when Anthropic's usage
+  endpoint names its weekly limit and no 5-hour one; a status line that merely
+  leaves the number out proves nothing. When no account you show has a 5-hour limit,
+  the readout beside the pet is the weekly one, with a small *week* under it.
+- Every weekly limit of a model is kept with that model's name. The readouts weigh
+  accounts by the size of their plan, with a separate size for the 5-hour and the
+  weekly limit, because plans differ in both.
+- `limits-history.jsonl`, beside Brow's settings, keeps two weeks of each account's
+  numbers: a line when a value or a reset time changes, with the organisation's id
+  and no email or name. It never leaves the Mac.
 - **Settings → General → Notifications** (off by default) posts a macOS
   notification when an account passes a level (80 % and 95 % by default) of its
   5-hour, weekly or model weekly limit: once per level, account and reset period.
@@ -128,7 +144,9 @@ Workspaces, which is the panel's Projects side, is in
   in the pill (0.82), and never covers a number. It eats what the visible accounts
   use: food is the growth of each account's 5-hour window within one reset period,
   weighted as the readout weights the accounts, so one point of the left readout is
-  one point of food. The weekly and model weekly windows, a reset, an account
+  one point of food. An account without a 5-hour limit feeds it by its weekly one, at
+  five times the points, since a week's limit moves about a fifth as fast. Never both:
+  the weekly window of any other account, the model weekly ones, a reset, an account
   appearing or shown again, its first reading and any decrease are not food. Its
   hunger runs from −50 to 100 (a new pet starts at 30): +20 an hour while you are at
   the Mac, it is awake and a reading is under 10 min old, slower when the week is

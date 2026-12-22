@@ -8,7 +8,7 @@ public struct AccountIdentity: Sendable, Equatable {
     public let email: String?
     public let organization: String?
     public let tier: String?
-    /// FIX I2: the CANONICAL tier namespace `RateLimitModel.tierWeights` keys on
+    /// FIX I2: the CANONICAL tier namespace `RateLimitModel.capacities` keys on
     /// (e.g. `default_claude_max_20x`) — distinct from `tier`'s `userRateLimitTier`
     /// namespace (e.g. `max_20x`). The accounts card surfaces this one.
     public let organizationRateLimitTier: String?
@@ -625,8 +625,8 @@ public final class ClaudeService: @unchecked Sendable {
     // MARK: - Launch commands
 
     /// Effort levels accepted by `claude --effort` — the full set per `claude
-    /// --help` (low, medium, high, xhigh, max). The single source of truth for the
-    /// effort pickers, so xhigh/max can't be missed.
+    /// --help` (low, medium, high, xhigh, max), lowest first. Which of them a model takes
+    /// is `ModelCatalog`'s.
     public static let effortLevels = ["low", "medium", "high", "xhigh", "max"]
 
     /// Candidate install locations for the claude CLI, checked in order.
@@ -648,6 +648,14 @@ public final class ClaudeService: @unchecked Sendable {
             return path
         }
         return "claude"
+    }
+
+    /// The installed Claude Code's version, from where the binary really is
+    /// (`…/versions/2.1.355`, `…/versions/bundles/2.1.355@…/claude.app/…`): no process is
+    /// run for it.
+    public static func installedVersion() -> String? {
+        URL(fileURLWithPath: claudeExecutable()).resolvingSymlinksInPath().pathComponents
+            .compactMap { $0.prefixMatch(of: #/\d+\.\d+\.\d+/#).map { String($0.output) } }.last
     }
 
     /// Shell command string for cmux `--command`. Default account (expanded configDir

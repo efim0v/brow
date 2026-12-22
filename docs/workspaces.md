@@ -98,7 +98,7 @@ The accounts in every menu and picker are the notch's own: the accounts Settings
   <img alt="Resume with options: each account with its 5-hour and weekly use, where the session opens, the model and the effort" src="screenshots/brow-panel-resume-050.png" width="420" />
 </p>
 
-Each project has a default account, and every launch can pick its own account, model and effort. The model pickers offer Claude Code's aliases (`opus`, `sonnet`, `haiku`, always the newest of each), pinned versions, and **Other…** for any id.
+Each project has a default account, and every launch can pick its own account, model and effort. The model pickers offer Claude Code's aliases (`opus`, `fable`, `sonnet`, `haiku`: always the newest of each, with its version beside it), the versions Claude Code lists, by name, and **Other…** for any id. The list is the one Claude Code last saved in your accounts' folders; Brow's own stands in when there is none. The effort picker offers the levels the chosen model takes and names its default. A default you saved is never changed for you: when its family has a newer model, a line under it says so, with a button.
 
 ## Graph and statistics
 

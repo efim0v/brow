@@ -45,7 +45,7 @@ final class AccountLimitsTests: XCTestCase {
             dirs.contains("/x/work") ? AccountLimits(fiveHour: 78, weekly: 61, stale: false) : nil
         }
         func label(forConfigDirs dirs: [String]) -> AccountLabel? {
-            dirs.contains("/x/work") ? AccountLabel(name: "Work", plan: "Max 20x") : nil
+            dirs.contains("/x/work") ? AccountLabel(name: "Work", plan: "Ultra") : nil
         }
     }
 
@@ -63,7 +63,7 @@ final class AccountLimitsTests: XCTestCase {
         let provider = NamingProvider()
         state.limitsProvider = provider
         XCTAssertEqual(state.displayName(for: work), "Work")
-        XCTAssertEqual(state.plan(for: work), "Max 20x")
+        XCTAssertEqual(state.plan(for: work), "Ultra")
         XCTAssertEqual(state.menuTitle("Resume as", work), "Resume as Work — 5h 78% · week 61%")
         XCTAssertEqual(state.displayName(forAccountNamed: "alex@example.com"), "Work", "a session's account")
         XCTAssertEqual(state.displayName(for: old), "old", "an account the host does not know keeps its name")

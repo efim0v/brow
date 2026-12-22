@@ -132,6 +132,28 @@ public enum TranscriptTail {
         }
     }
 
+    /// When Claude last answered before `limit`, a subagent's turn included; nil when the end
+    /// of the file has no such answer in it. An API error Claude Code wrote down as a message
+    /// is not one.
+    static func lastResponse(path: String, before limit: Date) -> Date? {
+        var size = window
+        while let tail = read(path: path, bytes: size) {
+            var found: Date?
+            forEachLineFromTheEnd(of: tail.data, startsMidFile: tail.offset > 0) { line in
+                guard contains(assistantPattern, line),
+                      let object = (try? JSONSerialization.jsonObject(with: Data(buffer: line))) as? [String: Any],
+                      object["type"] as? String == "assistant", object["isApiErrorMessage"] as? Bool != true,
+                      (object["message"] as? [String: Any])?["model"] as? String != "<synthetic>",
+                      let at = (object["timestamp"] as? String).flatMap(parseISODate), at < limit else { return true }
+                found = at
+                return false
+            }
+            if found != nil || tail.offset == 0 || size >= maxWindow { return found }
+            size = min(size * 4, maxWindow)
+        }
+        return nil
+    }
+
     /// The last `bytes` of the file, and where they start.
     static func read(path: String, bytes: Int) -> (data: Data, offset: Int)? {
         let fd = open(path, O_RDONLY | O_CLOEXEC)
@@ -248,8 +270,9 @@ public enum TranscriptTail {
         }
     }
 
-    private static let patterns: [[UInt8]] = [
-        #""type":"assistant""#, #""type":"user""#, #""type":"last-prompt""#,
+    private static let assistantPattern = Array(#""type":"assistant""#.utf8)
+    private static let patterns: [[UInt8]] = [assistantPattern] + [
+        #""type":"user""#, #""type":"last-prompt""#,
         #""type":"custom-title""#, #""type":"ai-title""#, #""type":"system""#, #""type":"attachment""#,
         #""type":"session-owner""#,
     ].map { Array($0.utf8) }
@@ -259,9 +282,11 @@ public enum TranscriptTail {
     /// quotes are escaped); a nested object can (a progress entry embeds a message), so
     /// the parsed top-level `type` has the last word.
     static func mayMatter(_ line: UnsafeBufferPointer<UInt8>) -> Bool {
-        patterns.contains { pattern in
-            pattern.withUnsafeBytes { memmem(line.baseAddress, line.count, $0.baseAddress, $0.count) != nil }
-        }
+        patterns.contains { contains($0, line) }
+    }
+
+    private static func contains(_ pattern: [UInt8], _ line: UnsafeBufferPointer<UInt8>) -> Bool {
+        pattern.withUnsafeBytes { memmem(line.baseAddress, line.count, $0.baseAddress, $0.count) != nil }
     }
 
     /// A prompt queued mid-turn: another session's message (its envelope, or the origin

@@ -130,7 +130,7 @@ struct LaunchFormScreen: View {
             }
             Spacer(minLength: 8)
             if let limits {
-                meter("5h", limits.fiveHour, stale: limits.stale)
+                if !limits.noFiveHourLimit { meter("5h", limits.fiveHour, stale: limits.stale) }
                 meter("week", limits.weekly, stale: limits.stale)
             }
         }

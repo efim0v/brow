@@ -15,8 +15,8 @@ public struct RepoHistoryPoint: Sendable, Equatable, Codable {
     public let dayAdded: Int       // additions committed ON this day (point-in-day, not cumulative)
     public let dayRemoved: Int     // deletions committed ON this day (point-in-day, not cumulative)
     /// That day's additions/removals classified by language group: `code*` are non-data
-    /// languages (and any path with no known language — see `parseLog`); `data*` are the
-    /// Data/Prose languages (Markdown/JSON/YAML/TOML). `codeAdded + dataAdded == dayAdded`
+    /// languages; `data*` are the Data/Prose languages (Markdown/JSON/YAML/TOML); files of
+    /// no known language are in neither. `codeAdded + dataAdded == dayAdded`
     /// and `codeRemoved + dataRemoved == dayRemoved` (the totals are kept whole for the
     /// churn bars, the split feeds the honest Code/Data delta triangles).
     public let codeAdded: Int

@@ -47,6 +47,7 @@ final class StatsWork {
     /// Reads the other branches' commits while nothing else is to be done.
     var preparing: Task<Void, Never>?
     var downloads: [String: Task<Void, Never>] = [:]
+    var askedAboutDownload = false
     var saving: Task<Void, Never>?
     private var caches: [String: RepoStatsCache] = [:]
 
@@ -286,12 +287,12 @@ extension AppState {
     }
 
     private func askWhetherHistoryCanBeDownloaded(_ key: StatsWork.Key) {
-        guard canDownloadStatsHistory == nil else { return }
-        canDownloadStatsHistory = false
+        guard !statsWork.askedAboutDownload else { return }
+        statsWork.askedAboutDownload = true
         let service = statsWork.service
         Task { [weak self] in
             let answer = await service.canDownloadHistory(of: RepoInfo(path: key.repo, dirName: ""))
-            if answer { self?.canDownloadStatsHistory = true }
+            self?.canDownloadStatsHistory = answer
         }
     }
 

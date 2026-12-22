@@ -405,6 +405,32 @@ final class AppStateCodeStatsTests: XCTestCase {
         XCTAssertFalse(state.isStatsScanning)
     }
 
+    // MARK: - A partial clone
+
+    func testHistoryOfAPartialCloneIsDownloadedOnRequest() async throws {
+        let folder = root.appendingPathComponent("clones")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try "let more = 1\n".write(to: projectDir.appendingPathComponent("main.swift"), atomically: true, encoding: .utf8)
+        try commitAll("c2", date: "2025-03-05T12:00:00Z")
+        try FixtureLite.sh("git config uploadpack.allowFilter true && git config uploadpack.allowAnySHA1InWant true", cwd: projectDir)
+        try FixtureLite.sh("git clone -q --filter=blob:none file://\(projectDir.path) partial", cwd: folder)
+        let clone = ProjectConfig(name: "clones", path: folder.path)
+        let state = makeState()
+        state.config.projects.append(clone)
+        await state.refreshCodeStats(projectID: clone.id)
+        let repo = try XCTUnwrap(state.repoStats[clone.id]?.first)
+        XCTAssertEqual(repo.historyState, .notDownloaded)
+        XCTAssertEqual(repo.stats.code, 4)
+        try await waitUntil { state.canDownloadStatsHistory != nil }
+        try XCTSkipUnless(state.canDownloadStatsHistory == true, "this git has no backfill")
+
+        state.downloadStatsHistory(projectID: clone.id, repoPath: repo.repoPath)
+        XCTAssertEqual(state.statsDownloads[repo.repoPath], .running)
+        try await waitUntil(timeout: 20) { state.statsDownloads.isEmpty && !state.isStatsScanning }
+        XCTAssertEqual(state.repoStats[clone.id]?.first?.historyState, .complete)
+        XCTAssertEqual(state.codeStatsHistory[clone.id]?.map(\.totalLines), [8, 4])
+    }
+
     // MARK: - Reading ahead
 
     /// The other branches are read while the tab is open, and stop for a count at once.

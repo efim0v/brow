@@ -59,11 +59,13 @@ public extension CommandRunning {
         try await run(executable, args, cwd: cwd, env: env, timeout: timeout)
     }
 
-    /// For a test double, which answers in text and looks at no input.
+    /// For a runner that only answers in text. It cannot pass input on, and says so rather
+    /// than run the command without it.
     func runData(
         _ executable: String, _ args: [String], stdin: Data?,
         cwd: String?, env: [String: String]?, timeout: TimeInterval
     ) async throws -> ProcessOutput {
+        guard stdin == nil else { throw GroveError.io("'\(executable)' was given input that its runner cannot pass on") }
         let result = try await run(executable, args, cwd: cwd, env: env, timeout: timeout)
         return ProcessOutput(exitCode: result.exitCode, stdout: Data(result.stdout.utf8), stderr: result.stderr)
     }

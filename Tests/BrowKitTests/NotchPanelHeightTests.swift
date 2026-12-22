@@ -138,6 +138,10 @@ final class NotchPanelHeightTests: XCTestCase {
         XCTAssertEqual(NotchPanelController.barCount(row(base)), 2)
         XCTAssertEqual(NotchPanelController.barCount(row(scoped)), 3)
         XCTAssertEqual(NotchPanelController.barCount(row(nil)), 2)
+        let weekOnly = LimitSnapshot(organizationUuid: "org", fetchedAt: Date(), fiveHour: nil,
+                                     sevenDay: CapturedWindow(usedPercentage: 1, resetsAt: nil),
+                                     weeklyScoped: nil, weeklyScopedModel: nil, noFiveHourLimit: true)
+        XCTAssertEqual(NotchPanelController.barCount(row(weekOnly)), 1)
     }
 
     // MARK: - What it costs

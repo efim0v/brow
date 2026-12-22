@@ -960,9 +960,10 @@ public final class NotchPanelController: NotchPresenting {
         return header + 10 + blocks + month + 10
     }
 
-    /// 5h and Weekly always; the model-scoped weekly only when the snapshot has one.
+    /// Weekly always; 5h unless the account has no such limit; the model-scoped weekly only
+    /// when the snapshot has one.
     static func barCount(_ row: AccountRow) -> Int {
-        row.snapshot?.weeklyScoped == nil ? 2 : 3
+        1 + (row.snapshot?.noFiveHourLimit == true ? 0 : 1) + (row.snapshot?.weeklyScoped == nil ? 0 : 1)
     }
 
     /// The window frame is the expanded frame, and it is never animated: a change here is a

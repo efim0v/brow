@@ -16,6 +16,8 @@ public struct PersistedAccount: Codable, Sendable, Equatable {
     public let organizationUuid: String
     public let email: String?
     public let tier: String?
+    /// Absent from a file written before plans had names of their own.
+    public let plan: String?
     public let configDir: String
     /// Display position at the time of writing — the seed must not reshuffle the rows.
     public let order: Int
@@ -32,13 +34,14 @@ public struct PersistedAccount: Codable, Sendable, Equatable {
         self.organizationUuid = account.organizationUuid
         self.email = account.email
         self.tier = account.tier
+        self.plan = account.plan
         self.configDir = account.configDir
         self.order = order
         self.hadToken = account.tokenExpiresAt != nil
     }
 
     private enum CodingKeys: String, CodingKey {
-        case organizationUuid, email, tier, configDir, order, hadToken
+        case organizationUuid, email, tier, plan, configDir, order, hadToken
     }
 
     /// Hand-written for `hadToken` alone: the synthesised decoder would throw
@@ -51,13 +54,14 @@ public struct PersistedAccount: Codable, Sendable, Equatable {
         organizationUuid = try c.decode(String.self, forKey: .organizationUuid)
         email = try c.decodeIfPresent(String.self, forKey: .email)
         tier = try c.decodeIfPresent(String.self, forKey: .tier)
+        plan = try c.decodeIfPresent(String.self, forKey: .plan)
         configDir = try c.decode(String.self, forKey: .configDir)
         order = try c.decode(Int.self, forKey: .order)
         hadToken = try c.decodeIfPresent(Bool.self, forKey: .hadToken) ?? false
     }
 
     public var discovered: DiscoveredAccount {
-        DiscoveredAccount(organizationUuid: organizationUuid, email: email, tier: tier,
+        DiscoveredAccount(organizationUuid: organizationUuid, email: email, tier: tier, plan: plan,
                           configDir: configDir, aliasDirs: [], tokenExpiresAt: nil)
     }
 }

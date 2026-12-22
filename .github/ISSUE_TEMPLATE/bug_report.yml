@@ -109,7 +109,7 @@ body:
     attributes:
       label: Accounts
       description: "How many accounts Brow shows, and their plans (Tier in Settings → Accounts)."
-      placeholder: "3: Pro, Max 5x, Max 20x"
+      placeholder: "3: Pro, Max, Ultra"
     validations:
       required: true
 

@@ -293,7 +293,7 @@ struct AccountsTab: View {
         AccountNameField(accountID: row.id, initial: store.settings.accounts[row.id]?.name ?? "",
                          drafts: drafts, store: store)
         LabeledContent("Email", value: row.account.email ?? "—")
-        LabeledContent("Tier", value: PanelText.tierLabel(row.account.tier))
+        LabeledContent("Plan", value: PanelText.planDetail(row.account))
         LabeledContent("Folder") {
             Text(row.account.configDir + (row.account.aliasDirs.isEmpty ? "" : " (+\(row.account.aliasDirs.count) alias)"))
                 .font(.caption).textSelection(.enabled)

@@ -592,15 +592,17 @@ public final class LimitsStore: ObservableObject {
     /// from ten seconds ago is not "rate limited", whatever the endpoint answered.
     private func applyStatuslineCaptures(_ visible: [DiscoveredAccount], cycle: Int) async {
         guard let source = deps.statusline else { return }
-        let dirs = visible.map { (org: $0.organizationUuid, dirs: [$0.configDir] + $0.aliasDirs) }
+        let dirs = visible.map {
+            (org: $0.organizationUuid, dirs: [$0.configDir] + $0.aliasDirs, known: snapshots[$0.organizationUuid]?.fetchedAt)
+        }
         let readings = await Task.detached {
-            dirs.compactMap { entry in source.latest(configDirs: entry.dirs).map { (entry.org, $0) } }
+            dirs.compactMap { entry in source.latest(configDirs: entry.dirs, newerThan: entry.known).map { (entry.org, $0) } }
         }.value
         guard cycle == generation else { return }
         var changed = false
         for (org, capture) in readings {
             if let current = snapshots[org] {
-                guard capture.capturedAt > current.fetchedAt else { continue }
+                guard capture.readAt > current.fetchedAt else { continue }
                 snapshots[org] = current.merging(capture)
             } else {
                 snapshots[org] = LimitSnapshot(organizationUuid: org, capture: capture)
@@ -1213,16 +1215,25 @@ public final class LimitsStore: ObservableObject {
 extension LimitsStore: AccountLimitsProviding {
     public func limits(forConfigDirs dirs: [String]) -> AccountLimits? {
         guard let snapshot = row(forConfigDirs: dirs)?.snapshot else { return nil }
-        return AccountLimits(fiveHour: snapshot.fiveHour?.usedPercentage,
-                             weekly: snapshot.sevenDay?.usedPercentage,
-                             stale: snapshot.isStale(now: deps.now()))
+        return AccountLimits(
+            fiveHour: snapshot.fiveHour?.usedPercentage, weekly: snapshot.sevenDay?.usedPercentage,
+            stale: snapshot.isStale(now: deps.now()),
+            fiveHourResetsAt: RateLimitModel.resetInstant(snapshot.fiveHour?.resetsAt),
+            weeklyResetsAt: RateLimitModel.resetInstant(snapshot.sevenDay?.resetsAt),
+            noFiveHourLimit: snapshot.noFiveHourLimit,
+            scoped: snapshot.scoped.map {
+                AccountLimits.Scoped(model: $0.model, used: $0.window.usedPercentage,
+                                     resetsAt: RateLimitModel.resetInstant($0.window.resetsAt),
+                                     readAt: snapshot.scopedFetchedAt ?? snapshot.fetchedAt)
+            },
+            readAt: snapshot.fetchedAt)
     }
 
     /// The name from Settings › Accounts (else the email or the folder, as the panel has
     /// it) and the plan as the panel writes it.
     public func label(forConfigDirs dirs: [String]) -> AccountLabel? {
         guard let row = row(forConfigDirs: dirs) else { return nil }
-        return AccountLabel(name: row.name, plan: row.account.tier.map(PanelText.tierLabel))
+        return AccountLabel(name: row.name, plan: row.account.knownPlan)
     }
 
     private func row(forConfigDirs dirs: [String]) -> AccountRow? {

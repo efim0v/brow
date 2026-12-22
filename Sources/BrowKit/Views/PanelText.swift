@@ -33,19 +33,19 @@ public enum PanelText {
         return "\(age) · \(error)"
     }
 
-    /// One account's tag: tier, then the age of what is still on screen, then why the
+    /// One account's tag: the plan, then the age of what is still on screen, then why the
     /// last fetch failed. A failed fetch keeps its snapshot, so it keeps its age too —
-    /// `Max 20x · 3 d ago · Anthropic rejected the token`, never a bare error over stale bars.
-    public static func accountTag(tier: String?, snapshot: LimitSnapshot?,
+    /// `Ultra · 3 d ago · Anthropic rejected the token`, never a bare error over stale bars.
+    public static func accountTag(plan: String? = nil, tier: String?, snapshot: LimitSnapshot?,
                                   status: AccountStatus, now: Date) -> String {
-        accountTag(tier: tier, snapshot: snapshot, status: status, renewsAt: nil, now: now)
+        accountTag(plan: plan, tier: tier, snapshot: snapshot, status: status, renewsAt: nil, now: now)
     }
 
-    /// With a renewal estimate the tier reads `Max 20x · renews ~10 Oct` — the `~`
+    /// With a renewal estimate the plan reads `Ultra · renews ~10 Oct` — the `~`
     /// is the whole caveat (see `SubscriptionInfo.nextRenewal`).
-    public static func accountTag(tier: String?, snapshot: LimitSnapshot?,
+    public static func accountTag(plan: String? = nil, tier: String?, snapshot: LimitSnapshot?,
                                   status: AccountStatus, renewsAt: Date?, now: Date) -> String {
-        var label = tierLabel(tier)
+        var label = planLabel(plan, tier: tier)
         if let renewsAt {
             let f = DateFormatter()
             f.dateFormat = "d MMM"
@@ -61,14 +61,27 @@ public enum PanelText {
         }
     }
 
-    public static func tierLabel(_ tier: String?) -> String {
+    /// The plan as Anthropic names it: by the name Claude Code keeps beside the tier, else by
+    /// the tier's own, which kept its old spelling when the plans were renamed.
+    public static func planLabel(_ plan: String?, tier: String?) -> String {
+        if let plan { return plan }
         switch tier {
-        case "default_claude_max_20x": return "Max 20x"
-        case "default_claude_max_5x":  return "Max 5x"
+        case "default_claude_max_20x": return "Ultra"
+        case "default_claude_max_5x":  return "Max"
         case "default_claude_pro":     return "Pro"
         case nil: return "—"
         case let t?: return t
         }
+    }
+
+    static func planLabel(_ account: DiscoveredAccount) -> String { planLabel(account.plan, tier: account.tier) }
+
+    /// `Ultra · 10x Pro a week`, for Settings: what the account weighs in the weekly figures.
+    /// Every week is a multiple of Pro's, so Pro itself has nothing to add.
+    static func planDetail(_ account: DiscoveredAccount) -> String {
+        let weight = RateLimitModel.weight(forTier: account.tier, window: .weekly)
+        guard !weight.isUnknown, weight.value > 1 else { return planLabel(account) }
+        return "\(planLabel(account)) · \(Int(weight.value))x Pro a week"
     }
 
     /// An ear's readout. Without a single snapshot behind it the aggregate is a
@@ -79,4 +92,9 @@ public enum PanelText {
         guard let ear, hasData else { return "—" }
         return Formatting.percent(ear.usedPercentage)
     }
+}
+
+extension DiscoveredAccount {
+    /// The plan as the panel writes it; nil when nothing says which it is.
+    var knownPlan: String? { plan == nil && tier == nil ? nil : PanelText.planLabel(self) }
 }

@@ -108,6 +108,12 @@ public struct OAuthUsage: Sendable, Equatable, Codable {
     /// This is the PRIMARY source for the per-model bar. Contains the model display
     /// name (e.g. "Fable", "Opus") from `scope.model.display_name`.
     public let weeklyScoped: OAuthScopedWindow?
+    /// The other models' weekly windows of the same reply, in its order. Optional, like
+    /// every field added since the pacing ledger began to keep a reading.
+    public let otherScoped: [OAuthScopedWindow]?
+    /// The reply had a weekly window and no 5-hour one: null, or no key at all. Such an
+    /// account has no 5-hour limit. A 5-hour object this build cannot read is not that.
+    public let noFiveHourLimit: Bool?
     /// When this reading was REALLY fetched from the API. A cache hit carries the
     /// instant of the original request, not the moment it was served — the panel's
     /// "Updated …" line would otherwise claim three-minute-old numbers are current.
@@ -117,6 +123,8 @@ public struct OAuthUsage: Sendable, Equatable, Codable {
                 sevenDaySonnet: OAuthWindow?, sevenDayOpus: OAuthWindow?,
                 sevenDayFable: OAuthWindow? = nil,
                 weeklyScoped: OAuthScopedWindow? = nil,
+                otherScoped: [OAuthScopedWindow]? = nil,
+                noFiveHourLimit: Bool? = nil,
                 fetchedAt: Date? = nil) {
         self.fiveHour = fiveHour
         self.sevenDay = sevenDay
@@ -124,6 +132,8 @@ public struct OAuthUsage: Sendable, Equatable, Codable {
         self.sevenDayOpus = sevenDayOpus
         self.sevenDayFable = sevenDayFable
         self.weeklyScoped = weeklyScoped
+        self.otherScoped = otherScoped
+        self.noFiveHourLimit = noFiveHourLimit
         self.fetchedAt = fetchedAt
     }
 
@@ -131,7 +141,8 @@ public struct OAuthUsage: Sendable, Equatable, Codable {
     func stamped(fetchedAt: Date) -> OAuthUsage {
         OAuthUsage(fiveHour: fiveHour, sevenDay: sevenDay, sevenDaySonnet: sevenDaySonnet,
                    sevenDayOpus: sevenDayOpus, sevenDayFable: sevenDayFable,
-                   weeklyScoped: weeklyScoped, fetchedAt: fetchedAt)
+                   weeklyScoped: weeklyScoped, otherScoped: otherScoped,
+                   noFiveHourLimit: noFiveHourLimit, fetchedAt: fetchedAt)
     }
 }
 
@@ -440,18 +451,18 @@ public actor OAuthUsageClient {
             return OAuthWindow(utilization: utilization, resetsAt: resetsAt)
         }
 
-        // Parse limits[] for the model-scoped weekly window. The `weekly_scoped` entry
-        // carries the per-model bar data (percent, resets_at, scope.model.display_name).
-        // Prefer the entry with is_active:true when there are multiple weekly_scoped entries.
+        // Parse limits[] for the model-scoped weekly windows. Each `weekly_scoped` entry
+        // carries one model's bar data (percent, resets_at, scope.model.display_name).
+        // The entry with is_active:true is the one to show when there are several.
         var weeklyScoped: OAuthScopedWindow? = nil
+        var otherScoped: [OAuthScopedWindow] = []
         if let limits = json["limits"] as? [[String: Any]] {
-            var candidate: OAuthScopedWindow? = nil
-            var candidateIsActive = false
+            var windows: [OAuthScopedWindow] = []
+            var shown = 0
+            var shownIsActive = false
             for entry in limits {
                 guard (entry["kind"] as? String) == "weekly_scoped" else { continue }
                 let isActive = (entry["is_active"] as? Bool) ?? false
-                // Skip inactive entries if we already have an active one.
-                if candidateIsActive && !isActive { continue }
                 let pct: Double
                 if let n = entry["percent"] as? Int { pct = Double(n) }
                 else if let n = entry["percent"] as? Double { pct = n }
@@ -460,20 +471,27 @@ public actor OAuthUsageClient {
                 let scope = entry["scope"] as? [String: Any]
                 let model = scope?["model"] as? [String: Any]
                 let displayName = model?["display_name"] as? String
-                candidate = OAuthScopedWindow(utilization: pct, resetsAt: resetsAt,
-                                              modelDisplayName: displayName)
-                candidateIsActive = isActive
+                windows.append(OAuthScopedWindow(utilization: pct, resetsAt: resetsAt,
+                                                 modelDisplayName: displayName))
+                if isActive || !shownIsActive { (shown, shownIsActive) = (windows.count - 1, isActive) }
             }
-            weeklyScoped = candidate
+            if !windows.isEmpty {
+                weeklyScoped = windows.remove(at: shown)
+                otherScoped = windows
+            }
         }
+        let sevenDay = window("seven_day")
+        let noFiveHour = (json["five_hour"] == nil || json["five_hour"] is NSNull) && sevenDay != nil
 
         return OAuthUsage(
             fiveHour: window("five_hour"),
-            sevenDay: window("seven_day"),
+            sevenDay: sevenDay,
             sevenDaySonnet: window("seven_day_sonnet"),
             sevenDayOpus: window("seven_day_opus"),
             sevenDayFable: window("seven_day_fable"),
-            weeklyScoped: weeklyScoped
+            weeklyScoped: weeklyScoped,
+            otherScoped: otherScoped.isEmpty ? nil : otherScoped,
+            noFiveHourLimit: noFiveHour ? true : nil
         )
     }
 }

@@ -2,8 +2,7 @@
 // Copyright (C) 2026 Artem Efimov
 
 import XCTest
-import GroveCore
-@testable import BrowKit
+@testable import GroveCore
 
 final class LimitSnapshotStoreTests: XCTestCase {
     private let t0 = Date(timeIntervalSince1970: 1_700_000_000)
@@ -28,6 +27,58 @@ final class LimitSnapshotStoreTests: XCTestCase {
         let snap = LimitSnapshot(organizationUuid: "org", usage: usage, now: t0)
         XCTAssertEqual(snap?.fiveHour?.usedPercentage, 100)
         XCTAssertEqual(snap?.fetchedAt, t0)
+    }
+
+    /// The one source of "no 5-hour limit" is the endpoint: a capture without the window keeps
+    /// what is known, and one that has it says there is a limit after all.
+    func testNoFiveHourLimitComesFromTheEndpointAlone() throws {
+        let week = OAuthWindow(utilization: 40, resetsAt: "2026-09-22T00:00:00Z")
+        let usage = OAuthUsage(fiveHour: nil, sevenDay: week, sevenDaySonnet: nil, sevenDayOpus: nil,
+                               noFiveHourLimit: true, fetchedAt: t0)
+        let none = try XCTUnwrap(LimitSnapshot(organizationUuid: "org", usage: usage, now: t0))
+        XCTAssertTrue(none.noFiveHourLimit)
+        let weekly = CapturedWindow(usedPercentage: 41, resetsAt: "2026-09-22T00:00:00Z")
+        let quiet = StatuslineReading(readAt: t0.addingTimeInterval(60), fiveHour: nil, sevenDay: weekly)
+        XCTAssertTrue(none.merging(quiet).noFiveHourLimit)
+        XCTAssertFalse(LimitSnapshot(organizationUuid: "org", capture: quiet).noFiveHourLimit)
+        let five = CapturedWindow(usedPercentage: 3, resetsAt: "2026-09-16T20:00:00Z")
+        let limited = none.merging(StatuslineReading(readAt: t0.addingTimeInterval(60), fiveHour: five, sevenDay: weekly))
+        XCTAssertFalse(limited.noFiveHourLimit)
+        XCTAssertEqual(limited.fiveHour, five)
+    }
+
+    /// The endpoint and the status line write one reset two ways. Compared as text, the
+    /// capture looked like a new window, and a lower figure in it pulled the bar down.
+    func testMergingComparesResetsAsInstants() {
+        func snap(_ used: Double, _ reset: String) -> LimitSnapshot {
+            LimitSnapshot(organizationUuid: "org", fetchedAt: t0, fiveHour: nil,
+                          sevenDay: CapturedWindow(usedPercentage: used, resetsAt: reset), scoped: [])
+        }
+        func merged(_ used: Double, _ reset: String) -> Double? {
+            snap(98, "2026-09-21T20:59:59.641069+00:00").merging(StatuslineReading(
+                readAt: t0.addingTimeInterval(60), fiveHour: nil,
+                sevenDay: CapturedWindow(usedPercentage: used, resetsAt: reset))).sevenDay?.usedPercentage
+        }
+        XCTAssertEqual(merged(97, "2026-09-21T21:00:00Z"), 98, "the same week: a step behind")
+        XCTAssertEqual(merged(99, "2026-09-21T21:00:00Z"), 99)
+        XCTAssertEqual(merged(2, "2026-09-28T21:00:00Z"), 2, "the next week")
+        XCTAssertEqual(merged(99, "2026-09-14T21:00:00Z"), 98, "a session that missed the reset")
+    }
+
+    /// Every model's window is kept, the active one first and under the keys older builds read.
+    func testEveryModelsWindowSurvivesTheFile() throws {
+        let fable = ScopedLimit(model: "Fable", window: CapturedWindow(usedPercentage: 70, resetsAt: "2026-09-22T00:00:00Z"))
+        let opus = ScopedLimit(model: "Opus", window: CapturedWindow(usedPercentage: 20, resetsAt: nil))
+        let snap = LimitSnapshot(organizationUuid: "a", fetchedAt: t0, fiveHour: nil,
+                                 sevenDay: CapturedWindow(usedPercentage: 40, resetsAt: nil),
+                                 scoped: [fable, opus], noFiveHourLimit: true)
+        let store = LimitSnapshotStore(directory: try Fixture.tempDir("limits-scoped").path)
+        try store.save(["a": snap])
+        XCTAssertEqual(store.load()["a"], snap)
+        let data = try JSONEncoder().encode(snap)
+        let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(json["weeklyScopedModel"] as? String, "Fable")
+        XCTAssertEqual((json["weeklyScoped"] as? [String: Any])?["usedPercentage"] as? Double, 70)
     }
 
     func testFromUsageWithNoWindowsIsNil() {

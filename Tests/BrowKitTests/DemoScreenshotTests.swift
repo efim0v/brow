@@ -44,7 +44,7 @@ final class DemoScreenshotTests: XCTestCase {
     /// The plans in Settings are the ones Workspaces' screenshots print.
     func testTheDemoPlansAreThePanelsOwn() {
         for account in DemoAccounts.all {
-            XCTAssertEqual(PanelText.tierLabel(account.tier), account.plan)
+            XCTAssertEqual(PanelText.planLabel(nil, tier: account.tier), account.plan)
         }
     }
 

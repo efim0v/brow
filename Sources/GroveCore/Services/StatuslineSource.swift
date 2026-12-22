@@ -4,42 +4,90 @@
 import Foundation
 
 /// The newest rate-limit reading Claude Code's own statusline left for an account:
-/// `<configDir>/grove/usage/<session>.json`, written on every turn of every session
-/// that runs as the account. For an account with sessions running it is the freshest
+/// `<configDir>/grove/usage/<session>.json`, written whenever a session that runs as the
+/// account draws its status line. For an account with sessions running it is the freshest
 /// number there is — and free — while `api/oauth/usage` for that same token is
 /// exactly what those sessions keep draining (one 429 per Brow poll, for hours).
 /// No model-scoped window: the statusline never emits one, so Fable stays with the
 /// API reading, dated separately.
 public struct StatuslineReading: Sendable, Equatable {
-    public let capturedAt: Date
+    /// When Claude Code got these numbers: with a response, not when it drew them.
+    public let readAt: Date
     public let fiveHour: CapturedWindow?
     public let sevenDay: CapturedWindow?
 
-    public init(capturedAt: Date, fiveHour: CapturedWindow?, sevenDay: CapturedWindow?) {
-        self.capturedAt = capturedAt
+    public init(readAt: Date, fiveHour: CapturedWindow?, sevenDay: CapturedWindow?) {
+        self.readAt = readAt
         self.fiveHour = fiveHour
         self.sevenDay = sevenDay
     }
 }
 
 public protocol StatuslineCaptures: Sendable {
-    /// The newest capture with at least one window across the account's dirs.
-    func latest(configDirs: [String]) -> StatuslineReading?
+    /// The newest reading with at least one window across the account's dirs, if it is
+    /// newer than `date`.
+    func latest(configDirs: [String], newerThan date: Date?) -> StatuslineReading?
 }
 
-public struct FileStatuslineCaptures: StatuslineCaptures {
+/// Reads the captures from disk and dates them.
+///
+/// A capture's `capturedAt` is when the status line was drawn, and an idle session draws it
+/// again without asking Anthropic anything: numbers from this morning get the time of the
+/// last redraw. Taken at its word, such a capture outranks a real reading made since. The
+/// numbers arrive with a response, so a capture is dated by the response: the one that
+/// changed the session's limits or its response time since the last look, else — the first
+/// time a session is seen — the last answer in its transcript. A capture neither can date
+/// is not used.
+public final class FileStatuslineCaptures: StatuslineCaptures, @unchecked Sendable {
+    private struct Seen {
+        let fiveHour: CapturedWindow?
+        let sevenDay: CapturedWindow?
+        let apiDuration: Double?
+        let readAt: Date?
+
+        func sameResponse(_ capture: UsageSnapshot) -> Bool {
+            fiveHour == capture.fiveHour && sevenDay == capture.sevenDay && apiDuration == capture.totalAPIDurationMs
+        }
+    }
+
+    private let lock = NSLock()
+    /// By config dir and session.
+    private var seen: [[String]: Seen] = [:]
+
     public init() {}
 
-    public func latest(configDirs: [String]) -> StatuslineReading? {
-        var best: StatuslineReading?
-        for dir in configDirs {
-            for capture in UsageReader().read(configDir: dir, accountName: "") {
-                guard let at = capture.capturedAt, capture.fiveHour != nil || capture.sevenDay != nil else { continue }
-                if best.map({ at > $0.capturedAt }) ?? true {
-                    best = StatuslineReading(capturedAt: at, fiveHour: capture.fiveHour, sevenDay: capture.sevenDay)
+    public func latest(configDirs: [String], newerThan date: Date? = nil) -> StatuslineReading? {
+        lock.withLock {
+            var best: StatuslineReading?
+            for dir in configDirs {
+                let captures = UsageReader().read(configDir: dir, accountName: "")
+                    .filter { $0.capturedAt != nil && ($0.fiveHour != nil || $0.sevenDay != nil) }
+                    .sorted { $0.capturedAt! > $1.capturedAt! }
+                for capture in captures {
+                    let key = [dir, capture.sessionId]
+                    // Read no transcript for a session drawn before the newest reading: it
+                    // cannot hold a newer one, and an account may have hundreds.
+                    let floor = [best?.readAt, date].compactMap { $0 }.max()
+                    if seen[key] == nil, let floor, capture.capturedAt! <= floor { continue }
+                    guard let readAt = readAt(of: capture, key: key), floor.map({ readAt > $0 }) ?? true else { continue }
+                    best = StatuslineReading(readAt: readAt, fiveHour: capture.fiveHour, sevenDay: capture.sevenDay)
                 }
             }
+            return best
         }
-        return best
+    }
+
+    private func readAt(of capture: UsageSnapshot, key: [String]) -> Date? {
+        guard let drawnAt = capture.capturedAt else { return nil }
+        let readAt: Date?
+        if let before = seen[key] {
+            if before.sameResponse(capture) { return before.readAt }
+            readAt = drawnAt
+        } else {
+            readAt = capture.transcriptPath.flatMap(TranscriptTail.lastResponse(path:)).map { min($0, drawnAt) }
+        }
+        seen[key] = Seen(fiveHour: capture.fiveHour, sevenDay: capture.sevenDay,
+                         apiDuration: capture.totalAPIDurationMs, readAt: readAt)
+        return readAt
     }
 }

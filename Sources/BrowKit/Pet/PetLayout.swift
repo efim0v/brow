@@ -20,7 +20,7 @@ public enum PetLayout {
     /// dot's severity (nil: grey).
     /// `panelLeft`: the stage's left edge, `PanelView`'s 14 pt padding (`NotchShellLayout.side`) unless the
     /// panel lays its header out elsewhere (the notch insets it from the black, not from the frame).
-    public static func zones(frames: NotchFrames, leftWidth: PetReadoutWidth, rightWidth: PetReadoutWidth,
+    public static func zones(frames: NotchFrames, leftWidth: PetReadoutWidth, rightWidth: PetReadoutWidth?,
                              rightInitial: Bool, showEars: Bool, panelTop: CGFloat, fiveHour: CGRect?,
                              dot: Severity?, panelLeft: CGFloat = NotchShellLayout.side) -> PetZones {
         let strip = showEars ? stripZone(frames: frames, left: leftWidth, right: rightWidth,
@@ -37,8 +37,8 @@ public enum PetLayout {
                              panelStage: CGPoint? = nil) -> PetZones {
         zones(frames: frames,
               leftWidth: readoutWidth(aggregate.leftEar, hasData: aggregate.hasData),
-              rightWidth: readoutWidth(aggregate.rightEar, hasData: aggregate.hasData),
-              rightInitial: aggregate.hasData && aggregate.rightEar.modelInitial != nil,
+              rightWidth: aggregate.rightEar.map { readoutWidth($0, hasData: aggregate.hasData) },
+              rightInitial: aggregate.hasData && aggregate.rightEar?.modelInitial != nil,
               showEars: showEars, panelTop: panelStage?.y ?? max(frames.contentTopInset, PanelView.padding),
               fiveHour: fiveHour, dot: dotSeverity(aggregate.leftEar, hasData: aggregate.hasData),
               panelLeft: panelStage?.x ?? PanelView.padding)
@@ -77,7 +77,7 @@ public enum PetLayout {
     }
 
     /// The collapsed strip's zone: beside the notch, in the strip below it, or in the pill.
-    static func stripZone(frames: NotchFrames, left: PetReadoutWidth, right: PetReadoutWidth, rightInitial: Bool,
+    static func stripZone(frames: NotchFrames, left: PetReadoutWidth, right: PetReadoutWidth?, rightInitial: Bool,
                           dot: Severity?) -> PetZone {
         typealias Z = PetTuning.Zone
         typealias M = EarsMetrics
@@ -116,7 +116,7 @@ public enum PetLayout {
         let leftTextMinX = earMinX + M.padding + M.dotSize + M.dotSpacing
         let rightEarMaxX = strip.maxX - NotchGeometry.pillPadding
         let rightTextMaxX = rightEarMaxX - M.padding - M.dotSize - M.dotSpacing
-        let rightInk = textWidth(right) + (rightInitial ? PetTuning.Readout.initialWidth + M.initialSpacing : 0)
+        let rightInk = (right.map(textWidth) ?? 0) + (rightInitial ? PetTuning.Readout.initialWidth + M.initialSpacing : 0)
         let minX = leftTextMinX + leftText + gap
         let maxX = rightTextMaxX - rightInk - gap
         let bounds = CGRect(x: minX, y: strip.minY + Z.edgeInset, width: maxX - minX, height: strip.height - 2 * Z.edgeInset)

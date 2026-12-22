@@ -296,7 +296,7 @@ public final class AppState: ObservableObject {
         config.accounts.first { $0.name == name }.map(displayName(for:)) ?? name
     }
 
-    /// The account's plan as the host shows it ("Max 20x"); nil when it does not know.
+    /// The account's plan as the host shows it ("Ultra"); nil when it does not know.
     public func plan(for account: AccountConfig) -> String? {
         limitsProvider?.label(forConfigDirs: account.allConfigDirs.map(expandTilde))?.plan
     }

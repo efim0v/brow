@@ -18,6 +18,10 @@ public enum EarsMetrics {
     /// The percentage: 12 pt semibold rounded with tabular digits, so every reading of a width class
     /// is the same width.
     public static var readoutFont: Font { .system(size: 12, weight: .semibold, design: .rounded).monospacedDigit() }
+    /// The word under a figure (`EarReadout.caption`): under it, not beside it, because the pet
+    /// needs the width. Drawn up into the figure's line so that both fit the 22 pt strip.
+    public static var captionFont: Font { .system(size: 7, weight: .semibold, design: .rounded) }
+    public static let captionSpacing: CGFloat = -3
     /// The model initial.
     public static var initialFont: Font { .system(size: 10, weight: .bold, design: .rounded) }
 }

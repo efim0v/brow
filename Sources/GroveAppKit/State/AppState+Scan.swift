@@ -157,9 +157,9 @@ extension AppState {
     nonisolated static let nestedCountsAtOnce = 16
 
     /// The numbers of a workspace's nested worktrees, for the fold that lists them, by path:
-    /// handed to `show` as they come. The distances first, one call for a repository; then
-    /// the files changed, from the top of the list down — git can need a quarter of a second
-    /// for each, and there can be hundreds. `known`: what the fold shows already. Of a
+    /// handed to `show` as they come. The distances first, one call for all branches of a
+    /// repository; then the files changed, from the top of the list down — git can need a
+    /// quarter of a second for each, and there can be hundreds. `known`: what the fold shows already. Of a
     /// worktree on the same commit as then, the files are not counted again.
     /// Ends with the task it is called from.
     func readNumbers(of nested: [WorkspaceRepoState], known: [String: NestedNumbers],

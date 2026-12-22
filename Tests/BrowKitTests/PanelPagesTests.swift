@@ -40,6 +40,18 @@ final class PanelPagesTests: XCTestCase {
         }
     }
 
+    /// The two forms with a branch picker in every repository's row fit the narrowest page too,
+    /// where a picker as wide as its longest branch pushes the row out: the width they ask for
+    /// hides that.
+    func testTheBranchPickersLeaveTheFormsTheirWidth() throws {
+        for page in [PanelPages.Page.settings, .createWorkspace] {
+            let world = try PanelPages.world(page, now: now)
+            XCTAssertLessThanOrEqual(PanelPages.neededWidth(world.state, granted: PageWidth.narrow),
+                                     PageWidth.narrow + 0.5, "\(page)")
+            withExtendedLifetime(world) {}
+        }
+    }
+
     /// Every page as the open panel draws it, real controls included, for review:
     ///
     ///     PANEL_PAGES_DIR=/path/to/renders PANEL_PAGES_SUFFIX=after …

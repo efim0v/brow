@@ -115,7 +115,8 @@ enum PanelPages {
     /// The width `state`'s screen takes when it is offered `granted`: more, if a row of it has no
     /// way to be that narrow, inside a scroll view too. Its controls are the real ones, in an
     /// offscreen window, since a menu's width is AppKit's own.
-    static func neededWidth(_ state: AppState, granted: CGFloat, height: CGFloat = 600) -> CGFloat {
+    static func neededWidth(_ state: AppState, granted: CGFloat, height: CGFloat = 600,
+                            file: StaticString = #filePath, line: UInt = #line) -> CGFloat {
         _ = NSApplication.shared
         let view = RootView(state: state).screen
             .environment(\.groveHost, .notch(width: granted))
@@ -130,8 +131,15 @@ enum PanelPages {
         window.orderFrontRegardless()
         defer { window.close() }
         RunLoop.current.run(until: Date().addingTimeInterval(0.15))
-        fillBranches(state)
-        RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+        // The page's own question to git may be answered at any moment, with no branches: what is
+        // measured has had them on screen all along.
+        var filled = false
+        for _ in 0..<40 where !filled {
+            fillBranches(state)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+            filled = state.snapshots.values.flatMap(\.repos).allSatisfy { state.branchesByRepo[$0.path] == branches }
+        }
+        XCTAssertTrue(filled, "the pages' pickers have no long names to be measured with", file: file, line: line)
         window.layoutIfNeeded()
 
         return controller.sizeThatFits(in: CGSize(width: granted, height: height)).width

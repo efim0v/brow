@@ -119,6 +119,7 @@ final class TranscriptTailTests: XCTestCase {
         XCTAssertEqual(TranscriptTail.replyLine("Run this:\n```sh\nswift test\n```\n| a | b |\n|---|---|\n---\n> Note: done"),
                        "Run this: Note: done")
         XCTAssertNil(TranscriptTail.replyLine("```\nonly code\n```"))
+        XCTAssertEqual(TranscriptTail.codeLine("```\nonly code\n```"), "only code")
     }
 
     /// The window starts mid-file: its first piece is half a line and is not read. The
@@ -147,18 +148,26 @@ final class TranscriptTailTests: XCTestCase {
         XCTAssertNotNil(p.reply, "the reply before the screenshot")
     }
 
-    /// No prompt in the window (a long run of tool calls): the `last-prompt` record that
-    /// Claude Code keeps writing at the end stands in.
-    func testTheLastPromptRecordStandsInForAPromptOutOfTheWindow() throws {
+    /// No prompt in the window (a long run of tool calls), and no time to look further: the
+    /// `last-prompt` record that Claude Code keeps writing at the end stands in.
+    func testTheLastPromptRecordStandsInUntilThePromptIsFound() throws {
         var b = TranscriptBuilder()
         b.prompt("Refactor the whole uploader", at: 0)
+        b.typedAhead("And its tests", at: 0)
         for i in 0..<40 {
             b.toolCall("Edit", input: ["file_path": "/Users/demo/Code/harbor/Sources/File\(i).swift"], at: i + 1)
             b.toolResult(bytes: 4_000, at: i + 1)
         }
-        let p = try XCTUnwrap(preview(b))
+        let url = root.appendingPathComponent("record.jsonl")
+        try b.write(to: url)
+        let messages = TranscriptMessages()
+        let p = try XCTUnwrap(TranscriptTail.preview(path: url.path, messages: messages, reach: .near))
         XCTAssertEqual(p.prompt, "Refactor the whole uploader")
+        XCTAssertFalse(p.isSettled)
         XCTAssertEqual(p.turn, .working)
+        let found = try XCTUnwrap(TranscriptTail.preview(path: url.path, messages: messages, reach: .far))
+        XCTAssertEqual(found.prompt, "And its tests")
+        XCTAssertTrue(found.isSettled)
     }
 
     /// Stopped at a permission prompt, the session shows what it wants to do: the pending
@@ -201,30 +210,31 @@ final class TranscriptTailTests: XCTestCase {
         XCTAssertEqual(p.tool, "AskUserQuestion")
     }
 
-    /// A prompt another session sent is labelled with that session's name, whether it
-    /// started the turn or came in while Claude worked.
-    func testAPeersPromptIsLabelledWithItsName() throws {
+    /// Another session's message does not hide what the user asked last: the card says whose
+    /// came since. With nothing asked by the user it is the prompt, labelled with its sender.
+    func testAPeersMessageIsNamedAndDoesNotHideTheUsersPrompt() throws {
         var b = TranscriptBuilder()
-        b.prompt("Wait for harbor", at: 0)
-        b.reply("Waiting.", at: 1)
-        b.peerMessage("Schema migration finished\nThe new column is tenant_id.", from: "atlas", at: 60)
-        let p = try XCTUnwrap(preview(b))
-        XCTAssertEqual(p.prompt, "Schema migration finished The new column is tenant_id.")
-        XCTAssertEqual(p.sender, .peer("atlas"))
-        XCTAssertEqual(p.turn, .working)
+        b.peerMessage("Schema migration finished\nThe new column is tenant_id.", from: "atlas", at: 0)
+        let alone = try XCTUnwrap(preview(b, file: "alone"))
+        XCTAssertEqual(alone.prompt, "Schema migration finished The new column is tenant_id.")
+        XCTAssertEqual(alone.sender, .peer("atlas"))
+        XCTAssertNil(alone.peer)
+        XCTAssertEqual(alone.turn, .working)
 
-        var queued = b
-        queued.reply("Rebasing on main.", at: 61)
-        queued.toolCall("Bash", input: ["command": "git rebase main"], at: 62)
-        queued.queuedPeerMessage("One more thing: keep the old column a week.", from: "quill", at: 63)
-        let q = try XCTUnwrap(preview(queued, file: "queued"))
-        XCTAssertEqual(q.prompt, "One more thing: keep the old column a week.")
-        XCTAssertEqual(q.sender, .peer("quill"))
+        b.prompt("Rebase on main", at: 60)
+        b.reply("Rebasing.", at: 61)
+        XCTAssertEqual(try preview(b, file: "mine")?.sender, .you)
+        XCTAssertNil(try preview(b, file: "mine")?.peer)
+
+        b.toolCall("Bash", input: ["command": "git rebase main"], at: 62)
+        b.queuedPeerMessage("One more thing: keep the old column a week.", from: "quill", at: 63)
+        let q = try XCTUnwrap(preview(b, file: "queued"))
+        XCTAssertEqual(q.prompt, "Rebase on main")
+        XCTAssertEqual(q.sender, .you)
+        XCTAssertEqual(q.peer, "quill")
+        XCTAssertEqual(q.reply, "Rebasing.")
+        XCTAssertTrue(q.replyIsCurrent)
         XCTAssertEqual(q.turn, .tool, "a message queued mid-turn leaves the turn as it was")
-
-        var mine = b
-        mine.prompt("Thanks, carry on", at: 120)
-        XCTAssertEqual(try preview(mine, file: "mine")?.sender, .you)
     }
 
     /// Meta lines, the summary a compaction leaves and tool results are not the prompt.

@@ -95,6 +95,9 @@ extension AppState {
                                 otherFolders: folders, live: live)
         }.value
         apply(index, liveRead: read)
+        // Listed at once with what is known; the newest prompts that lie far from their
+        // transcripts' ends come with a second reading, from the cache.
+        if await claude.settlePreviews() { await refreshSessionIndex() }
     }
 
     /// The project a session in `cwd` belongs to: the one whose folder or workspaces folder

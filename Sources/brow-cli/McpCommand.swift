@@ -43,11 +43,14 @@ func cmdMcp(_ rest: [String]) async -> Int32 {
             eprint("\(folder): \((error as? LocalizedError)?.errorDescription ?? String(describing: error))")
             failed = true
         }
-        states[folder] = switch installer.state(configDir: folder) {
+        let state = installer.state(configDir: folder)
+        if state == .unreadable { failed = true }
+        states[folder] = switch state {
         case .installed: "installed"
         case .missing: "missing"
         case .otherVersion(let command): "other version: \(command)"
         case .someoneElses: "another server has this name"
+        case .unreadable: "unknown: .claude.json cannot be read"
         }
         if !parsed.flags.contains("--json") { print("\(folder)  \(states[folder]!)") }
     }

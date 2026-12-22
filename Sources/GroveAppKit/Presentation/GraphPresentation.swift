@@ -61,6 +61,53 @@ public func refChips(_ refs: [String]) -> [RefChip] {
     }
 }
 
+/// The chips a commit row has room for: the first `limit` — the checked-out branch, then
+/// local branches, remote ones and tags, git's order within each — and the rest, which the
+/// row folds into "+N".
+public func visibleRefChips(_ chips: [RefChip], limit: Int = 2) -> (shown: [RefChip], folded: [RefChip]) {
+    let order: [RefKind] = [.head, .local, .remote, .tag]
+    let sorted = order.flatMap { kind in chips.filter { $0.kind == kind } }
+    return (Array(sorted.prefix(limit)), Array(sorted.dropFirst(limit)))
+}
+
+/// `name` in at most `limit` characters, cut in the middle: branch names start alike
+/// ("feature/…") and end in what tells them apart.
+public func middleTruncated(_ name: String, limit: Int) -> String {
+    guard name.count > limit, limit > 1 else { return name }
+    let tail = (limit - 1) / 2
+    return name.prefix(limit - 1 - tail) + "…" + name.suffix(tail)
+}
+
+// MARK: - The lanes' column
+
+/// How wide the lanes are drawn. Every branch alive at once takes a lane, and a busy
+/// repository has dozens: past `maxWidth` the lanes move closer together, down to
+/// `minSpacing`, and past that the last ones are cut off. The commits beside them keep
+/// their room.
+public struct GraphGutter: Equatable {
+    /// The first lane's centre, and what is kept right of the last one.
+    static let inset: CGFloat = 16
+    static let maxSpacing: CGFloat = 14
+    /// A dot is 7 pt across: closer than this, two neighbours are one blot.
+    static let minSpacing: CGFloat = 5
+    static let maxWidth: CGFloat = 280
+
+    /// Between two lanes.
+    public let spacing: CGFloat
+    public let width: CGFloat
+
+    public init(maxLane: Int) {
+        let lanes = CGFloat(max(0, maxLane))
+        let room = Self.maxWidth - 2 * Self.inset
+        spacing = lanes == 0 ? Self.maxSpacing : min(Self.maxSpacing, max(Self.minSpacing, room / lanes))
+        width = min(Self.maxWidth, 2 * Self.inset + lanes * spacing)
+    }
+
+    public init(_ nodes: [CommitNode]) {
+        self.init(maxLane: nodes.map(\.lane).max() ?? 0)
+    }
+}
+
 // MARK: - Branch -> workspace-name prefill
 
 /// Default workspace name when creating from a branch: the leaf path component

@@ -268,9 +268,9 @@ extension PetBrain {
             }
         }
         var status = PetStatus(situation: situation, meter: min(max(now.meterValue, 0), 100), lastMeal: now.lastMealWall,
-                         lastMealPoints: now.lastMealPoints,
-                         pace: now.accounts.map { PetLimits.pace($0, now: time.wall, food: now.food) } ?? 1,
-                         moments: now.renewedLines + now.moments.lines(at: time.wall, timeZone: now.timeZone))
+                               lastMealPoints: now.lastMealPoints,
+                               pace: now.accounts.map { PetLimits.pace($0, now: time.wall, food: now.food) } ?? 1,
+                               moments: now.renewedLines + now.moments.lines(at: time.wall, timeZone: now.timeZone))
         if case .feeling(let feeling)? = playing { status.feeling = feeling }
         status.closedFor = now.closedFor
         return status

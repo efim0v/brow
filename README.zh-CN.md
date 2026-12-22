@@ -133,10 +133,11 @@ Workspaces 部分，只在你开启它之后（或 Brow 找到 Grove 的设置�
 - **只有在 Settings → Accounts 中为某个账号开启 Capture the status line 后，它才会修改该账号的 `settings.json`**（Grove 已经在捕获的账号保持不变）。它会把 `statusLine.command` 指向 Brow 的包装脚本：脚本记录每个会话的模型、上下文用量和限额，然后把同样的输入交给你原来的命令，所以你自己的状态栏照常工作。关闭后会恢复你原来的命令。即使关闭 Workspaces，Claude Code 仍会继续运行这个包装脚本，所以在你关闭捕获之前，这个开关会一直留在 Settings → Accounts 中。
 - **为账号开启会话共享会把它的会话文件移入 `~/.claude`**。任何会被覆盖的内容都会先备份到 `<账号>/grove-backup/` 下。
 - **转录安全网默认关闭，除非你开启它**（Grove 的设置会保留）。开启后，Brow 会在 `~/.claude/grove/transcripts/` 下为每份转录保留一个硬链接。消失的转录会列在 Settings → Workspaces 中，只有在你点击 **Restore** 后才会恢复。任何转录的保存时间都不会超过 Claude Code 自己的保留期限：[`cleanupPeriodDays`](https://code.claude.com/docs/en/settings-reference#cleanupperioddays)，取你所在组织的托管设置、账号设置以及该账号的会话运行过的各个项目文件夹的项目设置中最短的一个（多个账号共享的工作区，取所有这些账号中最短的期限）；距期限结束不到一天的转录也不会提供恢复。Brow 唯一无法看到的，是通过 `--settings` 传给 `claude` 的期限。
-- **它会在你的仓库中运行 git**：创建工作区时在每个仓库里执行 `git worktree add` 并创建分支，以及运行你配置的创建后钩子。它从不自行删除 worktree 或分支。
+- **它会在你的仓库中运行 git。** 列出工作区时它只读取：有哪些 worktree、它们的分支与基准分支相差多少、有多少文件被改动。读取发生在 Brow 启动时、面板打开期间 git 自己的文件发生变化时（macOS 会把每个项目仓库的 `.git` 文件夹的变化告诉 Brow），以及面板保持打开期间每五分钟一次。只有创建工作区时它才会写入：在每个仓库里执行 `git worktree add` 并创建分支，以及运行你配置的创建后钩子。它从不自行删除 worktree 或分支。
 - **它会操控 cmux**：通过 cmux 的套接字（如果 cmux 需要，会使用 `~/.config/cmux/cmux.json` 中的密码），以及通过 AppleScript，macOS 会询问你一次是否允许。
 - **只有在你要求时才使用 `--dangerously-skip-permissions`**，可以按项目或按单次启动设置。
-- **它会查看 Claude Code 在哪些文件夹里运行，以及每个会话的对话停在了哪里。** 面板打开时，以及 Projects 列表可见期间每隔几秒，Brow 会读取 Claude Code 在每个账号的 `sessions/` 文件夹中保存的会话记录，并查看正在运行的 `claude` 进程：它们的命令行、工作文件夹，以及环境中的 `CLAUDE_CONFIG_DIR`（环境中只取这一项）。这样每个会话就有了状态，而 Claude 正在运行、但还不是项目的文件夹会作为建议列出。为了显示预览，它会读取会话转录的最后 64 KB：你最近的提示词和 Claude 最近的一行回复。Settings → Workspaces → **Show message previews** 可以关闭预览。这些内容都不会写入任何地方，也不会发往任何地方。
+- **它会查看 Claude Code 在哪些文件夹里运行，以及每个会话的对话停在了哪里。** Brow 启动时、面板打开时、Projects 列表可见期间每隔几秒，以及列表不可见时每隔一分半钟，Brow 会读取 Claude Code 在每个账号的 `sessions/` 文件夹中保存的会话记录，并查看正在运行的 `claude` 进程：它们的命令行、工作文件夹，以及环境中的 `CLAUDE_CONFIG_DIR`（环境中只取这一项）。这样每个会话就有了状态，而 Claude 正在运行、但还不是项目的文件夹会作为建议列出。为了显示预览，它会读取会话转录的最后 64 KB：你最近的提示词和 Claude 最近的一行回复。Settings → Workspaces → **Show message previews** 可以关闭预览。这些内容都不会发往任何地方。
+- **它会把上一次的列表保存在磁盘上**，这样 Brow 一启动，项目和会话就已经在那里：`~/Library/Application Support/Brow/workspaces-cache.json`，只有你的用户可以读取。里面有会话的名称和文件夹、预览中显示的几行文字，以及 worktree 和它们的分支；关闭 **Show message previews** 后，里面不会有任何一行对话。它不记录哪些会话正在运行，Brow 也不会仅凭它执行操作：点击 Go、Resume 等按钮时，都会重新查看实际情况。
 - **Agents 标签页会读取智能体互相发消息时 Claude Code 写下的内容**，只在面板打开期间以及关闭后的半分钟内：最近半小时内写入的转录、每个账号 `teams/` 下的智能体团队信箱，以及会话记录。每条消息只保留第一行，只存在内存中，最多保留一小时。它从不连接会话的套接字，从不打开会话记录旁边的收件密钥，也从不加入任何对话。
 
 [卸载](#卸载)一节说明了如何撤销以上所有更改。

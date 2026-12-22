@@ -64,6 +64,49 @@ final class PageWidthTests: XCTestCase {
         XCTAssertEqual(dozens.spacing, 5)
     }
 
+    /// The lanes drawn in a row are its own commit's and every link's that passes through it.
+    func testARowsLanesAreTheOnesDrawnInIt() {
+        func raw(_ hash: String, _ parents: [String]) -> RawCommit {
+            RawCommit(hash: hash, parents: parents, author: "Ada Demo", date: Date(timeIntervalSince1970: 0), refs: [],
+                      subject: "")
+        }
+        // a branch from c to e, merged into the main line by b
+        let nodes = layoutLanes([raw("a", ["b"]), raw("b", ["d", "c"]), raw("c", ["e"]), raw("d", ["e"]), raw("e", ["f"]),
+                                 raw("f", ["beyond the page"])])
+        XCTAssertEqual(nodes.map(\.lane), [0, 0, 1, 0, 0, 0])
+        XCTAssertEqual(GraphGutter.topLanes(nodes), [0, 1, 1, 1, 1, 0])
+        XCTAssertEqual(GraphGutter.topLanes([]), [])
+    }
+
+    /// The text stands beside the lanes of its own part of the graph, never over them, and moves
+    /// between a few columns only.
+    func testTheTextStartsBesideTheLanesOfItsOwnRows() {
+        // 60 commits on the main line, then one tip after another, 46 lanes in all.
+        var nodes = (0..<60).map { row in
+            CommitNode(hash: "m\(row)", parents: ["m\(row + 1)"], author: "Ada Demo", date: Date(timeIntervalSince1970: 0),
+                       refs: [], subject: "", lane: 0)
+        }
+        nodes += (1...45).map { lane in
+            CommitNode(hash: "t\(lane)", parents: ["root"], author: "Ada Demo", date: Date(timeIntervalSince1970: 0),
+                       refs: [], subject: "", lane: lane)
+        }
+        nodes.append(CommitNode(hash: "root", parents: [], author: "Ada Demo", date: Date(timeIntervalSince1970: 0), refs: [],
+                                subject: "", lane: 0))
+        let gutter = GraphGutter(nodes)
+        let starts = gutter.textStarts(nodes)
+        XCTAssertEqual(starts.count, nodes.count)
+        XCTAssertEqual(starts[0], 94, "one lane here, and the widest place far below")
+        XCTAssertEqual(starts.last, gutter.width)
+        XCTAssertLessThanOrEqual(Set(starts).count, 4)
+        for (lane, start) in zip(GraphGutter.topLanes(nodes), starts) {
+            XCTAssertGreaterThanOrEqual(start, 2 * GraphGutter.inset + CGFloat(lane) * gutter.spacing - 0.001)
+        }
+        // A graph of a few lanes keeps one column, as wide as its lanes.
+        let small = Array(nodes[58..<63])
+        XCTAssertEqual(Set(GraphGutter(small).textStarts(small)), [GraphGutter(small).width])
+        XCTAssertEqual(GraphGutter([]).textStarts([]), [])
+    }
+
     // MARK: - Chips
 
     func testARowShowsTwoChipsAndFoldsTheRest() {

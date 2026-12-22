@@ -120,17 +120,18 @@ struct GraphScreen: View {
         let nodes = state.graphNodes
         let now = Date()
         let gutter = GraphGutter(nodes)
+        let starts = gutter.textStarts(nodes)
         let expandedIndex = nodes.firstIndex { $0.hash == state.expandedCommit }
         let extra = expansionHeight()
         return VStack(alignment: .leading, spacing: 0) {
-            ForEach(nodes, id: \.hash) { node in
+            ForEach(Array(zip(nodes, starts)), id: \.0.hash) { node, start in
                 commitRow(node, now: now)
                     .frame(height: Self.rowHeight)
-                    .padding(.leading, gutter.width)
+                    .padding(.leading, start)
                 if node.hash == state.expandedCommit {
                     expandedCommitPanel()
                         .frame(height: extra)
-                        .padding(.leading, gutter.width)
+                        .padding(.leading, start)
                 }
             }
             if state.graphCanLoadMore {
@@ -138,7 +139,7 @@ struct GraphScreen: View {
                     Task { await state.loadMoreGraph() }
                 }
                 .controlSize(.small)
-                .padding(.leading, gutter.width)
+                .padding(.leading, starts.last ?? gutter.width)
                 .padding(.vertical, 6)
             }
         }

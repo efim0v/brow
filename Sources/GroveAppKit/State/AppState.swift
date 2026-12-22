@@ -542,7 +542,7 @@ public final class AppState: ObservableObject {
     /// disk connected since brings the project back instead.
     public func removeMissingProject(id: UUID) async {
         guard let project = config.projects.first(where: { $0.id == id }) else { return }
-        if fileExists(expandTilde(project.path)) { return await scanProject(id, fresh: true) }
+        if Self.isFolder(expandTilde(project.path)) { return await scanProject(id, fresh: true) }
         removeProject(id: id)
         if case .project(id) = route { goBack() }
     }
@@ -553,8 +553,10 @@ public final class AppState: ObservableObject {
         let before = config.projects[index]
         config.projects[index] = p
         persist()
-        // Another folder or other rules for what is in it: what is shown is of the old ones.
-        if snapshots[p.id] != nil, !before.isScanned(like: p) { Task { await scanProject(p.id, fresh: true) } }
+        // Another folder or other rules for what is in it: what is shown, or what a scan that
+        // runs is about to show, is of the old ones.
+        let wasLookedAt = snapshots[p.id] != nil || missingProjects.contains(p.id) || scans.isScanning(p.id)
+        if wasLookedAt, !before.isScanned(like: p) { scan(p.id, fresh: true) }
     }
 
     /// Global settings edit (GlobalSettingsScreen); persists like every other config mutation.
@@ -1438,10 +1440,6 @@ extension AppState {
         return displayName(for: owner)
     }
 
-    /// The engine's reader of live sessions, or a copy whose liveness check a test chose.
-    var liveService: ClaudeService {
-        liveProcessValidatorOverride.map { claude.withProcessValidator($0) } ?? claude
-    }
     /// Whether a resume asked for as `account` goes to the session instead: it runs by now,
     /// and under that account, or no other than its own was asked for. Running under a third
     /// one it is neither: `prepareResumeAccount` says so.
@@ -1451,6 +1449,10 @@ extension AppState {
         return account == owner || account == running.accountName
     }
 
+    /// The engine's reader of live sessions, or a copy whose liveness check a test chose.
+    var liveService: ClaudeService {
+        liveProcessValidatorOverride.map { claude.withProcessValidator($0) } ?? claude
+    }
 
     /// Resumes `session` under `account`, or goes to it when it turns out to run already
     /// (`goesTo`). Same-account: links nothing, just launches `--resume` in the session's

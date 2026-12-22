@@ -27,7 +27,7 @@ struct WorkspaceRowCard: View {
     @State private var nestedExpanded = false
     /// The nested worktrees' numbers by path, read when the fold opens: there can be
     /// hundreds, and a scan does not ask about them.
-    @State private var nestedNumbers: [String: WorktreeMeta] = [:]
+    @State private var nestedNumbers: [String: AppState.NestedNumbers] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -207,7 +207,7 @@ struct WorkspaceRowCard: View {
                         Text(state.entry.branch ?? "detached")
                             .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 8)
-                        if let meta = nestedNumbers[state.entry.path] {
+                        if let meta = nestedNumbers[state.entry.path]?.meta {
                             Text("+\(meta.ahead)").foregroundStyle(accent)
                             Text("−\(meta.behind)").foregroundStyle(Palette.negative)
                             ChangesMark(count: meta.dirtyCount)
@@ -220,10 +220,15 @@ struct WorkspaceRowCard: View {
         }
         .padding(8)
         .background(sessionTableBackground)
-        // Closing the fold, or another set of worktrees in it, ends the read that runs.
-        .task(id: nestedExpanded ? workspace.nestedWorktrees.map(\.entry.path) : []) {
-            guard nestedExpanded, !isSnapshotRender else { return }
-            await state.readNumbers(of: workspace.nestedWorktrees) { nestedNumbers = $0 }
+        // Again when a scan found something new in the workspace: a commit in one of them, or
+        // a base that moved, which its own checkouts show. Closing the fold ends the read that
+        // runs, and the next opening counts everything afresh.
+        .task(id: nestedExpanded ? workspace.nestedWorktrees + workspace.repos : []) {
+            guard nestedExpanded, !isSnapshotRender else {
+                if !nestedNumbers.isEmpty { nestedNumbers = [:] }
+                return
+            }
+            await state.readNumbers(of: workspace.nestedWorktrees, known: nestedNumbers) { nestedNumbers = $0 }
         }
     }
 

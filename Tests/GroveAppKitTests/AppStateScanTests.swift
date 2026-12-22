@@ -195,6 +195,78 @@ final class AppStateScanTests: XCTestCase {
         XCTAssertFalse(state.isScanning)
     }
 
+    /// A scan with the panel closed does not ask cmux; what was known of it stays.
+    func testAScanNobodyLooksAtKeepsTheCmuxWorkspaces() async throws {
+        let state = makeState()
+        let runner = ScriptedRunner(responses: ["rpc": .ok(
+            #"{"workspaces": [{"id": "ws-1", "title": "t", "current_directory": "\#(worktree.path)"}]}"#)])
+        state.cmuxOverride = stubbedCmux(runner)
+        await state.scanProject(project.id)
+        XCTAssertEqual(runner.calls, [], "a launch does not ask")
+        XCTAssertEqual(state.selectedSnapshot?.cmuxWorkspaces, [])
+        state.isPanelOpen = true
+        await state.scanProject(project.id)
+        state.isPanelOpen = false
+        XCTAssertEqual(state.selectedSnapshot?.workspaces.first?.cmuxWorkspaces.map(\.id), ["ws-1"])
+        await state.scanProject(project.id)
+        XCTAssertEqual(state.selectedSnapshot?.workspaces.first?.cmuxWorkspaces.map(\.id), ["ws-1"])
+        XCTAssertEqual(runner.calls.count, 1)
+    }
+
+    /// Other rules given while the first scan runs: its answer is to a question no longer
+    /// asked, and is not shown.
+    func testRulesChangedDuringAScanAreTheOnesShown() async throws {
+        let state = makeState(), git = CountingGit()
+        state.git = GitService(runner: git)
+        git.holding = true
+        let first = state.scan(project.id)
+        let started = await eventually { !git.calls.isEmpty }
+        XCTAssertTrue(started)
+        var changed = project!
+        changed.excludedRepos = ["alpha"]
+        state.updateProject(changed)
+        git.holding = false
+        await first.value
+        XCTAssertNil(state.selectedSnapshot, "nothing by the old rules")
+        let shown = await eventually { state.selectedSnapshot != nil }
+        XCTAssertTrue(shown)
+        XCTAssertEqual(state.selectedSnapshot?.repos.map(\.dirName), [])
+    }
+
+    /// An open fold fills from the top, a few worktrees at a time, and after a commit in one
+    /// of them counts that one's files again and no other's.
+    func testAnOpenFoldFillsAsItGoesAndFollowsCommits() async throws {
+        let count = AppState.nestedCountsAtOnce + 4
+        let repo = root.appendingPathComponent("project/alpha")
+        func nested(_ i: Int) -> URL { root.appendingPathComponent(String(format: "workspaces/feat-x/wt/n%02d", i)) }
+        for i in 0..<count { try FixtureLite.addWorktree(repo: repo, branch: "n/\(i)", from: "main", at: nested(i)) }
+        try "new".write(to: nested(0).appendingPathComponent("new.txt"), atomically: true, encoding: .utf8)
+        let state = makeState(), git = CountingGit()
+        state.git = GitService(runner: git)
+        await state.scanProject(project.id)
+        func worktrees() -> [WorkspaceRepoState] { state.selectedSnapshot?.workspaces.first?.nestedWorktrees ?? [] }
+        XCTAssertEqual(worktrees().count, count)
+        func statuses() -> Int { git.calls.filter { $0.contains("status") }.count }
+
+        git.reset()
+        var shown: [[String: AppState.NestedNumbers]] = []
+        await state.readNumbers(of: worktrees(), known: [:]) { shown.append($0) }
+        XCTAssertEqual(shown.map { $0.values.filter { $0.meta.dirtyCount != nil }.count },
+                       [0, AppState.nestedCountsAtOnce, count])
+        XCTAssertEqual(shown[1][worktrees()[0].entry.path]?.meta.dirtyCount, 1, "from the top")
+        XCTAssertEqual(statuses(), count)
+
+        try FixtureLite.commit(repo: nested(3), file: "x.txt", content: "x", message: "work")
+        await state.scanProject(project.id)
+        git.reset()
+        let known = try XCTUnwrap(shown.last)
+        shown = []
+        await state.readNumbers(of: worktrees(), known: known) { shown.append($0) }
+        XCTAssertEqual(statuses(), 1, "\(git.calls)")
+        XCTAssertEqual(shown.last?[worktrees()[3].entry.path]?.meta.ahead, 1)
+        XCTAssertEqual(shown.first?.values.filter { $0.meta.dirtyCount == nil }.count, 0, "no mark goes away meanwhile")
+    }
+
     /// The panel's 15 s look asks git for nothing on the list, and only for changed files on
     /// a project's page.
     func testTheTickDoesNotScanAgain() async throws {
@@ -240,6 +312,8 @@ final class AppStateScanTests: XCTestCase {
         try FileManager.default.removeItem(atPath: gone.path)
         await state.refresh()
         XCTAssertEqual(state.missingProjects, [gone.id])
+        // A file by its name is no folder either.
+        try Data().write(to: URL(fileURLWithPath: gone.path))
         await state.removeMissingProject(id: gone.id)
         XCTAssertEqual(state.config.projects, [])
         XCTAssertEqual(ConfigStore(url: configURL).load().config.projects, [])

@@ -57,7 +57,8 @@ Workspaces, which is the panel's Projects side, is in
   this, and starts no process.
   With Workspaces on, Projects also reads each Claude Code process's working
   folder (where the session runs, and the folders it suggests as projects) and
-  the end of each session's transcript (the last 64 KB, for its preview).
+  each session's transcript from its end, back to your newest prompt and
+  Claude's newest reply, for its preview.
   [Workspaces](workspaces.md#what-runs) has the details.
 - A token past its expiry is not sent to Anthropic: the panel says *Token expired
   12 min ago*, and adds *— Claude Code hasn't refreshed it* while a session holds

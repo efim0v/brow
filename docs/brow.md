@@ -140,11 +140,30 @@ Workspaces, which is the panel's Projects and Agents sides, is in
   to an account's `history.jsonl` (watched, never read) makes it eager for 90 s.
   Moments: its intro, fed-day streaks (a day with 10 points eaten; two rest days
   allowed) at 3, 7, 14, 30, 60 and 100 days, a good week (an account's weekly limit
-  closing at 70 % or more), a feast (a meal of 8 points or more), a fresh window
-  and a welcome back. Nothing random reacts to you, nothing is lost, and there is
-  no notification or sound. In the panel its row shows the state, the last meal and
+  closing at 70 % or more), a feast (a meal of 8 points or more) and a
+  welcome back. Its feelings: rubbed with the pointer (strokes back and forth over
+  it, not a pointer passing or resting) it is ticklish, then annoyed, then furious,
+  and sulks for a moment when the hand stops. A limit that renews (weekly, a model's
+  weekly, 5-hour) gets a show in the colour the account has in the panel, longest for
+  the weekly one, and the panel names the account for two hours; limits renewing
+  together get one show, one renewed while the Mac slept gets it after waking, once,
+  within a day, and in the last hour of a week that was half used or more it looks
+  forward to it. A limit hardly used (under 5 % of a week, 20 % of 5 hours) renews
+  without one, and 5-hour shows are at least 30 min apart. After Brow itself has
+  been closed for 24 hours or more it cries until you notice it (the pointer near, a
+  click, the panel) or a few seconds pass: a night with the Mac off is an ordinary
+  day, a day without Brow is not. The time the Mac sleeps with Brow running does not
+  count, nor does an update, a restart or a changed clock. Smaller ones tell what
+  Brow knows anyway: a session waits for you, a task of 5 min or more finished, an
+  account's limit is used up; at least 45 s apart and the same one once in 4 min.
+  The first two need Workspaces on: the sessions' records are looked at with the
+  check of who is at the Mac that runs every 5 s anyway, and read only when one was
+  written.
+  Nothing random reacts to you, nothing is lost, and there is no notification or
+  sound. In the panel its row shows the state, the last meal and
   a hunger meter with no number; a click on the pet boops it. It draws at 30 frames
-  a second at rest, 15 asleep, 10 hibernating, 60 to 120 for a meal or a hop, and
+  a second at rest, 15 asleep, 10 hibernating, 60 for a feeling, 60 to 120 for a meal, a hop or a
+  renewal's leaps, and
   nothing when nobody can see it or you have been away for 10 min. Its state is
   `~/Library/Application Support/Brow/pet.json`. With **Show Brow in the notch** off
   there is nowhere to see the pet, so it is off as well: no frames, no timers, no

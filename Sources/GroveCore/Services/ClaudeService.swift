@@ -244,6 +244,20 @@ public final class ClaudeService: @unchecked Sendable {
         return preview
     }
 
+    /// Reads the heads of `transcripts`, and the ends of the first `previews` of them, on every
+    /// core at once, for the loop that then goes through them in order: after a launch none
+    /// is known, and one after another they take most of a second. Costs a lookup each once
+    /// they are known.
+    private func readAhead(_ transcripts: [(path: String, stamp: TranscriptStamp)], previews: Int) {
+        guard transcripts.count > 1 else { return }
+        DispatchQueue.concurrentPerform(iterations: transcripts.count) { index in
+            let (path, stamp) = transcripts[index]
+            guard let head = TranscriptCwds.head(ofTranscriptAt: path), index < previews,
+                  !TranscriptCwds.isAutomated(entrypoint: head.entrypoint) else { return }
+            _ = preview(path: path, stamp: stamp)
+        }
+    }
+
     /// Test observability: how many transcript ends were read.
     var transcriptTailReads: Int { cacheLock.withLock { tailReads } }
 
@@ -393,6 +407,8 @@ public final class ClaudeService: @unchecked Sendable {
         }
         candidates.sort { $0.stamp.mtime > $1.stamp.mtime }
 
+        readAhead(candidates.map { ($0.path, $0.stamp) }, previews: limit)
+
         func underRoot(_ cwd: String) -> Bool {
             let canon = canonicalPath(cwd)
             return canonRoots.contains { canon == $0 || canon.hasPrefix($0 + "/") }
@@ -456,6 +472,7 @@ public final class ClaudeService: @unchecked Sendable {
         var rows: [ClaudeSession] = []
         var seen = Set<String>()
         let budget = limit * 4 + 8
+        readAhead(candidates.prefix(limit).map { ($0.path, $0.stamp) }, previews: limit)
         for cand in candidates.prefix(budget) {
             if Self.isFull(rows, limit: limit, before: cand.stamp.mtime) { break }
             guard let session = session(at: cand.path, stamp: cand.stamp, account: cand.account),

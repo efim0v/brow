@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Artem Efimov
 
+import Combine
 import XCTest
 import GroveCore
 @testable import GroveAppKit
@@ -59,8 +60,9 @@ final class AppStateCodeStatsTests: XCTestCase {
             accounts: [AccountConfig(name: "default", configDir: "~/.claude")]))
     }
 
-    private func makeState() -> AppState {
+    private func makeState(git: (any CommandRunning)? = nil) -> AppState {
         let state = AppState(configStore: ConfigStore(url: configURL))
+        if let git { state.statsWork.service = GitStatsService(runner: git) }
         state.folders.stats = statsDir.path
         return state
     }
@@ -81,15 +83,13 @@ final class AppStateCodeStatsTests: XCTestCase {
         let state = makeState()
         XCTAssertNil(state.codeStats[project.id])
 
-        let now = Date(timeIntervalSince1970: 1_000_000)
-        await state.refreshCodeStats(projectID: project.id, now: now)
+        await state.refreshCodeStats(projectID: project.id)
 
         XCTAssertFalse(state.isStatsScanning)
         let stats = try XCTUnwrap(state.codeStats[project.id])
         // main.swift (3 code, 1 comment, 1 blank) + deep.swift (1) + vendor/lib (2).
         XCTAssertEqual(stats.totalFiles, 3)
         XCTAssertEqual(stats.code, 6)
-        XCTAssertEqual(stats.scannedAt, now)
 
         // Per-repo breakdown is now published (one repo: the project itself).
         let repos = try XCTUnwrap(state.repoStats[project.id])
@@ -107,16 +107,14 @@ final class AppStateCodeStatsTests: XCTestCase {
 
     func testRefreshCodeStatsHistoryIsGitDerivedAndStableAcrossScans() async throws {
         let state = makeState()
-        await state.refreshCodeStats(projectID: project.id,
-                                     now: Date(timeIntervalSince1970: 1_000_000))
+        await state.refreshCodeStats(projectID: project.id)
         let first = try XCTUnwrap(state.codeStatsHistory[project.id])
 
-        // A second scan (different `now`) yields the SAME git history — it's
+        // A second scan yields the SAME git history — it's
         // authoritative and OVERWRITTEN each scan, not append-only. No new commits ->
         // identical series. Persisted to the store and reloaded by a fresh instance.
         let state2 = makeState()
-        await state2.refreshCodeStats(projectID: project.id,
-                                      now: Date(timeIntervalSince1970: 1_000_100))
+        await state2.refreshCodeStats(projectID: project.id)
         let second = try XCTUnwrap(state2.codeStatsHistory[project.id])
         XCTAssertEqual(second, first, "git history is stable when no commits were added")
         XCTAssertEqual(second.count, 1)
@@ -124,18 +122,14 @@ final class AppStateCodeStatsTests: XCTestCase {
 
     func testRefreshCodeStatsHistoryGrowsWithNewCommitDay() async throws {
         let state = makeState()
-        await state.refreshCodeStats(projectID: project.id,
-                                     now: Date(timeIntervalSince1970: 1_000_000))
+        await state.refreshCodeStats(projectID: project.id)
         XCTAssertEqual(state.codeStatsHistory[project.id]?.count, 1)
 
         // A new commit on a LATER calendar day adds a second history point.
         try "let n = 1\n".write(to: projectDir.appendingPathComponent("new.swift"),
                                 atomically: true, encoding: .utf8)
         try commitAll("c2", date: "2025-03-05T12:00:00Z")
-        // Bust the per-repo cache the same way a real re-scan would (HEAD changed),
-        // then re-scan.
-        await state.refreshCodeStats(projectID: project.id,
-                                     now: Date(timeIntervalSince1970: 1_000_200))
+        await state.refreshCodeStats(projectID: project.id)
         let history = try XCTUnwrap(state.codeStatsHistory[project.id])
         XCTAssertEqual(history.count, 2, "a commit on a new day appends a history point")
         XCTAssertGreaterThan(history[1].totalLines, history[0].totalLines)
@@ -144,8 +138,7 @@ final class AppStateCodeStatsTests: XCTestCase {
 
     func testRefreshCodeStatsPublishesStatsFilesMatchingAggregate() async throws {
         let state = makeState()
-        await state.refreshCodeStats(projectID: project.id,
-                                     now: Date(timeIntervalSince1970: 1_000_000))
+        await state.refreshCodeStats(projectID: project.id)
 
         let files = try XCTUnwrap(state.statsFiles[project.id])
         let stats = try XCTUnwrap(state.codeStats[project.id])
@@ -160,8 +153,7 @@ final class AppStateCodeStatsTests: XCTestCase {
 
     func testSetStatsFolderExcludedTriggersRescanThatShrinksCountAndFiles() async throws {
         let state = makeState()
-        await state.refreshCodeStats(projectID: project.id,
-                                     now: Date(timeIntervalSince1970: 1_000_000))
+        await state.refreshCodeStats(projectID: project.id)
         XCTAssertEqual(state.codeStats[project.id]?.code, 6)
         XCTAssertEqual(state.statsFiles[project.id]?.count, 3)
 
@@ -205,8 +197,7 @@ final class AppStateCodeStatsTests: XCTestCase {
         // Leave HEAD on main so the working tree (and current LOC) match the default.
         try FixtureLite.sh("git -C \(shellQuote(projectDir.path)) checkout -q main")
 
-        await state.refreshCodeStats(projectID: project.id,
-                                     now: Date(timeIntervalSince1970: 1_000_000))
+        await state.refreshCodeStats(projectID: project.id)
         // Default scan resolves to main: one commit-day, branch reported as main.
         let repoPath = try XCTUnwrap(state.repoStats[project.id]?.first?.repoPath)
         XCTAssertEqual(state.repoStats[project.id]?.first?.defaultBranch, "main")
@@ -222,73 +213,241 @@ final class AppStateCodeStatsTests: XCTestCase {
         try await waitUntil { state.repoStats[self.project.id]?.first?.defaultBranch == "alt" }
         XCTAssertEqual(state.codeStatsHistory[project.id]?.count, 2,
                        "alt branch's extra commit-day shows up in the rescanned history")
-        // The switcher's options were loaded for the repo (loadBranches ran in the scan).
-        let branches = try XCTUnwrap(state.branchesByRepo[repoPath])
-        XCTAssertTrue(branches.contains("alt") && branches.contains("main"))
+        // The picker's options came with the count, the newest commit first.
+        XCTAssertEqual(state.statsBranchesByRepo[repoPath]?.map(\.name), ["alt", "main"])
     }
 
-    // MARK: - setStatsBranch optimistic + debounce (new)
+    // MARK: - The latest pick wins
 
-    /// Verifies the optimistic dict write: `selectedStatsBranchByRepo` must reflect
-    /// the new branch SYNCHRONOUSLY (before any async rescan starts).
-    func testSetStatsBranchIsOptimistic() async throws {
-        let state = makeState()
-        await state.refreshCodeStats(projectID: project.id,
-                                     now: Date(timeIntervalSince1970: 1_000_000))
-        let repoPath = try XCTUnwrap(state.repoStats[project.id]?.first?.repoPath)
+    /// git, with some commands held back until the test lets them go, and a count of those asked for.
+    private final class HeldGit: CommandRunning, @unchecked Sendable {
+        private let lock = NSLock()
+        private var asked: [String] = []
+        /// Commands with this argument wait: until released, or until they are cancelled.
+        private var held: String?
+        private(set) var cancelled = 0
 
-        // Zero-interval so the rescan Task (when it runs) does not add delay; but the
-        // key check is BEFORE any Task suspension — it must already be set.
-        state.statsBranchDebounceInterval = 0
-        state.setStatsBranch(projectID: project.id, repoPath: repoPath, branch: "dev")
+        var commands: [String] { lock.withLock { asked } }
+        func hold(_ argument: String?) { lock.withLock { held = argument } }
+        func forget() { lock.withLock { asked = [] } }
 
-        // Synchronous assertion — no await needed — proves the optimistic write.
-        XCTAssertEqual(state.selectedStatsBranchByRepo[repoPath], "dev",
-                       "dict must update before any suspension point")
+        func run(_ executable: String, _ args: [String], cwd: String?, env: [String: String]?, timeout: TimeInterval) async throws -> ProcessResult {
+            try await ProcessRunner().run(executable, args, cwd: cwd, env: env, timeout: timeout)
+        }
 
-        // Let the debounce task complete so it doesn't outlive this test.
-        try await waitUntil { !state.isStatsScanning }
+        func runData(_ executable: String, _ args: [String], stdin: Data?, cwd: String?, env: [String: String]?, timeout: TimeInterval) async throws -> ProcessOutput {
+            lock.withLock { asked += args }
+            do {
+                while let held = lock.withLock({ held }), args.contains(held) { try await Task.sleep(nanoseconds: 5_000_000) }
+            } catch {
+                lock.withLock { cancelled += 1 }
+                throw error
+            }
+            return try await ProcessRunner().runData(executable, args, stdin: stdin, cwd: cwd, env: env, timeout: timeout)
+        }
     }
 
-    /// Verifies debounce coalescing: N rapid `setStatsBranch` calls must trigger
-    /// only ONE rescan, not N. Uses `statsRescanStartedCount` as the scan counter
-    /// and `statsBranchDebounceInterval = 0` for a deterministic no-sleep debounce.
-    func testSetStatsBranchDebounceCoalescesRapidCalls() async throws {
-        let state = makeState()
-        await state.refreshCodeStats(projectID: project.id,
-                                     now: Date(timeIntervalSince1970: 1_000_000))
+    /// `other` off main, never checked out: 6 code lines in main, 1 more in `other`.
+    private func makeOtherBranch(_ name: String = "other") throws {
+        try FixtureLite.sh("git checkout -qb \(name)", cwd: projectDir)
+        try "let \(name) = 1\n".write(to: projectDir.appendingPathComponent("\(name).swift"), atomically: true, encoding: .utf8)
+        try commitAll(name, date: "2025-03-07T12:00:00Z")
+        try FixtureLite.sh("git checkout -q main", cwd: projectDir)
+    }
+
+    private func shownBranch(_ state: AppState) -> String? { state.repoStats[project.id]?.first?.defaultBranch }
+
+    /// Picked while another branch is being counted: 0.5 finished the old count first, showed
+    /// it, and only then began the new one.
+    func testPickDuringACountStopsItAndShowsOnlyThePick() async throws {
+        try makeOtherBranch()
+        let git = HeldGit()
+        let state = makeState(git: git)
+        git.hold("diff-tree")   // main's history does not end
+        let first = Task { await state.refreshCodeStats(projectID: project.id) }
+        try await waitUntil { git.commands.contains("diff-tree") }
         let repoPath = try XCTUnwrap(state.repoStats[project.id]?.first?.repoPath)
+        XCTAssertEqual(state.codeStats[project.id]?.code, 6, "the lines do not wait for the history")
 
-        // Arm the scan counter AFTER the initial refresh so it only counts debounce scans.
-        state.statsRescanStartedCount = 0
-        // Zero-interval: each call's Task suspends for 0 ns (not 250 ms), meaning the
-        // FIRST call's task never runs (it's cancelled before the main actor yields to
-        // it); only the LAST task survives and runs.
-        state.statsBranchDebounceInterval = 0
-
-        // Three rapid calls on the main actor — no `await` between them so they all
-        // execute before the debounce task gets a chance to run.
-        state.setStatsBranch(projectID: project.id, repoPath: repoPath, branch: "branch-a")
-        state.setStatsBranch(projectID: project.id, repoPath: repoPath, branch: "branch-b")
-        state.setStatsBranch(projectID: project.id, repoPath: repoPath, branch: "branch-c")
-
-        // The last call wins optimistically.
-        XCTAssertEqual(state.selectedStatsBranchByRepo[repoPath], "branch-c")
-
-        // Wait for the surviving debounce task to START (isStatsScanning goes true),
-        // then wait for it to finish. Without this two-phase wait, waitUntil would exit
-        // immediately (isStatsScanning is already false before the task body runs).
-        try await waitUntil { state.isStatsScanning }
+        var shownAfterPick: Set<String> = []
+        let watch = state.$repoStats.dropFirst().sink { shownAfterPick.formUnion(($0[self.project.id] ?? []).map(\.defaultBranch)) }
+        state.setStatsBranch(projectID: project.id, repoPath: repoPath, branch: "other")
+        let picked = Date()
+        XCTAssertEqual(state.selectedStatsBranchByRepo[repoPath], "other", "the picker shows it at once")
+        try await waitUntil { git.cancelled > 0 }
+        XCTAssertLessThan(Date().timeIntervalSince(picked), 0.1, "the old count is gone")
+        git.hold(nil)
         try await waitUntil { !state.isStatsScanning }
+        await first.value
+        withExtendedLifetime(watch) {}
+        XCTAssertEqual(shownAfterPick, ["other"], "nothing of the old branch after the pick")
+        XCTAssertEqual(state.codeStats[project.id]?.code, 7)
+        XCTAssertEqual(state.codeStatsHistory[project.id]?.count, 2)
+    }
 
-        XCTAssertEqual(state.statsRescanStartedCount, 1,
-                       "3 rapid setStatsBranch calls must coalesce to exactly 1 rescan")
+    func testOnlyTheLastOfQuickPicksIsShown() async throws {
+        for name in ["a", "b", "c"] { try makeOtherBranch(name) }
+        let state = makeState()
+        await state.refreshCodeStats(projectID: project.id)
+        let repoPath = try XCTUnwrap(state.repoStats[project.id]?.first?.repoPath)
+        var shown: Set<String> = []
+        let watch = state.$repoStats.dropFirst().sink { shown.formUnion(($0[self.project.id] ?? []).map(\.defaultBranch)) }
+        for name in ["a", "b", "c"] { state.setStatsBranch(projectID: project.id, repoPath: repoPath, branch: name) }
+        try await waitUntil { !state.isStatsScanning }
+        withExtendedLifetime(watch) {}
+        XCTAssertEqual(shown, ["c"])
+    }
+
+    /// Back to a branch seen before: its numbers are there in the same turn, before any git.
+    func testBranchSeenBeforeIsShownAtOnce() async throws {
+        try makeOtherBranch()
+        let git = HeldGit()
+        let state = makeState(git: git)
+        await state.refreshCodeStats(projectID: project.id)
+        let repoPath = try XCTUnwrap(state.repoStats[project.id]?.first?.repoPath)
+        state.setStatsBranch(projectID: project.id, repoPath: repoPath, branch: "other")
+        XCTAssertEqual(shownBranch(state), "main", "nothing of it is known yet, so the old numbers stay for now")
+        try await waitUntil { !state.isStatsScanning }
+        XCTAssertEqual(shownBranch(state), "other")
+        git.forget()
+        state.setStatsBranch(projectID: project.id, repoPath: repoPath, branch: "main")
+        XCTAssertEqual(shownBranch(state), "main")
+        XCTAssertEqual(state.codeStats[project.id]?.code, 6)
+        try await waitUntil { !state.isStatsScanning }
+        XCTAssertFalse(git.commands.contains("diff-tree") || git.commands.contains("cat-file"), "nothing is read twice")
+    }
+
+    /// A pick in one repository leaves the count of another alone.
+    func testPickCancelsOnlyItsOwnRepository() async throws {
+        let parent = root.appendingPathComponent("both")
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        try makeOtherBranch()
+        try FixtureLite.sh("cp -R \(shellQuote(projectDir.path)) one && cp -R \(shellQuote(projectDir.path)) two", cwd: parent)
+        let both = ProjectConfig(name: "both", path: parent.path)
+        let git = HeldGit()
+        let state = makeState(git: git)
+        state.config.projects.append(both)
+        git.hold("diff-tree")
+        let refresh = Task { await state.refreshCodeStats(projectID: both.id) }
+        try await waitUntil { git.commands.filter { $0 == "diff-tree" }.count == 2 }
+        let one = try XCTUnwrap(state.repoStats[both.id]?.first { $0.repoName == "one" }?.repoPath)
+        state.setStatsBranch(projectID: both.id, repoPath: one, branch: "other")
+        try await waitUntil { git.commands.filter { $0 == "diff-tree" }.count == 3 }
+        XCTAssertEqual(git.cancelled, 1)
+        git.hold(nil)
+        await refresh.value
+        try await waitUntil { !state.isStatsScanning }
+        XCTAssertEqual(state.repoStats[both.id]?.map(\.defaultBranch), ["other", "main"])
+        XCTAssertEqual(state.repoStats[both.id]?.map(\.stats.code), [7, 6])
+    }
+
+    /// The branch picked was deleted since: the count is of the current one, and says so.
+    func testPickOfADeletedBranchIsDropped() async throws {
+        try makeOtherBranch()
+        let state = makeState()
+        await state.refreshCodeStats(projectID: project.id)
+        let repoPath = try XCTUnwrap(state.repoStats[project.id]?.first?.repoPath)
+        state.setStatsBranch(projectID: project.id, repoPath: repoPath, branch: "other")
+        try await waitUntil { !state.isStatsScanning }
+        try FixtureLite.sh("git branch -qD other", cwd: projectDir)
+        await state.refreshCodeStats(projectID: project.id)
+        XCTAssertEqual(shownBranch(state), "main")
+        XCTAssertNil(state.selectedStatsBranchByRepo[repoPath])
+    }
+
+    // MARK: - After a relaunch
+
+    func testNumbersAndPickAreThereBeforeAnythingIsCounted() async throws {
+        try makeOtherBranch()
+        let state = makeState()
+        await state.refreshCodeStats(projectID: project.id)
+        let repoPath = try XCTUnwrap(state.repoStats[project.id]?.first?.repoPath)
+        state.setStatsBranch(projectID: project.id, repoPath: repoPath, branch: "other")
+        try await waitUntil { !state.isStatsScanning }
+        await state.statsWork.saving?.value
+
+        let git = HeldGit()
+        let next = makeState(git: git)
+        next.showSavedStats(projectID: project.id)
+        XCTAssertEqual(shownBranch(next), "other")
+        XCTAssertEqual(next.selectedStatsBranchByRepo[repoPath], "other")
+        XCTAssertEqual(next.codeStats[project.id]?.code, 7)
+        XCTAssertEqual(next.codeStatsHistory[project.id], state.codeStatsHistory[project.id])
+        XCTAssertEqual(git.commands, [])
+
+        var published = 0
+        let watch = next.$repoStats.dropFirst().sink { _ in published += 1 }
+        await next.refreshCodeStats(projectID: project.id)
+        withExtendedLifetime(watch) {}
+        XCTAssertEqual(published, 0, "nothing changed, nothing is drawn again")
+        XCTAssertFalse(git.commands.contains("diff-tree") || git.commands.contains("cat-file"))
+    }
+
+    /// The file list is not saved; Stats Settings gets it all the same.
+    func testStatsSettingsGetsItsFilesAfterARelaunch() async throws {
+        let state = makeState()
+        await state.refreshCodeStats(projectID: project.id)
+        await state.statsWork.saving?.value
+        let next = makeState()
+        await next.refreshCodeStats(projectID: project.id)
+        XCTAssertNil(next.statsFiles[project.id])
+        await next.refreshCodeStats(projectID: project.id, listingFiles: true)
+        XCTAssertEqual(next.statsFiles[project.id]?.count, 3)
+    }
+
+    /// A project on a disk that is not mounted: what is known of it stays.
+    func testMissingFolderKeepsTheNumbers() async throws {
+        let state = makeState()
+        await state.refreshCodeStats(projectID: project.id)
+        try FileManager.default.moveItem(at: projectDir, to: root.appendingPathComponent("away"))
+        await state.refreshCodeStats(projectID: project.id)
+        XCTAssertEqual(state.codeStats[project.id]?.code, 6)
+        XCTAssertFalse(state.isStatsScanning)
+    }
+
+    // MARK: - Reading ahead
+
+    /// The other branches are read while the tab is open, and stop for a count at once.
+    func testOtherBranchesAreReadAheadAndGiveWay() async throws {
+        try makeOtherBranch()
+        let git = HeldGit()
+        let state = makeState(git: git)
+        await state.refreshCodeStats(projectID: project.id)
+        git.forget()
+        git.hold("diff-tree")
+        let tab = Task { await state.prepareStatsBranches(projectID: project.id) }
+        try await waitUntil { git.commands.contains("diff-tree") }
+        XCTAssertFalse(state.isStatsScanning, "nothing the user waits for")
+        await state.refreshCodeStats(projectID: project.id)
+        XCTAssertEqual(git.cancelled, 1, "it gave way")
+        git.hold(nil)
+        await tab.value   // and went on after
+
+        git.forget()
+        let repoPath = try XCTUnwrap(state.repoStats[project.id]?.first?.repoPath)
+        state.setStatsBranch(projectID: project.id, repoPath: repoPath, branch: "other")
+        try await waitUntil { !state.isStatsScanning }
+        XCTAssertEqual(state.codeStatsHistory[project.id]?.count, 2)
+        XCTAssertFalse(git.commands.contains("diff-tree"), "its commits were read ahead")
+    }
+
+    func testReadingAheadEndsWithTheTab() async throws {
+        try makeOtherBranch()
+        let git = HeldGit()
+        let state = makeState(git: git)
+        await state.refreshCodeStats(projectID: project.id)
+        git.forget()
+        git.hold("diff-tree")
+        let tab = Task { await state.prepareStatsBranches(projectID: project.id) }
+        try await waitUntil { git.commands.contains("diff-tree") }
+        tab.cancel()
+        await tab.value
+        XCTAssertEqual(git.cancelled, 1)
     }
 
     func testRemoveProjectClearsStatsBranchOverrides() async throws {
         let state = makeState()
-        await state.refreshCodeStats(projectID: project.id,
-                                     now: Date(timeIntervalSince1970: 1_000_000))
+        await state.refreshCodeStats(projectID: project.id)
         let repoPath = try XCTUnwrap(state.repoStats[project.id]?.first?.repoPath)
 
         state.setStatsBranch(projectID: project.id, repoPath: repoPath, branch: "main")
@@ -323,8 +482,7 @@ final class AppStateCodeStatsTests: XCTestCase {
 
     func testGitignoredFolderIsExcludedFromCount() async throws {
         let state = makeState()
-        await state.refreshCodeStats(projectID: project.id,
-                                     now: Date(timeIntervalSince1970: 1_000_000))
+        await state.refreshCodeStats(projectID: project.id)
         XCTAssertEqual(state.codeStats[project.id]?.code, 6)
 
         // .gitignore the vendor folder and commit it -> git stops listing vendor/lib.swift.
@@ -333,8 +491,7 @@ final class AppStateCodeStatsTests: XCTestCase {
         try FixtureLite.sh("git -C \(shellQuote(projectDir.path)) rm -q -r --cached vendor")
         try commitAll("ignore-vendor", date: "2025-03-06T12:00:00Z")
 
-        await state.refreshCodeStats(projectID: project.id,
-                                     now: Date(timeIntervalSince1970: 1_000_200))
+        await state.refreshCodeStats(projectID: project.id)
         let stats = try XCTUnwrap(state.codeStats[project.id])
         XCTAssertEqual(stats.code, 4, "vendor/lib.swift (2 code) excluded via .gitignore")
         // Only recognized-extension files are classified: main.swift + sub/deep.swift.
@@ -346,8 +503,7 @@ final class AppStateCodeStatsTests: XCTestCase {
 
     func testSetStatsFolderExcludedPersistsConfigAndReScans() async throws {
         let state = makeState()
-        await state.refreshCodeStats(projectID: project.id,
-                                     now: Date(timeIntervalSince1970: 1_000_000))
+        await state.refreshCodeStats(projectID: project.id)
 
         state.setStatsFolderExcluded(projectID: project.id, relativePath: "vendor", excluded: true)
         XCTAssertEqual(state.config.projects.first?.statsIgnoredFolders, ["vendor"])
@@ -357,8 +513,7 @@ final class AppStateCodeStatsTests: XCTestCase {
         // path-level exclusion of `vendor` drops vendor/lib.swift (2 code) from the
         // count via the new excludedFolders pass — independent of git's own ignore
         // engine. An explicit re-scan settles to the reduced total.
-        await state.refreshCodeStats(projectID: project.id,
-                                     now: Date(timeIntervalSince1970: 1_000_200))
+        await state.refreshCodeStats(projectID: project.id)
         XCTAssertFalse(state.isStatsScanning)
         XCTAssertEqual(state.codeStats[project.id]?.code, 4, "vendor/lib.swift (2 code) excluded by folder toggle")
     }
@@ -377,22 +532,12 @@ final class AppStateCodeStatsTests: XCTestCase {
         XCTAssertEqual(state.config.projects.first?.statsIgnoredFolders, ["vendor"])
     }
 
-    // MARK: - directory tree
-
-    func testStatsDirectoryTreeEmitsFoldersForPicker() async throws {
-        let state = makeState()
-        let tree = await state.statsDirectoryTree(projectID: project.id)
-        let root = try XCTUnwrap(tree)
-        // The skeleton walks directories only; the project root carries the two folders.
-        XCTAssertEqual(Set(root.children.map(\.relativePath)), ["sub", "vendor"])
-    }
-
     // MARK: - removeProject cleanup
 
     func testRemoveProjectClearsStatsStateAndDeletesHistoryFile() async {
         let state = makeState()
-        await state.refreshCodeStats(projectID: project.id,
-                                     now: Date(timeIntervalSince1970: 1_000_000))
+        await state.refreshCodeStats(projectID: project.id)
+        await state.statsWork.saving?.value
         let historyFile = statsDir.appendingPathComponent("\(project.id.uuidString).json")
         XCTAssertTrue(FileManager.default.fileExists(atPath: historyFile.path))
 
@@ -401,6 +546,7 @@ final class AppStateCodeStatsTests: XCTestCase {
         XCTAssertNil(state.codeStats[project.id])
         XCTAssertNil(state.codeStatsHistory[project.id])
         XCTAssertNil(state.repoStats[project.id])
+        await state.statsWork.saving?.value
         XCTAssertFalse(FileManager.default.fileExists(atPath: historyFile.path),
                        "the per-project history file must be deleted on removeProject")
     }

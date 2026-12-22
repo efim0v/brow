@@ -438,7 +438,7 @@ final class CodeStatsPresentationTests: XCTestCase {
         let cs = CodeStats(totalFiles: 1, totalLines: total, code: total, comment: 0, blank: 0,
                            byLanguage: [], scannedAt: Date(timeIntervalSince1970: 0), skippedBinary: 0)
         return RepoStats(repoPath: "/tmp/\(name)", repoName: name, defaultBranch: "main",
-                         stats: cs, history: points, delta: .zero)
+                         stats: cs, history: points)
     }
 
     func testStackedRepoSeriesCarryForward() throws {
@@ -706,7 +706,7 @@ final class CodeStatsPresentationTests: XCTestCase {
                                                       total: totalLines)],
                            scannedAt: Date(timeIntervalSince1970: 0), skippedBinary: 0)
         return RepoStats(repoPath: "/tmp/\(name)", repoName: name, defaultBranch: branch,
-                         stats: cs, history: history, delta: .zero)
+                         stats: cs, history: history)
     }
 
     func testRepoCardsFormatDelta() {
@@ -775,7 +775,7 @@ final class CodeStatsPresentationTests: XCTestCase {
                            byLanguage: langs,
                            scannedAt: Date(timeIntervalSince1970: 0), skippedBinary: 0)
         return RepoStats(repoPath: "/tmp/\(name)", repoName: name, defaultBranch: "main",
-                         stats: cs, history: history, delta: .zero)
+                         stats: cs, history: history)
     }
 
     func testRepoScopeOptionsAllFirstThenSortedByName() {
@@ -869,8 +869,7 @@ final class CodeStatsPresentationTests: XCTestCase {
         return RepoStats(repoPath: "/tmp/\(name)", repoName: name, defaultBranch: "main",
                          stats: cs,
                          history: [RepoHistoryPoint(date: now.addingTimeInterval(-86_400),
-                                                    netLines: netLines)],
-                         delta: .zero)
+                                                    netLines: netLines)])
     }
 
     // MARK: SeriesCache

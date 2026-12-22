@@ -12,9 +12,10 @@ import GroveCore
 /// Folder/file exclusion now lives on a separate page (StatsSettingsScreen),
 /// reached via the gear in the Totals header.
 ///
-/// The scan is lazy: `.task(id:)` triggers `state.refreshCodeStats` whenever the
-/// selected project changes, so opening the tab is what kicks off the (off-main)
-/// walk — the global 15s refresh never pays for stats. The stacked chart is a
+/// The first frame shows the numbers of last time. `.task(id:)` then triggers
+/// `state.refreshCodeStats` whenever the selected project changes, so opening the tab is
+/// what kicks off the (off-main) count — the global 15s refresh never pays for stats — and,
+/// for as long as the tab stays open, reads the other branches ahead. The stacked chart is a
 /// hand-drawn SwiftUI bar strip (no Swift Charts), but a `ScrollView`'s content is
 /// still not laid out under ImageRenderer, so `isSnapshotRender` swaps in a manual
 /// edge-to-edge bars fallback (same landmine the rest of the app handles).
@@ -102,7 +103,17 @@ struct CodeStatsScreen: View {
     /// disclosed. Hidden by default so the controls strip is just the period row; the
     /// "Repositories" text button on the LEFT of that row toggles it, revealing the panel
     /// beneath. View-local UI state only — it never affects scoping (that's `excludedRepos`).
-    @State private var showRepoPanel = false
+    @State private var showRepoPanel: Bool
+    /// The repository, by path, whose branches are listed to pick from.
+    @State private var pickerRepo: String?
+
+    /// `pickerRepo`: opens the panel with that repository's branches, as a click on its
+    /// branch does.
+    init(state: AppState, pickerRepo: String? = nil) {
+        self.state = state
+        _showRepoPanel = State(initialValue: pickerRepo != nil)
+        _pickerRepo = State(initialValue: pickerRepo)
+    }
 
     /// The language whose bar row the cursor is over, if any → a small details overlay
     /// anchored to that row (files / code / comment / blank / %). Live-only: `.onHover`
@@ -130,6 +141,9 @@ struct CodeStatsScreen: View {
                 emptyState
             }
         }
+        // Here and not in the task, which starts after a frame without them.
+        .onAppear { selectedProjectID.map(state.showSavedStats) }
+        .onChange(of: selectedProjectID) { _, id in id.map(state.showSavedStats) }
         .task(id: selectedProjectID) {
             guard let id = selectedProjectID else { return }
             // A day selection is scoped to one project's series; clear it so a stale date
@@ -145,6 +159,7 @@ struct CodeStatsScreen: View {
             anchorNow = .now          // capture a fresh anchor before the scan starts
             await state.refreshCodeStats(projectID: id)
             anchorNow = .now          // refresh anchor after the scan so bars are up to date
+            await state.prepareStatsBranches(projectID: id)
         }
     }
 
@@ -187,12 +202,20 @@ struct CodeStatsScreen: View {
             let cacheScannedAt = scopedStats.scannedAt
             let cacheScope = Set(scopedRepos.map(\.repoPath))
             sharedControlsStrip(repos: repos)
-            totalsCard(stats: scopedStats, scopedHistory: scopedHistory)
-            growthCard(repos: scopedRepos, projectID: cacheID, scope: cacheScope,
-                       scannedAt: cacheScannedAt)
-            reposCard(repos: scopedRepos, projectID: cacheID, scope: cacheScope,
-                      scannedAt: cacheScannedAt)
-            languageCard(stats: scopedStats)
+            noticesList(statsNotices(scopedRepos, downloads: state.statsDownloads,
+                                     canDownload: state.canDownloadStatsHistory == true))
+            let pending = scopedRepos.compactMap(pendingBranch)
+            Group {
+                totalsCard(stats: scopedStats, scopedHistory: scopedHistory,
+                           hasHistory: scopedRepos.allSatisfy(\.hasHistory), pending: pending)
+                growthCard(repos: scopedRepos, projectID: cacheID, scope: cacheScope,
+                           scannedAt: cacheScannedAt)
+                reposCard(repos: scopedRepos, projectID: cacheID, scope: cacheScope,
+                          scannedAt: cacheScannedAt)
+                languageCard(stats: scopedStats)
+            }
+            // Still the numbers of the branch before.
+            .opacity(pending.isEmpty ? 1 : 0.45)
         }
         .padding(host.isNotch ? EdgeInsets(top: 0, leading: 0, bottom: 8, trailing: 0)
                               : EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
@@ -200,6 +223,52 @@ struct CodeStatsScreen: View {
         // scroll has its own axis and is left untouched. Offscreen, FadingScrollView draws the
         // cards clipped to the room, as the ScrollView shows them.
         FadingScrollView { cards.collapsesSearchOnScroll() }
+    }
+
+    /// The branch picked for `repo` whose numbers are not there yet; nil when they are.
+    private func pendingBranch(_ repo: RepoStats) -> String? {
+        guard let pick = state.selectedStatsBranchByRepo[repo.repoPath], pick != repo.defaultBranch else { return nil }
+        return pick
+    }
+
+    /// What is missing from the numbers below, and what can be done about it.
+    @ViewBuilder
+    private func noticesList(_ notices: [StatsNotice]) -> some View {
+        if !notices.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(notices) { notice in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: notice.isProblem ? "exclamationmark.triangle.fill" : "icloud.and.arrow.down")
+                            .font(.caption)
+                            .foregroundStyle(notice.isProblem ? Palette.mid : .secondary)
+                        Text(notice.text)
+                            .font(.caption)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 8)
+                        if let action = notice.action {
+                            Button(action.rawValue) { perform(action, repoPath: notice.repoPath) }
+                                .buttonStyle(.plain)
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(accent)
+                                .fixedSize()
+                                .help(action == .download ? "Downloads the files this clone left out, once. It can take some minutes." : "")
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .glassCard()
+        }
+    }
+
+    private func perform(_ action: StatsNotice.Action, repoPath: String) {
+        guard let id = selectedProjectID else { return }
+        switch action {
+        case .retry: Task { await state.refreshCodeStats(projectID: id) }
+        case .download: state.downloadStatsHistory(projectID: id, repoPath: repoPath)
+        case .stop: state.stopStatsDownload(repoPath: repoPath)
+        }
     }
 
     // MARK: - Shared controls strip (scopes EVERY block below)
@@ -279,33 +348,47 @@ struct CodeStatsScreen: View {
         VStack(spacing: 6) {
             ForEach(repos, id: \.repoPath) { repo in
                 let included = !excludedRepos.contains(repo.repoPath)
-                HStack(spacing: 8) {
-                    if multi {
-                        Button {
-                            // Count the CURRENTLY-present included repos (a stale excluded path
-                            // from a vanished repo mustn't block a valid toggle).
-                            let includedCount = repos.filter { !excludedRepos.contains($0.repoPath) }.count
-                            if included {
-                                // Keep at least one repo counted — never blank the screen.
-                                if includedCount > 1 { excludedRepos.insert(repo.repoPath) }
-                            } else {
-                                excludedRepos.remove(repo.repoPath)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        if multi {
+                            Button {
+                                // Count the CURRENTLY-present included repos (a stale excluded path
+                                // from a vanished repo mustn't block a valid toggle).
+                                let includedCount = repos.filter { !excludedRepos.contains($0.repoPath) }.count
+                                if included {
+                                    // Keep at least one repo counted — never blank the screen.
+                                    if includedCount > 1 { excludedRepos.insert(repo.repoPath) }
+                                } else {
+                                    excludedRepos.remove(repo.repoPath)
+                                }
+                            } label: {
+                                Image(systemName: included ? "checkmark.square.fill" : "square")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(included ? Color.accentColor : .secondary)
                             }
-                        } label: {
-                            Image(systemName: included ? "checkmark.square.fill" : "square")
-                                .font(.system(size: 13))
-                                .foregroundStyle(included ? Color.accentColor : .secondary)
+                            .buttonStyle(.plain)
+                            .help(included ? "Exclude from totals" : "Include in totals")
                         }
-                        .buttonStyle(.plain)
-                        .help(included ? "Exclude from totals" : "Include in totals")
+                        Text(repo.repoName)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(included ? .primary : .secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .layoutPriority(1)
+                        Spacer(minLength: 8)
+                        branchChip(repo)
                     }
-                    Text(repo.repoName)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(included ? .primary : .secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer(minLength: 8)
-                    panelBranchSwitcher(repo)
+                    if pickerRepo == repo.repoPath {
+                        StatsBranchPicker(branches: state.statsBranchesByRepo[repo.repoPath] ?? [],
+                                          selected: chosenBranch(repo)) { branch in
+                            withAnimation(.easeInOut(duration: 0.15)) { pickerRepo = nil }
+                            if let id = selectedProjectID {
+                                state.setStatsBranch(projectID: id, repoPath: repo.repoPath, branch: branch)
+                            }
+                        }
+                        // The branches of another repository start with a search of their own.
+                        .id(repo.repoPath)
+                    }
                 }
                 // Frame each repo as its own row so the repo↔branch pairing reads as a unit
                 // (same field radius as the branch chip / stat block → one chip family).
@@ -319,32 +402,45 @@ struct CodeStatsScreen: View {
         }
     }
 
-    /// The per-repo branch switcher inside the panel: thin forwarder that passes only
-    /// STABLE VALUE-TYPED inputs into `BranchSwitcher` so a scan republish of
-    /// `isStatsScanning`/`codeStats`/`repoStats` does NOT re-init this subtree and
-    /// cannot interrupt an in-flight NSMenu presentation.
-    @ViewBuilder
-    private func panelBranchSwitcher(_ repo: RepoStats) -> some View {
-        let effective = state.selectedStatsBranchByRepo[repo.repoPath] ?? repo.defaultBranch
-        let branches = state.branchesByRepo[repo.repoPath] ?? [repo.defaultBranch]
-        BranchSwitcher(
-            repoPath: repo.repoPath,
-            selected: effective,
-            branches: branches,
-            isSnapshotRender: isSnapshotRender
-        ) { branch in
-            if let id = selectedProjectID {
-                state.setStatsBranch(projectID: id, repoPath: repo.repoPath, branch: branch)
+    /// The branch picked for `repo`, whether or not its numbers are there yet.
+    private func chosenBranch(_ repo: RepoStats) -> String {
+        state.selectedStatsBranchByRepo[repo.repoPath] ?? repo.defaultBranch
+    }
+
+    /// The branch `repo` is counted on. A click lists the others under the row; they can be
+    /// picked while this one is still being counted.
+    private func branchChip(_ repo: RepoStats) -> some View {
+        let isOpen = pickerRepo == repo.repoPath
+        return Button {
+            withAnimation(.easeInOut(duration: 0.15)) { pickerRepo = isOpen ? nil : repo.repoPath }
+        } label: {
+            HStack(spacing: 4) {
+                if pendingBranch(repo) != nil { ProgressView().controlSize(.mini) }
+                Text(chosenBranch(repo))
+                    .font(.caption2.monospacedDigit())
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .semibold))
+                    .rotationEffect(.degrees(isOpen ? 180 : 0))
             }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(.white.opacity(0.08), in: Capsule())
+            .contentShape(Capsule())
         }
-        // Stable identity keyed on the repo path so SwiftUI never destroys and
-        // re-creates the NSMenu-backed Menu mid-gesture on a parent re-render.
-        .id(repo.repoPath)
+        .buttonStyle(.plain)
+        .help("Count another branch")
     }
 
     // MARK: - Totals header
 
-    private func totalsCard(stats: CodeStats, scopedHistory: [CodeStatsPoint]) -> some View {
+    ///
+    /// `hasHistory`: false while a repository's history is not there, when no growth can be
+    /// told. `pending`: branches picked and still being counted.
+    private func totalsCard(stats: CodeStats, scopedHistory: [CodeStatsPoint],
+                            hasHistory: Bool, pending: [String]) -> some View {
         // The HERO is the total line count (all kinds), the headline the user wants raised
         // above the parts. The disclosed breakdown shows TWO partitions of that same total —
         // each carrying its OWN net delta at the number's TOP edge, abbreviated to whole
@@ -356,7 +452,8 @@ struct CodeStatsScreen: View {
         // `scopedHistory` are already scoped to the selected repos by the caller.
         let breakdown = dataProseBreakdown(stats)
         let netByCat = netLinesDeltaByCategory(scopedHistory, period: period, now: .now)
-        let totalDelta = compactDeltaTriangle(net: netLinesDelta(scopedHistory, period: period, now: .now))
+        func delta(_ net: Int) -> DeltaTriangle { hasHistory ? compactDeltaTriangle(net: net) : .unknown }
+        let totalDelta = delta(netLinesDelta(scopedHistory, period: period, now: .now))
         return VStack(alignment: .leading, spacing: 10) {
             CardLabel(title: "Totals", systemImage: "chart.pie.fill")
             // Hero row: the big total + "lines" + the disclosure chevron on the left, the
@@ -390,6 +487,11 @@ struct CodeStatsScreen: View {
                 Text("\(groupedThousands(stats.totalFiles)) files")
                     .font(.caption).foregroundStyle(.secondary)
                 if state.isStatsScanning { ProgressView().controlSize(.small) }
+                if !pending.isEmpty {
+                    Text(pending.count == 1 ? "Counting \(pending[0])…" : "Counting \(pending.count) branches…")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                }
             }
             if totalsExpanded {
                 VStack(alignment: .leading, spacing: 12) {
@@ -397,10 +499,10 @@ struct CodeStatsScreen: View {
                     HStack(alignment: .top, spacing: 20) {
                         headlineNumber(value: breakdown.codeLinesText,
                                        caption: "code · \(breakdown.codeFilesText) files",
-                                       delta: compactDeltaTriangle(net: netByCat.code))
+                                       delta: delta(netByCat.code))
                         headlineNumber(value: breakdown.dataProseLinesText,
                                        caption: "data · \(breakdown.dataProseFilesText) files",
-                                       delta: compactDeltaTriangle(net: netByCat.dataProse))
+                                       delta: delta(netByCat.dataProse))
                     }
                     // Line-kind split: the SAME total partitioned by Code / Comment / Blank.
                     // No deltas — git numstat can't classify kinds over time.
@@ -851,8 +953,22 @@ struct CodeStatsScreen: View {
             }
             // The chart sits directly under the title now — the readout moved INTO the
             // merged stat block below the chart, so hovering no longer grows this card.
+            if let progress = HistoryProgress(repos) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(progress.text)
+                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    Capsule().fill(.white.opacity(0.08))
+                        .overlay {
+                            Capsule().fill(accent)
+                                .scaleEffect(x: progress.fraction, anchor: .leading)
+                        }
+                        .clipShape(Capsule())
+                        .frame(height: 3)
+                }
+            }
             if !hasCode {
-                Text("No code history in this window yet.")
+                Text(repos.allSatisfy(\.hasHistory) ? "No code history in this window yet."
+                                                    : "The chart appears once the history is read.")
                     .font(.caption).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: growthChartHeight, alignment: .leading)
             } else {
@@ -1187,65 +1303,6 @@ struct CodeStatsScreen: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-/// Standalone branch-switcher chip for the repo-panel. Its inputs are ONLY stable,
-/// value-typed data (repo path, selected branch string, available branch list, callback)
-/// — it does NOT observe `AppState` directly. Because SwiftUI re-renders a child only
-/// when its stored inputs change, a scan republish of `isStatsScanning`/`codeStats`/
-/// `repoStats` on the parent will NOT re-init this struct, so an open `NSMenu`-backed
-/// `Menu` survives parent re-renders and clicks present normally.
-///
-/// Snapshot rendering swaps the `Menu` for a plain label (`Menu` is AppKit-backed and
-/// draws an error placeholder under `ImageRenderer`).
-private struct BranchSwitcher: View {
-    let repoPath: String
-    let selected: String
-    let branches: [String]
-    let isSnapshotRender: Bool
-    let onPick: (String) -> Void
-
-    var body: some View {
-        if isSnapshotRender {
-            chipLabel(selected)
-        } else {
-            Menu {
-                ForEach(branches, id: \.self) { branch in
-                    Button(branch) { onPick(branch) }
-                }
-            } label: {
-                chipLabel(selected)
-            }
-            // `.borderlessButton` draws its OWN system disclosure indicator that
-            // `.menuIndicator(.hidden)` does NOT reliably suppress on macOS — it leaks
-            // and renders to the LEFT of / overlapping the label, so the chip looked like
-            // [▾][branch][▾]. `.menuStyle(.button)` HONORS `.menuIndicator(.hidden)`,
-            // leaving only the chevron drawn inside `chipLabel`; `.buttonStyle(.plain)`
-            // strips the button chrome so the bare capsule still shows.
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-        }
-    }
-
-    /// The branch chip: effective branch text in a subtle capsule with a downward chevron
-    /// AFTER the name so it reads as a dropdown. The chevron lives here so it's the ONLY
-    /// one drawn in both the live Menu and the snapshot fallback — never double-drawn.
-    private func chipLabel(_ text: String) -> some View {
-        HStack(spacing: 4) {
-            Text(text)
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            Image(systemName: "chevron.down")
-                .font(.system(size: 8, weight: .semibold))
-                .foregroundStyle(.secondary)
-        }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 2)
-        .background(.white.opacity(0.08), in: Capsule())
     }
 }
 

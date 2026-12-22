@@ -625,8 +625,8 @@ public final class ClaudeService: @unchecked Sendable {
     // MARK: - Launch commands
 
     /// Effort levels accepted by `claude --effort` — the full set per `claude
-    /// --help` (low, medium, high, xhigh, max). The single source of truth for the
-    /// effort pickers, so xhigh/max can't be missed.
+    /// --help` (low, medium, high, xhigh, max), lowest first. Which of them a model takes
+    /// is `ModelCatalog`'s.
     public static let effortLevels = ["low", "medium", "high", "xhigh", "max"]
 
     /// Candidate install locations for the claude CLI, checked in order.
@@ -648,6 +648,13 @@ public final class ClaudeService: @unchecked Sendable {
             return path
         }
         return "claude"
+    }
+
+    /// The installed Claude Code's version, from where the binary really is
+    /// (`…/versions/2.1.355`, `…/claude-code/2.1.355/claude`): no process is run for it.
+    public static func installedVersion() -> String? {
+        URL(fileURLWithPath: claudeExecutable()).resolvingSymlinksInPath().pathComponents
+            .last { $0.wholeMatch(of: #/\d+\.\d+\.\d+/#) != nil }
     }
 
     /// Shell command string for cmux `--command`. Default account (expanded configDir

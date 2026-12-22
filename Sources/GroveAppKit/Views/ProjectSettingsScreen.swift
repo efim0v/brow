@@ -206,32 +206,19 @@ struct ProjectSettingsScreen: View {
 
     private func defaultModelRow(_ project: ProjectConfig) -> some View {
         LabeledRow(label: "Default model") {
-            if isSnapshotRender {
-                SnapshotPickerLookalike(text: currentProject(project).defaultModel ?? "(default)")
-            } else {
-                ModelPicker(model: Binding(
-                    get: { currentProject(project).defaultModel },
-                    set: { state.setProjectModel(projectID: project.id, model: $0) }),
-                            size: .small)
-            }
+            ModelPicker(model: Binding(
+                get: { currentProject(project).defaultModel },
+                set: { state.setProjectModel(projectID: project.id, model: $0) }),
+                        accounts: state.config.accounts, size: .small, offersNewer: true)
         }
     }
 
     private func defaultEffortRow(_ project: ProjectConfig) -> some View {
         LabeledRow(label: "Default effort") {
-            if isSnapshotRender {
-                SnapshotPickerLookalike(text: currentProject(project).defaultEffort ?? "(default)")
-            } else {
-                Picker("", selection: Binding(
-                    get: { currentProject(project).defaultEffort },
-                    set: { state.setProjectEffort(projectID: project.id, effort: $0) })) {
-                    Text("(default)").tag(String?.none)
-                    ForEach(ClaudeService.effortLevels, id: \.self) { e in
-                        Text(e).tag(String?.some(e))
-                    }
-                }
-                .pickerStyle(.menu).labelsHidden().controlSize(.small).fixedSize()
-            }
+            EffortPicker(effort: Binding(
+                get: { currentProject(project).defaultEffort },
+                set: { state.setProjectEffort(projectID: project.id, effort: $0) }),
+                         model: currentProject(project).defaultModel, size: .small)
         }
     }
 

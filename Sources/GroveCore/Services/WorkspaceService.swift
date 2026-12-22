@@ -621,12 +621,21 @@ public struct WorkspaceService: Sendable {
                                   failure: "\(repo.dirName) is not at \(repo.path) any more")
         }
         var parentBranches: [String: String] = [:]
-        for state in parent?.repos ?? [] where repos.contains(where: { $0.path == state.repo.path }) {
+        for state in parent?.repos ?? [] where repos.contains(where: { $0.path == state.repo.path })
+            && startPointOverrides[state.repo.dirName] == nil {
             guard fm.fileExists(atPath: state.entry.path) else {
                 return CreationReport(artifacts: [], logLines: ["no checkout at \(state.entry.path)"],
                                       failure: "\(parent?.name ?? "the parent") has no checkout of \(state.repo.dirName) any more")
             }
-            parentBranches[state.repo.path] = await git.checkedOutBranch(at: state.entry.path)
+            let branch = await git.checkedOutBranch(at: state.entry.path)
+            // In the middle of a rebase, say. Starting from the base instead would leave out
+            // the parent's work and look like a success.
+            if branch == nil, let shown = state.entry.branch {
+                return CreationReport(artifacts: [], logLines: ["\(state.entry.path) is on no branch, it was on \(shown)"],
+                                      failure: "\(parent?.name ?? "the parent")'s checkout of \(state.repo.dirName) is on no branch now "
+                                          + "(a rebase, or a detached HEAD). Put it back on one, or choose another start point.")
+            }
+            parentBranches[state.repo.path] = branch
         }
 
         let root = workspacesRoot(for: project)

@@ -64,6 +64,7 @@ enum PanelPages {
         case .stats:
             state.route = .project(shop)
             state.selectedTab = .stats
+            for repo in state.repoStats[shop] ?? [] { state.selectedStatsBranchByRepo[repo.repoPath] = longBranch }
         case .statsSettings: state.route = .statsSettings(shop)
         case .settings:
             state.route = .projectSettings(shop)

@@ -223,6 +223,8 @@ public final class LimitsStore: ObservableObject {
     public var panelError: String? { configError ?? footerError }
 
     private let deps: Dependencies
+    /// Beside the snapshots, for whoever wants a pace.
+    private let history: LimitsHistory
     private var accounts: [DiscoveredAccount] = []
     private var snapshots: [String: LimitSnapshot]
     private var lastError: [String: String] = [:]
@@ -272,6 +274,7 @@ public final class LimitsStore: ObservableObject {
     /// panel came up blank until the scan returned (spec, The cycle §5).
     public init(deps: Dependencies) {
         self.deps = deps
+        self.history = LimitsHistory(directory: deps.snapshotStore.directory)
         self.settings = deps.settingsStore.load()
         let file = deps.snapshotStore.loadFile()
         self.snapshots = file.snapshots
@@ -582,6 +585,8 @@ public final class LimitsStore: ObservableObject {
         updateFooter()
         persist(visible: visible)
         recompute()
+        await history.record(visible.compactMap { snapshots[$0.organizationUuid] }, now: deps.now())
+        guard cycle == generation else { return }
         // Last, and never in the way of a reading: the billing facts change about
         // never, so one request per account per day is plenty.
         await refreshSubscriptions(visible, cycle: cycle)

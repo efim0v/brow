@@ -54,7 +54,7 @@ public struct LimitSnapshotStore: Sendable {
     public static let defaultDirectory =
         NSHomeDirectory() + "/Library/Application Support/Brow"
 
-    private let directory: String
+    public let directory: String
     private var file: String { directory + "/limits.json" }
 
     public init(directory: String = LimitSnapshotStore.defaultDirectory) {

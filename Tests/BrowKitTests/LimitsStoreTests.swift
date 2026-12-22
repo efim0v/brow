@@ -295,6 +295,8 @@ final class LimitsStoreTests: XCTestCase {
                                        fiveHour: CapturedWindow(usedPercentage: 1, resetsAt: nil), sevenDay: nil), for: a)
         await store.refresh(force: false)
         XCTAssertEqual(store.rows[0].snapshot?.fiveHour?.usedPercentage, 16)
+        // Each change is a line of the history, and the unchanged readings are none.
+        XCTAssertEqual(LimitsHistory.entries(directory: appDir).map(\.five), [40, 16])
     }
 
     /// Polls a main-actor condition on the REAL clock (the injected one is frozen by

@@ -198,7 +198,8 @@ extension AppState {
             for path in paths {
                 guard let modified = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
                 else { continue }
-                out[path] = (claude.preview(ofTranscriptAt: path), modified)
+                let preview = claude.preview(ofTranscriptAt: path)
+                out[path] = (preview, ClaudeService.lastActivity(preview, modified: modified))
             }
             return out
         }.value

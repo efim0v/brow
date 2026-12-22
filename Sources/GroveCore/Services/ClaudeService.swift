@@ -154,6 +154,7 @@ public final class ClaudeService: @unchecked Sendable {
 
     private let cacheLock = NSLock()
     private var previewCache: [String: (stamp: TranscriptStamp, preview: SessionPreview?)] = [:]
+    private var loginCache: [String: (stamp: TranscriptStamp, login: SessionLogin?)] = [:]
     /// How many transcripts' ends were read: tests see the cache at work.
     private var tailReads = 0
 
@@ -190,11 +191,12 @@ public final class ClaudeService: @unchecked Sendable {
     /// custom accounts keep it in <configDir>/.claude.json. nil = not logged in / unreadable.
     /// Never reads tokens (those live in the Keychain — not our business).
     public func identity(account: AccountConfig) -> AccountIdentity? {
-        let dir = expandTilde(account.configDir)
+        Self.identity(claudeJSONPath: Self.claudeJSONPath(expandTilde(account.configDir)))
+    }
+
+    private static func claudeJSONPath(_ dir: String) -> String {
         let home = NSHomeDirectory()
-        let jsonPath = (dir == home + "/.claude") ? home + "/.claude.json"
-                                                  : dir + "/.claude.json"
-        return Self.identity(claudeJSONPath: jsonPath)
+        return (dir == home + "/.claude") ? home + "/.claude.json" : dir + "/.claude.json"
     }
 
     /// Path-based variant so the `.claude.json` read can run OFF the main actor and be
@@ -257,9 +259,76 @@ public final class ClaudeService: @unchecked Sendable {
         let cwd = head.cwd
         let id = String((path as NSString).lastPathComponent.dropLast(".jsonl".count))
         let preview = preview(path: path, stamp: stamp)
-        return ClaudeSession(id: id, cwd: cwd, title: preview?.title, lastActivity: stamp.mtime,
+        return ClaudeSession(id: id, cwd: cwd, title: preview?.title,
+                             lastActivity: Self.lastActivity(preview, modified: stamp.mtime),
                              accountName: account, gitBranch: preview?.gitBranch, model: preview?.model,
                              preview: preview, transcriptPath: path)
+    }
+
+    /// When a session was last active: its newest message, or the file's date when its end
+    /// holds none. Not the file's date by itself: Claude Code also writes to a transcript
+    /// when it only opens or closes the session, which made a week-old one look like today's.
+    public static func lastActivity(_ preview: SessionPreview?, modified: Date) -> Date {
+        preview?.at.map { min($0, modified) } ?? modified
+    }
+
+    /// Which account each login is, read from the accounts' `.claude.json` files, each again
+    /// only when it changed.
+    private func accountsByLogin(_ accounts: [AccountConfig]) -> [(login: SessionLogin, account: AccountConfig)] {
+        accounts.compactMap { account in
+            let dir = Self.normalizedConfigDir(account.configDir)
+            let path = Self.claudeJSONPath(dir)
+            guard let stamp = Self.stamp(path) else { return nil }
+            if let known = cacheLock.withLock({ loginCache[path] }), known.stamp == stamp {
+                return known.login.map { ($0, account) }
+            }
+            let object = FileManager.default.contents(atPath: path)
+                .flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+            let login = (object?["oauthAccount"] as? [String: Any]).flatMap { SessionLogin($0) }
+            // Caught mid-write it does not parse: asked again next time.
+            if object != nil { cacheLock.withLock { loginCache[path] = (stamp, login) } }
+            return login.map { ($0, account) }
+        }
+    }
+
+    /// `session` under the account it belongs to. A shared workspace's transcript is reached
+    /// from every linked account, so the folder it was found in does not say whose it is; its
+    /// `session-owner` does. As it was found when it names no login, one that is no account
+    /// here, or an account that does not reach this transcript and so could not resume it.
+    private func attributed(_ session: ClaudeSession,
+                            to logins: [(login: SessionLogin, account: AccountConfig)]) -> ClaudeSession {
+        guard let owner = session.preview?.owner, let path = session.transcriptPath, let found = Self.stamp(path) else {
+            return session
+        }
+        let suffix = path.split(separator: "/").suffix(2).joined(separator: "/")
+        let account = logins.first { entry in
+            entry.login == owner
+                && Self.stamp(expandTilde(entry.account.configDir) + "/projects/" + suffix)?.inode == found.inode
+        }?.account
+        guard let account, account.name != session.accountName else { return session }
+        return ClaudeSession(id: session.id, cwd: session.cwd, title: session.title, lastActivity: session.lastActivity,
+                             accountName: account.name, gitBranch: session.gitBranch, createdAt: session.createdAt,
+                             turnCount: session.turnCount, model: session.model, preview: session.preview,
+                             transcriptPath: path)
+    }
+
+    /// Whether `rows` already hold the `limit` newest sessions there are, when every
+    /// candidate left was last written at `mtime` or before: no session is newer than its file.
+    private static func isFull(_ rows: [ClaudeSession], limit: Int, before mtime: Date) -> Bool {
+        rows.count >= limit && rows.lazy.filter { $0.lastActivity >= mtime }.count >= limit
+    }
+
+    private static func newest(_ rows: [ClaudeSession], _ limit: Int) -> [ClaudeSession] {
+        Array(rows.sorted { $0.lastActivity > $1.lastActivity }.prefix(limit))
+    }
+
+    /// The sessions that ran in `cwd` under any of `accounts`, each one once, under the
+    /// account it belongs to. Newest first.
+    public func sessions(for cwd: String, accounts: [AccountConfig]) -> [ClaudeSession] {
+        let logins = accountsByLogin(accounts.flatMap(\.dirVariants))
+        return Self.dedupe(accounts.flatMap { sessions(for: cwd, account: $0) })
+            .map { attributed($0, to: logins) }
+            .sorted { $0.lastActivity > $1.lastActivity }
     }
 
     /// The transcripts directly in `dir` (subdirectories — a session's subagents, its tool
@@ -304,6 +373,7 @@ public final class ClaudeService: @unchecked Sendable {
     public func sessionListing(underRoots roots: [String], accounts: [AccountConfig],
                                limit: Int) -> (sessions: [ClaudeSession], total: Int) {
         let accounts = accounts.flatMap(\.dirVariants)
+        let logins = accountsByLogin(accounts)
         guard limit > 0, !roots.isEmpty else { return ([], 0) }
         let fm = FileManager.default
         let canonRoots = roots.map { canonicalPath($0) }
@@ -340,12 +410,12 @@ public final class ClaudeService: @unchecked Sendable {
             let id = (cand.path as NSString).lastPathComponent
             guard counted.insert(cwd + "\u{0}" + id).inserted else { continue }
             total += 1
-            guard rows.count < limit, index < budget,
+            guard !Self.isFull(rows, limit: limit, before: cand.stamp.mtime), index < budget,
                   let session = session(at: cand.path, stamp: cand.stamp, account: cand.account),
                   seen.insert(session.cwd + "\u{0}" + session.id).inserted else { continue }
-            rows.append(session)
+            rows.append(attributed(session, to: logins))
         }
-        return (rows, total)
+        return (Self.newest(rows, limit), total)
     }
 
     /// All recent sessions across ALL accounts with NO project/root filter — the
@@ -364,6 +434,7 @@ public final class ClaudeService: @unchecked Sendable {
     public func allRecentSessions(accounts: [AccountConfig], limit: Int,
                                   sinceDays: Int, now: Date) -> [ClaudeSession] {
         let accounts = accounts.flatMap(\.dirVariants)
+        let logins = accountsByLogin(accounts)
         guard limit > 0 else { return [] }
         let fm = FileManager.default
         let cutoff = now.addingTimeInterval(-Double(sinceDays) * 86400)
@@ -386,12 +457,13 @@ public final class ClaudeService: @unchecked Sendable {
         var seen = Set<String>()
         let budget = limit * 4 + 8
         for cand in candidates.prefix(budget) {
+            if Self.isFull(rows, limit: limit, before: cand.stamp.mtime) { break }
             guard let session = session(at: cand.path, stamp: cand.stamp, account: cand.account),
+                  session.lastActivity >= cutoff,
                   seen.insert(session.cwd + "\u{0}" + session.id).inserted else { continue }
-            rows.append(session)
-            if rows.count >= limit { break }
+            rows.append(attributed(session, to: logins))
         }
-        return rows
+        return Self.newest(rows, limit)
     }
 
     /// The transcript of `sessionId` under any of `accounts`: in its folder's place first
@@ -407,7 +479,7 @@ public final class ClaudeService: @unchecked Sendable {
             for folder in folders where tried.insert(folder).inserted {
                 let path = projects + "/" + folder + "/" + name
                 if let stamp = Self.stamp(path), let session = session(at: path, stamp: stamp, account: account.name) {
-                    return session
+                    return attributed(session, to: accountsByLogin(accounts.flatMap(\.dirVariants)))
                 }
             }
         }

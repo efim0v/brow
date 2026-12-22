@@ -142,17 +142,13 @@ func cmdSessions(_ rest: [String]) async -> Int32 {
     let cwd = canonicalPath(absolutePath(parsed.positionals[0]))
     let claude = ClaudeService()
     let accounts = GroveConfig.defaultConfig.accounts
-    var sessions: [ClaudeSession] = []
-    for account in accounts {
-        sessions.append(contentsOf: claude.sessions(for: cwd, account: account))
-    }
+    let sessions = claude.sessions(for: cwd, accounts: accounts)
     // Single source of truth (file records ∪ process table), matched by session id
     // OR cwd so resumed (id, no cwd) and fresh (cwd, no id) sessions both resolve.
     let sessionIds = Set(sessions.map { $0.id })
     let live = claude.allLiveProcesses(accounts: accounts).filter { p in
         (!p.sessionId.isEmpty && sessionIds.contains(p.sessionId)) || canonicalPath(p.cwd) == cwd
     }
-    sessions.sort { $0.lastActivity > $1.lastActivity }
     if parsed.flags.contains("--json") {
         printJSON(sessions.map { sessionJSON($0, live: live) })
     } else {

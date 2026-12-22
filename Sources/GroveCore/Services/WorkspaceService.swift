@@ -325,9 +325,7 @@ public struct WorkspaceService {
                 let state = WorkspaceRepoState(repo: member.repo, entry: member.entry, meta: meta, scanError: nil)
                 if member.nested { nestedStates.append(state) } else { repoStates.append(state) }
             }
-            let sessions = config.accounts
-                .flatMap { claude.sessions(for: umbrella, account: $0) }
-                .sorted { $0.lastActivity > $1.lastActivity }
+            let sessions = claude.sessions(for: umbrella, accounts: config.accounts)
             let umbrellaSessionIds = Set(sessions.map { $0.id })
             let live = allLiveProcesses.filter { p in
                 if !p.sessionId.isEmpty && umbrellaSessionIds.contains(p.sessionId) { return true }
@@ -353,9 +351,7 @@ public struct WorkspaceService {
         for member in looseMembers.sorted(by: { $0.entry.path < $1.entry.path }) {
             let base = baseByRepo[member.repo.path] ?? "main"
             let cwd = canonical(member.entry.path)
-            let sessions = config.accounts
-                .flatMap { claude.sessions(for: cwd, account: $0) }
-                .sorted { $0.lastActivity > $1.lastActivity }
+            let sessions = claude.sessions(for: cwd, accounts: config.accounts)
             let looseSessionIds = Set(sessions.map { $0.id })
             let live = allLiveProcesses.filter { p in
                 (!p.sessionId.isEmpty && looseSessionIds.contains(p.sessionId)) || canonical(p.cwd) == cwd

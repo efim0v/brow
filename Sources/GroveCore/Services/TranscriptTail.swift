@@ -59,10 +59,13 @@ public struct SessionPreview: Sendable, Equatable {
     /// `reply` came after `prompt`: Claude has answered the newest prompt (or is answering
     /// it). False while the newest prompt has no text from Claude yet.
     public let replyIsCurrent: Bool
+    /// The login the session belongs to, as Claude Code records it in the transcript.
+    public let owner: SessionLogin?
 
     public init(prompt: String?, reply: String?, tool: String?, title: String?, turn: Turn, at: Date?,
                 pendingInput: String? = nil, question: String? = nil, sender: Sender = .you,
-                gitBranch: String? = nil, model: String? = nil, replyIsCurrent: Bool = true) {
+                gitBranch: String? = nil, model: String? = nil, replyIsCurrent: Bool = true,
+                owner: SessionLogin? = nil) {
         self.prompt = prompt
         self.reply = reply
         self.tool = tool
@@ -75,6 +78,27 @@ public struct SessionPreview: Sendable, Equatable {
         self.gitBranch = gitBranch
         self.model = model
         self.replyIsCurrent = replyIsCurrent
+        self.owner = owner
+    }
+}
+
+/// A login: the account and the organization it is signed in to. Claude Code writes it
+/// into a transcript (`session-owner`, seen since 2.1.327) and asks before a session goes on
+/// under another one.
+public struct SessionLogin: Sendable, Equatable {
+    public let accountUuid: String
+    public let organizationUuid: String?
+
+    public init(accountUuid: String, organizationUuid: String?) {
+        self.accountUuid = accountUuid
+        self.organizationUuid = organizationUuid
+    }
+
+    /// From an object with `accountUuid` and `organizationUuid`: a `session-owner` record,
+    /// or `.claude.json`'s `oauthAccount`.
+    init?(_ object: [String: Any]) {
+        guard let account = object["accountUuid"] as? String, !account.isEmpty else { return nil }
+        self.init(accountUuid: account, organizationUuid: object["organizationUuid"] as? String)
     }
 }
 
@@ -141,6 +165,7 @@ public enum TranscriptTail {
         var gitBranch: String?
         var model: String?
         var sawMessage = false
+        var owner: SessionLogin?
 
         forEachLineFromTheEnd(of: tail, startsMidFile: startsMidFile) { line in
             guard Self.mayMatter(line),
@@ -156,6 +181,8 @@ public enum TranscriptTail {
                 if aiTitle == nil { aiTitle = (object["aiTitle"] as? String).flatMap(Self.oneLine) }
             case "last-prompt":
                 if promptRecord == nil { promptRecord = (object["lastPrompt"] as? String).flatMap(Self.oneLine) }
+            case "session-owner":
+                if owner == nil { owner = SessionLogin(object) }
             case "system":
                 // The end of a turn, written after Claude's last reply.
                 if turn == nil, !sawMessage, (object["subtype"] as? String) == "turn_duration" { turn = .answered }
@@ -186,7 +213,7 @@ public enum TranscriptTail {
                 break
             }
             let titled = customTitle != nil || aiTitle != nil
-            return !(prompt != nil && reply != nil && sawMessage && titled && model != nil)
+            return !(prompt != nil && reply != nil && sawMessage && titled && model != nil && owner != nil)
         }
 
         let title = customTitle ?? aiTitle
@@ -196,7 +223,7 @@ public enum TranscriptTail {
         return (SessionPreview(prompt: prompt?.text ?? promptRecord, reply: reply, tool: pending?.name, title: title,
                                turn: turn ?? .unknown, at: at, pendingInput: pending?.input,
                                question: pending?.question, sender: prompt?.sender ?? .you,
-                               gitBranch: gitBranch, model: model, replyIsCurrent: replyIsCurrent), found)
+                               gitBranch: gitBranch, model: model, replyIsCurrent: replyIsCurrent, owner: owner), found)
     }
 
     /// Calls `body` with each complete line, the last one first, until it returns false.
@@ -224,6 +251,7 @@ public enum TranscriptTail {
     private static let patterns: [[UInt8]] = [
         #""type":"assistant""#, #""type":"user""#, #""type":"last-prompt""#,
         #""type":"custom-title""#, #""type":"ai-title""#, #""type":"system""#, #""type":"attachment""#,
+        #""type":"session-owner""#,
     ].map { Array($0.utf8) }
 
     /// Whether the line can be an entry a preview reads: it has one of their `"type":"…"`

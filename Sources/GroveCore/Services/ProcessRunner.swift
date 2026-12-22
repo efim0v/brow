@@ -154,10 +154,8 @@ func drainPipe(
 
     // One last NON-BLOCKING sweep before the descriptor goes. Every exit above can
     // leave bytes already sitting in the kernel pipe buffer, and the abandon check at
-    // the top of the loop runs BEFORE the first poll: a reader task that has not been
-    // scheduled at all by the time the 2 s grace expires (cooperative-pool saturation
-    // under a wide fan-out — `WorkspaceService` starts an unbounded group of 300 s hook
-    // processes) otherwise returns an EMPTY Data for a child whose output has been
+    // the top of the loop runs BEFORE the first poll: a reader that has not run at all by
+    // the time the 2 s grace expires (a machine under heavy load) otherwise returns an EMPTY Data for a child whose output has been
     // waiting in the pipe since long before it exited, and the caller sees exit 0 with
     // no stdout: indistinguishable from a command that printed nothing. The old
     // `readDataToEndOfFile` was late in that situation; it was never empty.
@@ -204,6 +202,21 @@ func drainPipe(
     return collected
 }
 
+/// `drainPipe` on a thread made for it. The read blocks for the child's whole life, and
+/// Swift's cooperative pool has one thread per core: a few children at once would leave
+/// nothing for everything else that is `async`, the readers of other children included.
+private func drainOnItsOwnThread(
+    _ handle: FileHandle, stream: String, command: String, abandon: AbandonFlag
+) async -> Data {
+    await withCheckedContinuation { continuation in
+        let thread = Thread {
+            continuation.resume(returning: drainPipe(handle, stream: stream, command: command, abandon: abandon))
+        }
+        thread.name = "Brow pipe reader"
+        thread.start()
+    }
+}
+
 public struct ProcessRunner: CommandRunning, Sendable {
     /// How long the drain of stdout/stderr may outlive the child. A grandchild
     /// that inherited fd 1/2 can hold the pipes open long after the child exits;
@@ -225,6 +238,10 @@ public struct ProcessRunner: CommandRunning, Sendable {
     }
 
     /// Runs `executable` and returns its exit code and output.
+    ///
+    /// Throws `CancellationError` when the calling task is cancelled, once the child has
+    /// been ended as at a timeout: a cancelled call leaves nothing running behind it and
+    /// never passes for an answer.
     ///
     /// `run` returns within `timeout + killGrace + drainGrace` plus scheduling slack in
     /// every case. The pipes are read by an abandonable `poll`/`read` loop rather than
@@ -276,6 +293,8 @@ public struct ProcessRunner: CommandRunning, Sendable {
             }
         }
 
+        // Asked for nothing any more: nothing to start.
+        try Task.checkCancellation()
         do {
             try process.run()
         } catch {
@@ -288,27 +307,42 @@ public struct ProcessRunner: CommandRunning, Sendable {
         let stderrHandle = stderrPipe.fileHandleForReading
         let abandon = AbandonFlag()
         let stdoutTask = Task.detached {
-            drainPipe(stdoutHandle, stream: "stdout", command: commandDescription, abandon: abandon)
+            await drainOnItsOwnThread(stdoutHandle, stream: "stdout", command: commandDescription, abandon: abandon)
         }
         let stderrTask = Task.detached {
-            drainPipe(stderrHandle, stream: "stderr", command: commandDescription, abandon: abandon)
+            await drainOnItsOwnThread(stderrHandle, stream: "stderr", command: commandDescription, abandon: abandon)
         }
 
-        // Watchdog: SIGTERM at the deadline, escalate to SIGKILL `killGrace` later.
+        // SIGTERM, then SIGKILL `killGrace` later for a child that is still there.
+        let stop: @Sendable () -> Void = {
+            guard process.isRunning else { return }
+            process.terminate()
+            Task.detached {
+                try? await Task.sleep(nanoseconds: UInt64(max(0, killGrace) * 1_000_000_000))
+                if process.isRunning {
+                    kill(process.processIdentifier, SIGKILL)
+                }
+            }
+        }
+
         let flag = TimeoutFlag()
         let watchdog = Task.detached {
             try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
             guard !Task.isCancelled, process.isRunning else { return }
             flag.set()
-            process.terminate()
-            try? await Task.sleep(nanoseconds: UInt64(max(0, killGrace) * 1_000_000_000))
-            if process.isRunning {
-                kill(process.processIdentifier, SIGKILL)
-            }
+            stop()
         }
 
-        var exitCode: Int32 = -1
-        for await code in exitStream { exitCode = code }
+        // Read in a detached task, which the caller's cancellation does not reach: an
+        // `AsyncStream` ends the moment the task iterating it is cancelled, and the child
+        // would be left running behind a made-up exit code. A cancelled caller has the
+        // child ended instead, and waits for it to go.
+        let exit = Task.detached { () -> Int32 in
+            var exitCode: Int32 = -1
+            for await code in exitStream { exitCode = code }
+            return exitCode
+        }
+        let exitCode = await withTaskCancellationHandler { await exit.value } onCancel: { stop() }
         watchdog.cancel()
 
         // The child is gone, but the write ends may not be: a grandchild that
@@ -324,6 +358,8 @@ public struct ProcessRunner: CommandRunning, Sendable {
         let stderrData = await stderrTask.value
         graceTimer.cancel()
 
+        // What a killed child wrote is no answer, whatever its exit code says.
+        try Task.checkCancellation()
         if flag.isSet() {
             throw GroveError.timeout(command: commandDescription)
         }

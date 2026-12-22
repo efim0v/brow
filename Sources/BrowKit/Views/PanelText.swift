@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Artem Efimov
 
 import Foundation
+import GroveCore
 
 /// Every string the notch puts on screen, in one pure place. The views below hold
 /// no string logic of their own: the age is the single most load-bearing thing Brow

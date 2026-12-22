@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Artem Efimov
 
 import Foundation
-import GroveCore
 
 /// An account as the last scan saw it, kept beside the snapshots so the first
 /// frame after a relaunch can show the last real numbers — labelled with the

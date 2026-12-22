@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Artem Efimov
 
 import Foundation
-import GroveCore
 
 /// One account's last-known limits, dated by the fetch that produced them.
 /// Persisted so a relaunch shows real numbers with their real age instead of

@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Artem Efimov
 
 import Foundation
-import GroveCore
 
 /// The newest rate-limit reading Claude Code's own statusline left for an account:
 /// `<configDir>/grove/usage/<session>.json`, written on every turn of every session

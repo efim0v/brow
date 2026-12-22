@@ -2,18 +2,21 @@ name: Site
 
 # Checks the head of every page in site/: lang, canonical and og:url, no
 # noindex, a description, JSON-LD that parses, hreflang that points at real
-# pages, and a sitemap that lists every page with its date.
+# pages, and a sitemap that lists every page with its date. Then the release
+# pages: every measured number is there, and it is the same in every language.
 on:
   pull_request:
     paths:
       - "site/**"
       - "Scripts/check_seo.py"
+      - "Scripts/release_page.py"
       - ".github/workflows/site.yml"
   push:
     branches: [main]
     paths:
       - "site/**"
       - "Scripts/check_seo.py"
+      - "Scripts/release_page.py"
       - ".github/workflows/site.yml"
   workflow_dispatch:
 
@@ -38,3 +41,7 @@ jobs:
 
       - name: Check site/
         run: python3 Scripts/check_seo.py site https://efimov.page/brow/
+
+      - name: Check that the release pages have their numbers
+        if: ${{ !cancelled() }}
+        run: python3 Scripts/release_page.py check site

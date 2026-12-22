@@ -179,7 +179,7 @@ public struct SettingsView: View {
                 // notch there is no pet to show.
                 Toggle("Show the pet", isOn: $store.settings.showPet)
                     .disabled(!store.settings.showNotch)
-                Text("A small creature beside the notch that eats what your accounts use: it takes a bite when the 5-hour number goes up, sleeps when a limit is used up and wakes at the reset. It only gets hungry while you are at the Mac, and follows Reduce Motion. Nothing leaves this Mac.")
+                Text("A small creature beside the notch that eats what your accounts use: it takes a bite when the 5-hour number goes up (the weekly one, for an account without a 5-hour limit), sleeps when a limit is used up and wakes at the reset. It only gets hungry while you are at the Mac, and follows Reduce Motion. Nothing leaves this Mac.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             UsageImageSection(store: store)
@@ -264,6 +264,9 @@ struct AccountsTab: View {
                     }
                 }
                 if let s = addFlow.status { Text(s).font(.caption) }
+                if let state = workspaces?.state, workspaces?.activation == .on {
+                    CaptureOffer(state: state, cards: store.rows.map(\.account))
+                }
             }
             ForEach(store.allRows) { row in
                 Section {
@@ -277,7 +280,7 @@ struct AccountsTab: View {
             if let workspaces { WorkspacesOtherAccounts(host: workspaces, cards: store.allRows.map(\.account)) }
             Section {
                 Toggle("Allow `claude -p` fallback", isOn: $store.settings.allowPromptFallback)
-                Text("Used only when `claude doctor` fails to refresh a token. Spends a small amount of that account's limit and starts its 5-hour window.")
+                Text("Used only when `claude doctor` fails to refresh a token. Spends a small amount of that account's limit, and starts its 5-hour window if it has one.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -463,6 +466,38 @@ struct CaptureFootnote: View {
     }
 }
 
+/// One line under "Add an account" while the accounts the notch shows are captured but for the
+/// ones added since: which they are, and a button that does for them what the switch on each
+/// card does.
+struct CaptureOffer: View {
+    @ObservedObject var state: AppState
+    let cards: [DiscoveredAccount]
+    var isGone: (AccountConfig) -> Bool = { WorkspacesAccountJoin.isGone($0) }
+    @State private var failure: String?
+
+    var body: some View {
+        let waiting = WorkspacesAccountJoin.awaitingCapture(state.config.accounts, cards: cards, isGone: isGone)
+        if !waiting.isEmpty {
+            HStack(alignment: .firstTextBaseline) {
+                Text(Self.text(waiting.map(state.displayName(for:))))
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("Capture") {
+                    failure = waiting.compactMap { account in state.attempt { state.installMonitoring(account) } }.first
+                }
+                .help(CaptureFootnote.capturing)
+            }
+        }
+        if let failure { Text(failure).font(.caption).foregroundStyle(.orange) }
+    }
+
+    static func text(_ names: [String]) -> String {
+        let list = names.count < 2 ? names.first ?? "" : names.dropLast().joined(separator: ", ") + " and " + names.last!
+        return "\(list) \(names.count == 1 ? "has" : "have") no status line captured, unlike your other accounts: Brow reads \(names.count == 1 ? "its" : "their") limits less often."
+    }
+}
+
 private struct WorkspacesOtherAccountList: View {
     @ObservedObject var state: AppState
     let cards: [DiscoveredAccount]
@@ -635,7 +670,7 @@ struct NotificationSettings: View {
             .disabled(!settings.notifyLimits)
             Toggle("Also notify when that limit resets", isOn: $settings.notifyResets)
                 .disabled(!settings.notifyLimits)
-            Text("For each account's 5-hour and weekly limits, once per level until the limit resets. Levels already passed when Brow starts are not announced. Made on this Mac; nothing is sent anywhere.")
+            Text("For each limit an account has, once per level until the limit resets. Levels already passed when Brow starts are not announced. Made on this Mac; nothing is sent anywhere.")
                 .font(.caption).foregroundStyle(.secondary)
             if settings.notifyLimits, let notifier {
                 NotificationStatusRow(notifier: notifier)

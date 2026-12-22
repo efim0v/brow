@@ -117,7 +117,7 @@ Each project has a default account, and every launch can pick its own account, m
 
 ## The command-line tool
 
-`brow` is the command-line side of Workspaces: `scan`, `workspaces`, `sessions`, `create`, `graph` and `doctor`, each with `--json`. `brow --version` prints Brow's version, and `brow doctor` exits with status 1 when it can't run git or `claude`.
+`brow` is the command-line side of Workspaces: `scan`, `workspaces`, `sessions`, `session`, `create`, `graph` and `doctor`, each with `--json`. `brow session <id>` counts what one session has used: tokens today, in seven days and in all, by model and by subagents, how full its context is, and the subagents at work. `brow --version` prints Brow's version, and `brow doctor` exits with status 1 when it can't run git or `claude`.
 
 It ships as `brow-cli.zip` in each release (and `brew install efim0v/tap/brow-cli`), with `grove` as a second name for the same tool, so scripts written for Grove's tool keep working: same subcommands, flags, JSON and exit codes. Run as `grove`, its usage text says `grove`.
 

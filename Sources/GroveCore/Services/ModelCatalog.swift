@@ -162,19 +162,27 @@ public struct ModelCatalog: Sendable, Equatable {
     private static func read(_ file: [String: Any], installed: String?) -> ModelCatalog? {
         guard let config = (file["catalog"] as? [String: Any])?["config"] as? [String: Any],
               let entries = config["models"] as? [[String: Any]] else { return nil }
+        // Only the levels `claude --effort` lists, in its order. `ultracode` is taken there
+        // too, but it is a way of working that starts many agents, not a level.
+        func levels(_ entry: [String: Any]) -> [String] {
+            let offered = Set((entry["runtime"] as? [String: Any])?["effort_levels"] as? [String] ?? [])
+            return ClaudeService.effortLevels.filter(offered.contains)
+        }
+        // One model without levels takes no effort; no model with any is a list that says it
+        // some other way now.
+        let saysEfforts = entries.contains { !levels($0).isEmpty }
         let models = entries.compactMap { entry -> Model? in
             guard let id = entry["id"] as? String, customID(id) == id, entry["disabled"] as? Bool != true,
                   entry["section"] as? String != "deprecated" else { return nil }
             if let installed, let minimum = entry["min_claude_code_version"] as? String,
                installed.compare(minimum, options: .numeric) == .orderedAscending { return nil }
             let name = entry["name"] as? String ?? id
-            guard let runtime = entry["runtime"] as? [String: Any] else {
-                return Model(id: id, name: name, defaultEffort: nil)
+            guard saysEfforts, let runtime = entry["runtime"] as? [String: Any] else {
+                let known = builtIn.model(id)
+                return Model(id: id, name: name, efforts: known?.efforts ?? ClaudeService.effortLevels,
+                             defaultEffort: known?.defaultEffort)
             }
-            // Only the levels `claude --effort` lists, in its order. `ultracode` is taken there
-            // too, but it is a way of working that starts many agents, not a level.
-            let offered = Set(runtime["effort_levels"] as? [String] ?? [])
-            let efforts = ClaudeService.effortLevels.filter(offered.contains)
+            let efforts = levels(entry)
             return Model(id: id, name: name, efforts: efforts,
                          defaultEffort: (runtime["default_effort"] as? String).flatMap { efforts.contains($0) ? $0 : nil })
         }

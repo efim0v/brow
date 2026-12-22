@@ -135,7 +135,8 @@ public struct ModelPicker: View {
 
 /// The effort beside a `ModelPicker`: the levels its model takes, with the one the model
 /// starts at named in the default. A saved level the model does not take stays listed (Claude
-/// Code runs it as the next one below).
+/// Code runs it as the next one below), so a model without any still has the picker until the
+/// saved one is cleared.
 public struct EffortPicker: View {
     @Environment(\.isSnapshotRender) private var isSnapshotRender
     @ObservedObject private var source = ModelCatalogSource.shared
@@ -152,14 +153,15 @@ public struct EffortPicker: View {
 
     public var body: some View {
         let known = model.flatMap(source.catalog.model)
-        if let known, known.efforts.isEmpty {
+        let levels = Self.levels(known, saved: effort)
+        if let known, levels.isEmpty {
             Text("\(known.name) has no effort setting").font(.caption).foregroundStyle(.secondary)
         } else if isSnapshotRender {
             SnapshotPickerLookalike(text: effort ?? Self.automatic(known), monospaced: false)
         } else {
             Picker("", selection: $effort) {
                 Text(Self.automatic(known)).tag(String?.none)
-                ForEach(Self.levels(known, saved: effort), id: \.self) { Text($0).tag(String?.some($0)) }
+                ForEach(levels, id: \.self) { Text($0).tag(String?.some($0)) }
             }
             .pickerStyle(.menu).labelsHidden().controlSize(size).fixedSize()
         }

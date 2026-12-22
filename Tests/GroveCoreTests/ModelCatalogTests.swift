@@ -91,6 +91,20 @@ final class ModelCatalogTests: XCTestCase {
                        ["claude-opus-6", "claude-opus-7", "claude-haiku-9"], "an unknown version hides nothing")
     }
 
+    /// A key renamed in an undocumented file must not take every model's effort away.
+    func testAListThatSaysNothingOfEffortsLeavesTheBuiltInOnes() throws {
+        let renamed = try folder("renamed", fetchedAt: 100, #"""
+            {"models":[
+              {"id":"claude-opus-4-6","name":"Opus 4.6","runtime":{"family":"opus","efforts":["low"]}},
+              {"id":"claude-haiku-4-5-20251001","name":"Haiku 4.5","runtime":{"family":"haiku"}},
+              {"id":"claude-opus-6","name":"Opus 6","runtime":{"family":"opus","efforts":["low"]}}]}
+            """#)
+        let catalog = ModelCatalog.load(configDirs: [renamed], installed: nil)
+        XCTAssertEqual(catalog.models.map(\.efforts),
+                       [["low", "medium", "high", "max"], [], ClaudeService.effortLevels])
+        XCTAssertEqual(catalog.models.map(\.defaultEffort), ["high", nil, nil])
+    }
+
     func testAnythingUnreadableLeavesTheBuiltInList() throws {
         XCTAssertEqual(ModelCatalog.load(configDirs: [], installed: nil), builtIn)
         for config in [#"{"models":[]}"#, #"{"models":"soon"}"#, "[]", "{"] {

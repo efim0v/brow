@@ -61,6 +61,57 @@ struct SnapshotPickerLookalike: View {
     }
 }
 
+/// A menu picker no wider than `maxWidth`: a menu `Picker` is as wide as its longest option,
+/// and one 65-character branch in a list of hundreds pushed the rest of its row out of the
+/// page. The chosen value is cut in the middle here (whole in the tooltip); the menu lists
+/// every value whole.
+struct CappedPicker<Value: Hashable, Options: View>: View {
+    /// The chosen value as the button says it.
+    let text: String
+    @Binding var selection: Value
+    var monospaced = false
+    /// One `Text` for each value, tagged with it.
+    @ViewBuilder let options: () -> Options
+    @Environment(\.isSnapshotRender) private var isSnapshotRender
+
+    static var maxWidth: CGFloat { 200 }
+
+    var body: some View {
+        // What fits `maxWidth` in either font.
+        let shown = middleTruncated(text, limit: 26)
+        if isSnapshotRender {
+            SnapshotPickerLookalike(text: shown, monospaced: monospaced)
+        } else {
+            WidthCap(width: Self.maxWidth) {
+                Picker(selection: $selection, content: options) {
+                    EmptyView()
+                } currentValueLabel: {
+                    Text(shown)
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+            }
+            .help(text)
+        }
+    }
+}
+
+/// Its content at its own size, or `width` wide if that is less. `frame(maxWidth:)` would take
+/// `width` for a control that needs half of it.
+private struct WidthCap: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let own = content.sizeThatFits(.unspecified)
+        return CGSize(width: min(own.width, width), height: own.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
 /// Pure-SwiftUI stepper (NSStepper renders as an error placeholder offscreen).
 struct SnapshotSafeStepper: View {
     let label: String

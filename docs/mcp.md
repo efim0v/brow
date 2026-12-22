@@ -20,9 +20,11 @@ brow mcp status ~/.claude ~/.claude-accounts/*
 brow mcp remove ~/.claude
 ```
 
-This runs Claude Code's own `claude mcp add --scope user` as that account; Brow does not write to the account's files itself. `status` says `installed`, `missing`, or `other version` when the account starts another copy of `brow`, which `install` puts right. A server of yours that is also called `brow` is left alone. Sessions that are open already may have to be restarted to see the tools.
+This runs Claude Code's own `claude mcp add --scope user` as that account; Brow does not write to the account's files itself. `status` says `installed`, `missing`, or `other version` when the account starts another copy of `brow`, which `install` puts right. If that fails, the earlier entry is put back. A server of yours that is also called `brow` is left alone. When the account's `.claude.json` cannot be read, nothing is changed and `status` says `unknown`. Sessions that are open already may have to be restarted to see the tools.
 
 Waiting wakes an idle session in Claude Code 2.1.304 or later. In an older version, in a subagent and in `claude -p` the call stays open until the wait is over.
+
+`wait` for a reset takes the full limit; when both are full, the one that resets later; when none is, the next to reset. It ends at once when the full limit has reset since the last reading, and early when the limit is reset early or the folder is signed in to another account. It goes on after `claude --resume` of the same session. It does not go along when the session goes on as a copy (`--fork-session`), and that is what Brow's move to another account makes: Claude Code follows no task there, so the copy has to call `limits` or `wait` again.
 
 ## What a session can see
 
@@ -36,7 +38,7 @@ A tool finds out which session is calling from the process that started the serv
 {"groups": {"limits": false}}
 ```
 
-Running sessions follow the file at their next call.
+A group switched off is refused at the next call, in open sessions too. A group switched on is seen by new sessions and by those that reconnect (`/mcp`): an open session keeps the list it got at its start.
 
 ## Adding a tool
 
@@ -54,6 +56,6 @@ extension McpTool {
 ```
 
 - `.answer` is what the model gets: keep it short. `.problem` is one sentence that says what to do.
-- `.wait(payload:)` answers later. The server asks the tool's `follow` about the payload, which has to say everything about the wait: a resumed session has a new server that remembers nothing.
+- `.wait(payload:)` answers later. The server asks the tool's `follow` about the payload, which has to say everything about the wait, in 80 characters: a resumed session has a new server that remembers nothing.
 - `caller().session` is nil when the process could not be proven to be that session. A tool that acts for the session has to refuse then.
 - Every session pays for the list and the instructions before it has done anything. `McpServerTests` keeps both small.

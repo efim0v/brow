@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Artem Efimov
+
+import Foundation
+
+/// A wait, whole, in the few characters that travel as its task's id. Nothing about it is
+/// kept anywhere else.
+enum McpWait: Equatable {
+    case time(Date)
+    /// `account`: the start of the organisation id, enough to notice that the session now
+    /// runs as another one.
+    case reset(Date, account: String, limit: String)
+
+    var date: Date {
+        switch self {
+        case .time(let date), .reset(let date, _, _): return date
+        }
+    }
+
+    var payload: String {
+        switch self {
+        case .time(let date): return "t.\(Int(date.timeIntervalSince1970))"
+        case .reset(let date, let account, let limit):
+            return "r.\(Int(date.timeIntervalSince1970)).\(account).\(limit.prefix(40))"
+        }
+    }
+
+    init?(payload: String) {
+        let parts = payload.split(separator: ".", maxSplits: 3, omittingEmptySubsequences: false).map(String.init)
+        guard parts.count > 1, let seconds = Int(parts[1]) else { return nil }
+        let date = Date(timeIntervalSince1970: TimeInterval(seconds))
+        switch (parts[0], parts.count) {
+        case ("t", 2): self = .time(date)
+        case ("r", 4): self = .reset(date, account: parts[2], limit: parts[3])
+        default: return nil
+        }
+    }
+
+    static func account(_ org: String) -> String { String(org.prefix(8)) }
+}
+
+extension McpTool {
+    static let wait = McpTool(
+        name: "wait", group: .limits, title: "Wait for a reset",
+        summary: "Waits for a limit's reset or for a time, then wakes this session. No tokens are spent meanwhile.",
+        arguments: [
+            "until": ["type": "string", "description": "\"reset\", HH:MM, or an ISO 8601 time"],
+            "limit": ["type": "string", "description": "For reset: a limit as `limits` names it. Default: the full one, else the next to reset"],
+        ],
+        required: ["until"], readOnly: true,
+        call: { arguments, context in
+            guard let until = arguments["until"] as? String else { return .problem("Say `until`: \"reset\" or a time.") }
+            if until.lowercased() == "reset" { return resetWait(limit: arguments["limit"] as? String, context) }
+            guard let date = time(until, context) else {
+                return .problem("Brow cannot read the time \"\(until.prefix(40))\". Use HH:MM or 2026-01-31T07:00.")
+            }
+            guard date > context.now() else { return .problem("That time has passed.") }
+            return .wait(payload: McpWait.time(date).payload)
+        },
+        follow: { payload, context in McpWait(payload: payload).map { progress(of: $0, context) } })
+
+    /// At this much a limit counts as full. The account queue's threshold, too.
+    private static let full: Double = 95
+
+    private static func resetWait(limit wanted: String?, _ context: McpContext) -> McpOutcome {
+        guard let caller = context.caller() else { return .problem(McpText.unknownCaller) }
+        guard let reading = McpReading.of(configDir: caller.configDir, context: context), reading.readAt != nil else {
+            return .problem("Brow has no reading of this account, so no reset is known. Ask the user to open Brow, or wait until a time.")
+        }
+        let now = context.now()
+        let limit: McpReading.Limit
+        if let wanted {
+            guard let match = reading.limits.first(where: { $0.name.lowercased() == wanted.lowercased() }) else {
+                let names = reading.limits.map { "\"\($0.name)\"" }.joined(separator: ", ")
+                return .problem("This account has no limit \"\(wanted.prefix(40))\". It has: \(names).")
+            }
+            limit = match
+        } else {
+            // One model's week is not waited for unasked: the session may use another model.
+            let shared = reading.limits.filter { !$0.isOneModels && $0.resetsAt != nil }
+            let filled = shared.filter { $0.used >= full && !$0.hasReset(by: now) }
+            // With both full there is room only after the later reset.
+            guard let match = filled.max(by: { $0.resetsAt! < $1.resetsAt! })
+                    ?? shared.filter({ !$0.hasReset(by: now) }).min(by: { $0.resetsAt! < $1.resetsAt! }) else {
+                return .problem("No reset is known: no limit of this account has started, or each has reset since the last reading. Call `limits`.")
+            }
+            limit = match
+        }
+        guard let reset = limit.resetsAt else { return .problem("The limit \"\(limit.name)\" has not started, so it has no reset yet.") }
+        guard reset > now else { return .answer(["done": "The \(limit.name) limit reset \(McpText.ago(reset, now: now)). Go on."]) }
+        return .wait(payload: McpWait.reset(reset, account: McpWait.account(reading.org), limit: limit.name).payload)
+    }
+
+    private static func progress(of wait: McpWait, _ context: McpContext) -> McpProgress {
+        let now = context.now()
+        let left = wait.date.timeIntervalSince(now)
+        switch wait {
+        case .time:
+            if left <= 0 { return .done(["done": "It is \(McpText.time(now, in: context.timeZone)). Go on."]) }
+        case .reset(let reset, let account, let limit):
+            if left <= 0 { return .done(["done": "The \(limit) limit has reset. Go on."]) }
+            // Brow may have moved the session meanwhile, and Anthropic may reset early: both
+            // end the wait. No reading, or one from before, changes nothing.
+            if let caller = context.caller(), let reading = McpReading.of(configDir: caller.configDir, context: context) {
+                if McpWait.account(reading.org) != account {
+                    return .done(["done": "This session now runs as \(reading.account). Call `limits`, then go on."])
+                }
+                if let latest = reading.limits.first(where: { $0.name.prefix(40) == limit.prefix(40) })?.resetsAt,
+                   latest.timeIntervalSince(reset) > RateLimitModel.samePeriod {
+                    return .done(["done": "The \(limit) limit has reset early. Go on."])
+                }
+            }
+        }
+        return .waiting(next: min(max(left, 1), 60), status: "Until \(McpText.time(wait.date, in: context.timeZone))")
+    }
+
+    /// A time as people and models write it. Without a date it is the next one on the clock;
+    /// without a zone it is the user's.
+    private static func time(_ text: String, _ context: McpContext) -> Date? {
+        let text = text.trimmingCharacters(in: .whitespaces)
+        if let date = parseISODate(text) { return date }
+        for format in ["yyyy-MM-dd'T'HH:mmXXXXX", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd'T'HH:mm", "yyyy-MM-dd HH:mm"] {
+            if let date = McpText.formatter(format, context.timeZone).date(from: text) { return date }
+        }
+        let parts = text.split(separator: ":").map { Int($0) }
+        guard parts.count == 2, let hour = parts[0], let minute = parts[1], (0..<24).contains(hour), (0..<60).contains(minute) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = context.timeZone
+        return calendar.nextDate(after: context.now(), matching: DateComponents(hour: hour, minute: minute), matchingPolicy: .nextTime)
+    }
+}

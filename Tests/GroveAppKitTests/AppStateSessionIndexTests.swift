@@ -184,6 +184,51 @@ final class AppStateSessionIndexTests: XCTestCase {
         XCTAssertNil(next.frozenOrder)
     }
 
+    /// Brow started when nothing ran, and the panel opens an hour later: the order kept is not
+    /// the launch's, which has the project among the quiet ones, but the one of the first
+    /// read that lands with the list in view.
+    func testAListOpenedLongAfterTheLastReadTakesItsOrderFromTheNext() async throws {
+        try transcript("s-a", cwd: shopPath, prompt: "first", reply: "done", ago: 60)
+        let state = try makeState()
+        state.liveProcessValidatorOverride = { _ in true }
+        await state.refreshSessionIndex()
+        XCTAssertEqual(state.projectsList.live.map(\.project.name), [])
+
+        // One the list has already: the panel's own look at what runs is enough.
+        try record(pid: 4242, sessionId: "s-a", cwd: shopPath, status: "busy")
+        state.freezeOrder()
+        await state.refreshLive()
+        XCTAssertEqual(state.projectsList.live.first?.shown.map(\.sessionId), ["s-a"])
+        XCTAssertNotNil(state.frozenOrder)
+        state.thawOrder()
+        try fm.removeItem(atPath: cfg + "/sessions/4242.json")
+        await state.refreshLive()
+        XCTAssertNil(state.frozenOrder, "a list out of view keeps no order")
+
+        // One it has never seen: the order waits for the index that brings it.
+        try transcript("s-b", cwd: shopPath, prompt: "second", tool: ("Bash", ["command": "npm test"]), ago: 1)
+        try record(pid: 4343, sessionId: "s-b", cwd: shopPath, status: "busy")
+        state.freezeOrder()
+        await state.refreshLive()
+        XCTAssertNil(state.frozenOrder)
+        await state.refreshSessionIndex()
+        XCTAssertEqual(state.projectsList.live.first?.shown.map(\.sessionId), ["s-b"])
+        XCTAssertNotNil(state.frozenOrder)
+    }
+
+    /// With the panel closed the sessions are read again every 90 s.
+    func testTheBackgroundTickReadsTheSessions() async throws {
+        let state = try makeState(projects: [])
+        let engine = WorkspacesEngine(state: state)
+        engine.startEngine()
+        defer { engine.stopEngine() }
+        await engine.launchWork?.value
+        state.config.projects = [shop]
+        try transcript("s-new", cwd: shopPath, prompt: "since", reply: "ok", ago: 1)
+        await engine.runBackgroundTick()
+        XCTAssertEqual(state.recentSessionsByProject[shop.id]?.map(\.sessionId), ["s-new"])
+    }
+
     /// What runs is read again in place: the row keeps its place, its state changes; and a
     /// newer preview is read from a transcript that grew.
     func testTheLiveLayerUpdatesRowsInPlace() async throws {
@@ -195,6 +240,7 @@ final class AppStateSessionIndexTests: XCTestCase {
         state.liveProcessValidatorOverride = { _ in true }
         await state.refreshSessionIndex()
         state.freezeOrder()
+        await state.refreshLive()
         let before = state.listedSessionOrder.map(\.sessionId)
 
         try record(pid: 5001, sessionId: "s-a", cwd: shopPath, status: "waiting", waitingFor: "input needed")

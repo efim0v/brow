@@ -313,8 +313,9 @@ public final class AppState: ObservableObject {
     /// Whether the session index has been read since the launch: until then the list is empty,
     /// or the last launch's with nothing in it running.
     var hasIndex = false
-    /// Whether the Projects list is in view (`freezeOrder`).
-    var isListInView = false
+    /// Whether the Projects list came into view and waits for the order it will keep
+    /// (`freezeOrder`).
+    var awaitsOrder = false
     /// Watches the sessions while the Projects list is in view.
     lazy var sessionWatch = SessionWatch(state: self)
     /// The folders that are never a project because they are temporary: the system's.

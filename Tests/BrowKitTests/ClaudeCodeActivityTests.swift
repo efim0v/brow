@@ -124,6 +124,22 @@ final class ClaudeCodeActivityTests: XCTestCase {
             arguments: args(["/Users/u/.local/bin/claude", "--chrome-native-host"])))
     }
 
+    /// The background service and the terminal host of each background session run for days
+    /// under one account. Their arguments as 2.1.355 has them.
+    func testTheBackgroundServiceIsNotASession() {
+        let binary = "/Users/u/.local/share/claude/versions/2.1.355"
+        for argv in [["/Users/u/.local/bin/claude", "daemon", "run", "--first-version=2.1.353"],
+                     ["claude bg-pty-host", "--bg-pty-host", "/tmp/cc-daemon-501/a/spare/b.pty.sock", "200", "50"]] {
+            XCTAssertFalse(ClaudeCodeMatcher.isClaudeCode(executable: binary, arguments: args(argv, exec: binary)), argv[1])
+        }
+        let spare = args(["claude bg-spare", "--bg-spare", "/tmp/cc-daemon-501/a/spare/b.claim.sock"], exec: binary)
+        XCTAssertTrue(ClaudeCodeMatcher.isClaudeCode(executable: binary, arguments: spare), "it can hold a login")
+        XCTAssertTrue(ClaudeCodeMatcher.isSpare(spare), "but runs no session of its own")
+        let asked = args(["claude", "fix the daemon"], exec: binary)
+        XCTAssertTrue(ClaudeCodeMatcher.isClaudeCode(executable: binary, arguments: asked), "a prompt is no command")
+        XCTAssertFalse(ClaudeCodeMatcher.isSpare(asked))
+    }
+
     /// The native binary runs itself as other tools: `rg` (its bundled ripgrep), and
     /// `ugrep` and `bfs` as its Bash tool's `grep` and `find`. Those are greps, not
     /// sessions — and one left in an old `tail -F | grep` pipeline lived for days with

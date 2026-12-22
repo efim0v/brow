@@ -97,6 +97,17 @@ enum ClaudeCodeMatcher {
     /// Brow could tell.
     static let helpers: Set<String> = ["rg", "ugrep", "bfs", "apply-seccomp"]
 
+    /// Claude Code's background service (`claude daemon run`) and the terminal host it keeps
+    /// for each background session (titled `claude bg-pty-host`). Neither is a session, and both
+    /// run for days with one account's `CLAUDE_CONFIG_DIR`.
+    static let serviceCommands: Set<String> = ["daemon", "--bg-pty-host"]
+
+    /// A process the service keeps ready for the next background session. Once it runs one
+    /// it writes a record as every session does, so without a record it is a spare.
+    static func isSpare(_ arguments: ProcessArguments) -> Bool {
+        arguments.argv.dropFirst().first == "--bg-spare"
+    }
+
     /// The native installer names its binary after its version
     /// (`~/.local/share/claude/versions/2.1.299`, started through `~/.local/bin/claude`),
     /// so the name alone is not enough; Homebrew and the editor extensions ship a file
@@ -120,6 +131,8 @@ enum ClaudeCodeMatcher {
         // Before anything that looks at paths: a helper is started from the binary
         // itself, or through `~/.local/bin/claude`, and only its argv[0] tells it apart.
         if let first = arguments.argv.first, helpers.contains(basename(first)) { return false }
+        if let command = arguments.argv.dropFirst().first, serviceCommands.contains(command),
+           !runtimes.contains(basename(path)) { return false }
         if basename(path) == "claude" || basename(arguments.executablePath) == "claude" { return true }
         if let first = arguments.argv.first, basename(first) == "claude" { return true }
         if path.contains("/claude/versions/") || arguments.executablePath.contains("/claude/versions/") { return true }

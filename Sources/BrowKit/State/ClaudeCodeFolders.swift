@@ -11,7 +11,7 @@ extension ProcessTable {
     /// worktree), the `CLAUDE_CONFIG_DIR` it runs as, the session its command line names
     /// (`--resume`, `--session-id`) and when it started. Read only for processes the
     /// matcher took for Claude Code, so nothing else of other processes is looked at.
-    /// Headless runs are left out (`ClaudeCodeMatcher.isHeadless`), and `parent`'s children
+    /// Headless runs and spare background ones are left out (`ClaudeCodeMatcher.isHeadless`, `isSpare`), and `parent`'s children
     /// as in `claudeCodeProcesses`.
     static func claudeCodeFolders(excludingChildrenOf parent: pid_t = getpid(),
                                   candidate: (String) -> Bool = ClaudeCodeMatcher.mayBeClaudeCode,
@@ -25,6 +25,7 @@ extension ProcessTable {
                   let arguments = arguments(of: process.pid),
                   ClaudeCodeMatcher.isClaudeCode(executable: path, arguments: arguments),
                   !ClaudeCodeMatcher.isHeadless(arguments),
+                  !ClaudeCodeMatcher.isSpare(arguments),
                   let cwd = workingDirectory(of: process.pid) else { return nil }
             return RunningClaude(pid: process.pid, cwd: cwd,
                                  configDir: Self.absoluteConfigDir(arguments.claudeConfigDir, cwd: cwd),

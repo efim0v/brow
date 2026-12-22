@@ -10,7 +10,7 @@ import GroveCore
 
 /// Every page the panel shows, on the made-up world of `SessionsWorld` with what a used project
 /// brings: a commit graph 46 lanes wide, branch names of 65 characters, repositories with long
-/// names. Every name is invented.
+/// names, projects whose folders are gone. Every name is invented.
 @MainActor
 enum PanelPages {
     enum Page: String, CaseIterable {
@@ -46,7 +46,8 @@ enum PanelPages {
         state.graphRepoPath = state.snapshots[shop]?.repos.first?.path
         fillBranches(state)
         switch page {
-        case .limits, .projects: break
+        case .limits: break
+        case .projects: state.missingProjects = Set(state.config.projects.map(\.id)).subtracting([shop])
         case .otherFolders: state.route = .otherSessions
         case .launch:
             state.route = .project(shop)

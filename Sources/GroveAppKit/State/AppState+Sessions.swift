@@ -12,6 +12,16 @@ struct SessionIndex: Sendable {
     var other: [ClaudeSession]
     var otherFolders: [OtherFolder]
     var live: [LiveProcess]
+
+    /// The transcripts of the sessions whose previews may not have the newest prompt yet.
+    var unsettled: [String] {
+        let listed = rows.values.joined().map { ($0.transcriptPath, $0.preview) }
+            + (byProject.values.joined() + other).map { ($0.transcriptPath, $0.preview) }
+        var seen = Set<String>()
+        return listed.compactMap { path, preview in
+            preview?.isSettled == false ? path.flatMap { seen.insert($0).inserted ? $0 : nil } : nil
+        }
+    }
 }
 
 extension AppState {
@@ -97,7 +107,7 @@ extension AppState {
         apply(index, liveRead: read)
         // Listed at once with what is known; the newest prompts that lie far from their
         // transcripts' ends come with a second reading, from the cache.
-        if await claude.settlePreviews() { await refreshSessionIndex() }
+        if await claude.settlePreviews(ofTranscriptsAt: index.unsettled) { await refreshSessionIndex() }
     }
 
     /// The project a session in `cwd` belongs to: the one whose folder or workspaces folder

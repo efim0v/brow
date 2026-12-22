@@ -161,8 +161,10 @@ public enum TranscriptTail {
     public static func preview(path: String, messages: TranscriptMessages = TranscriptMessages(),
                                reach: TranscriptMessages.Reach = .far) -> SessionPreview? {
         let end = end(path: path)
-        let reading = messages.read(path, reach: reach)
-        guard end != nil || !reading.messages.all.isEmpty else { return nil }
+        guard let reading = messages.read(path, reach: reach) else { return end }
+        // Nothing yet, with the search not ended, is not nothing: a line longer than `maxWindow`
+        // can end the file.
+        guard end != nil || !reading.messages.all.isEmpty || !reading.isSettled else { return nil }
         return (end ?? SessionPreview(prompt: nil, reply: nil, tool: nil, title: nil, turn: .unknown, at: nil)).with(reading)
     }
 
@@ -395,8 +397,10 @@ public enum TranscriptTail {
         }
 
         /// Another session's or a teammate's message among `texts`: its body on one line and
-        /// who sent it — the envelope's name, else the `origin` Claude Code keeps beside it.
+        /// who sent it — the envelope's name, else the `origin` Claude Code keeps beside it. An
+        /// envelope in what a person typed is quoted.
         static func peerPrompt(in texts: [String], origin: [String: Any]?) -> (String, SessionPreview.Sender)? {
+            guard origin?["kind"] as? String != "human" else { return nil }
             for text in texts {
                 for envelope in AgentEnvelope.all(in: text) where envelope.kind != .agent {
                     guard let body = TranscriptTail.oneLine(envelope.body) else { continue }
@@ -419,14 +423,12 @@ public enum TranscriptTail {
     /// pasted in it, the words around it. `isTyped`: it is known to be what a person typed, so
     /// a tag at its start is theirs.
     static func promptLine(_ text: String, isTyped: Bool = false) -> String? {
-        if let command = tag("command-name", in: text) {
-            guard let arguments = tag("command-args", in: text)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !arguments.isEmpty else { return nil }   // a bare command: /clear, /compact, /model
-            return oneLine(command + " " + arguments)
-        }
-        if let shell = tag("bash-input", in: text) { return oneLine("! " + shell) }
         // Claude Code puts its reminders before or after the user's words, in the same text.
         let words = withoutBlocks("system-reminder", in: text).kept.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let command = command(words) {
+            return command.contains(" ") ? oneLine(command) : nil       // a bare one: /clear, /compact, /model
+        }
+        if words.hasPrefix("<bash-input>"), let shell = tag("bash-input", in: words) { return oneLine("! " + shell) }
         if words.hasPrefix("[Request interrupted by user") { return nil }
         let (around, pasted) = withoutBlocks("pasted_content", in: words)
         var line = around.drop { $0.isWhitespace }
@@ -440,6 +442,15 @@ public enum TranscriptTail {
             return nil                                  // <local-command-stdout>, <task-notification>, …
         }
         return oneLine(String(line))
+    }
+
+    /// The command `text` stands for, as it was typed: `/name arguments`. Claude Code writes one as
+    /// tags, from the first character on; further in, they are quoted by whoever wrote the text.
+    static func command(_ text: String) -> String? {
+        guard text.hasPrefix("<command-name>") || text.hasPrefix("<command-message>"),
+              let name = tag("command-name", in: text) else { return nil }
+        let arguments = tag("command-args", in: text)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return arguments.isEmpty ? name : name + " " + arguments
     }
 
     /// `text` without its `<name …>…</name>` blocks, and what was in them.

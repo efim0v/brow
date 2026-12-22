@@ -20,7 +20,7 @@ final class TranscriptMessagesTests: XCTestCase {
     }
 
     private func read(_ url: URL, prompts: Int = 1, reach: TranscriptMessages.Reach = .far) -> TranscriptMessages.Reading {
-        messages.read(url.path, prompts: prompts, reach: reach)
+        messages.read(url.path, prompts: prompts, reach: reach) ?? TranscriptMessages.Reading()
     }
 
     /// The user's prompts in a transcript, newest first.
@@ -148,6 +148,72 @@ final class TranscriptMessagesTests: XCTestCase {
         XCTAssertEqual(try waiting { $0.meta("Second", at: 6) }, ["First"], "it was Claude Code's own")
     }
 
+    /// Two typed ahead and the first handed over: the second still waits, and its record lies
+    /// before the first's own message, where a search for one prompt would have stopped.
+    func testAPromptStillWaitingBehindOneHandedOver() throws {
+        func newest(_ write: (inout TranscriptBuilder) -> Void) throws -> [String] {
+            var b = TranscriptBuilder()
+            b.prompt("First", at: 0)
+            b.reply("On it", at: 1)
+            write(&b)
+            b.reply("Next", at: 9)
+            let url = file("behind" + UUID().uuidString)
+            try b.write(to: url)
+            let card = read(url)
+            XCTAssertTrue(card.isSettled)
+            XCTAssertFalse(card.messages.replyIsCurrent)
+            let page = read(url, prompts: 5).messages.all.filter { $0.author == .you }.map(\.text)
+            XCTAssertEqual(card.messages.ownPrompt?.text, page.first)
+            return page
+        }
+        XCTAssertEqual(try newest {
+            $0.queue("enqueue", "Second", at: 2)
+            $0.queue("enqueue", "Third", at: 3)
+            $0.typedAhead("Second", at: 4)
+        }, ["Third", "Second", "First"], "taken up mid-turn")
+        XCTAssertEqual(try newest {
+            $0.queue("enqueue", "Second", at: 2)
+            $0.queue("enqueue", "Third", at: 3)
+            $0.userEntry("Second", origin: "human", marks: ["promptSource": "queued"], at: 4)
+        }, ["Third", "Second", "First"], "at the end of a turn")
+        XCTAssertEqual(try newest {
+            $0.queue("enqueue", "/review  the PR", at: 2)
+            $0.queue("enqueue", "Third", at: 3)
+            $0.prompt("<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>the PR</command-args>", at: 4)
+        }, ["Third", "/review the PR", "First"], "a command, which is handed over as tags")
+    }
+
+    /// A prompt that did not wait ends the search as before: nothing older can be waiting.
+    func testAPromptTypedToAnIdleSessionEndsTheSearch() throws {
+        let url = file()
+        var b = TranscriptBuilder()
+        b.prompt("Old", at: 0)
+        b.work(bytes: 4 << 20, at: 1)
+        b.prompt("New", at: 2)
+        b.reply("Answer", at: 3)
+        try b.write(to: url)
+        XCTAssertTrue(read(url, reach: .near).isSettled)
+        XCTAssertLessThan(messages.bytesRead, 70 << 10)
+        b.typedAhead("Ahead, with no record of the queue", at: 4)
+        b.reply("Answer", at: 5)
+        let copy = file("copy")
+        try b.write(to: copy)
+        XCTAssertTrue(read(copy, reach: .near).isSettled, "the one before it was typed to an idle session")
+    }
+
+    /// Claude Code's tags in the middle of what the user typed are quoted: the text is theirs.
+    func testQuotedTagsAreTheUsersWords() throws {
+        for text in ["What does <command-name>/clear</command-name> stand for?", "Why is <bash-input>ls</bash-input> in the file?",
+                     "Hide <cross-session-message from-name=\"atlas\">Hi</cross-session-message> there"] {
+            var b = TranscriptBuilder()
+            b.prompt("Before", at: 0)
+            b.userEntry(text, origin: "human", at: 1)
+            XCTAssertEqual(try prompts(b), [text, "Before"])
+            b.typedAhead(text + " Again", at: 2)
+            XCTAssertEqual(try prompts(b).first, text + " Again")
+        }
+    }
+
     /// Several of Claude's texts in a turn: the last one is the answer.
     func testTheLastPromptsWithTheAnswerToEach() throws {
         let url = file()
@@ -236,7 +302,7 @@ final class TranscriptMessagesTests: XCTestCase {
         XCTAssertEqual(read(url).messages.all.map(\.text), ["Replaced"])
 
         try FileManager.default.removeItem(at: url)
-        XCTAssertEqual(read(url), TranscriptMessages.Reading())
+        XCTAssertNil(messages.read(url.path, reach: .far))
     }
 
     /// Written while it is read: a line counts once its newline is there.
@@ -327,12 +393,38 @@ final class TranscriptMessagesTests: XCTestCase {
         b.work(bytes: 8 << 20, at: 2)
         try b.write(to: url)
         var chunks = 0
-        let stopped = messages.read(url.path, reach: .far, isCancelled: { chunks += 1; return chunks > 4 })
+        let stopped = try XCTUnwrap(messages.read(url.path, reach: .far, isCancelled: { chunks += 1; return chunks > 4 }))
         XCTAssertFalse(stopped.isSettled)
         XCTAssertLessThan(messages.bytesRead, 4 << 20)
         XCTAssertGreaterThan(messages.bytesRead, 1 << 20)
         XCTAssertEqual(read(url).messages.ownPrompt?.text, "Far")
         XCTAssertLessThan(messages.bytesRead, b.byteCount + (2 << 20), "what was searched is not searched again")
+    }
+
+    /// Cancelled before anything was read, a search has found nothing out: neither that there is
+    /// nothing, nor where to go on.
+    func testASearchCancelledAtOnceSettlesNothing() async throws {
+        let url = file()
+        var b = TranscriptBuilder()
+        b.prompt("Recorded", at: 0)
+        b.typedAhead("Newest", at: 1)
+        b.reply("Answer", at: 2)
+        b.work(bytes: 200_000, at: 3)
+        try b.write(to: url)
+        let stopped = try XCTUnwrap(messages.read(url.path, reach: .far, isCancelled: { true }))
+        XCTAssertFalse(stopped.isSettled)
+        XCTAssertEqual(read(url).messages.ownPrompt?.text, "Newest")
+
+        let service = ClaudeService()
+        let cancelled = Task { () -> SessionPreview? in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return service.preview(ofTranscriptAt: url.path)
+        }
+        let first = await cancelled.value
+        XCTAssertEqual(first?.isSettled, false)
+        let found = try XCTUnwrap(service.preview(ofTranscriptAt: url.path))
+        XCTAssertEqual([found.prompt, found.reply], ["Newest", "Answer"])
+        XCTAssertTrue(found.isSettled)
     }
 
     /// A shared workspace's transcript, reached by two paths, is searched once.
@@ -362,7 +454,7 @@ final class TranscriptMessagesTests: XCTestCase {
         try b.write(to: url)
         let messages = messages!
         DispatchQueue.concurrentPerform(iterations: 8) { index in
-            let found = messages.read(url.path, reach: index % 4 == 3 ? .near : .far)
+            guard let found = messages.read(url.path, reach: index % 4 == 3 ? .near : .far) else { return XCTFail("not opened") }
             if found.isSettled { XCTAssertEqual(found.messages.ownPrompt?.text, "Far") } else { XCTAssertEqual(index % 4, 3) }
         }
         XCTAssertLessThan(messages.bytesRead, b.byteCount + (1 << 20))
@@ -399,7 +491,7 @@ final class TranscriptMessagesTests: XCTestCase {
                 _ = messages.read(url.path, prompts: 5, reach: .far, isCancelled: { left -= 1; return left < 0 })
             }
             let card = read(url)
-            let new = TranscriptMessages().read(url.path, reach: .far)
+            let new = try XCTUnwrap(TranscriptMessages().read(url.path, reach: .far))
             XCTAssertEqual(card.messages.ownPrompt, new.messages.ownPrompt)
             XCTAssertEqual(card.messages.reply, new.messages.reply)
             XCTAssertEqual(read(url, prompts: 5), TranscriptMessages().read(url.path, prompts: 5, reach: .far))
@@ -420,21 +512,50 @@ final class TranscriptMessagesTests: XCTestCase {
         try b.write(to: url)
         let service = ClaudeService()
         let account = AccountConfig(name: "demo", configDir: root.path)
-        let first = try XCTUnwrap(service.sessions(for: cwd, account: account).first?.preview)
+        func listed() -> SessionPreview? {
+            service.recentSessions(underRoots: [cwd], accounts: [account], limit: 5).first?.preview
+        }
+        let first = try XCTUnwrap(listed())
         XCTAssertEqual(first.prompt, "Recorded")
         XCTAssertFalse(first.isSettled)
 
-        let anySettled = await service.settlePreviews()
+        let anySettled = await service.settlePreviews(ofTranscriptsAt: [url.path])
         XCTAssertTrue(anySettled)
-        XCTAssertEqual(service.sessions(for: cwd, account: account).first?.preview?.prompt, "Typed while Claude worked")
-        let again = await service.settlePreviews()
-        XCTAssertFalse(again, "nothing left to settle")
+        XCTAssertEqual(listed()?.prompt, "Typed while Claude worked")
+        let again = await service.settlePreviews(ofTranscriptsAt: [url.path])
+        XCTAssertTrue(again, "whoever searched it: a list that shows it unsettled is behind")
+        let none = await service.settlePreviews(ofTranscriptsAt: [])
+        XCTAssertFalse(none)
 
         try append(replyLine("Done"), to: url)
-        let grown = try XCTUnwrap(service.sessions(for: cwd, account: account).first?.preview)
+        let grown = try XCTUnwrap(listed())
         XCTAssertEqual(grown.prompt, "Typed while Claude worked")
         XCTAssertEqual(grown.reply, "Done")
         XCTAssertTrue(grown.isSettled)
         XCTAssertEqual(service.messages(ofTranscriptAt: url.path).all.map(\.text), ["Done", "Typed while Claude worked", "Recorded"])
+        XCTAssertEqual(ClaudeService().sessions(for: cwd, account: account).first?.preview?.prompt, "Typed while Claude worked",
+                       "a folder's own sessions are searched as they are listed: they are not listed again")
+    }
+
+    /// A last line longer than the end that is looked at: nothing is known at once, and that is
+    /// not the same as nothing being there.
+    func testALastLineLongerThanTheEndIsSearchedToo() async throws {
+        let cwd = "/work/long"
+        let url = root.appendingPathComponent("projects/" + ClaudeService.mangle(cwd) + "/s.jsonl")
+        var b = TranscriptBuilder(cwd: cwd)
+        b.stampsMetadata = false
+        b.prompt("Newest", at: 0)
+        b.reply("Answer", at: 1)
+        b.toolResult(bytes: TranscriptTail.maxWindow + 100, at: 2)
+        try b.write(to: url)
+        let service = ClaudeService()
+        func listed() -> SessionPreview? {
+            service.recentSessions(underRoots: [cwd], accounts: [AccountConfig(name: "demo", configDir: root.path)], limit: 5)
+                .first?.preview
+        }
+        XCTAssertEqual(listed()?.isSettled, false)
+        let isSettled = await service.settlePreviews(ofTranscriptsAt: [url.path])
+        XCTAssertTrue(isSettled)
+        XCTAssertEqual([listed()?.prompt, listed()?.reply], ["Newest", "Answer"])
     }
 }

@@ -244,22 +244,25 @@ public final class ClaudeService: @unchecked Sendable {
         if let cached = cacheLock.withLock({ previewCache[path] }), cached.stamp == stamp,
            reach == .near || cached.preview?.isSettled != false { return cached.preview }
         let preview = TranscriptTail.preview(path: path, messages: messages, reach: reach)
-        cacheLock.withLock {
-            previewCache[path] = (stamp, preview)
+        return cacheLock.withLock {
             tailReads += 1
+            // Another thread has searched the same file to the end meanwhile.
+            if preview?.isSettled == false, let cached = previewCache[path], cached.stamp == stamp,
+               cached.preview?.isSettled != false { return cached.preview }
+            previewCache[path] = (stamp, preview)
+            return preview
         }
-        return preview
     }
 
-    /// Searches the transcripts whose previews are not settled, a few at a time, and says
-    /// whether any is by now: then the lists are read again, from the cache. Stops when its
-    /// task is cancelled; the next call goes on from there.
-    public func settlePreviews() async -> Bool {
-        var open = cacheLock.withLock { previewCache.filter { $0.value.preview?.isSettled == false }.map(\.key) }[...]
+    /// Searches the transcripts at `paths`, listed with previews that are not settled, a few at
+    /// a time, and says whether any is settled by now: then the lists are read again, from the
+    /// cache. Stops when its task is cancelled; the next call goes on from there.
+    public func settlePreviews(ofTranscriptsAt paths: [String]) async -> Bool {
+        var open = paths[...]
         return await withTaskGroup(of: Bool.self) { group in
             func next() {
                 guard let path = open.popFirst() else { return }
-                group.addTask(priority: .utility) { self.preview(ofTranscriptAt: path)?.isSettled == true }
+                group.addTask(priority: .utility) { self.preview(ofTranscriptAt: path)?.isSettled != false }
             }
             for _ in 0..<3 { next() }
             var isAnySettled = false
@@ -275,7 +278,7 @@ public final class ClaudeService: @unchecked Sendable {
     /// prompts, with what Claude ended each turn with. Goes on from what the preview's search
     /// has read. Blocks while it reads: not for the main thread.
     public func messages(ofTranscriptAt path: String) -> SessionMessages {
-        messages.read(path, prompts: SessionMessages.kept, reach: .far).messages
+        messages.read(path, prompts: SessionMessages.kept, reach: .far)?.messages ?? SessionMessages()
     }
 
     /// Test observability: how many transcript ends were read.
@@ -287,12 +290,13 @@ public final class ClaudeService: @unchecked Sendable {
     /// `cwd` yet. Never the whole file.
     /// A session a program started (`claude -p`, the Agent SDK: `TranscriptCwds.isAutomated`)
     /// is no one's to resume or read through: nil, as for a transcript with no `cwd`.
-    func session(at path: String, stamp: TranscriptStamp, account: String) -> ClaudeSession? {
+    func session(at path: String, stamp: TranscriptStamp, account: String,
+                 reach: TranscriptMessages.Reach = .near) -> ClaudeSession? {
         guard path.hasSuffix(".jsonl"), let head = TranscriptCwds.head(ofTranscriptAt: path),
               !TranscriptCwds.isAutomated(entrypoint: head.entrypoint) else { return nil }
         let cwd = head.cwd
         let id = String((path as NSString).lastPathComponent.dropLast(".jsonl".count))
-        let preview = preview(path: path, stamp: stamp)
+        let preview = preview(path: path, stamp: stamp, reach: reach)
         return ClaudeSession(id: id, cwd: cwd, title: preview?.title,
                              lastActivity: Self.lastActivity(preview, modified: stamp.mtime),
                              accountName: account, gitBranch: preview?.gitBranch, model: preview?.model,
@@ -357,7 +361,8 @@ public final class ClaudeService: @unchecked Sendable {
     }
 
     /// The sessions that ran in `cwd` under any of `accounts`, each one once, under the
-    /// account it belongs to. Newest first.
+    /// account it belongs to. Newest first. Their previews are settled: a project's scan keeps
+    /// them, and `brow sessions` prints them, with no second reading.
     public func sessions(for cwd: String, accounts: [AccountConfig]) -> [ClaudeSession] {
         let logins = accountsByLogin(accounts.flatMap(\.dirVariants))
         return Self.dedupe(accounts.flatMap { sessions(for: cwd, account: $0) })
@@ -385,7 +390,7 @@ public final class ClaudeService: @unchecked Sendable {
         }
         let dir = expandTilde(account.configDir) + "/projects/" + ClaudeService.mangle(cwd)
         return Self.transcripts(in: dir)
-            .compactMap { session(at: $0.path, stamp: $0.stamp, account: account.name) }
+            .compactMap { session(at: $0.path, stamp: $0.stamp, account: account.name, reach: .far) }
             .filter { $0.cwd == cwd }
             .sorted { $0.lastActivity > $1.lastActivity }
     }

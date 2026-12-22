@@ -62,8 +62,7 @@ public final class TranscriptMessages: @unchecked Sendable {
         var anchor = Data()
         /// Every message in that stretch that has a place (`SessionMessages`).
         var messages = SessionMessages()
-        /// What happened to prompts typed ahead, newest first.
-        var queue: [QueueEvent] = []
+        var queue = Queue()
     }
 
     private let lock = NSLock()
@@ -78,11 +77,11 @@ public final class TranscriptMessages: @unchecked Sendable {
     var bytesRead: Int { lock.withLock { bytes } }
 
     /// The newest messages of the transcript at `path`, with at least `prompts` of the user's
-    /// (at most `SessionMessages.kept`) when there are as many. A cancelled search returns what
-    /// it found; the next one goes on from there.
+    /// (at most `SessionMessages.kept`) when there are as many; nil when it cannot be opened. A
+    /// cancelled search returns what it found; the next one goes on from there.
     public func read(_ path: String, prompts: Int = 1, reach: Reach,
-                     isCancelled: () -> Bool = { Task.isCancelled }) -> Reading {
-        guard let source = Source(path: path) else { return Reading() }
+                     isCancelled: () -> Bool = { Task.isCancelled }) -> Reading? {
+        guard let source = Source(path: path) else { return nil }
         defer { lock.withLock { bytes += source.bytesRead } }
         let file = lock.withLock { () -> File in
             if let file = files[source.id] { return file }
@@ -106,7 +105,7 @@ public final class TranscriptMessages: @unchecked Sendable {
                 return Reading(messages: Self.messages(of: known), isSettled: false)
             }
             guard let added = Self.search(source, from: source.size, downTo: known.end, bottomStartsLine: true,
-                                          isCancelled: isCancelled, until: { $0.messages.isFull }),
+                                          isCancelled: isCancelled, until: { $0.messages.isFull && !$0.queue.isOpen }),
                   added.isDone else {
                 return Reading(messages: Self.messages(of: known), isSettled: false)
             }
@@ -115,7 +114,7 @@ public final class TranscriptMessages: @unchecked Sendable {
                     known = news                        // full before it got there
                 } else {
                     known.messages = known.messages.followed(by: news.messages)
-                    known.queue = Array((news.queue + known.queue).prefix(Self.queueKept))
+                    known.queue = known.queue.followed(by: news.queue)
                     known.end = news.end
                     known.anchor = news.anchor
                 }
@@ -124,7 +123,9 @@ public final class TranscriptMessages: @unchecked Sendable {
         }
 
         let wanted = min(prompts, SessionMessages.kept)
-        func isEnough(_ state: State) -> Bool { state.messages.ownCount >= wanted && state.messages.reply != nil }
+        func isEnough(_ state: State) -> Bool {
+            state.messages.ownCount >= wanted && state.messages.reply != nil && !state.queue.isOpen
+        }
         let bottom = reach == .near ? max(0, source.size - TranscriptTail.window) : 0
         if state.map({ !isEnough($0) && $0.floor > bottom }) ?? true {
             guard let found = Self.search(source, from: state?.floor ?? source.size, downTo: bottom,
@@ -159,9 +160,10 @@ public final class TranscriptMessages: @unchecked Sendable {
         }
         guard let walk else { return nil }
         if state == nil {
-            // Not one whole line: where the next read starts is known, if a line ended there.
+            // Not one whole line: where the next read starts is known, if a line ended there, or
+            // if there is no newline at all.
             state = walk.end.map { State(end: $0, floor: $0) }
-            if state == nil, bottom == 0 { state = State(end: 0, floor: 0) }
+            if state == nil, bottom == 0, walk.isDone { state = State(end: 0, floor: 0) }
         }
         if known == nil, let end = state?.end {
             guard let anchor = source.anchor(before: end) else { return nil }
@@ -183,17 +185,67 @@ public final class TranscriptMessages: @unchecked Sendable {
         case typed(SessionMessage, key: String)
         case takenBack(key: String)
         case allTakenBack
-        /// A message in the conversation, with its whole text flattened.
-        case delivered(String, own: Bool)
+        /// A message in the conversation, with its whole text flattened: as it was typed, for a
+        /// command.
+        case delivered(String, Delivery)
     }
 
-    /// How many of them are remembered: more than anyone types ahead.
-    private static let queueKept = 40
+    private enum Delivery {
+        /// The user's, and Claude Code says that it was typed with nothing waiting before it.
+        case typed
+        /// The user's, and it came out of the queue; or a command, of which nothing says
+        /// whether it did.
+        case mayHaveWaited
+        /// Not the user's prompt.
+        case other
+    }
+
+    /// What happened to prompts typed ahead, newest first.
+    private struct Queue {
+        /// How many events are remembered: more than anyone types ahead.
+        private static let kept = 40
+
+        private(set) var events: [QueueEvent] = []
+        private var typing = Typing.unknown
+
+        /// Where the user's newest prompt in the conversation was typed: prompts typed after
+        /// it, and before it was handed over, may be waiting still.
+        private enum Typing {
+            case unknown
+            /// Further back than was read: the prompt's text.
+            case before(String)
+            case read
+        }
+
+        /// A waiting prompt may lie further back than what was read.
+        var isOpen: Bool { if case .before = typing { true } else { false } }
+
+        mutating func note(older event: QueueEvent) {
+            guard events.count < Self.kept else {
+                typing = .read
+                return
+            }
+            events.append(event)
+            switch (typing, event) {
+            case (.unknown, .delivered(let text, .mayHaveWaited)): typing = .before(text)
+            case (.unknown, .delivered(_, .typed)), (.before, .delivered(_, .typed)), (.before, .allTakenBack): typing = .read
+            case (.before(let text), .typed(_, let key)) where text.contains(key): typing = .read
+            default: break
+            }
+        }
+
+        /// These events with `newer` ones after them.
+        func followed(by newer: Queue) -> Queue {
+            var result = newer
+            for event in events { result.note(older: event) }
+            return result
+        }
+    }
 
     /// The messages of the conversation, with the prompts still waiting on top.
     private static func messages(of state: State) -> SessionMessages {
         var waiting: [(message: SessionMessage, key: String)] = []
-        for event in state.queue.reversed() {
+        for event in state.queue.events.reversed() {
             switch event {
             case .typed(let message, let key):
                 waiting.append((message, key))
@@ -201,12 +253,12 @@ public final class TranscriptMessages: @unchecked Sendable {
                 if let index = waiting.firstIndex(where: { $0.key == key }) { waiting.remove(at: index) }
             case .allTakenBack:
                 waiting = []
-            case .delivered(let text, let own):
+            case .delivered(let text, let delivery):
                 // In turn: with this one, the ones typed before it have been handed over too. A
                 // prompt that never waited was typed with nothing before it in the queue.
                 if let index = waiting.lastIndex(where: { text.contains($0.key) }) {
                     waiting.removeFirst(index + 1)
-                } else if own {
+                } else if delivery != .other {
                     waiting = []
                 }
             }
@@ -217,8 +269,7 @@ public final class TranscriptMessages: @unchecked Sendable {
 
     /// A line of the transcript, decoded when it can be a message.
     private enum Entry {
-        static func read(_ line: UnsafeBufferPointer<UInt8>, into messages: inout SessionMessages,
-                           _ queue: inout [QueueEvent]) {
+        static func read(_ line: UnsafeBufferPointer<UInt8>, into messages: inout SessionMessages, _ queue: inout Queue) {
             let wantsReply = messages.all.last?.author != .claude
             guard mayBeMessage(line, wantsReply: wantsReply),
                   let object = (try? JSONSerialization.jsonObject(with: Data(buffer: line))) as? [String: Any],
@@ -226,7 +277,7 @@ public final class TranscriptMessages: @unchecked Sendable {
             let at = (object["timestamp"] as? String).flatMap(parseISODate)
             switch type {
             case "queue-operation":
-                if let event = queueEvent(object, at: at) { note(event, in: &queue) }
+                if let event = queueEvent(object, at: at) { queue.note(older: event) }
             case "assistant":
                 if let text = TranscriptTail.Message(object, assistant: true).reply {
                     messages.add(older: SessionMessage(author: .claude, text: text, at: at))
@@ -234,30 +285,29 @@ public final class TranscriptMessages: @unchecked Sendable {
             case "user":
                 let entry = TranscriptTail.Message(object, assistant: false)
                 let texts = TranscriptTail.Message.texts((object["message"] as? [String: Any])?["content"])
-                note(entry.prompt.map { ($0, entry.sender) }, texts: texts, at: at, in: &messages, &queue)
+                note(entry.prompt.map { ($0, entry.sender) }, texts: texts,
+                     hasWaited: object["promptSource"] as? String == "queued", at: at, in: &messages, &queue)
             case "attachment":
                 guard let attachment = object["attachment"] as? [String: Any],
                       attachment["type"] as? String == "queued_command" else { return }
                 let typed = (attachment["timestamp"] as? String).flatMap(parseISODate)
                 note(TranscriptTail.queuedPrompt(attachment), texts: TranscriptTail.Message.texts(attachment["prompt"]),
-                     at: typed ?? at, in: &messages, &queue)
+                     hasWaited: true, at: typed ?? at, in: &messages, &queue)
             default:
                 break
             }
         }
 
-        private static func note(_ prompt: (text: String, sender: SessionPreview.Sender)?, texts: [String], at: Date?,
-                          in messages: inout SessionMessages, _ queue: inout [QueueEvent]) {
-            note(.delivered(Self.flat(texts.joined(separator: " ")), own: prompt?.sender == .you), in: &queue)
+        private static func note(_ prompt: (text: String, sender: SessionPreview.Sender)?, texts: [String], hasWaited: Bool,
+                                 at: Date?, in messages: inout SessionMessages, _ queue: inout Queue) {
+            let command = texts.lazy.compactMap(TranscriptTail.command).first
+            let delivery: Delivery = prompt?.sender != .you ? .other : hasWaited || command != nil ? .mayHaveWaited : .typed
+            queue.note(older: .delivered(flat(command ?? texts.joined(separator: " ")), delivery))
             guard let prompt else { return }
             switch prompt.sender {
             case .you: messages.add(older: SessionMessage(author: .you, text: prompt.text, at: at))
             case .peer(let name): messages.add(older: SessionMessage(author: .peer(name), text: prompt.text, at: at))
             }
-        }
-
-        private static func note(_ event: QueueEvent, in queue: inout [QueueEvent]) {
-            if queue.count < TranscriptMessages.queueKept { queue.append(event) }
         }
 
         private static func queueEvent(_ object: [String: Any], at: Date?) -> QueueEvent? {

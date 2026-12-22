@@ -18,17 +18,19 @@ final class StatuslineSourceTests: XCTestCase {
     private func at(_ seconds: TimeInterval) -> Date { t0.addingTimeInterval(seconds) }
 
     /// The file the wrapper writes. `response`: when the transcript's last answer was
-    /// written; nil leaves the session without a transcript.
+    /// written; nil leaves the session without a transcript. `laterResponse`: one after it.
     private func draw(_ session: String = "s1", at drawn: TimeInterval, week: Double?, five: Double? = nil,
-                      apiMs: Double = 1000, response: TimeInterval? = nil) throws {
+                      apiMs: Double = 1000, response: TimeInterval? = nil, laterResponse: TimeInterval? = nil) throws {
         var limits: [String: Any] = [:]
         if let week { limits["seven_day"] = ["used_percentage": week, "resets_at": 1_792_500_000] }
         if let five { limits["five_hour"] = ["used_percentage": five, "resets_at": 1_792_080_000] }
         let transcript = dir + "/\(session).jsonl"
         if let response {
-            let stamp = ISO8601DateFormatter().string(from: at(response))
-            let lines = [
-                #"{"type":"assistant","timestamp":"\#(stamp)","message":{"model":"claude-opus-5-6","content":[{"type":"text","text":"Done."}]}}"#,
+            let format = ISO8601DateFormatter()
+            format.formatOptions.insert(.withFractionalSeconds)
+            let lines = [response, laterResponse].compactMap { $0 }.map { answered in
+                #"{"type":"assistant","timestamp":"\#(format.string(from: at(answered)))","message":{"model":"claude-opus-5-6","content":[{"type":"text","text":"Done."}]}}"#
+            } + [
                 #"{"type":"assistant","timestamp":"2027-01-01T00:00:00Z","isApiErrorMessage":true,"message":{"model":"<synthetic>","content":[]}}"#,
                 #"{"type":"user","timestamp":"2027-01-01T00:00:00Z","message":{"content":"next"}}"#,
             ]
@@ -57,6 +59,30 @@ final class StatuslineSourceTests: XCTestCase {
         try draw(at: 7200, week: 40, response: 60)
         XCTAssertEqual(latest(source)?.readAt, at(60))
         XCTAssertNil(latest(source, newerThan: 3600), "an endpoint reading made since stays")
+    }
+
+    /// Claude Code leaves a window out of the line once it has reset, whoever draws it.
+    func testAWindowDroppedAtItsResetIsNotAReading() throws {
+        let source = FileStatuslineCaptures()
+        try draw(at: 100, week: 40, five: 20, response: 60)
+        _ = latest(source)
+        try draw(at: 18_000, week: 40, response: 60)
+        XCTAssertEqual(latest(source)?.readAt, at(60))
+        XCTAssertNil(latest(source, newerThan: 15_000), "an endpoint reading made since stays")
+        // The next answer is one, with or without the window.
+        try draw(at: 18_100, week: 40, apiMs: 2000, response: 60)
+        XCTAssertEqual(latest(source)?.readAt, at(18_100))
+        try draw(at: 18_200, week: 40, five: 1, apiMs: 3000, response: 60)
+        XCTAssertEqual(latest(source)?.readAt, at(18_200))
+    }
+
+    /// The transcript goes on under another account: its answers date nothing of the first's.
+    func testAnAnswerFromAfterTheLineWasDrawnDoesNotDateIt() throws {
+        try draw(at: 14_400, week: 40, response: 60, laterResponse: 16_200)
+        XCTAssertEqual(latest(FileStatuslineCaptures())?.readAt, at(60))
+        // The capture's time has no fraction, the answer's does.
+        try draw("s2", at: 20_000, week: 41, response: 19_000, laterResponse: 20_000.4)
+        XCTAssertEqual(latest(FileStatuslineCaptures())?.readAt, at(20_000))
     }
 
     func testANewResponseIsAReadingWithTheSameNumbersOrNewOnes() throws {

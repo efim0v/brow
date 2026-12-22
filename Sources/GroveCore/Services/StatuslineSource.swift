@@ -36,8 +36,9 @@ public protocol StatuslineCaptures: Sendable {
 /// last redraw. Taken at its word, such a capture outranks a real reading made since. The
 /// numbers arrive with a response, so a capture is dated by the response: the one that
 /// changed the session's limits or its response time since the last look, else — the first
-/// time a session is seen — the last answer in its transcript. A capture neither can date
-/// is not used.
+/// time a session is seen — the last answer in its transcript from before the line was
+/// drawn: a later one may be another account's, which the session was resumed under. A
+/// capture neither can date is not used.
 public final class FileStatuslineCaptures: StatuslineCaptures, @unchecked Sendable {
     private struct Seen {
         let fiveHour: CapturedWindow?
@@ -45,8 +46,12 @@ public final class FileStatuslineCaptures: StatuslineCaptures, @unchecked Sendab
         let apiDuration: Double?
         let readAt: Date?
 
+        /// Claude Code drops a window from the line once its reset has passed, so an idle
+        /// session loses one with no response behind it: a missing window is not a change.
         func sameResponse(_ capture: UsageSnapshot) -> Bool {
-            fiveHour == capture.fiveHour && sevenDay == capture.sevenDay && apiDuration == capture.totalAPIDurationMs
+            (capture.fiveHour == nil || capture.fiveHour == fiveHour)
+                && (capture.sevenDay == nil || capture.sevenDay == sevenDay)
+                && apiDuration == capture.totalAPIDurationMs
         }
     }
 
@@ -84,7 +89,10 @@ public final class FileStatuslineCaptures: StatuslineCaptures, @unchecked Sendab
             if before.sameResponse(capture) { return before.readAt }
             readAt = drawnAt
         } else {
-            readAt = capture.transcriptPath.flatMap(TranscriptTail.lastResponse(path:)).map { min($0, drawnAt) }
+            readAt = capture.transcriptPath
+                // The capture's time is cut to the second, an answer's is not.
+                .flatMap { TranscriptTail.lastResponse(path: $0, before: drawnAt.addingTimeInterval(1)) }
+                .map { min($0, drawnAt) }
         }
         seen[key] = Seen(fiveHour: capture.fiveHour, sevenDay: capture.sevenDay,
                          apiDuration: capture.totalAPIDurationMs, readAt: readAt)

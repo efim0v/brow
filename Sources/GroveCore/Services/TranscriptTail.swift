@@ -132,9 +132,10 @@ public enum TranscriptTail {
         }
     }
 
-    /// When Claude last answered, a subagent's turn included; nil when the end of the file
-    /// has no answer in it. An API error Claude Code wrote down as a message is not one.
-    static func lastResponse(path: String) -> Date? {
+    /// When Claude last answered before `limit`, a subagent's turn included; nil when the end
+    /// of the file has no such answer in it. An API error Claude Code wrote down as a message
+    /// is not one.
+    static func lastResponse(path: String, before limit: Date) -> Date? {
         var size = window
         while let tail = read(path: path, bytes: size) {
             var found: Date?
@@ -143,7 +144,7 @@ public enum TranscriptTail {
                       let object = (try? JSONSerialization.jsonObject(with: Data(buffer: line))) as? [String: Any],
                       object["type"] as? String == "assistant", object["isApiErrorMessage"] as? Bool != true,
                       (object["message"] as? [String: Any])?["model"] as? String != "<synthetic>",
-                      let at = (object["timestamp"] as? String).flatMap(parseISODate) else { return true }
+                      let at = (object["timestamp"] as? String).flatMap(parseISODate), at < limit else { return true }
                 found = at
                 return false
             }

@@ -70,7 +70,8 @@ public final class WorkspacesEngine {
         await state.reconcileTranscripts()
     }
 
-    /// Stops the background cadence, the screens' refresh loop and the scans with it.
+    /// Stops the background cadence, the screens' refresh loop and the scans with it, and
+    /// leaves the next launch what this one knew.
     public func stopEngine() {
         guard isEngineRunning else { return }
         isEngineRunning = false
@@ -78,5 +79,6 @@ public final class WorkspacesEngine {
         backgroundTimer = nil
         state.isPanelOpen = false
         state.scans.cancelAll()
+        state.flushCache()
     }
 }

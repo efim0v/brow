@@ -22,7 +22,7 @@ public struct AccountIdentity: Sendable, Equatable {
     }
 }
 
-public struct ClaudeSession: Sendable, Equatable {
+public struct ClaudeSession: Sendable, Equatable, Codable {
     public let id: String
     public let cwd: String
     public let title: String?

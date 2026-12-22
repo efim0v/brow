@@ -7,12 +7,12 @@ import Foundation
 /// How a session's transcript ends: the last thing asked, the last thing Claude wrote,
 /// and where the turn stood when the file was last written. What a session row shows
 /// so that two sessions of one project can be told apart at a glance.
-public struct SessionPreview: Sendable, Equatable {
+public struct SessionPreview: Sendable, Equatable, Codable {
     /// Where the conversation stands, as its newest entries tell it. The file lags the
     /// session by a moment (Claude Code writes it asynchronously), and it cannot tell a
     /// tool that is running from one waiting for a permission prompt: for a live session
     /// the process's own record (`SessionRegistry`) says that, and wins.
-    public enum Turn: String, Sendable, Equatable {
+    public enum Turn: String, Sendable, Equatable, Codable {
         /// A prompt, or a tool's result, came last: Claude owes a reply.
         case working
         /// A tool call came last, with no result yet: running, or waiting to be allowed.
@@ -29,7 +29,7 @@ public struct SessionPreview: Sendable, Equatable {
 
     /// Who the newest prompt came from: the user, or another session that messaged this
     /// one (named as its envelope names it).
-    public enum Sender: Sendable, Equatable {
+    public enum Sender: Sendable, Equatable, Codable {
         case you
         case peer(String)
     }
@@ -85,7 +85,7 @@ public struct SessionPreview: Sendable, Equatable {
 /// A login: the account and the organization it is signed in to. Claude Code writes it
 /// into a transcript (`session-owner`, seen since 2.1.327) and asks before a session goes on
 /// under another one.
-public struct SessionLogin: Sendable, Equatable {
+public struct SessionLogin: Sendable, Equatable, Codable {
     public let accountUuid: String
     public let organizationUuid: String?
 

@@ -296,5 +296,6 @@ final class AppStateScanTests: XCTestCase {
         XCTAssertNotNil(state.lastRefreshAt)
         XCTAssertFalse(state.isPanelOpen)
         engine.stopEngine()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: state.folders.cacheFile.path), "left for the next launch")
     }
 }

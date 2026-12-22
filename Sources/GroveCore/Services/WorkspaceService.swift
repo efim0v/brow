@@ -5,7 +5,7 @@ import Foundation
 
 // MARK: - Snapshot model
 
-public struct WorkspaceRepoState: Sendable {
+public struct WorkspaceRepoState: Sendable, Codable {
     public let repo: RepoInfo
     public let entry: WorktreeEntry
     public let meta: WorktreeMeta?

@@ -118,6 +118,7 @@ extension AppState {
         guard snapshots[id] != snapshot else { return }
         snapshots[id] = snapshot
         repoWatch.reposChanged()
+        saveCacheSoon()
     }
 
     /// The project in front, without listing its worktrees again: its sessions, and the

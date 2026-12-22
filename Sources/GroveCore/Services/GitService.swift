@@ -4,7 +4,7 @@
 import Foundation
 
 /// A git repository discovered inside a project directory.
-public struct RepoInfo: Sendable, Hashable {
+public struct RepoInfo: Sendable, Hashable, Codable {
     public let path: String
     public let dirName: String
 
@@ -15,7 +15,7 @@ public struct RepoInfo: Sendable, Hashable {
 }
 
 /// One entry of `git worktree list --porcelain`.
-public struct WorktreeEntry: Sendable, Equatable {
+public struct WorktreeEntry: Sendable, Equatable, Codable {
     public let path: String
     public let branch: String?       // nil when detached
     public let head: String
@@ -416,7 +416,7 @@ extension GitService {
 
 // MARK: - Worktree meta model
 
-public struct WorktreeMeta: Sendable, Equatable {
+public struct WorktreeMeta: Sendable, Equatable, Codable {
     public let baseBranch: String
     public let forkPoint: String?
     public let forkDate: Date?

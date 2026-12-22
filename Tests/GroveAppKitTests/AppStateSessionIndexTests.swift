@@ -170,8 +170,18 @@ final class AppStateSessionIndexTests: XCTestCase {
         XCTAssertEqual(state.projectsList.live.map(\.project.name), ["acme-shop"])
         XCTAssertEqual(state.projectsList.live.first?.shown.map(\.sessionId), ["s-live"])
         XCTAssertNotNil(state.frozenOrder, "and from here on it is kept")
-        state.thawOrder()
-        XCTAssertNil(state.frozenOrder)
+
+        // The same with the last launch's rows on screen, where nothing runs.
+        state.flushCache()
+        let next = try makeState()
+        next.liveProcessValidatorOverride = { _ in true }
+        next.freezeOrder()
+        XCTAssertEqual(next.projectsList.quiet.map(\.project.name), ["acme-shop"])
+        XCTAssertEqual(next.projectsList.quiet.first?.newest?.sessionId, "s-live")
+        await next.refreshSessionIndex()
+        XCTAssertEqual(next.projectsList.live.map(\.project.name), ["acme-shop"])
+        next.thawOrder()
+        XCTAssertNil(next.frozenOrder)
     }
 
     /// What runs is read again in place: the row keeps its place, its state changes; and a

@@ -279,7 +279,12 @@ public final class AppState: ObservableObject {
     @Published public var accountFilter: String?
     /// Whether rows show the newest prompt and Claude's newest line, or only the session's
     /// title — for screen sharing. The host's setting (Settings › Workspaces).
-    @Published public var showsMessagePreviews = true
+    @Published public var showsMessagePreviews = true {
+        didSet {
+            // The file holds what the rows may show, and no more, from this moment.
+            if showsMessagePreviews != oldValue { saveCache() }
+        }
+    }
     /// The order the Projects list showed when it came into view, kept while it is in view:
     /// rows never move under the pointer. States update in place; the list sorts again the
     /// next time it opens.
@@ -300,9 +305,13 @@ public final class AppState: ObservableObject {
     var lastFullScanAt: Date?
     /// Watches the projects' repositories while the panel is open.
     lazy var repoWatch = RepoWatch(state: self)
+    /// What `workspaces-cache.json` says now, and the write that waits (`saveCacheSoon`).
+    var savedCache: WorkspacesCache?
+    var cacheSave: Task<Void, Never>?
     /// Whether the list has had anything to show since the launch.
     var hasHadRows = false
-    /// Whether the session index has been read since the launch: until then the list is empty.
+    /// Whether the session index has been read since the launch: until then the list is empty,
+    /// or the last launch's with nothing in it running.
     var hasIndex = false
     /// Whether the Projects list is in view (`freezeOrder`).
     var isListInView = false
@@ -358,6 +367,7 @@ public final class AppState: ObservableObject {
         self.config = loaded.config
         self.configIssue = loaded.issue
         self.selectedProjectID = loaded.config.projects.first?.id
+        restoreCache()
     }
 
     /// The real folders: ~/Library/Application Support/Grove/config.json and Claude

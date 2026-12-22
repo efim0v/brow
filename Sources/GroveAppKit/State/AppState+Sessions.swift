@@ -145,6 +145,7 @@ extension AppState {
             if isListInView { freezeOrder() }
         }
         noteFirstRows(from: "the transcripts")
+        saveCacheSoon()
         guard isNewest else { return }
         if let liveRead { liveReadShown = liveRead }
         if liveSessions != live { liveSessions = live }

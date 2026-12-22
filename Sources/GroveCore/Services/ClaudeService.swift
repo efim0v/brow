@@ -8,7 +8,7 @@ public struct AccountIdentity: Sendable, Equatable {
     public let email: String?
     public let organization: String?
     public let tier: String?
-    /// FIX I2: the CANONICAL tier namespace `RateLimitModel.tierWeights` keys on
+    /// FIX I2: the CANONICAL tier namespace `RateLimitModel.capacities` keys on
     /// (e.g. `default_claude_max_20x`) — distinct from `tier`'s `userRateLimitTier`
     /// namespace (e.g. `max_20x`). The accounts card surfaces this one.
     public let organizationRateLimitTier: String?

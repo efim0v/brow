@@ -228,7 +228,8 @@ final class NotchShellTests: XCTestCase {
         XCTAssertTrue(panel.isShowing(.projects))
         XCTAssertTrue(panel.model.pinned)
         XCTAssertEqual(panel.model.tab, .projects)
-        panel.openPinned(on: .agents)
+        panel.sections.unregister(.projects)
+        panel.openPinned(on: .projects)
         XCTAssertEqual(panel.model.tab, .limits, "a section nobody registered opens Limits")
     }
 
@@ -313,30 +314,27 @@ final class NotchShellTests: XCTestCase {
         XCTAssertEqual(projects.escapes, [true, false])
     }
 
-    /// ⌘1 ⌘2 ⌘3 pick a section that is there, ⌃Tab goes round, and ⌘R and the section's own
+    /// ⌘1 and ⌘2 pick a section that is there, ⌃Tab goes round, and ⌘R and the section's own
     /// keys go to the section in front.
     func testTheKeysOfAPinnedPanel() throws {
-        let (panel, stubs) = controller(try store(), sections: [.projects, .agents])
+        let (panel, stubs) = controller(try store(), sections: [.projects])
         panel.openPinned(on: .limits)
         XCTAssertTrue(panel.handle(NotchKeyPress(command: .tab(.projects))))
         XCTAssertEqual(panel.model.tab, .projects)
-        XCTAssertTrue(panel.handle(NotchKeyPress(command: .tab(.agents))))
-        XCTAssertEqual(panel.model.tab, .agents)
         XCTAssertTrue(panel.handle(NotchKeyPress(command: .cycle(backwards: false))))
         XCTAssertEqual(panel.model.tab, .limits, "round")
         XCTAssertTrue(panel.handle(NotchKeyPress(command: .cycle(backwards: true))))
-        XCTAssertEqual(panel.model.tab, .agents)
+        XCTAssertEqual(panel.model.tab, .projects)
 
-        XCTAssertTrue(panel.handle(NotchKeyPress(command: .tab(.projects))))
         XCTAssertTrue(panel.handle(NotchKeyPress(command: .refresh)))
         XCTAssertTrue(panel.handle(NotchKeyPress(command: .section(.down))))
         XCTAssertEqual(stubs[.projects]?.refreshes, 1)
         XCTAssertEqual(stubs[.projects]?.keys, [.down])
-        XCTAssertEqual(stubs[.agents]?.refreshes, 0)
 
-        panel.sections.unregister(.agents)
-        XCTAssertTrue(panel.handle(NotchKeyPress(command: .tab(.agents))))
-        XCTAssertEqual(panel.model.tab, .projects, "⌘3 without Agents does nothing")
+        XCTAssertTrue(panel.handle(NotchKeyPress(command: .tab(.limits))))
+        panel.sections.unregister(.projects)
+        XCTAssertTrue(panel.handle(NotchKeyPress(command: .tab(.projects))))
+        XCTAssertEqual(panel.model.tab, .limits, "⌘2 without Projects does nothing")
     }
 
     /// The key codes as a pinned panel reads them. In a text field the keys that move or
@@ -349,7 +347,7 @@ final class NotchShellTests: XCTestCase {
         XCTAssertEqual(press(53), .escape)
         XCTAssertEqual(press(18, "1", .command), .tab(.limits))
         XCTAssertEqual(press(19, "2", .command), .tab(.projects))
-        XCTAssertEqual(press(20, "3", .command), .tab(.agents))
+        XCTAssertNil(press(20, "3", .command), "there are two sections")
         XCTAssertEqual(press(48, "\t", .control), .cycle(backwards: false))
         XCTAssertEqual(press(48, "\t", [.control, .shift]), .cycle(backwards: true))
         XCTAssertEqual(press(15, "r", .command), .refresh)

@@ -201,9 +201,6 @@ struct NotchTabSwitch<Accessory: View>: View {
                 .padding(.horizontal, 4.5)
                 .frame(minWidth: 15, minHeight: 15)
                 .background(Capsule().fill(NotchTheme.needsYou))
-        case .agents where badges.agentsActive:
-            Circle().fill(NotchTheme.cream).frame(width: 5, height: 5)
-                .shadow(color: NotchTheme.cream.opacity(0.8), radius: 3)
         default:
             EmptyView()
         }
@@ -213,8 +210,6 @@ struct NotchTabSwitch<Accessory: View>: View {
         switch tab {
         case .projects where badges.projectsNeedYou > 0:
             return "\(tab.title), \(badges.projectsNeedYou) need you"
-        case .agents where badges.agentsActive:
-            return "\(tab.title), talking now"
         default:
             return tab.title
         }

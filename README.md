@@ -69,13 +69,12 @@ Workspaces gives each feature of a multi-repo product its own folder, with a git
   <img alt="Resume with options in the notch panel: each account with its 5-hour and weekly use, where the session opens, the model and the effort" src="docs/screenshots/brow-panel-resume-050.png" width="420" />
 </p>
 
-### What each session said last, and who talks to whom
+### What each session said last
 
-While Workspaces is on, a switch at the top of the notch panel goes between **Limits**, **Projects** and **Agents**. Projects shows every Claude Code session by its state and its last exchange, what needs you first, and suggests the folders where Claude Code runs. Agents draws who talks to whom: your sessions, their subagents and agent teams, and the messages on their way.
+While Workspaces is on, a switch at the top of the notch panel goes between **Limits** and **Projects**. Projects shows every Claude Code session by its state and its last exchange, what needs you first, and suggests the folders where Claude Code runs.
 
 <p align="center">
   <img alt="Projects in the notch panel: two suggested folders, then each project's sessions with their state, your newest prompt and Claude's newest line, the ones that need you first" src="docs/screenshots/brow-panel-projects-050.png" width="420" />
-  <img alt="Agents in the notch panel: three sessions joined by arcs, their subagents and a teammate under them, a message on its way, and the messages of the last ten minutes" src="docs/screenshots/brow-panel-agents-050.png" width="420" />
 </p>
 
 All demos and screenshots show made-up demo data.
@@ -94,11 +93,11 @@ In the notch:
 - **Add an account in one click.** Brow creates the account folder and opens Anthropic's own sign-in flow.
 - **Tokens kept fresh.** Brow renews each account's token in the background, so the numbers do not go stale, also while Claude Code sessions sit open in that account. A session at work gets the first go.
 
-In Workspaces, the **Projects** and **Agents** sides of the same panel (the switch at its top; with Workspaces off the panel is the limits alone):
+In Workspaces, the **Projects** side of the same panel (the switch at its top; with Workspaces off the panel is the limits alone):
 
 - **A workspace per feature.** One folder holding a git worktree of each repository you pick, all on one branch from your template. Shared files such as `CLAUDE.md` are seeded, each repository can run a post-create hook, and a workspace can fork from another one.
 - **Sessions across accounts.** Every session has a menu: **Resume as** continues it under another account without copying, **Copy to account** copies it in full, even into an account that is in use, and **Share with all accounts** makes it visible to every linked account. The accounts are the notch's own, in its order and under the names you gave them in Settings → Accounts, each with its limits.
-- **What each session said last, and who talks to whom.** Projects shows every session by its state and its last exchange, what needs you first, and suggests the folders where Claude Code runs; **Agents** draws your sessions, subagents and agent teams messaging each other, live.
+- **What each session said last.** Projects shows every session by its state and its last exchange, what needs you first, and suggests the folders where Claude Code runs.
 - **Graph and statistics.** The commit graph of each repository, and lines of code across the project over time.
 - **The `brow` command-line tool**, with `scan`, `workspaces`, `sessions`, `create`, `graph` and `doctor`, each with `--json`.
 
@@ -135,7 +134,6 @@ Workspaces, only once you turn it on (or Brow finds Grove's settings):
 - **It drives cmux**: through cmux's socket, with the password from `~/.config/cmux/cmux.json` when cmux asks for one, and through AppleScript, which macOS asks you to allow once.
 - **`--dangerously-skip-permissions` only when you ask**, per project or per launch.
 - **It reads which folders Claude Code runs in, and how each session's conversation ends.** When the panel opens, and every few seconds while the Projects list is in view, Brow reads the session records Claude Code keeps in each account's `sessions/` folder and looks at the running `claude` processes: their command line, their working folder, and from their environment only `CLAUDE_CONFIG_DIR`. That gives each session its state, and the folders Claude runs in that are no project yet are offered as suggestions. For the previews it reads the last 64 KB of a session's transcript: your newest prompt and Claude's newest line. Settings → Workspaces → **Show message previews** turns them off. None of it is written anywhere or sent anywhere.
-- **The Agents tab reads what Claude Code writes when agents message each other**, only while the panel is open and for half a minute after it closes: the transcripts written in the last half hour, the agent-team mailboxes under each account's `teams/`, and the session records. Of a message it keeps the first line, in memory, for an hour at most. It never connects to a session's socket, never opens the inbox keys beside the records, and never joins a conversation.
 
 [Uninstall](#uninstall) shows how to reverse all of it.
 
@@ -168,7 +166,7 @@ The `brow` tool from `brow-cli.zip` carries the same flag when you download it i
 
 If macOS withholds an account's Keychain item from Brow, that account shows an orange key and Settings → Accounts lists its token as *Keychain access needed*: press the key, or **Grant Keychain access** there, and choose **Always Allow**. Because the build is signed ad hoc, the key can come back after you update to a newer build.
 
-Brow has no Dock icon: it lives in the notch, and its settings and Quit open from the ⚙ at the bottom of the panel. Turn on **Launch at login** in Settings → General to start it when you log in. To start using Workspaces, open **Settings → Workspaces**, turn it on and add a project; the panel then has **Projects** and **Agents** beside **Limits**.
+Brow has no Dock icon: it lives in the notch, and its settings and Quit open from the ⚙ at the bottom of the panel. Turn on **Launch at login** in Settings → General to start it when you log in. To start using Workspaces, open **Settings → Workspaces**, turn it on and add a project; the panel then has **Projects** beside **Limits**.
 
 ## Coming from Grove
 

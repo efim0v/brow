@@ -2,12 +2,12 @@
 
 Workspaces is the part of Brow for **running parallel Claude Code sessions on a product split across several repositories**. Until Brow 0.4 it was a separate app, [Grove](https://github.com/efim0v/grove); it is now part of Brow, with its history.
 
-It is the **Projects** and **Agents** sides of the notch panel: while Workspaces is on, a switch at the top of the panel goes between **Limits**, **Projects** and **Agents**, in the same black under the notch. Hover the notch and pick **Projects** or **Agents** there. **Show Projects** in Brow's menu (the menu bar shows it while Brow's Settings window is in front) and opening Brow again from Finder or Spotlight open the panel on Projects, pinned; with Settings → General → **Show Brow in the notch** off, those two are the way in. Brow has no item in the menu bar. The limits tell you which account has room; Projects is where the work happens and where it moves to another account.
+It is the **Projects** side of the notch panel: while Workspaces is on, a switch at the top of the panel goes between **Limits** and **Projects**, in the same black under the notch. Hover the notch and pick **Projects** there. **Show Projects** in Brow's menu (the menu bar shows it while Brow's Settings window is in front) and opening Brow again from Finder or Spotlight open the panel on Projects, pinned; with Settings → General → **Show Brow in the notch** off, those two are the way in. Brow has no item in the menu bar. The limits tell you which account has room; Projects is where the work happens and where it moves to another account.
 
 - [Turning it on](#turning-it-on)
 - [The problem](#the-problem)
 - [Workspaces](#workspaces-1)
-- [What runs and who talks to whom](#what-runs-and-who-talks-to-whom)
+- [What runs](#what-runs)
 - [Moving a session between accounts](#moving-a-session-between-accounts)
 - [Graph and statistics](#graph-and-statistics)
 - [The command-line tool](#the-command-line-tool)
@@ -20,7 +20,7 @@ It is the **Projects** and **Agents** sides of the notch panel: while Workspaces
 Workspaces is off until you use it. While it is off nothing of it runs, with one exception: an account whose status line it captured keeps going through Brow's wrapper, which records each session under `<account>/grove/usage/`, until you turn capture off for that account in Settings → Accounts. To offer that switch, Settings reads Grove's `config.json` when there is one; turning capture off puts your own command back in the account's `settings.json` and records the change in Grove's config. Workspaces touches no other Claude Code file while it is off.
 
 - **Coming from Grove?** Brow finds Grove's `~/Library/Application Support/Grove/config.json` and turns Workspaces on by itself, with your projects, accounts and settings. While `Grove.app` is still running, Workspaces waits and offers **Quit Grove**: two copies of the engine would write the same files. Once Grove has quit you can delete it; take it out of **System Settings → General → Login Items** if you had added it there, and turn on **Launch at login** in Brow's Settings → General instead. Brow's notch then reads every account, Workspaces' included, which Grove never did, and Claude Code's clean-up removes the old transcripts Grove kept putting back: [Coming from Grove](../README.md#coming-from-grove) says what that means and how to keep them.
-- **New to it?** Open **Settings → Workspaces** and turn it on. Projects and Agents then appear on the notch panel's switch; **Add a folder…** there, or **+** beside its search, adds a project.
+- **New to it?** Open **Settings → Workspaces** and turn it on. Projects then appears on the notch panel's switch; **Add a folder…** there, or **+** beside its search, adds a project.
 
 <p align="center">
   <img alt="Projects in the notch panel while Grove.app runs: Grove is still running, with Quit Grove" src="screenshots/brow-panel-paused-050.png" width="420" />
@@ -67,7 +67,7 @@ A project is the directory that holds your repositories. Its own settings — de
   <img alt="A project's own settings: its path, workspaces folder, branch template, seed files, default account, model and effort, and base branches" src="screenshots/brow-panel-project-settings-050.png" width="420" />
 </p>
 
-## What runs and who talks to whom
+## What runs
 
 **Projects** shows each session by the end of its conversation: its state — *Needs permission* or *Asks you* in yellow when it waits on you, *Working*, *Your turn*, *Closed* — where it runs and as which account, your newest prompt and Claude's newest line (*Wants to run* and the command, while it waits on a permission). What needs you comes first, then what works, then what waits; a project shows up to three sessions and "N more", and projects with nothing running take one line each. Nothing moves while the list is in view: a state changes in place, and the list is sorted again the next time the panel opens. The yellow number on the Projects switch counts the sessions that need you, whichever side is in front; on Limits, an account's "N live" chip opens Projects narrowed to that account.
 
@@ -77,14 +77,9 @@ Each session shows under one project, the one whose folder holds it most closely
 
 How Brow knows: Claude Code keeps a small record for each running session in `<account>/sessions/<pid>.json`, its state included, and Brow asks the kernel whether that process still runs. For a session without a record it looks at the running `claude` processes — their command line, their working folder, and from their environment only `CLAUDE_CONFIG_DIR` — and gives each process one session, its newest in that folder. The previews come from the last 64 KB of each transcript, read again only when the file has changed. Settings → Workspaces → **Show message previews** shows titles instead, for sharing your screen.
 
-**Agents** draws who talks to whom among the Claude Code agents on this Mac: sessions on a row, joined by arcs when they message each other, and each session's subagents and agent-team members in a short tree under it. A message is a small light that runs from the sender to the receiver; the pair stays warm and cools to grey over ten minutes. A message waiting for your approval waits at the receiver, yellow. When more sessions talk than the row holds, the ones quiet the longest fold into "+N more" at its corner ("+N quiet" when they have said nothing for ten minutes); a long name ends in "…", whole in its tooltip. Under the picture, RECENT lists the last ten minutes. Click a session to keep its links lit, see its messages and go to it. With Reduce Motion on, nothing travels: the edge that carried a message glows instead. A session on another Mac that one here talks to shows with a globe and a dashed outline.
-
 <p align="center">
   <img alt="Projects: suggested folders, then each project's sessions with their state, your newest prompt and Claude's newest line" src="screenshots/brow-panel-projects-050.png" width="420" />
-  <img alt="Agents: sessions joined by arcs, their subagents and a teammate under them, a message on its way, and the last ten minutes" src="screenshots/brow-panel-agents-050.png" width="420" />
 </p>
-
-It reads only what Claude Code already writes, and only while the panel is open and for half a minute after: the transcripts written in the last half hour, then what is added to them; the agent-team mailboxes under `<account>/teams/`; and the session records. Of a message it keeps the first line, in memory, for an hour at most. It never connects to a session's socket, never opens the inbox keys Claude Code keeps beside the records, and never joins a conversation.
 
 ## Moving a session between accounts
 

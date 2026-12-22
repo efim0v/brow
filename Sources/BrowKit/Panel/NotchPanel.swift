@@ -943,7 +943,7 @@ struct NotchKeyPress: Equatable {
             command = .escape
         case (48, [.control]), (48, [.control, .shift]):
             command = .cycle(backwards: flags.contains(.shift))
-        case (_, [.command]) where ["1", "2", "3"].contains(key):
+        case (_, [.command]) where ["1", "2"].contains(key):
             command = .tab(NotchTab.allCases.first { String($0.shortcut) == key } ?? .limits)
         case (_, [.command]) where key == "r":
             command = .refresh
@@ -989,6 +989,6 @@ struct NotchKeyPress: Equatable {
 
     /// The keys the panel's shortcuts use, by their place (`kVK_ANSI_*`).
     private static let usPlaces: [UInt16: String] = [
-        18: "1", 19: "2", 20: "3", 3: "f", 15: "r", 12: "q", 13: "w", 43: ",",
+        18: "1", 19: "2", 3: "f", 15: "r", 12: "q", 13: "w", 43: ",",
     ]
 }

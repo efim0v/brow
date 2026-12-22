@@ -6,22 +6,20 @@ import SwiftUI
 
 /// The open panel's sections, in the switch's order.
 public enum NotchTab: String, CaseIterable, Sendable {
-    case limits, projects, agents
+    case limits, projects
 
     public var title: String {
         switch self {
         case .limits: return "Limits"
         case .projects: return "Projects"
-        case .agents: return "Agents"
         }
     }
 
-    /// ⌘1, ⌘2, ⌘3.
+    /// ⌘1, ⌘2.
     public var shortcut: Character {
         switch self {
         case .limits: return "1"
         case .projects: return "2"
-        case .agents: return "3"
         }
     }
 }
@@ -42,7 +40,7 @@ public enum NotchKey: Equatable, Sendable {
 }
 
 /// What one section of the panel draws and does. The panel draws Limits itself;
-/// Workspaces registers Projects (and Agents) while it runs. Every view returned observes
+/// Workspaces registers Projects while it runs. Every view returned observes
 /// its own state: the panel installs them once and never rebuilds them on a publish.
 @MainActor
 public protocol NotchSection: AnyObject {
@@ -112,12 +110,11 @@ public final class NotchSections: ObservableObject {
     public var showsSwitch: Bool { tabs.count > 1 }
 }
 
-/// The small marks the switch carries: sessions waiting for the user (a count on Projects)
-/// and agents that talked in the last minute (a dot on Agents). Their providers set them.
+/// The small marks the panel carries: sessions waiting for the user (a count on Projects) and
+/// the ones running as each account. Their provider sets them.
 @MainActor
 public final class NotchBadges: ObservableObject {
     @Published public var projectsNeedYou = 0
-    @Published public var agentsActive = false
     /// The sessions running as each account, by the account's config folder (as Limits
     /// lists it): the "N live" chip after its name.
     @Published public var liveByConfigDir: [String: Int] = [:]

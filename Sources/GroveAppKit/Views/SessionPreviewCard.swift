@@ -147,7 +147,7 @@ struct SessionPreviewCard: View {
         } else {
             parts.append(Text(" · " + state.displayName(forAccountNamed: ref.accountName)).foregroundStyle(quiet))
         }
-        if case .peer(let name)? = preview?.sender {
+        if let name = preview?.peer ?? preview?.sender.peer {
             parts.append(Text(" · ↔ " + name).foregroundStyle(quiet))
         }
         return Text.joined(parts).font(.system(size: 10.5))

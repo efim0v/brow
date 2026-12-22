@@ -218,6 +218,71 @@ final class AppStateSessionIndexTests: XCTestCase {
         XCTAssertEqual(state.listedSessionOrder.first?.sessionId, "s-a", "sorted again on the next open: it needs the user")
     }
 
+    /// A project's page keeps the sessions its scan found. The scan reads its own to the newest
+    /// prompt, whatever the list's search is doing; and what the list reads later reaches the
+    /// page without another scan.
+    func testTheProjectPageShowsTheListsPrompt() async throws {
+        let repo = try FixtureLite.makeRepo(in: URL(fileURLWithPath: shopPath), name: "store")
+        let workspace = root.appendingPathComponent("ws/checkout")
+        try fm.createDirectory(at: workspace, withIntermediateDirectories: true)
+        try FixtureLite.addWorktree(repo: repo, branch: "checkout", from: "main", at: workspace.appendingPathComponent("store"))
+        let cwd = canonicalPath(workspace.path)
+        try transcript("s-page", cwd: cwd, prompt: "Start on the uploader", reply: "Started.", ago: 5)
+        try typedAhead("And retry it", "s-page", cwd: cwd)
+        let state = try makeState()
+        func shown() -> SessionPreview? { state.snapshots[shop.id]?.workspaces.first?.sessions.first?.preview }
+
+        state.snapshots[shop.id] = await state.workspaceService.scan(project: shop)
+        XCTAssertEqual(shown()?.prompt, "And retry it")
+        XCTAssertEqual(shown()?.reply, "Started.")
+
+        try typedAhead("Then log it", "s-page", cwd: cwd)
+        await state.refreshSessionIndex()
+        XCTAssertEqual(state.recentSessionsByProject[shop.id]?.first?.preview?.prompt, "Then log it")
+        XCTAssertEqual(shown(), state.recentSessionsByProject[shop.id]?.first?.preview)
+
+        try record(pid: 5001, sessionId: "s-page", cwd: cwd, status: "busy")
+        state.liveProcessValidatorOverride = { _ in true }
+        await state.refreshLive()
+        try typedAhead("And tell me", "s-page", cwd: cwd)
+        await state.refreshPreviews()                       // what runs is read between two indexes
+        XCTAssertEqual(shown()?.prompt, "And tell me")
+    }
+
+    /// Adds to a transcript a prompt typed while Claude worked, and far more than the end of
+    /// a file that is read at once after it.
+    private func typedAhead(_ prompt: String, _ id: String, cwd: String) throws {
+        let stamp = Self.iso.string(from: Date())
+        var lines = [json(["type": "attachment", "timestamp": stamp, "isSidechain": false, "attachment": [
+            "type": "queued_command", "commandMode": "prompt", "origin": ["kind": "human"], "prompt": prompt]])]
+        for _ in 0..<20 {
+            lines.append(json(["type": "user", "timestamp": stamp, "isSidechain": false, "message": ["role": "user", "content": [
+                ["type": "tool_result", "tool_use_id": "t", "content": String(repeating: "output ", count: 3_000)]]]]))
+        }
+        lines.append(json(["type": "last-prompt", "lastPrompt": "Start on the uploader", "sessionId": id]))
+        let handle = try XCTUnwrap(FileHandle(forWritingAtPath: cfg + "/projects/" + ClaudeService.mangle(cwd) + "/" + id + ".jsonl"))
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data((lines.joined(separator: "\n") + "\n").utf8))
+    }
+
+    /// A prompt far from the transcript's end: found by the time the index has been read, in
+    /// every list, and kept when the file grows.
+    func testAPromptFarFromTheEndIsFoundForEveryList() async throws {
+        let other = root.appendingPathComponent("elsewhere").path
+        for (id, cwd) in [("s-far", shopPath!), ("s-away", other)] {
+            try transcript(id, cwd: cwd, prompt: "Start on the uploader", reply: "Started.", ago: 5)
+            try typedAhead("And retry it", id, cwd: cwd)
+        }
+        let state = try makeState()
+        await state.refreshSessionIndex()
+        XCTAssertEqual(state.recentSessionsByProject[shop.id]?.first?.preview?.prompt, "And retry it")
+        XCTAssertEqual(state.externalSessionsByProject[shop.id]?.first?.preview?.prompt, "And retry it")
+        XCTAssertEqual(state.otherSessions.first?.preview?.prompt, "And retry it")
+        XCTAssertEqual(state.recentSessionsByProject[shop.id]?.first?.preview?.reply, "Started.")
+        XCTAssertEqual(state.recentSessionsByProject[shop.id]?.first?.preview?.replyIsCurrent, false)
+    }
+
     /// While the list is in view a session's process ending, and a new record appearing,
     /// are seen at once: a dispatch source on the process, and one on the records' folder.
     func testAnExitAndANewRecordArriveAsEvents() async throws {

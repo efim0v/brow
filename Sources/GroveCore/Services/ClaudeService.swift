@@ -651,10 +651,11 @@ public final class ClaudeService: @unchecked Sendable {
     }
 
     /// The installed Claude Code's version, from where the binary really is
-    /// (`…/versions/2.1.355`, `…/claude-code/2.1.355/claude`): no process is run for it.
+    /// (`…/versions/2.1.355`, `…/versions/bundles/2.1.355@…/claude.app/…`): no process is
+    /// run for it.
     public static func installedVersion() -> String? {
         URL(fileURLWithPath: claudeExecutable()).resolvingSymlinksInPath().pathComponents
-            .last { $0.wholeMatch(of: #/\d+\.\d+\.\d+/#) != nil }
+            .compactMap { $0.prefixMatch(of: #/\d+\.\d+\.\d+/#).map { String($0.output) } }.last
     }
 
     /// Shell command string for cmux `--command`. Default account (expanded configDir

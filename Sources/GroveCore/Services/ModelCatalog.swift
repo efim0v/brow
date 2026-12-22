@@ -90,7 +90,7 @@ public struct ModelCatalog: Sendable, Equatable {
     /// "Opus, now 5.6" for an alias, the model's name for a version, a typed id as it is.
     public func label(_ value: String) -> String {
         guard let alias = aliases.first(where: { $0.name == value }) else {
-            return models.first { $0.id == value }?.name ?? value
+            return models.first { Self.undated($0.id) == Self.undated(value) }?.name ?? value
         }
         let family = alias.name.prefix(1).uppercased() + alias.name.dropFirst()
         guard let target = model(alias.target) else { return family }

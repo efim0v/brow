@@ -92,7 +92,7 @@ public struct ModelPicker: View {
                 ForEach(catalog.models, id: \.id) { Text($0.name).tag(Choice.id($0.id)) }
             }
             if let model, catalog.isCustom(model) {
-                Text(model).tag(Choice.id(model))
+                Text(catalog.label(model)).tag(Choice.id(model))
             }
             Divider()
             Text("Other…").tag(Choice.other)

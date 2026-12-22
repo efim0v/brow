@@ -35,6 +35,8 @@ final class ModelCatalogTests: XCTestCase {
         XCTAssertFalse(builtIn.isCustom("claude-opus-4-8"))
         XCTAssertTrue(builtIn.isCustom("claude-opus-6-0"))
         XCTAssertEqual(builtIn.label("claude-opus-4-8"), "Opus 4.8")
+        XCTAssertEqual(builtIn.label("claude-opus-4-8-20260101"), "Opus 4.8", "with a date after it, the same model")
+        XCTAssertEqual(builtIn.label("claude-opus-4-6[1m]"), "claude-opus-4-6[1m]", "the long context is part of the choice")
         XCTAssertEqual(builtIn.label("claude-opus-6-0"), "claude-opus-6-0")
         XCTAssertNil(builtIn.model("claude-opus-6-0"))
     }
@@ -104,14 +106,18 @@ final class ModelCatalogTests: XCTestCase {
 
     func testTheInstalledVersionIsReadOffTheBinarysPlace() throws {
         let root = try Fixture.tempDir("claude-version").path
-        let real = root + "/versions/2.1.355", link = root + "/claude"
-        try FileManager.default.createDirectory(atPath: root + "/versions", withIntermediateDirectories: true)
-        XCTAssertTrue(FileManager.default.createFile(atPath: real, contents: Data(), attributes: [.posixPermissions: 0o755]))
-        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: real)
         let before = ClaudeService.claudeCandidatePaths
         defer { ClaudeService.claudeCandidatePaths = before }
-        ClaudeService.claudeCandidatePaths = [link]
-        XCTAssertEqual(ClaudeService.installedVersion(), "2.1.355")
+        for (index, place) in ["versions/2.1.355", "bundles/2.1.355@ab12.cd34/claude.app/Contents/MacOS/claude"].enumerated() {
+            let real = root + "/" + place, link = root + "/claude\(index)"
+            try FileManager.default.createDirectory(atPath: (real as NSString).deletingLastPathComponent,
+                                                    withIntermediateDirectories: true)
+            XCTAssertTrue(FileManager.default.createFile(atPath: real, contents: Data(),
+                                                         attributes: [.posixPermissions: 0o755]))
+            try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: real)
+            ClaudeService.claudeCandidatePaths = [link]
+            XCTAssertEqual(ClaudeService.installedVersion(), "2.1.355", place)
+        }
         ClaudeService.claudeCandidatePaths = []
         XCTAssertNil(ClaudeService.installedVersion())
     }

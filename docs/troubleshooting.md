@@ -2,7 +2,7 @@
 
 ## Where Projects opens
 
-Brow has no item in the menu bar. Workspaces is the Projects and Agents sides of the notch
+Brow has no item in the menu bar. Workspaces is the Projects side of the notch
 panel: hover the notch and pick **Projects** on the switch at the top of the panel. The
 switch is there while Workspaces is on; with it off the panel is the limits alone, and
 Settings › Workspaces turns it on. **Show Projects** in Brow's menu (the menu bar shows it

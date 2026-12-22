@@ -1,7 +1,7 @@
 # The notch: behaviour in detail
 
 How the notch half of Brow works: the limits, and the panel they open into.
-Workspaces, which is the panel's Projects and Agents sides, is in
+Workspaces, which is the panel's Projects side, is in
 [`workspaces.md`](workspaces.md); how the two fit together, in
 [`architecture.md`](architecture.md).
 
@@ -57,10 +57,8 @@ Workspaces, which is the panel's Projects and Agents sides, is in
   this, and starts no process.
   With Workspaces on, Projects also reads each Claude Code process's working
   folder (where the session runs, and the folders it suggests as projects) and
-  the end of each session's transcript (the last 64 KB, for its preview), and
-  the Agents tab reads the transcripts, team mailboxes and session records it
-  draws — never a session's socket or the inbox keys beside the records.
-  [Workspaces](workspaces.md#what-runs-and-who-talks-to-whom) has the details.
+  the end of each session's transcript (the last 64 KB, for its preview).
+  [Workspaces](workspaces.md#what-runs) has the details.
 - A token past its expiry is not sent to Anthropic: the panel says *Token expired
   12 min ago*, and adds *— Claude Code hasn't refreshed it* while a session holds
   the account. A token Anthropic rejected reads *Anthropic rejected the token*.
@@ -80,14 +78,17 @@ Workspaces, which is the panel's Projects and Agents sides, is in
   open that account's browser profile. The launch command also sits in each
   account's Settings card.
 - The open panel is one window for everything: while Workspaces is on, a switch at
-  its top goes between **Limits**, **Projects** and **Agents** (⌘1, ⌘2, ⌘3), and the
-  outline never moves between them. It is as tall as the limits laid out — the pet's row, the
-  Overall line, every account and the month — at least 480 pt with Projects, and
-  never taller than the screen above the Dock: past that the accounts and the month
-  scroll under the Overall line, which stays. The month always takes six weeks, and
-  the day beside it shows three accounts at most, then "+N more on this day", so
-  nothing hovered can make it taller. The bottom corners are Apple's continuous
-  corners, 24 pt on the panel and 14 pt on the strip.
+  its top goes between **Limits** and **Projects** (⌘1, ⌘2). It is as wide as the page
+  in front needs — narrow for Limits and the lists, wider for a project and its forms,
+  widest for the commit graph and the statistics, never wider than the screen has room
+  for — and stays centred on the notch. Its height is one for every page: as tall
+  as the limits laid out — the pet's row, the Overall line, every account and the
+  month — at least 480 pt with Projects, and never taller than the screen above
+  the Dock: past that the accounts and the month scroll under the Overall line,
+  which stays. The month always takes six weeks, and the day beside it shows three
+  accounts at most, then "+N more on this day", so nothing hovered can make it
+  taller. The bottom corners are Apple's continuous corners, 24 pt on the panel
+  and 14 pt on the strip.
 - Hovered, the panel opens and closes with the pointer, on the section it was last
   closed on if that was less than 15 minutes ago. Any click inside pins it: it then
   takes the keyboard without making Brow the active app, ignores the pointer

@@ -47,6 +47,11 @@ final class SessionCardHoverTests: XCTestCase {
         XCTAssertEqual(frame.width, 432, accuracy: 0.5)
         XCTAssertGreaterThan(frame.height, 30)
 
+        // In the space the host names, wherever the host stands in its window.
+        _ = try png(card(state).padding(.leading, 30).coordinateSpace(.named(SessionCardFrames.hostSpace)).padding(.leading, 70)
+            .onPreferenceChange(SessionCardFrames.self) { seen.frames = $0 })
+        XCTAssertEqual(try XCTUnwrap(seen.frames["s-checkout"]).minX, 30, accuracy: 0.5)
+
         let resting = try png(card(state))
         XCTAssertEqual(resting, try png(card(state)), "the same card draws the same")
         let underThePointer = try png(card(state).environment(\.hostHoveredSession, "s-checkout"))

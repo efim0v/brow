@@ -135,7 +135,7 @@ struct LimitsHeader: View {
                 .foregroundStyle(store.aggregate.hasData ? EarsView.color(for: readout) : Color.gray)
                 .background {
                     if reportsFrame {
-                        GeometryReader { geo in Color.clear.preference(key: PetFiveHourFrame.self, value: geo.frame(in: .global)) }
+                        GeometryReader { geo in Color.clear.preference(key: PetFiveHourFrame.self, value: geo.frame(in: .named(NotchShellView.space))) }
                     }
                 }
         }

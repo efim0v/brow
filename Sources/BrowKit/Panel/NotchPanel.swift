@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Artem Efimov
 
 import AppKit
+import GroveAppKit
 import SwiftUI
 import Combine
 
@@ -22,6 +23,29 @@ final class FirstMouseHostingView<V: View>: NSHostingView<V> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
+/// The window's content: the hosting view in its middle, `hostWidth` wide whatever the window's
+/// width. A page that changes the window's width then changes nothing in the hosting view's
+/// coordinates: nothing is laid out again for the window, and a page on its way out, which
+/// SwiftUI leaves at the coordinates it had, stays where it was on the screen.
+final class NotchStage: NSView {
+    /// Wider than any page's window.
+    static let hostWidth: CGFloat = 2_000
+    private let host: NSView
+
+    init(host: NSView) {
+        self.host = host
+        super.init(frame: .zero)
+        addSubview(host)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func resizeSubviews(withOldSize oldSize: NSSize) {
+        host.frame = CGRect(x: (bounds.width - Self.hostWidth) / 2, y: 0, width: Self.hostWidth, height: bounds.height)
+    }
+}
+
 /// Everything `NotchRootView` draws, as ONE observable object that lives as long as
 /// the hosting view. The root view is installed once and reads this; expanding is a
 /// `withAnimation` change to `expanded`. Replacing the hosting view's `rootView` with
@@ -31,7 +55,17 @@ final class FirstMouseHostingView<V: View>: NSHostingView<V> {
 @MainActor
 final class NotchPanelModel: ObservableObject {
     @Published var expanded = false
+    /// `expanded` is the open panel's outline at the width of the page in front.
     @Published var frames: NotchFrames
+    /// Counts the times the open panel turned to a page of another width: what the outline and
+    /// the chrome spring on. A value and not a `withAnimation` around `frames`: the shell reads
+    /// more than this model, and a publish of the sections in the same turn would lay it out at
+    /// the new width with no animation, while the outline is still on its way.
+    @Published var pageTurns = 0
+    /// The pet's layer covers the panel at `NotchGeometry.expandedWidth`, on the same axis,
+    /// whatever the page's width: its zones are in those coordinates, so a wider page moves
+    /// nothing of it.
+    @Published var petSize: CGSize
     /// False: collapsed, the outline shrinks to the physical notch (invisible under
     /// it) and nothing is drawn — the panel is all there is, on hover.
     @Published var showEars = true
@@ -60,17 +94,20 @@ final class NotchPanelModel: ObservableObject {
 
     init(frames: NotchFrames, pet: PetLayer? = nil) {
         self.frames = frames
+        self.petSize = frames.expanded.size
         self.pet = pet
     }
 }
 
-/// What the hosting view shows, hung from the top edge of a window that never moves:
+/// What the hosting view shows, hung from the top edge of a window that is never animated:
 /// ONE black notch outline that grows out of the notch on hover — from the strip's
 /// size and 14 pt corners to the panel's size and 24 pt continuous corners, on a spring —
 /// with the strip fading out and the panel fading in inside it, clipped to the outline
-/// as it grows. The window's frame is never touched, so the black can never be seen
-/// detaching from the notch, dropping down, or sliding sideways, which is exactly
-/// what animating the window from the strip's rect to the panel's rect used to do.
+/// as it grows. Opening and closing never touch the window's frame, so the black can never be
+/// seen detaching from the notch, dropping down, or sliding sideways, which is exactly
+/// what animating the window from the strip's rect to the panel's rect used to do. A page
+/// that wants another width springs the outline in a window that is as wide as the wider of
+/// the two: everything here is laid out from the host's top centre, which is the notch.
 struct NotchRootView: View {
     @ObservedObject var model: NotchPanelModel
     /// Offscreen renders only: the outline caught part-way through its spring, 0 the strip and 1 the
@@ -153,14 +190,18 @@ struct NotchRootView: View {
                 }
                 // The pet, inside the clip: cut by the same shape as it grows, never over the menu bar.
                 if let pet = model.pet {
-                    PetLayerView(layer: pet, size: frames.expanded.size,
+                    PetLayerView(layer: pet, size: model.petSize,
                                  expanded: model.expanded && model.tab == .limits)
                 }
             }
             .frame(width: shapeSize.width, height: shapeSize.height, alignment: .top)
             .clipShape(outline)
         }
-        .frame(width: frames.expanded.width, height: frames.expanded.height, alignment: .top)
+        // The closing spring, both ways: past its end there is no window to draw in.
+        .animation(NotchPanelController.closeAnimation, value: model.pageTurns)
+        .frame(minWidth: frames.expanded.width, maxWidth: .infinity,
+               minHeight: frames.expanded.height, maxHeight: .infinity, alignment: .top)
+        .coordinateSpace(.named(SessionCardFrames.hostSpace))
     }
 }
 
@@ -200,7 +241,8 @@ public protocol NotchPresenting: AnyObject {
 /// frame in sync with the main screen. All state changes go through `expanded`.
 ///
 /// The window is ALWAYS the expanded frame — as tall as the panel, hung from the
-/// screen's top edge, centred on the notch — and it is put into a SkyLight space of
+/// screen's top edge, centred on the notch, wider than the outline only while the outline
+/// springs to a narrower page (`applyFrame`) — and it is put into a SkyLight space of
 /// its own so it stays welded to the notch across Spaces switches. Collapsed, the
 /// window is transparent below the strip and ignores mouse events, so the menu bar
 /// and whatever is under the invisible part get every click.
@@ -222,8 +264,8 @@ public final class NotchPanelController: NotchPresenting {
                                                   dampingFraction: PetTuning.Hop.openDamping)
     static let closeAnimation: Animation = .spring(response: PetTuning.Hop.closeResponse,
                                                    dampingFraction: PetTuning.Hop.closeDamping)
-    /// Long enough for the closing spring to settle: what waits for it (giving the keyboard
-    /// back, a smaller window) waits this long.
+    /// Long enough for the closing spring to settle, the one a page's width changes with too:
+    /// what waits for it (giving the keyboard back, a smaller window) waits this long.
     static let closeSettle: TimeInterval = 0.6
 
     private let store: LimitsStore
@@ -235,7 +277,7 @@ public final class NotchPanelController: NotchPresenting {
     /// Holds the notch shut after a close until the pointer has left the panel's area.
     private var latch = NotchHoverLatch()
     private let panel: BrowPanel
-    /// The panel's content view. Not private, for the tests.
+    /// What the panel shows, in its `NotchStage`. Not private, for the tests.
     let host: FirstMouseHostingView<NotchRootView>
     let model: NotchPanelModel
     private let hover = CalendarHoverTracker()
@@ -266,6 +308,16 @@ public final class NotchPanelController: NotchPresenting {
     /// After a close: give the keyboard back, then the smaller window.
     private var settleWork: DispatchWorkItem?
     private var collapsedAt: Date?
+    /// Pending while the outline springs to a narrower page: the window narrows after it.
+    private var narrowWork: DispatchWorkItem?
+    /// The outline a narrower page has just left the pointer outside of (Back is near the
+    /// edge): to the pointer the panel is still that wide until it moves into the new outline,
+    /// or out of the old one. Its clicks there are the panel's until the spring has settled.
+    private var formerOutline: CGRect?
+    /// The pointer as the monitors last reported it.
+    private var pointer: NSPoint?
+    /// Reduce Motion: a page's width changes at once.
+    var reduceMotion: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
     /// Time, for tests.
     var now: () -> Date = { Date() }
     /// The screen the panel hangs from; a test's made-up one.
@@ -305,12 +357,12 @@ public final class NotchPanelController: NotchPresenting {
         limits = LimitsSection(store: store, clock: clock, hover: hover, pet: pet?.panel, badges: model.badges,
                                onRefresh: { [store] in Task { await store.refresh(force: true) } })
         host = FirstMouseHostingView(rootView: NotchRootView(model: model))
-        // The window's size is `applyFrame`'s, and the root view is exactly that size. With the
+        // The window's size is `applyFrame`'s, and the root view fills it. With the
         // default options the host also worked out the root's smallest and largest size for the
         // window at every display cycle, laying the whole panel out again each time to learn what
         // it already knew.
         host.sizingOptions = []
-        panel.contentView = host
+        panel.contentView = NotchStage(host: host)
         // The pet's frames come from this view's display, at the pet's own rate.
         pet?.layer.clock.attach(to: host)
         space = SkyLightSpace()
@@ -403,6 +455,8 @@ public final class NotchPanelController: NotchPresenting {
     /// Limits section is laid out again for the new screen.
     public func relayout() {
         measured = nil
+        narrowWork?.cancel(); narrowWork = nil
+        formerOutline = nil
         render()
     }
 
@@ -425,17 +479,20 @@ public final class NotchPanelController: NotchPresenting {
 
     /// The pointer at `point`, in screen coordinates: `NSEvent.mouseLocation` from the monitors.
     func pointerMoved(to point: NSPoint) {
+        pointer = point
+        syncClickThrough()
         // Wherever it is on the screen: the pet notices it from 160 pt and watches it.
         // Ahead of the latch, which holds the notch shut, not the pet's eyes.
-        if isShown { pet?.pointerMoved(to: hostPoint(fromScreen: point)) }
+        if isShown { pet?.pointerMoved(to: petPoint(hostPoint(fromScreen: point))) }
         // After a close the notch stays shut until the pointer has left its area once.
         guard latch.allowsHover(pointerInExpandedArea: frames.expanded.contains(point)) else { return }
         // With the readouts hidden there is nothing beside the notch to hover: the
         // pointer has to reach the notch itself.
         let collapsedHot = store.settings.showEars ? frames.collapsed : (frames.notch ?? frames.collapsed)
-        let hot = expanded ? frames.expanded : collapsedHot
+        if let former = formerOutline, frames.expanded.contains(point) || !former.contains(point) { formerOutline = nil }
+        let hot = expanded ? formerOutline ?? frames.expanded : collapsedHot
         if expanded {
-            let inside = hot.contains(point) ? hostPoint(fromScreen: point) : nil
+            let inside = frames.expanded.contains(point) ? hostPoint(fromScreen: point) : nil
             hover.update(pointer: inside)
             model.cardHover.update(pointer: inside)
         }
@@ -463,8 +520,8 @@ public final class NotchPanelController: NotchPresenting {
         return lastClosed.tab
     }
 
-    /// A screen point in the hosting view's space — the `.global` space SwiftUI's
-    /// `GeometryReader` reports in: origin top-left, whatever the view's flip.
+    /// A screen point in the host's space (`SessionCardFrames.hostSpace`), where the cards and the
+    /// calendar's days report their frames: origin top-left, whatever the view's flip.
     private func hostPoint(fromScreen point: NSPoint) -> CGPoint {
         hostPoint(fromWindow: panel.convertPoint(fromScreen: point))
     }
@@ -472,6 +529,12 @@ public final class NotchPanelController: NotchPresenting {
     private func hostPoint(fromWindow point: NSPoint) -> CGPoint {
         let inHost = host.convert(point, from: nil)
         return CGPoint(x: inHost.x, y: host.isFlipped ? inHost.y : host.bounds.height - inHost.y)
+    }
+
+    /// A point of the host's in the pet's layer, which keeps the panel's narrow width on the
+    /// same axis.
+    private func petPoint(_ point: CGPoint) -> CGPoint {
+        CGPoint(x: point.x - (host.bounds.width - model.petSize.width) / 2, y: point.y)
     }
 
     // MARK: - Open and close
@@ -493,11 +556,10 @@ public final class NotchPanelController: NotchPresenting {
             model.cardHover.update(pointer: nil)
             lastClosed = (model.tab, now())
             collapsedAt = now()
+            formerOutline = nil
             unpin()
         }
-        // Expanded, the panel owns its clicks; collapsed, it must let the menu bar underneath
-        // have them.
-        panel.ignoresMouseEvents = !value
+        syncClickThrough()
         if value { clock.start() } else { clock.stop() }
         onExpandedChange(value)
         render()
@@ -552,6 +614,7 @@ public final class NotchPanelController: NotchPresenting {
         pet?.dockChanged(expanded: tab == .limits)
         sections.section(old)?.visibilityChanged(false)
         sections.section(tab)?.visibilityChanged(true)
+        render()
     }
 
     /// ⌃Tab: the next section, round.
@@ -650,7 +713,7 @@ public final class NotchPanelController: NotchPresenting {
                     if event.type == .leftMouseDown {
                         // A click on the pet in the open panel boops it. The click still goes on to the
                         // panel: under the pet there is only the header's empty stage.
-                        self.pet?.click(at: self.hostPoint(fromWindow: event.locationInWindow))
+                        self.pet?.click(at: self.petPoint(self.hostPoint(fromWindow: event.locationInWindow)))
                     }
                     self.pin()
                 } else if self.model.pinned, !Self.isMenuWindow(event.window) {
@@ -786,9 +849,18 @@ public final class NotchPanelController: NotchPresenting {
         // Size the window to the panel it would show expanded — whether or not it is
         // expanded right now — so the frame never has to change on hover.
         let height = expandedHeight(layout: layout, screen: metrics)
-        frames = NotchGeometry.frames(for: metrics, expandedHeight: height, placement: placement)
-        let final = NotchShellLayout(frames: frames, showsSwitch: sections.showsSwitch, showEars: showEars)
-        if model.frames != frames { model.frames = frames }
+        let narrow = NotchGeometry.frames(for: metrics, expandedHeight: height, placement: placement)
+        let final = NotchShellLayout(frames: narrow, showsSwitch: sections.showsSwitch, showEars: showEars)
+        let page = sections.section(model.tab)?.preferredContentWidth ?? NotchGeometry.contentWidth
+        frames = NotchGeometry.frames(for: metrics, expandedHeight: height, placement: placement,
+                                      expandedWidth: NotchGeometry.panelWidth(content: page, screen: metrics))
+        applyFrame()
+        if model.petSize != narrow.expanded.size { model.petSize = narrow.expanded.size }
+        if model.frames != frames {
+            let turned = model.expanded && model.frames.expanded.width != frames.expanded.width
+            if turned, !reduceMotion() { model.pageTurns += 1 }
+            model.frames = frames
+        }
         if model.showEars != showEars { model.showEars = showEars }
         // The strip draws NO background of its own: `NotchRootView` owns the one animated
         // outline it lives in. The panel is the shell, installed once in `init`. A new strip only
@@ -800,10 +872,10 @@ public final class NotchPanelController: NotchPresenting {
                 .frame(width: frames.collapsed.width, height: frames.collapsed.height))
         }
         // The pet's zones come from the very frames and readouts just drawn, so they match the screen;
-        // its stage is the Limits header's first row.
-        pet?.layout(frames: frames, aggregate: store.aggregate, showEars: showEars,
+        // its stage is the Limits header's first row. At the narrow width whatever page is in
+        // front (`NotchPanelModel.petSize`).
+        pet?.layout(frames: narrow, aggregate: store.aggregate, showEars: showEars,
                     panelStage: CGPoint(x: final.contentInsetX, y: final.contentTop))
-        applyFrame()
     }
 
     /// The height the open panel was last given. While it is open, or still closing, the
@@ -893,12 +965,46 @@ public final class NotchPanelController: NotchPresenting {
         row.snapshot?.weeklyScoped == nil ? 2 : 3
     }
 
-    /// The window frame is the expanded frame, always, and it is never animated: a
-    /// change here is a screen or content-height change, not a hover.
+    /// The window frame is the expanded frame, and it is never animated: a change here is a
+    /// screen, a content-height or a page's width change, not a hover. For a wider page it
+    /// grows at once, before the outline does; for a narrower one it stays until the outline
+    /// has settled, or the spring would be cut off by the window's edge.
     private func applyFrame() {
-        let target = frames.expanded
-        guard panel.frame != target else { return }
-        panel.setFrame(target, display: true)
+        let outline = frames.expanded
+        let drawn = model.frames.expanded
+        if outline.width < drawn.width, outline.midX == drawn.midX {
+            if let pointer, expanded, !outline.contains(pointer), (formerOutline ?? drawn).contains(pointer) {
+                formerOutline = formerOutline ?? drawn
+            }
+            narrowWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.narrowWork = nil
+                    self.applyFrame()
+                }
+            }
+            narrowWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.closeSettle, execute: work)
+        }
+        let spare = narrowWork == nil ? 0 : max(0, panel.frame.width - outline.width)
+        let target = outline.insetBy(dx: -spare / 2, dy: 0)
+        if panel.frame != target { panel.setFrame(target, display: true) }
+        syncClickThrough()
+    }
+
+    /// Expanded, the panel owns the clicks inside its outline; collapsed, it must let the menu
+    /// bar underneath have them, as must the part of the window beside a page that has just
+    /// become narrower. While the outline is still springing there from under the pointer, the
+    /// clicks are the panel's: the second one of a double click on Back would go to the app
+    /// below, and close the panel as a click outside it.
+    private func syncClickThrough() {
+        let shrinking = narrowWork == nil ? nil : formerOutline
+        let beside = pointer.map {
+            panel.frame.contains($0) && !frames.expanded.contains($0) && shrinking?.contains($0) != true
+        } ?? false
+        let through = !expanded || beside
+        if panel.ignoresMouseEvents != through { panel.ignoresMouseEvents = through }
     }
 
     /// The screen that carries the menu bar is `NSScreen.screens[0]`.
@@ -943,7 +1049,7 @@ struct NotchKeyPress: Equatable {
             command = .escape
         case (48, [.control]), (48, [.control, .shift]):
             command = .cycle(backwards: flags.contains(.shift))
-        case (_, [.command]) where ["1", "2", "3"].contains(key):
+        case (_, [.command]) where ["1", "2"].contains(key):
             command = .tab(NotchTab.allCases.first { String($0.shortcut) == key } ?? .limits)
         case (_, [.command]) where key == "r":
             command = .refresh
@@ -989,6 +1095,6 @@ struct NotchKeyPress: Equatable {
 
     /// The keys the panel's shortcuts use, by their place (`kVK_ANSI_*`).
     private static let usPlaces: [UInt16: String] = [
-        18: "1", 19: "2", 20: "3", 3: "f", 15: "r", 12: "q", 13: "w", 43: ",",
+        18: "1", 19: "2", 3: "f", 15: "r", 12: "q", 13: "w", 43: ",",
     ]
 }

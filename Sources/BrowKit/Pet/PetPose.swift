@@ -136,6 +136,15 @@ public struct PetBody: Sendable, Equatable {
     /// 0 ... 1 a lick at the corner of the mouth.
     public var tongue: Double = 0
     public var blush: Double = 0.4
+    /// 0 ... 1: red in the face with anger, from the crown down.
+    public var flush: Double = 0
+    /// 0 ... 1: a stream of tears from each eye, and `pool` what has gathered at the feet.
+    public var tears: Double = 0
+    public var pool: Double = 0
+    /// 0 ... 1: the mouth is gritted teeth.
+    public var teeth: Double = 0
+    /// 0 ... 1: heavier brows: anger is told by them.
+    public var browBold: Double = 0
 
     // MARK: Limbs
 
@@ -159,6 +168,9 @@ public struct PetBody: Sendable, Equatable {
     public var wavePhase: Double = 0
     /// Emissive multiplier: the mood's and behaviour's glow (eager 1.2, asleep 0.6, hibernating 0.3).
     public var glow: Double = 1
+    /// A colour the pet's light takes on for a while (an account's, for its renewal), and how much of it.
+    public var aura: PetParticle.Tint?
+    public var auraLight: Double = 0
     /// The satisfied flare as a bite lands in the belly.
     public var flash: Double = 0
     /// 0 ... 1: how much of the food source's colour the swallowed light carries on its way down. 0 when
@@ -187,12 +199,26 @@ public struct PetParticle: Sendable, Equatable {
         case mote
         /// A contented sigh's puff of breath: a soft little cloud.
         case puff
+        /// A drop: a tear, or sweat.
+        case tear
+        /// A scrap of coloured paper.
+        case confetti
+        case heart
+        /// A round light: the countdown's.
+        case dot
+        /// The signs it holds up: something needs you, something is done.
+        case bang, tick
     }
 
     /// Which colour of the palette it takes; `dot` is the food source's status dot (nil: grey).
     public enum Tint: Sendable, Equatable {
         case crumbLight, crumbWarm, sparkle, zzz, ring, rumble, bubble, burst
         case dot(Severity?)
+        /// The account at this place in the panel (`CalendarView.color`).
+        case account(Int)
+        case tear, steam, heart, rage
+        /// Something needs you; something is done.
+        case alert, good
     }
 
     public var kind: Kind

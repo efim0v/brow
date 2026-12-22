@@ -49,6 +49,7 @@ final class PetPerformanceTests: XCTestCase {
         play(.drowsy, 10); play(.wake); play(.idle(.content), 10)
         play(.enterDen(retreat: false)); play(.hibernating, 60); play(.leaveDen(stretch: true)); play(.idle(.content), 10)
         play(.enterDen(retreat: true)); play(.denWait, 30); play(.peek); play(.denWait, 30); play(.leaveDen(stretch: false))
+        for feeling in PetFeelingReels.kinds { play(.feeling(feeling), feeling.duration ?? 4) }
         play(.idle(.content), 20); play(.off); play(.idle(.content), 600 - t)
         var script = PetReelScript(plan, hunger: 30)
         for (start, b) in plan { if case .eat(let meal) = b { script.meter(start + meal.swallowStart, 10) } }
@@ -150,6 +151,48 @@ final class PetPerformanceTests: XCTestCase {
         let sorted = timer.sorted()
         print(String(format: "pet canvas through ImageRenderer at 2x: mean %.3f ms, p95 %.3f ms per frame",
                      timer.reduce(0, +) / Double(timer.count) * 1e3, sorted[Int(Double(sorted.count) * 0.95)] * 1e3))
+    }
+
+    /// Each state's frames a second, by the pet's own frame policy on power, and what a second of it costs
+    /// in processor time: a frame posed and drawn through `ImageRenderer` at 2x (more than the app's own
+    /// layer spends), as many times as the state is drawn. For comparing two builds and two states.
+    @MainActor
+    func testCostOfEachState() throws {
+        guard Self.enabled else { throw XCTSkip("set PET_PERF=1 (and run with -c release) to cost each state") }
+        let zones = PetStage.zones(PetStage.frames(.beside), PetStage.aggregate(left: 41))
+        func cpu() -> Double { Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) * 1e-6 }
+        for behaviour in Self.states {
+            let script = PetZoneSweepTests.script(for: behaviour)
+            let rig = PetRig()
+            let length = behaviour.duration ?? 6
+            // The policy's rate over the state, and frames spread evenly over it.
+            let samples = 240
+            var rate = 0.0, spent = 0.0
+            for warm in [true, false] {
+                rate = 0
+                let start = cpu()
+                for n in 0..<samples {
+                    let t = 5 + length * (Double(n) + 0.5) / Double(samples)
+                    switch PetFramePolicy.rate(script.timeline, at: t, gates: PetFrameGates(), conditions: PetFrameConditions()) {
+                    case .fps(let fps): rate += fps
+                    case .native: rate += 120
+                    default: break
+                    }
+                    let renderer = ImageRenderer(content: PetCanvas(frame: script.pose(rig, at: t, zones: zones)))
+                    renderer.scale = PetTuning.Budget.renderScale
+                    _ = renderer.cgImage
+                }
+                if !warm { spent = (cpu() - start) / Double(samples) }
+            }
+            rate /= Double(samples)
+            print(String(format: "pet state %@: %.0f fps, %.3f ms a frame, %.1f ms a second", "\(behaviour)", rate, spent, rate * spent))
+        }
+    }
+
+    static var states: [PetBehaviour] {
+        let resting: [PetBehaviour] = [.idle(.content), .idle(.hungry), .settled(.content), .asleep, .hibernating, .doze]
+        let acting: [PetBehaviour] = [.eat(PetReelScript.meal(.full, chews: 3)), .celebrate(.goodWeek)]
+        return resting + acting + PetFeelingReels.kinds.map { .feeling($0) }
     }
 
     /// How often the view hosting the pet is laid out while the pet draws at 10 and at 30 frames a second, and

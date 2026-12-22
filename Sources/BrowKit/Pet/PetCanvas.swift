@@ -86,6 +86,7 @@ public struct PetCanvas: View {
         if !look.motion.reduceTransparency {
             drawGlow(g, emissive: emissive, look, in: &ctx)
         }
+        drawPool(g, in: &ctx)
         drawFeet(g, pal, in: &ctx)
         drawArms(g, front: false, pal, in: &ctx)
         drawBodyFill(g, body: body, look, in: &ctx)
@@ -96,6 +97,7 @@ public struct PetCanvas: View {
             face.clip(to: body)
             drawCheeks(g, pal, in: &face)
             drawEyes(g, pal, in: &face)
+            drawTears(g, in: &face)
             drawBrows(g, pal, in: &face)
             drawMouth(g, pal, in: &face)
         }
@@ -130,6 +132,9 @@ public struct PetCanvas: View {
         let e = ellipse(g)
         let spread = 15.0 * g.s
         var halo = emissive * pal.glowGain
+        // A feeling's colour takes the halo over, and shines a little further than the cream does.
+        let aura = g.body.aura == nil ? 0 : PetEase.clamp01(g.body.auraLight)
+        halo *= 1 + 0.9 * aura
         // The floor light: a flat ellipse under the feet, fading as the feet leave the floor.
         let contact = exp(-g.body.lift / (5 * g.s))
         let floorWidth = g.halfWidth * 2.9, floorHeight = 7.0 * g.s
@@ -163,7 +168,11 @@ public struct PetCanvas: View {
         if halo > 0.004 {
             let k = e.rx / (e.rx + spread)
             softEllipse(&ctx, centre: e.c, rx: e.rx + spread, ry: e.ry + spread * 0.85, angle: g.body.tilt,
-                        color: pal.glow, stops: haloStops(k).map { ($0.0, $0.1 * halo) })
+                        color: pal.glow, stops: haloStops(k).map { ($0.0, $0.1 * halo * (1 - aura)) })
+            if aura > 0.004, let tint = g.body.aura {
+                softEllipse(&ctx, centre: e.c, rx: e.rx + spread, ry: e.ry + spread * 0.85, angle: g.body.tilt,
+                            shade: Self.tint(tint, pal), stops: haloStops(k).map { ($0.0, $0.1 * halo * aura) })
+            }
         }
     }
 
@@ -212,6 +221,11 @@ public struct PetCanvas: View {
     /// filled instead of the ellipse (the gradient pads past its last stop).
     static func softEllipse(_ ctx: inout GraphicsContext, centre c: CGPoint, rx: Double, ry: Double, angle: Double = 0,
                             color: PetRGB, stops: [(Double, Double)], region: Path? = nil) {
+        softEllipse(&ctx, centre: c, rx: rx, ry: ry, angle: angle, shade: color.color(), stops: stops, region: region)
+    }
+
+    static func softEllipse(_ ctx: inout GraphicsContext, centre c: CGPoint, rx: Double, ry: Double, angle: Double = 0,
+                            shade: Color, stops: [(Double, Double)], region: Path? = nil) {
         guard rx > 0.01, ry > 0.01 else { return }
         var l = ctx
         l.translateBy(x: c.x, y: c.y)
@@ -224,7 +238,7 @@ public struct PetCanvas: View {
         } else {
             shape = Path(ellipseIn: CGRect(x: -rx, y: -rx, width: 2 * rx, height: 2 * rx))
         }
-        l.fill(shape, with: .radialGradient(Gradient(stops: stops.map { .init(color: color.color(opacity: $0.1), location: $0.0) }),
+        l.fill(shape, with: .radialGradient(Gradient(stops: stops.map { .init(color: shade.opacity(PetEase.clamp01($0.1)), location: $0.0) }),
                                             center: .zero, startRadius: 0, endRadius: rx))
     }
 
@@ -338,6 +352,18 @@ public struct PetCanvas: View {
             inside.stroke(body, with: .radialGradient(Gradient(colors: [tint.opacity(PetTuning.Light.dotTint * 4), tint.opacity(0)]),
                                                       center: near, startRadius: 0, endRadius: g.halfWidth * 1.2),
                           lineWidth: 1.4 * s)
+        }
+        if p.flush > 0.001 {
+            // Anger rises to its head: the crown burns, the feet stay cream.
+            let hot = g.point(u: 0, v: 0.75)
+            let k = PetEase.clamp01(p.flush)
+            softEllipse(&inside, centre: hot, rx: e.rx * 1.35, ry: e.ry * 1.75, angle: p.tilt, color: PetPalette.Colors.flush,
+                        stops: [(0, 0.78 * k), (0.45, 0.6 * k), (0.8, 0.2 * k), (1, 0)], region: body)
+        }
+        if p.auraLight > 0.001, let tint = p.aura {
+            // The feeling's colour on its edge, as if lit from behind.
+            let k = PetEase.clamp01(p.auraLight)
+            inside.stroke(body, with: .color(Self.tint(tint, pal).opacity(0.85 * k)), lineWidth: 2.2 * s)
         }
         let sheen = g.point(u: -0.46, v: 0.62)
         softEllipse(&inside, centre: sheen, rx: 2.5 * s, ry: 1.45 * s, angle: -0.55 + p.tilt, color: PetRGB(red: 1, green: 1, blue: 1),
@@ -513,7 +539,7 @@ public struct PetCanvas: View {
             let arch = (0.75 - 0.9 * max(0, tiltIn)) * s
             let control = CGPoint(x: (inner.x + outer.x) / 2, y: (inner.y + outer.y) / 2 - arch)
             // A brush stroke: thick at the inner end, tapering outward, round at both ends.
-            let thick = g.featureScaleY * s * bold
+            let thick = g.featureScaleY * s * bold * (1 + 0.5 * p.browBold)
             ctx.fill(taperedStroke(from: outer, control: control, to: inner, w0: 0.6 * thick, w1: 1.02 * thick),
                      with: .color(pal.ink.color(opacity: PetCurve.ramp(f.fx, 0.04, 0.32))))
         }
@@ -557,7 +583,79 @@ public struct PetCanvas: View {
         return path
     }
 
-    static func drawMouth(_ g: PetBodyGeometry, _ pal: PetPalette.Colors, in ctx: inout GraphicsContext) {
+    /// The streams down its cheeks: blue with a darker edge, or they would be lost on cream.
+    static func drawTears(_ g: PetBodyGeometry, in ctx: inout GraphicsContext) {
+        let p = g.body, s = g.s
+        let k = PetEase.clamp01(p.tears)
+        guard k > 0.01 else { return }
+        for side in [-1.0, 1.0] {
+            let eye = g.eye(side)
+            var c = ctx
+            c.opacity *= PetCurve.ramp(k, 0, 0.3) * PetCurve.ramp(eye.fx, 0.04, 0.32)
+            // From under the eye, out over the cheek and down to the floor.
+            let top = CGPoint(x: eye.centre.x + side * 0.5 * s, y: eye.centre.y + 1.4 * s)
+            let floor = g.point(u: side * 0.62, v: -1)
+            let end = CGPoint(x: PetCurve.mix(top.x, floor.x, k), y: PetCurve.mix(top.y, floor.y, k))
+            var stream = Path()
+            stream.move(to: top)
+            stream.addQuadCurve(to: end, control: CGPoint(x: end.x, y: PetCurve.mix(top.y, end.y, 0.35)))
+            let wobble = 0.22 * s * sin(p.wavePhase * 3 + side)
+            c.stroke(stream, with: .color(PetPalette.Colors.tearEdge.color()), style: StrokeStyle(lineWidth: 2.7 * s + wobble, lineCap: .round))
+            c.stroke(stream, with: .color(PetPalette.Colors.tear.color()), style: StrokeStyle(lineWidth: 1.7 * s + wobble, lineCap: .round))
+            // A glint running down it.
+            let at = (p.wavePhase / (2 * .pi) * 1.1 + (side < 0 ? 0 : 0.5)).truncatingRemainder(dividingBy: 1)
+            let glint = CGPoint(x: PetCurve.mix(top.x, end.x, PetEase.outQuad(at)), y: PetCurve.mix(top.y, end.y, at))
+            c.fill(Path(ellipseIn: CGRect(x: glint.x - 0.45 * s, y: glint.y - 0.8 * s, width: 0.9 * s, height: 1.6 * s)),
+                   with: .color(.white.opacity(0.85)))
+        }
+    }
+
+    /// What it has cried, on the floor.
+    static func drawPool(_ g: PetBodyGeometry, in ctx: inout GraphicsContext) {
+        let k = PetEase.clamp01(g.body.pool)
+        guard k > 0.01 else { return }
+        let w = g.halfWidth * (1.5 + 0.9 * k), h = 2.0 * g.s * (0.6 + 0.4 * k)
+        let rect = CGRect(x: g.base.x - w / 2 * 1.05, y: g.body.floorY - h * 0.55, width: w * 1.05, height: h)
+        ctx.fill(Path(ellipseIn: rect), with: .color(PetPalette.Colors.tearEdge.color(opacity: 0.75 * PetCurve.ramp(k, 0, 0.3))))
+        ctx.fill(Path(ellipseIn: rect.insetBy(dx: 0.7 * g.s, dy: 0.35 * g.s)),
+                 with: .color(PetPalette.Colors.tear.color(opacity: 0.9 * PetCurve.ramp(k, 0, 0.3))))
+    }
+
+    /// Gritted teeth: a white bar with the gaps drawn in, the one mouth that says anger at any size.
+    static func drawTeeth(_ g: PetBodyGeometry, _ pal: PetPalette.Colors, in ctx: inout GraphicsContext) {
+        let s = g.s, p = g.body, f = g.mouth
+        let w = 7.4 * s * max(0.35, f.fx) * g.featureScaleX, h = 3.3 * s * g.featureScaleY
+        var m = ctx
+        m.opacity *= PetEase.clamp01(p.teeth) * PetCurve.ramp(f.fx, 0.04, 0.32)
+        m.translateBy(x: f.p.x, y: f.p.y + 0.2 * s)
+        m.rotate(by: .radians(p.tilt))
+        // Its corners pulled down.
+        var bar = Path()
+        bar.move(to: CGPoint(x: -w / 2, y: h * 0.62))
+        bar.addQuadCurve(to: CGPoint(x: w / 2, y: h * 0.62), control: CGPoint(x: 0, y: h * 0.2))
+        bar.addLine(to: CGPoint(x: w * 0.42, y: -h * 0.36))
+        bar.addQuadCurve(to: CGPoint(x: -w * 0.42, y: -h * 0.36), control: CGPoint(x: 0, y: -h * 0.72))
+        bar.closeSubpath()
+        m.fill(bar, with: .color(.white))
+        let ink = pal.ink.color()
+        var gaps = Path()
+        for x in [-0.2, 0.2] {
+            gaps.move(to: CGPoint(x: x * w, y: -h * 0.5))
+            gaps.addLine(to: CGPoint(x: x * w * 1.1, y: h * 0.48))
+        }
+        gaps.move(to: CGPoint(x: -w * 0.46, y: h * 0.12))
+        gaps.addQuadCurve(to: CGPoint(x: w * 0.46, y: h * 0.12), control: CGPoint(x: 0, y: -h * 0.25))
+        m.stroke(gaps, with: .color(ink.opacity(0.85)), lineWidth: 0.55 * s)
+        m.stroke(bar, with: .color(ink), style: StrokeStyle(lineWidth: 1.0 * s, lineJoin: .round))
+    }
+
+    static func drawMouth(_ g: PetBodyGeometry, _ pal: PetPalette.Colors, in outer: inout GraphicsContext) {
+        var ctx = outer
+        if g.body.teeth > 0.01 {
+            drawTeeth(g, pal, in: &ctx)
+            ctx.opacity *= 1 - PetCurve.ramp(g.body.teeth, 0, 0.5)
+            guard ctx.opacity > 0.001 else { return }
+        }
         let s = g.s, p = g.body
         let f = g.mouth
         let open = PetCurve.clamp(p.mouthOpen, 0, 1.2)
@@ -662,6 +760,13 @@ public struct PetCanvas: View {
         case .bubble: return pal.bubble.color()
         case .burst: return pal.burst.color()
         case .dot(let severity): return dotColor(severity)
+        case .account(let index): return CalendarView.color(index)
+        case .tear: return PetPalette.Colors.tear.color()
+        case .steam: return PetPalette.Colors.steam.color()
+        case .heart: return PetPalette.Colors.heart.color()
+        case .rage: return PetPalette.Colors.rage.color()
+        case .alert: return NotchTheme.needsYou
+        case .good: return PetPalette.Colors.good.color()
         }
     }
 
@@ -742,6 +847,41 @@ public struct PetCanvas: View {
                 c.fill(Path(ellipseIn: CGRect(x: q.position.x - 2 * r, y: q.position.y - 2 * r, width: 4 * r, height: 4 * r)),
                        with: .radialGradient(Gradient(colors: [color.opacity(o), color.opacity(0.3 * o), color.opacity(0)]),
                                              center: q.position, startRadius: 0, endRadius: 2 * r))
+            case .tear:
+                c.translateBy(x: q.position.x, y: q.position.y)
+                c.rotate(by: .radians(q.angle))
+                c.fill(drop(q.size), with: .color(PetPalette.Colors.tearEdge.color(opacity: o)))
+                c.fill(drop(q.size * 0.68), with: .color(color.opacity(o)))
+            case .confetti:
+                c.translateBy(x: q.position.x, y: q.position.y)
+                c.rotate(by: .radians(q.angle))
+                // Turning over as it falls, it shows its edge.
+                let w = q.size * 2.2 * (0.35 + 0.65 * abs(cos(q.angle * 1.7))), h = q.size * 1.35
+                c.fill(Path(roundedRect: CGRect(x: -w / 2, y: -h / 2, width: w, height: h), cornerRadius: h * 0.25),
+                       with: .color(color.opacity(o)))
+            case .heart:
+                c.translateBy(x: q.position.x, y: q.position.y)
+                c.rotate(by: .radians(q.angle))
+                c.fill(heart(q.size), with: .color(color.opacity(o)))
+            case .dot:
+                c.fill(Path(ellipseIn: CGRect(x: q.position.x - q.size, y: q.position.y - q.size, width: 2 * q.size, height: 2 * q.size)),
+                       with: .color(color.opacity(o)))
+            case .bang, .tick:
+                c.translateBy(x: q.position.x, y: q.position.y)
+                c.rotate(by: .radians(q.angle))
+                let r = q.size
+                var p = Path()
+                if q.kind == .bang {
+                    p.move(to: CGPoint(x: 0, y: -r))
+                    p.addLine(to: CGPoint(x: 0, y: r * 0.25))
+                    p.move(to: CGPoint(x: 0, y: r * 0.98))
+                    p.addLine(to: CGPoint(x: 0, y: r))
+                } else {
+                    p.move(to: CGPoint(x: -r * 0.72, y: r * 0.05))
+                    p.addLine(to: CGPoint(x: -r * 0.18, y: r * 0.62))
+                    p.addLine(to: CGPoint(x: r * 0.78, y: -r * 0.62))
+                }
+                c.stroke(p, with: .color(color.opacity(o)), style: StrokeStyle(lineWidth: r * 0.46, lineCap: .round, lineJoin: .round))
             case .puff:
                 // Three soft lobes of breath, a little cloud: gradients only.
                 c.blendMode = .plusLighter
@@ -757,6 +897,24 @@ public struct PetCanvas: View {
                 }
             }
         }
+    }
+
+    /// A drop with its point up, `size` its radius.
+    static func drop(_ size: Double) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: 0, y: -1.7 * size))
+        p.addCurve(to: CGPoint(x: 0, y: size), control1: CGPoint(x: 0.5 * size, y: -0.8 * size), control2: CGPoint(x: 1.5 * size, y: size))
+        p.addCurve(to: CGPoint(x: 0, y: -1.7 * size), control1: CGPoint(x: -1.5 * size, y: size), control2: CGPoint(x: -0.5 * size, y: -0.8 * size))
+        return p
+    }
+
+    /// A heart of half-width `r`.
+    static func heart(_ r: Double) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: 0, y: r * 0.95))
+        p.addCurve(to: CGPoint(x: 0, y: -r * 0.45), control1: CGPoint(x: -r * 1.75, y: -r * 0.25), control2: CGPoint(x: -r * 0.75, y: -r * 1.35))
+        p.addCurve(to: CGPoint(x: 0, y: r * 0.95), control1: CGPoint(x: r * 0.75, y: -r * 1.35), control2: CGPoint(x: r * 1.75, y: -r * 0.25))
+        return p
     }
 
     /// A four-point star of half-span `size`.

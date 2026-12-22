@@ -349,6 +349,7 @@ final class PetZoneSweepTests: XCTestCase {
                 .celebrate(.streak(days: 7)), .celebrate(.goodWeek), .freshWindow, .fallAsleep, .asleep, .drowsy, .wake,
                 .rollOver, .enterDen(retreat: false), .enterDen(retreat: true), .hibernating, .stirring, .leaveDen(stretch: true),
                 .leaveDen(stretch: false), .denWait, .peek, .dozeIn, .doze, .welcomeBack]
+        out += PetFeelingReels.kinds.map { .feeling($0) }
         return out
     }
 
@@ -428,6 +429,8 @@ final class PetZoneSweepTests: XCTestCase {
         case .denWait: before = [(0, .idle(.content)), (5 - PetTuning.Behaviour.retreat, .enterDen(retreat: true))]
         case .doze: before = [(0, .idle(.content)), (5 - PetTuning.Behaviour.dozeIn, .dozeIn)]
         case .welcomeBack: before = [(0, .doze)]
+        case .feeling(.sulk): before = [(0, .idle(.content)), (2, .feeling(.rubbed(.ticklish))), (3, .feeling(.rubbed(.furious)))]
+        case .feeling(.relieved): before = [(0, .idle(.content)), (1, .feeling(.missedYou))]
         case .eager: before = [(0, .idle(.content)), (4.5, .perk(.prompt))]
         default: before = [(0, .idle(.content))]
         }

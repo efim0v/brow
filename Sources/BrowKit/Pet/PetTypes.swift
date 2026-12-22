@@ -231,6 +231,8 @@ public enum PetBehaviour: Sendable, Hashable {
     case doze
     /// Back after 600 s or more away: a blink and a small stretch, 1.8 s.
     case welcomeBack
+    /// Something stronger than appetite: rubbed, a limit renewed, left alone for a day.
+    case feeling(PetFeeling)
     /// `showPet` turned off: a 0.2 s fade, then nothing. Whatever segment follows fades in over 0.3 s.
     case off
 
@@ -352,6 +354,7 @@ extension PetBehaviour {
         case .peek: return B.peek
         case .dozeIn: return B.dozeIn
         case .welcomeBack: return B.welcomeBack
+        case .feeling(let feeling): return feeling.duration
         case .idle, .settled, .eager, .asleep, .drowsy, .stirring, .hibernating, .denWait, .unsureIdle, .doze, .off:
             return nil
         }
@@ -374,6 +377,8 @@ extension PetBehaviour {
             return .fast
         case .wake:
             return elapsed >= B.wakeStir + B.wakeStretch ? .fast : .action
+        case .feeling(let feeling):
+            return feeling.frameClass(elapsed: elapsed)
         case .off:
             return elapsed < B.fadeOut ? .action : .off
         case .denWait, .doze:

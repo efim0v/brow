@@ -76,6 +76,10 @@ final class PetZoneRenderTests: XCTestCase {
         add("last bite", nibble, stride(from: 5.0, to: 8.5, by: 1.0 / 20).map { $0 })
         add("hungry", PetReelScript([(0, .idle(.hungry))], hunger: 85), stride(from: 2.0, to: 62, by: 0.5).map { $0 })
         add("eager", PetReelScript([(0, .eager)]), stride(from: 1.0, to: 12, by: 0.25).map { $0 })
+        for feeling in PetFeelingReels.kinds {
+            add("\(feeling)", PetZoneSweepTests.script(for: .feeling(feeling)),
+                stride(from: 5.1, to: 5 + (feeling.duration ?? 3), by: 0.15).map { $0 })
+        }
         add("asleep", PetReelScript([(0, .asleep)], hunger: 0), stride(from: 1.0, to: 12, by: 0.5).map { $0 })
         add("drowsy", PetReelScript([(0, .asleep), (5, .drowsy)], hunger: 0), stride(from: 5.0, to: 12, by: 0.5).map { $0 })
         add("wake", PetReelScript([(0, .asleep), (5, .wake)]), stride(from: 5.0, to: 7.8, by: 1.0 / 15).map { $0 })

@@ -171,6 +171,8 @@ enum PetRigParticles {
                 zzz(at: seg.start + 1.5 + Double(k) * every, k: k, seg: seg, scene: scene, into: &out, until: end, den: true)
             }
             door(seg, end: end, scene: scene, into: &out)
+        case .feeling(let feeling):
+            PetRigFeelings.particles(feeling, start: seg.start, end: end, body: body, scene: scene, into: &out)
         case .enterDen, .stirring, .denWait, .peek, .leaveDen:
             door(seg, end: end, scene: scene, into: &out)
         default:

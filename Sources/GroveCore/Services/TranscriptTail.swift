@@ -92,6 +92,15 @@ public struct SessionPreview: Sendable, Equatable, Codable {
         self.isSettled = isSettled
     }
 
+    /// This preview, or `shown` while this one is only the best that is known and `shown` was
+    /// settled for the same end of the conversation: a list from the last launch must not go
+    /// back to an older prompt until the search has found the newest again.
+    public func keeping(_ shown: SessionPreview?) -> SessionPreview {
+        guard !isSettled, let shown, shown.isSettled, shown.prompt != nil, at != nil, shown.at == at,
+              shown.title == title else { return self }
+        return shown
+    }
+
     /// This one, read from the transcript's end, with the prompt and the reply `reading` found.
     /// Whose prompt a card shows: the user's own, always. The card is there to tell the user
     /// which of their sessions this is, and another session's message, however new, is not

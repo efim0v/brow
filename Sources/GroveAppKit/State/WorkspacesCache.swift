@@ -159,7 +159,7 @@ private extension SessionPreview {
         SessionPreview(prompt: withText ? prompt : nil, reply: withText ? reply : nil, tool: tool, title: title,
                        turn: turn, at: at, pendingInput: withText ? pendingInput : nil,
                        question: withText ? question : nil, sender: sender, gitBranch: gitBranch, model: model,
-                       replyIsCurrent: replyIsCurrent)
+                       replyIsCurrent: replyIsCurrent, peer: peer, isSettled: isSettled)
     }
 }
 

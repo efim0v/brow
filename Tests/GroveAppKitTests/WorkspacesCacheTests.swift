@@ -95,6 +95,37 @@ final class WorkspacesCacheTests: XCTestCase {
         XCTAssertNil(state.lastRefreshAt, "a picture from the disk is not a refresh")
     }
 
+    /// The list from the last launch had found a prompt far from its transcript's end. The first
+    /// reading of this one has not yet, and must not put an older prompt in its place; a
+    /// conversation that went on since shows what is known of it.
+    func testThePromptFoundBeforeStaysUntilItIsFoundAgain() throws {
+        let at = Date(timeIntervalSince1970: 1_800_000_000)
+        func preview(_ prompt: String, at: Date, peer: String? = nil, isSettled: Bool) -> SessionPreview {
+            SessionPreview(prompt: prompt, reply: "Done.", tool: nil, title: nil, turn: .answered, at: at,
+                           peer: peer, isSettled: isSettled)
+        }
+        let found = preview("Newest", at: at, peer: "atlas", isSettled: true)
+        let open = preview("Known so far", at: at, isSettled: false)
+        let before = makeState()
+        before.recentSessionsByProject = [project.id: [row("s-1", title: "Newest", preview: found),
+                                                       row("s-2", title: "Known so far", preview: open)]]
+        before.flushCache()
+        let state = makeState()
+        XCTAssertEqual(state.recentSessionsByProject[project.id]?.map(\.preview), [found, open], "as they were")
+
+        func index(_ preview: SessionPreview) -> SessionIndex {
+            SessionIndex(rows: [project.id: [row("s-1", title: preview.prompt ?? "", preview: preview)]],
+                         counts: [project.id: 1], byProject: [:], other: [], otherFolders: [], live: [])
+        }
+        state.apply(index(open))
+        XCTAssertEqual(state.recentSessionsByProject[project.id]?.first?.preview, found)
+        XCTAssertEqual(state.recentSessionsByProject[project.id]?.first?.title, "Newest")
+        XCTAssertEqual(index(open).unsettled, ["/t/s-1.jsonl"], "it is still searched")
+        let later = preview("Asked since", at: at.addingTimeInterval(60), isSettled: false)
+        state.apply(index(later))
+        XCTAssertEqual(state.recentSessionsByProject[project.id]?.first?.preview, later)
+    }
+
     /// What ran then may not run now: nothing restored looks alive, and the file does not
     /// even say that it was.
     func testNothingRestoredRuns() throws {

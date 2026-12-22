@@ -147,7 +147,7 @@ extension AppState {
     func apply(_ index: SessionIndex, liveRead: Int? = nil) {
         let isNewest = liveRead.map { $0 > liveReadShown } ?? true
         let live = isNewest ? index.live : liveSessions
-        let rows = isNewest ? index.rows : Self.restated(index.rows, live: live)
+        let rows = Self.keeping(recentSessionsByProject, in: isNewest ? index.rows : Self.restated(index.rows, live: live))
         refreshSnapshotSessions()
         if recentSessionsByProject != rows { recentSessionsByProject = rows }
         if sessionCountByProject != index.counts { sessionCountByProject = index.counts }
@@ -164,6 +164,23 @@ extension AppState {
         if let liveRead { liveReadShown = liveRead }
         if liveSessions != live { liveSessions = live }
         sessionWatch.liveChanged(live)
+    }
+
+    /// `rows` with the newest prompts `shown` already has, where the index has not found them
+    /// yet (`SessionPreview.keeping`). An unnamed session's title is its prompt, and stays too.
+    static func keeping(_ shown: [UUID: [ProjectSessionRow]],
+                        in rows: [UUID: [ProjectSessionRow]]) -> [UUID: [ProjectSessionRow]] {
+        rows.reduce(into: [:]) { out, project in
+            out[project.key] = project.value.map { row in
+                guard let preview = row.preview, !preview.isSettled,
+                      let old = shown[project.key]?.first(where: { $0.sessionId == row.sessionId }),
+                      case let kept = preview.keeping(old.preview), kept != preview else { return row }
+                return ProjectSessionRow(sessionId: row.sessionId, title: old.title, cwd: row.cwd, location: row.location,
+                                         accountName: row.accountName, lastActivity: row.lastActivity, state: row.state,
+                                         cmuxWorkspaceId: row.cmuxWorkspaceId, preview: kept, gitBranch: row.gitBranch,
+                                         transcriptPath: row.transcriptPath)
+            }
+        }
     }
 
     /// `rows` with each one's state read again from `live`.

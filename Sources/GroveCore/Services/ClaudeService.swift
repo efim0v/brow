@@ -278,8 +278,7 @@ public final class ClaudeService: @unchecked Sendable {
     /// for a list that is kept while others are read. Reads nothing.
     public func newest(_ session: ClaudeSession) -> ClaudeSession {
         guard let path = session.transcriptPath, let known = cacheLock.withLock({ previewCache[path] }),
-              known.preview != session.preview else { return session }
-        let preview = known.preview
+              case let preview = known.preview?.keeping(session.preview), preview != session.preview else { return session }
         return ClaudeSession(id: session.id, cwd: session.cwd, title: preview?.title,
                              lastActivity: Self.lastActivity(preview, modified: known.stamp.mtime),
                              accountName: session.accountName, gitBranch: preview?.gitBranch, createdAt: session.createdAt,

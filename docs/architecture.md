@@ -49,6 +49,7 @@ Nothing moved in 0.4.0. Brow keeps its own folder; Workspaces keeps Grove's.
 | Data | Place | Written by |
 |---|---|---|
 | Brow's settings and Workspaces' on/off (and 0.4's menu-bar item and panel material, kept but no longer read) | `~/Library/Application Support/Brow/config.json` (`.bak` beside it when a value could not be read) | Brow |
+| Two weeks of each account's limits, one line per change (organisation ids, no emails or names) | `…/Brow/limits-history.jsonl` | Brow |
 | Limits cache, token-refresh bookkeeping | `…/Brow/limits.json`, `…/Brow/token-attempts.json` | Brow |
 | The pet's hunger, the readings it has seen, the days it was fed | `…/Brow/pet.json` | Brow |
 | Per-account browser profiles | `…/Brow/browser-profiles/<accountKey>/` | the browser router |

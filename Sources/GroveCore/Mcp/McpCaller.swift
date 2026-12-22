@@ -26,7 +26,7 @@ public struct McpContext {
                 parent: @escaping () -> pid_t = getppid,
                 isLive: @escaping (RegisteredSession) -> Bool = SessionRegistry.isLive,
                 now: @escaping () -> Date = Date.init, timeZone: TimeZone = .current,
-                captures: StatuslineCaptures = FileStatuslineCaptures(),
+                captures: StatuslineCaptures? = nil,
                 nextInQueue: @escaping (McpCaller) -> String? = { _ in nil }) {
         self.home = home
         self.browFolder = browFolder
@@ -35,7 +35,7 @@ public struct McpContext {
         self.isLive = isLive
         self.now = now
         self.timeZone = timeZone
-        self.captures = captures
+        self.captures = captures ?? FileStatuslineCaptures(home: home)
         self.nextInQueue = nextInQueue
     }
 

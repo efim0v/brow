@@ -52,6 +52,18 @@ final class StatuslineSourceTests: XCTestCase {
         XCTAssertEqual(latest(FileStatuslineCaptures())?.readAt, at(60), "drawn two hours after the answer")
     }
 
+    /// The folder was another account's until its login; what is known is when Claude Code
+    /// last asked whose it is.
+    func testACaptureFromBeforeTheFoldersLoginIsAnotherAccounts() throws {
+        try Data(#"{"oauthAccount":{"organizationUuid":"org","profileFetchedAt":\#(Int(at(500).timeIntervalSince1970 * 1000))}}"#.utf8)
+            .write(to: URL(fileURLWithPath: dir + "/.claude.json"))
+        let source = FileStatuslineCaptures()
+        try draw(at: 7200, week: 93, response: 60)
+        XCTAssertNil(latest(source))
+        try draw(at: 7300, week: 5, apiMs: 2000, response: 7290)
+        XCTAssertEqual(latest(source)?.sevenDay?.usedPercentage, 5)
+    }
+
     func testARedrawIsNotAReading() throws {
         let source = FileStatuslineCaptures()
         try draw(at: 100, week: 40, response: 60)

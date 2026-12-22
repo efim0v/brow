@@ -117,6 +117,59 @@ final class AppStateSessionsTests: XCTestCase {
         XCTAssertTrue(runner.calls(startingWith: "new-workspace").isEmpty)
     }
 
+    /// "Resume as" another account, from a row that knows nothing of it running: under that
+    /// account already, it is gone to; under a third, refused as before. The same from the
+    /// launch form.
+    func testResumeAsAnotherAccountNeverStartsASecondClaude() async throws {
+        let (state, runner, ref) = staleWorld()
+        let canonical = state.folders.canonicalDir
+        state.config.accounts = [AccountConfig(name: "work", configDir: root.appendingPathComponent("work").path),
+                                 AccountConfig(name: "main", configDir: canonical),
+                                 AccountConfig(name: "third", configDir: root.appendingPathComponent("third").path)]
+        let main = state.config.accounts[1]
+        func runs(as name: String) -> [LiveProcess] {
+            [LiveProcess(pid: 7, sessionId: "s1", cwd: "/ws/a", status: "busy", accountName: name)]
+        }
+        state.beginConfigure(session: ref.session)
+        var request = try XCTUnwrap(state.launchRequest)
+        request.account = "main"
+
+        state.allLiveProcessesOverride = runs(as: "main")
+        await state.resumeSession(ref.session, as: main)
+        XCTAssertEqual(runner.calls(startingWith: "select-workspace").count, 1)
+        await state.confirmLaunch(request)
+        XCTAssertEqual(runner.calls(startingWith: "select-workspace").count, 2)
+        XCTAssertNil(state.actionError)
+
+        state.allLiveProcessesOverride = runs(as: "third")
+        await state.resumeSession(ref.session, as: main)
+        XCTAssertTrue(try XCTUnwrap(state.actionError).contains("live under"))
+        state.actionError = nil
+        await state.confirmLaunch(request)
+        XCTAssertTrue(try XCTUnwrap(state.actionError).contains("live under"))
+        XCTAssertEqual(runner.calls(startingWith: "select-workspace").count, 2, "and nothing else came to the front")
+        XCTAssertTrue(runner.calls(startingWith: "new-workspace").isEmpty)
+    }
+
+    /// The cmux button on a card that knows of no cmux workspace, as every card after a launch:
+    /// cmux is asked at the click, and a second one opened only where there is none.
+    func testTheCmuxButtonAsksCmuxAtTheClick() async throws {
+        let (state, runner, _) = staleWorld()
+        await state.goToCmux(in: "/ws/a", title: "a", known: [])
+        XCTAssertEqual(runner.calls(startingWith: "select-workspace").map(\.args), [["select-workspace", "--workspace", "ws-live"]])
+        XCTAssertTrue(runner.calls(startingWith: "new-workspace").isEmpty)
+
+        // The card shows one that has gone since.
+        await state.goToCmux(in: "/ws/b", title: "b", known: [CmuxWorkspace(id: "ws-old", title: "", currentDirectory: "/ws/b")])
+        XCTAssertEqual(runner.calls(startingWith: "select-workspace").count, 1)
+        XCTAssertEqual(runner.calls(startingWith: "new-workspace").first?.args.contains("/ws/b"), true)
+
+        state.fileExists = { _ in false }
+        await state.goToCmux(in: "/ws/c", title: "c", known: [])
+        XCTAssertNotNil(state.actionError)
+        XCTAssertEqual(runner.calls(startingWith: "new-workspace").count, 1)
+    }
+
     func testAWorkspacesResumeGoesToASessionThatRunsByNow() async throws {
         let (state, runner, ref) = staleWorld()
         state.allLiveProcessesOverride = [running]

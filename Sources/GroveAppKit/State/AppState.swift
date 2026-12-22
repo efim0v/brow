@@ -1033,8 +1033,8 @@ extension AppState {
             open(origin)
         }
         // The form may have been open a while: a session that runs by now is gone to.
-        if let sessionId = request.sessionId, !sessionId.isEmpty, request.account == request.originAccount,
-           await readLiveNow().liveProcess(forSessionId: sessionId, cwd: request.cwd) != nil {
+        if let sessionId = request.sessionId,
+           await goesTo(sessionId, cwd: request.cwd, of: request.originAccount, askedAs: request.account) {
             return await focus(sessionId: sessionId, cwd: request.cwd, place: request.title)
         }
         guard mayLaunch(in: request.cwd, resuming: request.sessionId, accountName: request.originAccount) else { return }
@@ -1440,10 +1440,19 @@ extension AppState {
     var liveService: ClaudeService {
         liveProcessValidatorOverride.map { claude.withProcessValidator($0) } ?? claude
     }
+    /// Whether a resume asked for as `account` goes to the session instead: it runs by now,
+    /// and under that account, or no other than its own was asked for. Running under a third
+    /// one it is neither: `prepareResumeAccount` says so.
+    private func goesTo(_ sessionId: String, cwd: String, of owner: String, askedAs account: String) async -> Bool {
+        guard !sessionId.isEmpty,
+              let running = await readLiveNow().liveProcess(forSessionId: sessionId, cwd: cwd) else { return false }
+        return account == owner || account == running.accountName
+    }
 
-    /// Resumes `session` under `account`. Same-account: links nothing, just
-    /// launches `--resume` in the session's cwd — or goes to the session, when it turns out
-    /// to run already. Cross-account (D7, no copy): links
+
+    /// Resumes `session` under `account`, or goes to it when it turns out to run already
+    /// (`goesTo`). Same-account: links nothing, just launches `--resume` in the session's
+    /// cwd. Cross-account (D7, no copy): links
     /// BOTH the owning and the target account into the canonical store, so the
     /// transcript physically lives in canonical and is visible to the target, then
     /// launches `CLAUDE_CONFIG_DIR=<target> claude --resume <id>`. Aborts with an
@@ -1452,8 +1461,7 @@ extension AppState {
     /// fails, or the same session is live under a DIFFERENT account (concurrency
     /// guard, added in Task 4).
     public func resumeSession(_ session: ClaudeSession, as account: AccountConfig) async {
-        if account.name == session.accountName,
-           await readLiveNow().liveProcess(forSessionId: session.id, cwd: session.cwd) != nil {
+        if await goesTo(session.id, cwd: session.cwd, of: session.accountName, askedAs: account.name) {
             return await focus(sessionId: session.id, cwd: session.cwd, place: (session.cwd as NSString).lastPathComponent)
         }
         guard mayLaunch(in: session.cwd, resuming: session.id, accountName: session.accountName),
@@ -1534,8 +1542,29 @@ extension AppState {
 // MARK: - cmux shell fallback (spec §6.1)
 
 extension AppState {
-    /// Creates a NEW shell-only cmux workspace at `cwd` and focuses it — the
-    /// cmux-button fallback when a workspace has no cmux workspace yet.
+    /// The cmux button's plain click: goes to the cmux workspace that is in `folder`, or opens
+    /// one there. Which there are is asked now: a launch does not ask cmux, and a card can be
+    /// older than a workspace opened since. `known`: the ones the card shows, for a cmux that
+    /// does not answer with its list.
+    public func goToCmux(in folder: String, title: String, known: [CmuxWorkspace]) async {
+        guard !known.isEmpty || mayLaunch(in: folder, resuming: nil, accountName: "") else { return }
+        handOff()
+        let service = cmux()
+        do {
+            try await service.ensureRunning()
+            let all = (try? await service.listWorkspaces()) ?? known
+            if let there = CmuxWorkspace.nearest(to: folder, among: all) {
+                try await service.selectWorkspace(there.id)
+            } else if mayLaunch(in: folder, resuming: nil, accountName: "") {
+                try await service.newWorkspace(name: title, cwd: folder, command: nil, focus: true)
+            }
+        } catch {
+            actionError = String(describing: error)
+        }
+    }
+
+    /// Creates a NEW shell-only cmux workspace at `cwd` and focuses it: the cmux button's
+    /// menu, and its click when nothing of cmux is there (`goToCmux(in:title:known:)`).
     /// `command: nil` means cmux starts its default shell.
     public func openCmuxShell(cwd: String, title: String) async {
         guard mayLaunch(in: cwd, resuming: nil, accountName: "") else { return }

@@ -352,9 +352,10 @@ struct ChangesMark: View {
 /// transient: any long-lived workspace merely cd'd into the worktree gets
 /// matched (v1.2.1 fix 2, diagnosed live). So with matches the button is a
 /// Menu — "Go to <title>" per match PLUS "New cmux workspace here" as the
-/// escape hatch — whose primaryAction (plain click) jumps to the first match,
-/// preserving the old single-click behavior. With no match it stays the plain
-/// "cmux" -> new shell workspace button (spec §6.1: never a dead control).
+/// escape hatch — whose primaryAction (plain click) jumps to the match. With no
+/// match it stays the plain "cmux" button (spec §6.1: never a dead control). The
+/// plain click asks cmux for its workspaces either way, and opens a new one only
+/// when none is there: the matches here can be older than what cmux has now.
 struct CmuxButton: View {
     @ObservedObject var state: AppState
     let matches: [CmuxWorkspace]
@@ -367,10 +368,10 @@ struct CmuxButton: View {
 
     var body: some View {
         if matches.isEmpty {
-            Button("cmux") { openShell() }
-                .help("Open a new cmux shell workspace here")
+            Button("cmux") { goThere() }
+                .help("Go to the cmux workspace here, or open a new one")
         } else if isSnapshotRender {
-            Button("cmux") { goToFirst() }
+            Button("cmux") { goThere() }
         } else {
             Menu("cmux") {
                 ForEach(matches, id: \.id) { match in
@@ -381,7 +382,7 @@ struct CmuxButton: View {
                 Divider()
                 Button("New cmux workspace here") { openShell() }
             } primaryAction: {
-                goToFirst()
+                goThere()
             }
             .menuStyle(.button)
             .fixedSize()
@@ -389,9 +390,8 @@ struct CmuxButton: View {
         }
     }
 
-    private func goToFirst() {
-        guard let first = matches.first else { return }
-        Task { await state.goToCmux(first) }
+    private func goThere() {
+        Task { await state.goToCmux(in: newWorkspaceCwd, title: newWorkspaceTitle, known: matches) }
     }
 
     private func openShell() {

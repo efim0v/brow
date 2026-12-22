@@ -17,6 +17,7 @@ final class AppStateSessionsTests: XCTestCase {
 
     private func makeState(_ runner: ScriptedRunner) -> AppState {
         let state = AppState(configStore: ConfigStore(url: configURL))
+        state.fileExists = { _ in true }   // the folders and transcripts here are made up
         state.cmuxOverride = stubbedCmux(runner)
         state.folders.canonicalDir = root.appendingPathComponent("canonical").path
         return state
@@ -31,6 +32,7 @@ final class AppStateSessionsTests: XCTestCase {
         let row = ProjectSessionRow(sessionId: "s1", title: "T", cwd: "/ws/a", location: "a",
                                     accountName: "default", lastActivity: Date(),
                                     state: .working, cmuxWorkspaceId: "ws-9")
+        state.allLiveProcessesOverride = [LiveProcess(pid: 7, sessionId: "s1", cwd: "/ws/a", status: "busy", accountName: "default")]
         await state.openSession(row)
         XCTAssertNil(state.actionError)
         XCTAssertEqual(runner.calls(startingWith: "select-workspace").first?.args,
@@ -60,6 +62,115 @@ final class AppStateSessionsTests: XCTestCase {
         let args = newCalls[0].args
         let commandIndex = try XCTUnwrap(args.firstIndex(of: "--command"))
         XCTAssertTrue(args[commandIndex + 1].contains("--resume 'abc'"), args[commandIndex + 1])
+    }
+
+    // MARK: - The truth at the click
+
+    /// A list can be a launch old (`workspaces-cache.json`), where every row reads closed. Each
+    /// action asks what runs now, and never starts a second `claude` on one transcript.
+    private func staleWorld() -> (state: AppState, runner: ScriptedRunner, ref: SessionRef) {
+        let runner = ScriptedRunner(responses: [
+            "ping": .ok("PONG"),
+            "rpc": .ok(#"{"workspaces": [{"id": "ws-live", "title": "t", "current_directory": "/ws/a"}]}"#),
+        ])
+        let state = makeState(runner)
+        state.config.accounts = [AccountConfig(name: "work", configDir: root.appendingPathComponent("work").path)]
+        state.cmuxHookFile = root.appendingPathComponent("no-hooks.json").path
+        let ref = SessionRef(sessionId: "s1", cwd: "/ws/a", accountName: "work", title: "T", isLive: false, lastActivity: Date())
+        return (state, runner, ref)
+    }
+
+    private let running = LiveProcess(pid: 7, sessionId: "s1", cwd: "/ws/a", status: "busy", accountName: "work")
+
+    private func wait(for condition: () -> Bool) async {
+        for _ in 0..<200 where !condition() { try? await Task.sleep(nanoseconds: 10_000_000) }
+    }
+
+    func testResumeOnARowThatRunsByNowGoesToIt() async throws {
+        let (state, runner, ref) = staleWorld()
+        state.allLiveProcessesOverride = [running]
+        SessionMenu.primary(ref, state: state)
+        await wait { !runner.calls(startingWith: "select-workspace").isEmpty || state.actionError != nil }
+        XCTAssertNil(state.actionError)
+        XCTAssertEqual(runner.calls(startingWith: "select-workspace").first?.args, ["select-workspace", "--workspace", "ws-live"])
+        XCTAssertTrue(runner.calls(startingWith: "new-workspace").isEmpty, "no second claude")
+    }
+
+    func testGoOnARowThatHasEndedAsksHowToResume() async throws {
+        let (state, runner, ref) = staleWorld()
+        state.allLiveProcessesOverride = []
+        SessionMenu.primary(SessionRef(sessionId: ref.sessionId, cwd: ref.cwd, accountName: ref.accountName, title: ref.title,
+                                       isLive: true, lastActivity: ref.lastActivity), state: state)
+        await wait { state.launchRequest != nil }
+        XCTAssertEqual(state.launchRequest?.sessionId, "s1")
+        XCTAssertTrue(runner.calls(startingWith: "select-workspace").isEmpty)
+        XCTAssertTrue(runner.calls(startingWith: "new-workspace").isEmpty)
+    }
+
+    func testTheLaunchFormGoesToASessionStartedWhileItWasOpen() async throws {
+        let (state, runner, ref) = staleWorld()
+        state.beginConfigure(session: ref.session)
+        let request = try XCTUnwrap(state.launchRequest)
+        state.allLiveProcessesOverride = [running]
+        await state.confirmLaunch(request)
+        XCTAssertEqual(runner.calls(startingWith: "select-workspace").count, 1)
+        XCTAssertTrue(runner.calls(startingWith: "new-workspace").isEmpty)
+    }
+
+    func testAWorkspacesResumeGoesToASessionThatRunsByNow() async throws {
+        let (state, runner, ref) = staleWorld()
+        state.allLiveProcessesOverride = [running]
+        await state.goToSession(ref.session, fallbackCwd: "/ws/a", fallbackTitle: "a", account: state.config.accounts[0])
+        XCTAssertEqual(runner.calls(startingWith: "select-workspace").count, 1)
+        XCTAssertTrue(runner.calls(startingWith: "new-workspace").isEmpty)
+    }
+
+    /// The real read, not the tests' list: a record written since the rows were made.
+    func testARecordWrittenSinceIsSeen() async throws {
+        let (state, runner, ref) = staleWorld()
+        let sessions = root.appendingPathComponent("work/sessions")
+        try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+        try Data(#"{"pid": 4242, "sessionId": "s1", "cwd": "/ws/a", "status": "busy", "kind": "interactive", "entrypoint": "cli"}"#.utf8)
+            .write(to: sessions.appendingPathComponent("4242.json"))
+        state.liveProcessValidatorOverride = { _ in true }
+        await state.resumeSession(ref.session, as: state.config.accounts[0])
+        XCTAssertEqual(runner.calls(startingWith: "select-workspace").count, 1)
+        XCTAssertTrue(runner.calls(startingWith: "new-workspace").isEmpty)
+        XCTAssertEqual(state.liveSessions.map(\.sessionId), ["s1"], "and the list is brought up to it")
+    }
+
+    /// A folder or a transcript that is gone by now: said, and nothing launched in its place.
+    func testNothingStartsInAFolderOrFromATranscriptThatIsGone() async throws {
+        let (state, runner, ref) = staleWorld()
+        state.allLiveProcessesOverride = []
+        let account = state.config.accounts[0]
+        let folder = root.appendingPathComponent("ws-a")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        state.fileExists = { FileManager.default.fileExists(atPath: $0) }
+
+        await state.resumeSession(ref.session, as: account)
+        XCTAssertTrue(try XCTUnwrap(state.actionError).contains("/ws/a is not there"), "\(state.actionError ?? "")")
+        state.actionError = nil
+        await state.launchClaude(cwd: "/ws/a", title: "a", account: account, resume: nil)
+        XCTAssertNotNil(state.actionError)
+        state.actionError = nil
+        await state.openCmuxShell(cwd: "/ws/a", title: "a")
+        XCTAssertNotNil(state.actionError)
+
+        let here = ClaudeSession(id: "s1", cwd: folder.path, title: nil, lastActivity: Date(), accountName: "work", gitBranch: nil)
+        await state.resumeSession(here, as: account)
+        XCTAssertEqual(state.actionError, AppState.transcriptIsGone)
+        XCTAssertTrue(runner.calls(startingWith: "new-workspace").isEmpty)
+
+        // It is there after all, in the folder of the worktree the session started in.
+        state.actionError = nil
+        let elsewhere = root.appendingPathComponent("work/projects/-started-here")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        try Data((#"{"type":"user","cwd":"/started/here","sessionId":"s1","message":{"role":"user","content":"hi"}}"# + "\n").utf8)
+            .write(to: elsewhere.appendingPathComponent("s1.jsonl"))
+        await state.resumeSession(here, as: account)
+        XCTAssertNil(state.actionError)
+        XCTAssertEqual(runner.calls(startingWith: "new-workspace").count, 1)
     }
 
     // MARK: - beginNew (New Claude opens the launch sheet)

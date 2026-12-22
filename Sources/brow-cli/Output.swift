@@ -24,7 +24,7 @@ struct MetaJSON: Codable {
     let forkDate: Date?
     let ahead: Int
     let behind: Int
-    let dirtyCount: Int
+    let dirtyCount: Int?
     let lastCommitDate: Date?
     let lastCommitSubject: String?
 }

@@ -77,6 +77,8 @@ Each session shows under one project, the one whose folder holds it most closely
 
 How Brow knows: Claude Code keeps a small record for each running session in `<account>/sessions/<pid>.json`, its state included, and Brow asks the kernel whether that process still runs. For a session without a record it looks at the running `claude` processes — their command line, their working folder, and from their environment only `CLAUDE_CONFIG_DIR` — and gives each process one session, its newest in that folder. The previews come from the last 64 KB of each transcript, read again only when the file has changed. Settings → Workspaces → **Show message previews** shows titles instead, for sharing your screen.
 
+The list is there as soon as Brow starts: it opens with what it showed last, every session closed, and what runs now follows in a fraction of a second. If a project's folder is gone, its row says **folder is missing** and offers **Remove**, which takes it off the list and touches nothing on disk.
+
 <p align="center">
   <img alt="Projects: suggested folders, then each project's sessions with their state, your newest prompt and Claude's newest line" src="screenshots/brow-panel-projects-050.png" width="420" />
 </p>

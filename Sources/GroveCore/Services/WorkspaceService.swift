@@ -402,6 +402,21 @@ public struct WorkspaceService {
                                   failure: GroveError.invalidWorkspaceName(name).description)
         }
 
+        // The picture this was asked from may be older than the disk: the repos have to be
+        // there, and the parent is on whatever branch its checkouts are on now.
+        for repo in repos where !fm.fileExists(atPath: repo.path) {
+            return CreationReport(artifacts: [], logLines: ["no repository at \(repo.path)"],
+                                  failure: "\(repo.dirName) is not at \(repo.path) any more")
+        }
+        var parentBranches: [String: String] = [:]
+        for state in parent?.repos ?? [] where repos.contains(where: { $0.path == state.repo.path }) {
+            guard fm.fileExists(atPath: state.entry.path) else {
+                return CreationReport(artifacts: [], logLines: ["no checkout at \(state.entry.path)"],
+                                      failure: "\(parent?.name ?? "the parent") has no checkout of \(state.repo.dirName) any more")
+            }
+            parentBranches[state.repo.path] = await git.checkedOutBranch(at: state.entry.path)
+        }
+
         let root = workspacesRoot(for: project)
         let umbrella = (root as NSString).appendingPathComponent(name)
 
@@ -438,11 +453,7 @@ public struct WorkspaceService {
         for repo in repos {
             let base = await git.baseBranch(repo: repo, override: project.baseBranchOverrides[repo.dirName])
             var startPoint = base
-            if let parent,
-               let parentState = parent.repos.first(where: { $0.repo.path == repo.path }),
-               let parentBranch = parentState.entry.branch {
-                startPoint = parentBranch
-            }
+            if let parentBranch = parentBranches[repo.path] { startPoint = parentBranch }
             // startPointOverrides[dirName] takes highest precedence over both
             // the base branch and any stacking-parent branch.
             if let override = startPointOverrides[repo.dirName] {

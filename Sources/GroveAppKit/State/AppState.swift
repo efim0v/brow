@@ -185,6 +185,10 @@ public final class AppState: ObservableObject {
     /// set { _ in true } so a fixture sessions/<pid>.json counts as live.
     internal var liveProcessValidatorOverride: ((Int32) -> Bool)?
 
+    /// Whether a folder or a transcript is there, asked at the moment an action needs it.
+    /// Tests that launch in made-up folders answer for them.
+    internal var fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+
     /// Test seam: injects a fixed live-process list into the guards of Share and Resume
     /// as… (`adoptSession`, `sessionLiveUnderOtherAccount`), bypassing the records and
     /// the host's processes. nil means the real `allLiveProcesses` call.
@@ -766,6 +770,7 @@ extension AppState {
                              resume sessionId: String?,
                              model: String? = nil, effort: String? = nil,
                              skipPermissions: Bool? = nil) async {
+        guard mayLaunch(in: cwd, resuming: sessionId, accountName: account.name) else { return }
         handOff()
         let service = cmux()
         // --dangerously-skip-permissions: an explicit per-launch choice (from the
@@ -783,6 +788,34 @@ extension AppState {
         } catch {
             actionError = String(describing: error)
         }
+    }
+
+    /// Whether a session can start in `cwd` now, going on with `sessionId`'s transcript when
+    /// there is one: the row it was asked from may be older than either. Says why not in
+    /// `actionError`, with the panel still open.
+    private func mayLaunch(in cwd: String, resuming sessionId: String?, accountName: String) -> Bool {
+        guard fileExists(cwd) else {
+            actionError = "The folder \(displayPath(cwd)) is not there any more."
+            return false
+        }
+        guard let sessionId, !sessionId.isEmpty else { return true }
+        // Beside its folder's others, or — a session that moved — anywhere.
+        guard transcriptPath(sessionId: sessionId, cwd: cwd, accountName: accountName) != nil
+                || claude.session(id: sessionId, cwd: cwd, accounts: config.accounts) != nil else {
+            actionError = Self.transcriptIsGone
+            return false
+        }
+        return true
+    }
+
+    static let transcriptIsGone = "The transcript of this session is not on this Mac any more."
+
+    /// What runs now, read for an action, not taken from the list: a row can be a launch old
+    /// (`workspaces-cache.json`), or a moment behind. The list is brought up to it.
+    func readLiveNow() async -> [LiveProcess] {
+        if let allLiveProcessesOverride { return allLiveProcessesOverride }
+        await refreshLive()
+        return liveSessions
     }
 
     /// An account's default model and effort (Settings › Accounts); a project's own
@@ -872,41 +905,45 @@ extension AppState {
 
     /// Projects-tab session block tap (item 4): Go to the live cmux workspace
     /// hosting the session if known, else Resume it under its account in a fresh
-    /// workspace. The fast routing path — no snapshot lookup needed.
+    /// workspace. The fast routing path — no snapshot lookup needed. Whether it runs is
+    /// read now, whatever the row says.
     public func openSession(_ row: ProjectSessionRow) async {
         // CLOSED → open the launch sheet (target / account / model / effort) so the
         // user confirms HOW to resume before a new process is spawned.
-        guard row.state != .closed else {
+        guard await readLiveNow().liveProcess(forSessionId: row.sessionId, cwd: row.cwd) != nil else {
             beginResume(row)
             return
         }
+        await focus(sessionId: row.sessionId, cwd: row.cwd, place: row.location, cmuxWorkspaceId: row.cmuxWorkspaceId)
+    }
+
+    /// Brings a session that runs to the front, where it runs.
+    private func focus(sessionId: String, cwd: String, place: String, cmuxWorkspaceId: String? = nil) async {
         // LIVE → redirect to the running process; NEVER spawn a duplicate. Try each
         // gate in turn and only fall through on FAILURE — a stale/closed workspace
         // from one path must not dead-end before the others are tried.
         handOff()
         let service = cmux()
         // 1) cmux by workspace id (row, or re-resolved from the hook registry).
-        if let target = row.cmuxWorkspaceId
-            ?? service.claudeSessionWorkspaceMap(hookFile: cmuxHookFile)[row.sessionId],
+        if let target = cmuxWorkspaceId ?? service.claudeSessionWorkspaceMap(hookFile: cmuxHookFile)[sessionId],
            (try? await service.selectWorkspace(target)) != nil {
             return
         }
         // 2) cmux by the session's directory (the registry only tracks the ACTIVE
         //    session per workspace, so most sessions aren't in it).
-        if let ws = await service.workspaceForCwd(row.cwd),
+        if let ws = await service.workspaceForCwd(cwd),
            (try? await service.selectWorkspace(ws.id)) != nil {
             return
         }
         // 3) Apple's Terminal.app, by matching the process's controlling tty.
         let claude = self.claude
-        let sessionId = row.sessionId
         let accounts = config.accounts
         let focused = await Task.detached(priority: .userInitiated) { () -> Bool in
             guard let tty = claude.ttyForSession(sessionId, accounts: accounts) else { return false }
             return TerminalFocus.focusTerminalApp(tty: tty)
         }.value
         if !focused {
-            actionError = "“\(row.location)” is running, but in a terminal Brow can't focus "
+            actionError = "“\(place)” is running, but in a terminal Brow can't focus "
                 + "(not cmux or Terminal.app). Switch to it in your terminal."
         }
     }
@@ -967,6 +1004,12 @@ extension AppState {
             launchOrigin = nil
             open(origin)
         }
+        // The form may have been open a while: a session that runs by now is gone to.
+        if let sessionId = request.sessionId, !sessionId.isEmpty, request.account == request.originAccount,
+           await readLiveNow().liveProcess(forSessionId: sessionId, cwd: request.cwd) != nil {
+            return await focus(sessionId: sessionId, cwd: request.cwd, place: request.title)
+        }
+        guard mayLaunch(in: request.cwd, resuming: request.sessionId, accountName: request.originAccount) else { return }
         handOff()
         let account = config.accounts.first { $0.name == request.account }
             ?? config.accounts.first ?? AccountConfig(name: "default", configDir: "~/.claude")
@@ -1010,19 +1053,23 @@ extension AppState {
     /// resolves the target workspace id when it builds the row (`cmuxWorkspaceId`
     /// — from the hook registry OR a cmux workspace already sitting in the
     /// session's cwd, which the spec's "Go" requires) and passes it as
-    /// `workspaceId`. When nil, we re-resolve through the hook registry; only on
-    /// a genuine miss do we relaunch Claude with --resume in a fresh workspace.
+    /// `workspaceId`. When nil, we re-resolve through the hook registry, then ask what
+    /// runs now; only when nothing runs the session do we relaunch Claude with --resume
+    /// in a fresh workspace.
     public func goToSession(_ s: ClaudeSession, fallbackCwd: String, fallbackTitle: String,
                             account: AccountConfig, workspaceId: String? = nil) async {
-        handOff()
         let service = cmux()
         if let id = workspaceId ?? service.claudeSessionWorkspaceMap(hookFile: cmuxHookFile)[s.id] {
+            handOff()
             do {
                 try await service.selectWorkspace(id)
             } catch {
                 actionError = String(describing: error)
             }
             return
+        }
+        if await readLiveNow().liveProcess(forSessionId: s.id, cwd: s.cwd) != nil {
+            return await focus(sessionId: s.id, cwd: s.cwd, place: fallbackTitle)
         }
         await launchClaude(cwd: fallbackCwd, title: fallbackTitle, account: account, resume: s.id)
     }
@@ -1367,7 +1414,8 @@ extension AppState {
     }
 
     /// Resumes `session` under `account`. Same-account: links nothing, just
-    /// launches `--resume` in the session's cwd. Cross-account (D7, no copy): links
+    /// launches `--resume` in the session's cwd — or goes to the session, when it turns out
+    /// to run already. Cross-account (D7, no copy): links
     /// BOTH the owning and the target account into the canonical store, so the
     /// transcript physically lives in canonical and is visible to the target, then
     /// launches `CLAUDE_CONFIG_DIR=<target> claude --resume <id>`. Aborts with an
@@ -1376,7 +1424,12 @@ extension AppState {
     /// fails, or the same session is live under a DIFFERENT account (concurrency
     /// guard, added in Task 4).
     public func resumeSession(_ session: ClaudeSession, as account: AccountConfig) async {
-        guard prepareResumeAccount(sessionId: session.id, cwd: session.cwd,
+        if account.name == session.accountName,
+           await readLiveNow().liveProcess(forSessionId: session.id, cwd: session.cwd) != nil {
+            return await focus(sessionId: session.id, cwd: session.cwd, place: (session.cwd as NSString).lastPathComponent)
+        }
+        guard mayLaunch(in: session.cwd, resuming: session.id, accountName: session.accountName),
+              prepareResumeAccount(sessionId: session.id, cwd: session.cwd,
                                    fromAccount: session.accountName, to: account) else { return }
         let title = session.title ?? (session.cwd as NSString).lastPathComponent
         await launchClaude(cwd: session.cwd, title: title, account: account, resume: session.id,
@@ -1457,6 +1510,7 @@ extension AppState {
     /// cmux-button fallback when a workspace has no cmux workspace yet.
     /// `command: nil` means cmux starts its default shell.
     public func openCmuxShell(cwd: String, title: String) async {
+        guard mayLaunch(in: cwd, resuming: nil, accountName: "") else { return }
         handOff()
         let service = cmux()
         do {

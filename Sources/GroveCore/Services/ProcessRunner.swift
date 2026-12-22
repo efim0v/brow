@@ -16,6 +16,20 @@ public struct ProcessResult: Sendable {
     }
 }
 
+/// A command's exit code and output as the bytes it wrote: a list of paths need not be
+/// UTF-8, and a file's content is not text at all.
+public struct ProcessOutput: Sendable {
+    public let exitCode: Int32
+    public let stdout: Data
+    public let stderr: String
+
+    public init(exitCode: Int32, stdout: Data, stderr: String) {
+        self.exitCode = exitCode
+        self.stdout = stdout
+        self.stderr = stderr
+    }
+}
+
 public protocol CommandRunning: Sendable {
     func run(
         _ executable: String, _ args: [String],
@@ -28,6 +42,12 @@ public protocol CommandRunning: Sendable {
         _ executable: String, _ args: [String],
         cwd: String?, env: [String: String]?, timeout: TimeInterval, killGrace: TimeInterval
     ) async throws -> ProcessResult
+
+    /// `run` for a command that reads `stdin` or answers in bytes.
+    func runData(
+        _ executable: String, _ args: [String], stdin: Data?,
+        cwd: String?, env: [String: String]?, timeout: TimeInterval
+    ) async throws -> ProcessOutput
 }
 
 public extension CommandRunning {
@@ -37,6 +57,15 @@ public extension CommandRunning {
         cwd: String?, env: [String: String]?, timeout: TimeInterval, killGrace: TimeInterval
     ) async throws -> ProcessResult {
         try await run(executable, args, cwd: cwd, env: env, timeout: timeout)
+    }
+
+    /// For a test double, which answers in text and looks at no input.
+    func runData(
+        _ executable: String, _ args: [String], stdin: Data?,
+        cwd: String?, env: [String: String]?, timeout: TimeInterval
+    ) async throws -> ProcessOutput {
+        let result = try await run(executable, args, cwd: cwd, env: env, timeout: timeout)
+        return ProcessOutput(exitCode: result.exitCode, stdout: Data(result.stdout.utf8), stderr: result.stderr)
     }
 
     /// Like run, but throws GroveError.processFailed when the exit code is non-zero.
@@ -238,6 +267,28 @@ public struct ProcessRunner: CommandRunning, Sendable {
         cwd: String? = nil, env: [String: String]? = nil, timeout: TimeInterval,
         killGrace: TimeInterval
     ) async throws -> ProcessResult {
+        let output = try await runData(executable, args, stdin: nil, cwd: cwd, env: env, timeout: timeout, killGrace: killGrace)
+        // Lossy on purpose: an abandoned drain stops at an arbitrary byte offset and
+        // can cut a multi-byte UTF-8 sequence in half, and `String(data:encoding:)`
+        // answers nil for the whole stream when it does — a truncated tail must cost
+        // one replacement character, never every byte the child wrote.
+        return ProcessResult(exitCode: output.exitCode, stdout: String(decoding: output.stdout, as: UTF8.self),
+                             stderr: output.stderr)
+    }
+
+    public func runData(
+        _ executable: String, _ args: [String], stdin: Data?,
+        cwd: String?, env: [String: String]?, timeout: TimeInterval
+    ) async throws -> ProcessOutput {
+        try await runData(executable, args, stdin: stdin, cwd: cwd, env: env, timeout: timeout, killGrace: Self.killGrace)
+    }
+
+    /// Every `run` above. `stdin` is written on a thread of its own while the output is
+    /// read: a child may answer before it has read everything.
+    private func runData(
+        _ executable: String, _ args: [String], stdin: Data?,
+        cwd: String?, env: [String: String]?, timeout: TimeInterval, killGrace: TimeInterval
+    ) async throws -> ProcessOutput {
         let commandDescription = ([executable] + args).joined(separator: " ")
 
         let process = Process()
@@ -264,7 +315,8 @@ public struct ProcessRunner: CommandRunning, Sendable {
         let stderrPipe = Pipe()
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
-        process.standardInput = FileHandle.nullDevice
+        let stdinPipe = stdin.map { _ in Pipe() }
+        process.standardInput = stdinPipe ?? FileHandle.nullDevice
 
         // Termination is observed via terminationHandler wrapped in an AsyncStream.
         // The handler is installed BEFORE run(), and AsyncStream buffers the yield,
@@ -280,6 +332,15 @@ public struct ProcessRunner: CommandRunning, Sendable {
             try process.run()
         } catch {
             throw GroveError.io("failed to launch '\(commandDescription)': \(error.localizedDescription)")
+        }
+
+        if let stdin, let writer = stdinPipe?.fileHandleForWriting {
+            // A child that ends without reading it all must cost an error here, not SIGPIPE.
+            _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
+            Thread.detachNewThread {
+                try? writer.write(contentsOf: stdin)
+                try? writer.close()
+            }
         }
 
         // Drain both pipes concurrently with the running child. Reading only after
@@ -328,14 +389,6 @@ public struct ProcessRunner: CommandRunning, Sendable {
             throw GroveError.timeout(command: commandDescription)
         }
 
-        // Lossy on purpose: an abandoned drain stops at an arbitrary byte offset and
-        // can cut a multi-byte UTF-8 sequence in half, and `String(data:encoding:)`
-        // answers nil for the whole stream when it does — a truncated tail must cost
-        // one replacement character, never every byte the child wrote.
-        return ProcessResult(
-            exitCode: exitCode,
-            stdout: String(decoding: stdoutData, as: UTF8.self),
-            stderr: String(decoding: stderrData, as: UTF8.self)
-        )
+        return ProcessOutput(exitCode: exitCode, stdout: stdoutData, stderr: String(decoding: stderrData, as: UTF8.self))
     }
 }

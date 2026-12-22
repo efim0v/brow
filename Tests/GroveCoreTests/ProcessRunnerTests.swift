@@ -156,6 +156,29 @@ final class ProcessRunnerTests: XCTestCase {
         XCTAssertEqual(result.stdout.utf8.count, 200_000)
     }
 
+    /// More than a pipe holds, both ways at once: a child that answers as it reads must not
+    /// wait for a parent that is still writing.
+    func testLargeInputComesBackAsItWas() async throws {
+        let bytes = Data((0..<1_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31) })
+        let output = try await runner.runData("cat", [], stdin: bytes, cwd: nil, env: nil, timeout: 30)
+        XCTAssertEqual(output.exitCode, 0)
+        XCTAssertEqual(output.stdout, bytes, "every byte, though they are no text")
+    }
+
+    /// A child that ends with its input unread closes the pipe under the writer.
+    func testChildThatDoesNotReadItsInput() async throws {
+        let output = try await runner.runData("zsh", ["-c", "echo done; exit 3"], stdin: Data(count: 1_000_000),
+                                              cwd: nil, env: nil, timeout: 30)
+        XCTAssertEqual(output.exitCode, 3)
+        XCTAssertEqual(output.stdout, Data("done\n".utf8))
+    }
+
+    func testEmptyInputEnds() async throws {
+        let output = try await runner.runData("cat", [], stdin: Data(), cwd: nil, env: nil, timeout: 5)
+        XCTAssertEqual(output.exitCode, 0)
+        XCTAssertEqual(output.stdout, Data())
+    }
+
     func testRunOKThrowsProcessFailed() async throws {
         do {
             _ = try await runner.runOK("zsh", ["-c", "echo boom 1>&2; exit 3"])

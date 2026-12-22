@@ -336,6 +336,8 @@ case "sessions":   status = await cmdSessions(rest)
 case "create":     status = await cmdCreate(rest)
 case "graph":      status = await cmdGraph(rest)
 case "doctor":     status = await cmdDoctor(rest)
+case "move":       status = await cmdMove(rest)
+case "queue":      status = await cmdQueue(rest)
 case "run":        status = cmdRun(rest)
 case "version", "--version":
     print(BrowVersion.current)

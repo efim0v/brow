@@ -19,8 +19,24 @@ public enum ToolName {
         (argv0 as NSString).lastPathComponent == legacy ? legacy : primary
     }
 
-    /// The tool's help text, for the name it was run as.
+    /// The tool's help text, for the name it was run as. Grove's scripts and their readers
+    /// know Grove's subcommands: what `brow` has learned since is told under its own name.
     public static func usage(_ name: String) -> String {
+        name == primary ? groveUsage(name) + "\n\n" + sessionsUsage(name) : groveUsage(name)
+    }
+
+    private static func sessionsUsage(_ name: String) -> String {
+        """
+        moving a running Claude Code session to another account:
+          \(name) move <session> --to <account> [--new-tab] [--continue if-working|always|never] [--dry-run] [--json]
+          \(name) move --recover [--json]     Settle moves that were cut off in the middle.
+          \(name) queue [<session>] [--set <account>,<account> | --clear] [--json]
+          \(name) queue <session> --next --readings <file.json>|- [--json]
+          \(name) run -- <command>            Run a session so that it can be moved without typing into its terminal.
+        """
+    }
+
+    private static func groveUsage(_ name: String) -> String {
         """
         \(name) — git-worktree / Claude Code orchestration
 

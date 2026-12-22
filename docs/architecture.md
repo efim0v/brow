@@ -56,7 +56,8 @@ Nothing moved in 0.4.0. Brow keeps its own folder; Workspaces keeps Grove's.
 | Projects, accounts, safety-net settings | `…/Grove/config.json` (+ `.bak`) | Workspaces; Grove 0.2.2 can still read and write it |
 | One engine at a time | `…/Grove/workspaces.lock` (empty; locked while an engine runs) | Workspaces |
 | Status-line wrappers | `…/Grove/bin/grove-statusline-<dir>.sh` | Workspaces. Never moved: every captured account's `settings.json` names its script by absolute path |
-| Code statistics | `…/Grove/stats/<project>.json` | Workspaces |
+| Code statistics: the numbers the Stats tab opens with, and the branches picked there | `…/Grove/stats/<project>.json` | Workspaces |
+| What was read of each repository for them: line counts by content and changed lines by commit, under their names in git, with no paths and no text. Safe to delete: it is counted again | `…/Grove/stats/repositories/<hash of the path>.lines` | Workspaces |
 | Status-line captures | `<account>/grove/usage/<session>.json` | the wrapper |
 | Transcript safety net | `~/.claude/grove/transcripts/<accountKey>/<cwd>/<id>.jsonl` | Workspaces, within Claude Code's retention; put back only on Restore |
 | Shared-store links and backups | `<account>/{file-history,tasks,session-env}`, `projects/<cwd>`; `<account>/grove-backup/` | Workspaces |

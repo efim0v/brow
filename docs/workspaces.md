@@ -108,7 +108,7 @@ Each project has a default account, and every launch can pick its own account, m
 ## Graph and statistics
 
 - **Graph** — the commit graph of a repository with its branches, remotes and tags. From a branch you can create a workspace or open Claude Code in its worktree.
-- **Stats** — lines of code across the project: totals, language breakdown, and growth over time stacked by repository.
+- **Stats** — lines of code across the project: totals, language breakdown, and growth over time stacked by repository. **Repositories** picks the branch each one is counted on. Nothing is downloaded for it: a partial clone (`git clone --filter=…`) shows its lines, and its history once you press **Download**.
 
 <p align="center">
   <img alt="Graph: a repository's commits with its branches, remotes and tags" src="screenshots/brow-panel-graph-050.png" width="420" />

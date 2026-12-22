@@ -138,7 +138,8 @@ final class NotchPanelWidthTests: XCTestCase {
     }
 
     /// The part of the window beside a page that has just become narrower shows the desktop: its
-    /// clicks go there, and the outline's own stay the panel's.
+    /// clicks go there, and the outline's own stay the panel's. Where the page was a moment ago is
+    /// the panel's until the spring has settled, for a second click on Back.
     func testTheRoomBesideTheOutlineLetsClicksThrough() async throws {
         let (panel, page, _) = try controller()
         let window = try window(panel)
@@ -151,11 +152,33 @@ final class NotchPanelWidthTests: XCTestCase {
 
         await turn(page, to: 432, in: panel)
         XCTAssertTrue(window.frame.contains(nearTheWideEdge))
-        XCTAssertTrue(window.ignoresMouseEvents, "beside the outline, though the pointer has not moved")
+        XCTAssertFalse(window.ignoresMouseEvents, "the outline is still leaving the pointer")
+        panel.pointerMoved(to: NSPoint(x: nearTheWideEdge.x + 2, y: nearTheWideEdge.y))
+        XCTAssertFalse(window.ignoresMouseEvents, "a hand that shakes between the two clicks")
         panel.pointerMoved(to: NSPoint(x: 756, y: 800))
         XCTAssertFalse(window.ignoresMouseEvents)
         panel.pointerMoved(to: nearTheWideEdge)
-        XCTAssertTrue(window.ignoresMouseEvents)
+        XCTAssertTrue(window.ignoresMouseEvents, "it had been inside: beside the outline is outside")
+    }
+
+    /// Back clicked twice: the second click is the panel's own while the outline leaves the pointer,
+    /// and a click there once it has settled is outside.
+    func testASecondClickOnBackStaysInThePanel() async throws {
+        let (panel, page, _) = try controller()
+        let window = try window(panel)
+        panel.openPinned(on: .projects)
+        await turn(page, to: 720, in: panel)
+        panel.pointerMoved(to: nearTheWideEdge)
+        await turn(page, to: 432, in: panel)
+        XCTAssertTrue(panel.model.pinned)
+        let deadline = Date().addingTimeInterval(NotchPanelController.closeSettle * 0.6)
+        while Date() < deadline {
+            XCTAssertFalse(window.ignoresMouseEvents)
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        await settle(until: { window.frame.width == 472 })
+        XCTAssertFalse(window.frame.contains(nearTheWideEdge), "nothing of the panel's is left there")
+        XCTAssertTrue(panel.model.expanded)
     }
 
     /// Back is near the edge: the page it goes to is narrower, and the pointer is left outside the

@@ -312,7 +312,7 @@ public final class NotchPanelController: NotchPresenting {
     private var narrowWork: DispatchWorkItem?
     /// The outline a narrower page has just left the pointer outside of (Back is near the
     /// edge): to the pointer the panel is still that wide until it moves into the new outline,
-    /// or out of the old one.
+    /// or out of the old one. Its clicks there are the panel's until the spring has settled.
     private var formerOutline: CGRect?
     /// The pointer as the monitors last reported it.
     private var pointer: NSPoint?
@@ -995,9 +995,14 @@ public final class NotchPanelController: NotchPresenting {
 
     /// Expanded, the panel owns the clicks inside its outline; collapsed, it must let the menu
     /// bar underneath have them, as must the part of the window beside a page that has just
-    /// become narrower.
+    /// become narrower. While the outline is still springing there from under the pointer, the
+    /// clicks are the panel's: the second one of a double click on Back would go to the app
+    /// below, and close the panel as a click outside it.
     private func syncClickThrough() {
-        let beside = pointer.map { panel.frame.contains($0) && !frames.expanded.contains($0) } ?? false
+        let shrinking = narrowWork == nil ? nil : formerOutline
+        let beside = pointer.map {
+            panel.frame.contains($0) && !frames.expanded.contains($0) && shrinking?.contains($0) != true
+        } ?? false
         let through = !expanded || beside
         if panel.ignoresMouseEvents != through { panel.ignoresMouseEvents = through }
     }

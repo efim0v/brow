@@ -47,7 +47,9 @@ extension AppState {
             (job.id, [job.path, job.root].filter { !$0.isEmpty }.map { canonicalPath($0) })
         }
         let read = beginLiveRead()
-        let index = await Task.detached(priority: .utility) { () -> SessionIndex in
+        let started = Date()
+        // The first one has the user waiting for it.
+        let index = await Task.detached(priority: hasIndex ? .utility : .userInitiated) { () -> SessionIndex in
             let live = liveReader.allLiveProcesses(accounts: accounts)
             let owner = Self.sessionOwner(projectRoots: projectRoots)
             var rows: [UUID: [ProjectSessionRow]] = [:]
@@ -94,6 +96,10 @@ extension AppState {
             return SessionIndex(rows: rows, counts: counts, byProject: byProject, other: other,
                                 otherFolders: folders, live: live)
         }.value
+        GroveLog.perf.info("""
+            index: \(index.counts.values.reduce(0, +), privacy: .public) sessions of projects, \(index.other.count, privacy: .public) others, \
+            \(Int(Date().timeIntervalSince(started) * 1000), privacy: .public)ms
+            """)
         apply(index, liveRead: read)
     }
 
@@ -134,6 +140,12 @@ extension AppState {
         if externalSessionsByProject != index.byProject { externalSessionsByProject = index.byProject }
         if otherSessions != index.other { otherSessions = index.other }
         if otherFolders != index.otherFolders { otherFolders = index.otherFolders }
+        if !hasIndex {
+            hasIndex = true
+            if isListInView { freezeOrder() }
+        }
+        noteFirstRows(from: "the transcripts")
+        saveCacheSoon()
         guard isNewest else { return }
         if let liveRead { liveReadShown = liveRead }
         if liveSessions != live { liveSessions = live }
@@ -262,14 +274,18 @@ extension AppState {
                                   account: accountFilter, needle: searchNeedle, order: frozenOrder)
     }
 
-    /// Keeps the list's order while it is in view: called as it comes into view.
+    /// Keeps the list's order while it is in view: called as it comes into view. Right after
+    /// a launch there is no order to keep yet — an empty one would hold every project with
+    /// something running among the quiet ones — so then it is the order of the first index.
     public func freezeOrder() {
+        isListInView = true
         frozenOrder = nil
-        frozenOrder = ProjectsListModel.order(of: projectsList)
+        if hasIndex { frozenOrder = ProjectsListModel.order(of: projectsList) }
     }
 
     /// The list may sort again: it left the view.
     public func thawOrder() {
+        isListInView = false
         if frozenOrder != nil { frozenOrder = nil }
     }
 

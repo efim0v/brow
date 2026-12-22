@@ -209,8 +209,10 @@ final class AppStateCodeStatsTests: XCTestCase {
                        "override recorded immediately")
 
         // The rescan settles with the override applied: effective branch is `alt` and
-        // its history now carries the extra commit-day -> 2 points.
-        try await waitUntil { state.repoStats[self.project.id]?.first?.defaultBranch == "alt" }
+        // its history now carries the extra commit-day -> 2 points. The lines are shown
+        // before the history is there, so the name alone says nothing of the second.
+        try await waitUntil { state.repoStats[self.project.id]?.first?.historyState == .complete && !state.isStatsScanning }
+        XCTAssertEqual(state.repoStats[project.id]?.first?.defaultBranch, "alt")
         XCTAssertEqual(state.codeStatsHistory[project.id]?.count, 2,
                        "alt branch's extra commit-day shows up in the rescanned history")
         // The picker's options came with the count, the newest commit first.

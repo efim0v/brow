@@ -273,16 +273,17 @@ struct RepoStatsReader: Sendable {
     func readAllBranches() async throws {
         let listed = Self.parseCommits(try await git(["rev-list", "--timestamp", "--branches"]))
         let edge = shallowEdge()
-        try await readCommits(cache.unknown(among: listed.names), edge: edge, nameLength: listed.nameLength, jobs: 2) { _ in }
+        try await readCommits(cache.unknown(among: listed.names), edge: edge, nameLength: listed.nameLength,
+                              jobs: 2, priority: .background) { _ in }
     }
 
     private func readCommits(_ names: [ObjectID], edge: Set<ObjectID>, nameLength: Int, jobs: Int = Self.jobs,
-                             left: @Sendable (Int) async -> Void) async throws {
+                             priority: TaskPriority = .utility, left: @Sendable (Int) async -> Void) async throws {
         do {
             // A clone known to lack files answers with its first commits alone, and at once.
             if cache.lacksHistory { try await readChunk(names.prefix(50), edge: edge, nameLength: nameLength) }
             // The lines of every repository are read before the history of any.
-            try await inChunks(names, of: 50...400, jobs: jobs, priority: .utility, left: left) { chunk in
+            try await inChunks(names, of: 50...400, jobs: jobs, priority: priority, left: left) { chunk in
                 try await readChunk(chunk, edge: edge, nameLength: nameLength)
             }
             cache.lacksHistory = false

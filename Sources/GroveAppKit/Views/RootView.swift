@@ -36,11 +36,11 @@ public struct RootView: View {
         .task(id: state.isPanelOpen) {
             guard !isSnapshotRender, state.isPanelOpen else { return }
             // Nothing here talks to the network: per-account limits are Brow's job.
-            if state.needsRefreshOnOpen() { await state.refresh() }
+            if state.needsRefreshOnOpen() { await state.refreshTick() }
             while !Task.isCancelled && state.isPanelOpen {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
                 if Task.isCancelled || !state.isPanelOpen { break }
-                await state.refresh()
+                await state.refreshTick()
             }
         }
     }

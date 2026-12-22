@@ -95,6 +95,19 @@ final class TreeModelBadgesTests: XCTestCase {
         XCTAssertEqual(badges(for: ws, now: Fix.now).dirtyTotal, 7)
     }
 
+    /// Nobody has looked into one of the checkouts yet: what is known counts, and "clean" is
+    /// not said until all of them are.
+    func testACheckoutNobodyLookedIntoIsNotClean() {
+        let clean = Fix.repoState(dirName: "a", dirty: 0)
+        let unknown = Fix.repoState(dirName: "b", dirty: nil)
+        func total(_ repos: WorkspaceRepoState...) -> Int? {
+            badges(for: Fix.workspace(name: "w", repos: repos), now: Fix.now).dirtyTotal
+        }
+        XCTAssertEqual(total(clean), 0)
+        XCTAssertNil(total(clean, unknown))
+        XCTAssertEqual(total(Fix.repoState(dirName: "c", dirty: 2), unknown), 2)
+    }
+
     func testLiveAndResumableCounts() {
         let ws = Fix.workspace(
             name: "w",

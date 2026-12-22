@@ -133,6 +133,65 @@ final class ProcessRunnerTests: XCTestCase {
         )
     }
 
+    /// A cancelled call ends its child and says it was cancelled. It used to return at once
+    /// with exit code -1 and leave the child running, and a scan built from such answers
+    /// passed for a project with nothing in it.
+    func testCancellingACallEndsTheChildAndThrows() async throws {
+        let mark = try Fixture.tempDir("runner-cancel").appendingPathComponent("pid")
+        let runner = self.runner
+        let call = Task {
+            try await runner.run("/bin/sh", ["-c", #"echo $$ > "$0.tmp"; mv "$0.tmp" "$0"; exec sleep 30"#, mark.path],
+                                 timeout: 60)
+        }
+        let deadline = Date().addingTimeInterval(10)
+        while !FileManager.default.fileExists(atPath: mark.path), Date() < deadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        let written = try String(contentsOf: mark, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+        let pid = try XCTUnwrap(Int32(written))
+        XCTAssertEqual(kill(pid, 0), 0, "fixture check: the child runs")
+
+        let start = Date()
+        call.cancel()
+        switch await call.result {
+        case .success(let result): XCTFail("a cancelled call answered \(result)")
+        case .failure(let error): XCTAssertTrue(error is CancellationError, "got \(error)")
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 5)
+        XCTAssertEqual(kill(pid, 0), -1, "the child is gone by the time the call returns")
+    }
+
+    /// A child that ignores SIGTERM gets SIGKILL after the grace, on a cancel as at a timeout.
+    func testACancelledChildThatIgnoresSIGTERMIsKilled() async throws {
+        let mark = try Fixture.tempDir("runner-cancel-kill").appendingPathComponent("up")
+        let runner = self.runner
+        let call = Task {
+            try await runner.run("/bin/sh", ["-c", #"trap '' TERM; : > "$0"; while :; do sleep 0.1; done"#, mark.path],
+                                 timeout: 60)
+        }
+        let deadline = Date().addingTimeInterval(10)
+        while !FileManager.default.fileExists(atPath: mark.path), Date() < deadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        let start = Date()
+        call.cancel()
+        _ = await call.result
+        XCTAssertLessThan(Date().timeIntervalSince(start), 5)
+    }
+
+    /// Nothing is started for a task that is cancelled already.
+    func testACancelledTaskStartsNothing() async throws {
+        let mark = try Fixture.tempDir("runner-cancelled").appendingPathComponent("ran")
+        let runner = self.runner
+        let call = Task {
+            while !Task.isCancelled { await Task.yield() }
+            _ = try await runner.run("/usr/bin/touch", [mark.path])
+        }
+        call.cancel()
+        _ = await call.result
+        XCTAssertFalse(FileManager.default.fileExists(atPath: mark.path))
+    }
+
     /// An abandoned drain stops at an arbitrary byte offset, which can cut a
     /// multi-byte UTF-8 sequence in half. `String(data:encoding:.utf8)` answers nil
     /// for a stream like that, and the `?? ""` behind it would throw the WHOLE

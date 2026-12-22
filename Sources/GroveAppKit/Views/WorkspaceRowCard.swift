@@ -25,6 +25,9 @@ struct WorkspaceRowCard: View {
     /// The nested-worktree fold; closed by default so a workspace with 28 of them
     /// opens to its four real repos and a one-line count.
     @State private var nestedExpanded = false
+    /// The nested worktrees' numbers by path, read when the fold opens: there can be
+    /// hundreds, and a scan does not ask about them.
+    @State private var nestedNumbers: [String: WorktreeMeta] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -88,12 +91,14 @@ struct WorkspaceRowCard: View {
                 Label("\(days)d", systemImage: "clock")
                     .foregroundStyle(ageColor)
             }
-            if badges.dirtyTotal > 0 {
-                Label("\(badges.dirtyTotal)", systemImage: "pencil")
-                    .foregroundStyle(Palette.mid)
-            } else {
-                Image(systemName: "checkmark")
-                    .foregroundStyle(.secondary)
+            if let dirty = badges.dirtyTotal {
+                if dirty > 0 {
+                    Label("\(dirty)", systemImage: "pencil")
+                        .foregroundStyle(Palette.mid)
+                } else {
+                    Image(systemName: "checkmark")
+                        .foregroundStyle(.secondary)
+                }
             }
             if badges.busyCount > 0 {
                 Label("\(badges.busyCount)", systemImage: "circle.fill")
@@ -142,8 +147,7 @@ struct WorkspaceRowCard: View {
                                 .lineLimit(1).truncationMode(.middle)
                             Text("+\(meta.ahead)").foregroundStyle(accent)
                             Text("−\(meta.behind)").foregroundStyle(Palette.negative)
-                            Text(meta.dirtyCount > 0 ? "✎\(meta.dirtyCount)" : "✓")
-                                .foregroundStyle(meta.dirtyCount > 0 ? Palette.mid : .secondary)
+                            ChangesMark(count: meta.dirtyCount)
                         }
                         if let error = repoState.scanError {
                             Image(systemName: "exclamationmark.triangle.fill")
@@ -203,11 +207,10 @@ struct WorkspaceRowCard: View {
                         Text(state.entry.branch ?? "detached")
                             .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 8)
-                        if let meta = state.meta {
+                        if let meta = nestedNumbers[state.entry.path] {
                             Text("+\(meta.ahead)").foregroundStyle(accent)
                             Text("−\(meta.behind)").foregroundStyle(Palette.negative)
-                            Text(meta.dirtyCount > 0 ? "✎\(meta.dirtyCount)" : "✓")
-                                .foregroundStyle(meta.dirtyCount > 0 ? Palette.mid : .secondary)
+                            ChangesMark(count: meta.dirtyCount)
                         }
                     }
                     .font(.caption)
@@ -217,6 +220,11 @@ struct WorkspaceRowCard: View {
         }
         .padding(8)
         .background(sessionTableBackground)
+        // Closing the fold, or another set of worktrees in it, ends the read that runs.
+        .task(id: nestedExpanded ? workspace.nestedWorktrees.map(\.entry.path) : []) {
+            guard nestedExpanded, !isSnapshotRender else { return }
+            await state.readNumbers(of: workspace.nestedWorktrees) { nestedNumbers = $0 }
+        }
     }
 
     /// `wt/panel-live` for `<umbrella>/wt/panel-live`.
@@ -323,6 +331,18 @@ struct WorkspaceRowCard: View {
         CmuxButton(state: state, matches: workspace.cmuxWorkspaces,
                    newWorkspaceCwd: workspace.umbrellaPath,
                    newWorkspaceTitle: workspace.name)
+    }
+}
+
+/// The files changed in a checkout: how many, a tick for none, and nothing at all while
+/// nobody has looked.
+struct ChangesMark: View {
+    let count: Int?
+
+    var body: some View {
+        if let count {
+            Text(count > 0 ? "✎\(count)" : "✓").foregroundStyle(count > 0 ? Palette.mid : .secondary)
+        }
     }
 }
 

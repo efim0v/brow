@@ -100,6 +100,7 @@ struct ProjectScreen: View {
     }
 
     private var summary: String {
+        if let id = state.selectedProjectID, state.missingProjects.contains(id) { return "Folder is missing" }
         guard let snapshot = state.selectedSnapshot else {
             return state.isScanning ? "Scanning…" : "Not scanned yet"
         }

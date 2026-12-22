@@ -164,7 +164,7 @@ public struct GitStatsService: Sendable {
     let runner: any CommandRunning
     let git: GitService
 
-    public init(runner: any CommandRunning = ProcessRunner()) {
+    public init(runner: any CommandRunning = GitRunner()) {
         self.runner = runner
         self.git = GitService(runner: runner)
     }

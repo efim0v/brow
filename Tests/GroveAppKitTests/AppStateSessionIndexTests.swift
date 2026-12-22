@@ -155,6 +155,35 @@ final class AppStateSessionIndexTests: XCTestCase {
         XCTAssertEqual(state.projectsList.live.first?.more, 14)
     }
 
+    /// Opened right after a launch, before anything was read, the list kept the order of
+    /// nothing: every project with something running stayed under NOTHING RUNNING, without
+    /// its sessions, for as long as the list was open.
+    func testAListOpenedBeforeTheFirstIndexTakesItsOrder() async throws {
+        try transcript("s-live", cwd: shopPath, prompt: "run it", tool: ("Bash", ["command": "npm test"]), ago: 5)
+        try record(pid: 4242, sessionId: "s-live", cwd: shopPath, status: "busy")
+        let state = try makeState()
+        state.liveProcessValidatorOverride = { _ in true }
+        state.freezeOrder()
+        XCTAssertNil(state.frozenOrder, "there is no order to keep yet")
+
+        await state.refreshSessionIndex()
+        XCTAssertEqual(state.projectsList.live.map(\.project.name), ["acme-shop"])
+        XCTAssertEqual(state.projectsList.live.first?.shown.map(\.sessionId), ["s-live"])
+        XCTAssertNotNil(state.frozenOrder, "and from here on it is kept")
+
+        // The same with the last launch's rows on screen, where nothing runs.
+        state.flushCache()
+        let next = try makeState()
+        next.liveProcessValidatorOverride = { _ in true }
+        next.freezeOrder()
+        XCTAssertEqual(next.projectsList.quiet.map(\.project.name), ["acme-shop"])
+        XCTAssertEqual(next.projectsList.quiet.first?.newest?.sessionId, "s-live")
+        await next.refreshSessionIndex()
+        XCTAssertEqual(next.projectsList.live.map(\.project.name), ["acme-shop"])
+        next.thawOrder()
+        XCTAssertNil(next.frozenOrder)
+    }
+
     /// What runs is read again in place: the row keeps its place, its state changes; and a
     /// newer preview is read from a transcript that grew.
     func testTheLiveLayerUpdatesRowsInPlace() async throws {

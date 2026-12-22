@@ -5,7 +5,7 @@ import Foundation
 
 // MARK: - Snapshot model
 
-public struct WorkspaceRepoState: Sendable {
+public struct WorkspaceRepoState: Sendable, Codable {
     public let repo: RepoInfo
     public let entry: WorktreeEntry
     public let meta: WorktreeMeta?
@@ -89,6 +89,61 @@ public struct ProjectSnapshot: Sendable {
     }
 }
 
+extension LooseWorktree {
+    /// Nothing of anyone's is in it: no session, nothing running, no cmux workspace. What an
+    /// agent or a script made and left.
+    public var isQuiet: Bool { sessions.isEmpty && liveProcesses.isEmpty && cmuxWorkspaces.isEmpty }
+}
+
+public extension ProjectSnapshot {
+    /// A checkout the panel shows with its numbers.
+    internal struct Numbered {
+        let repo: RepoInfo
+        let entry: WorktreeEntry
+        let meta: WorktreeMeta
+    }
+
+    internal var numbered: [Numbered] {
+        workspaces.flatMap(\.repos).compactMap { state in
+            state.meta.map { Numbered(repo: state.repo, entry: state.entry, meta: $0) }
+        } + loose.compactMap { worktree in
+            worktree.meta.map { Numbered(repo: worktree.repo, entry: worktree.entry, meta: $0) }
+        }
+    }
+
+    /// With the counts of changed files of `previous` where this one has none yet: a scan
+    /// that starts again must not take the marks off the rows until it gets to them.
+    func keepingChangeCounts(of previous: ProjectSnapshot) -> ProjectSnapshot {
+        let known = Dictionary(previous.numbered.map { ($0.entry.path, $0.meta.dirtyCount) }, uniquingKeysWith: { $1 })
+        return mapMetas { path, meta in
+            meta.dirtyCount == nil ? meta.with(dirtyCount: known[path] ?? nil) : meta
+        }
+    }
+
+    /// With the counts of changed files read since (`WorkspaceService.changeCounts(in:)`).
+    func with(changeCounts counts: [String: Int?]) -> ProjectSnapshot {
+        mapMetas { path, meta in counts[path].map { meta.with(dirtyCount: $0) } ?? meta }
+    }
+
+    /// The same project with each checkout's numbers put through `change`.
+    internal func mapMetas(_ change: (String, WorktreeMeta) -> WorktreeMeta) -> ProjectSnapshot {
+        ProjectSnapshot(project: project, repos: repos, workspaces: workspaces.map { workspace in
+            FeatureWorkspace(name: workspace.name, umbrellaPath: workspace.umbrellaPath, repos: workspace.repos.map { state in
+                WorkspaceRepoState(repo: state.repo, entry: state.entry,
+                                   meta: state.meta.map { change(state.entry.path, $0) }, scanError: state.scanError)
+            }, nestedWorktrees: workspace.nestedWorktrees, parentName: workspace.parentName, sessions: workspace.sessions,
+               liveProcesses: workspace.liveProcesses, cmuxWorkspaces: workspace.cmuxWorkspaces)
+        }, loose: loose, errors: errors).mapLoose { worktree in worktree.meta.map { change(worktree.entry.path, $0) } }
+    }
+
+    internal func mapLoose(_ meta: (LooseWorktree) -> WorktreeMeta?) -> ProjectSnapshot {
+        ProjectSnapshot(project: project, repos: repos, workspaces: workspaces, loose: loose.map { worktree in
+            LooseWorktree(repo: worktree.repo, entry: worktree.entry, meta: meta(worktree), sessions: worktree.sessions,
+                          liveProcesses: worktree.liveProcesses, cmuxWorkspaces: worktree.cmuxWorkspaces)
+        }, errors: errors)
+    }
+}
+
 public struct CreatedArtifact: Sendable {
     public let repoPath: String
     public let worktreePath: String
@@ -129,7 +184,7 @@ public func resolveParentName(candidates: [(name: String, depth: Int)]) -> Strin
 
 // MARK: - WorkspaceService
 
-public struct WorkspaceService {
+public struct WorkspaceService: Sendable {
     let git: GitService
     let claude: ClaudeService
     let cmux: CmuxService
@@ -174,6 +229,14 @@ public struct WorkspaceService {
         let error: String?
     }
 
+    /// Whether git has worktrees of this repo written down, beside its main checkout. Read
+    /// from the folder git keeps them in: most repositories of most projects have none, and
+    /// there is then nothing to ask git about them.
+    static func hasLinkedWorktrees(_ repo: RepoInfo) -> Bool {
+        let entries = try? FileManager.default.contentsOfDirectory(atPath: repo.path + "/.git/worktrees")
+        return entries?.contains { !$0.hasPrefix(".") } ?? false
+    }
+
     /// Lists worktrees of every repo in parallel. Failures degrade to error
     /// strings ("worktrees <dir>: <error>"), never throw.
     func collectWorktrees(repos: [RepoInfo]) async -> (byRepo: [RepoInfo: [WorktreeEntry]], errors: [String]) {
@@ -201,7 +264,50 @@ public struct WorkspaceService {
         return (byRepo, errors)
     }
 
-    public func scan(project: ProjectConfig) async -> ProjectSnapshot {
+    /// Everything there is to know about a project: `list`, then the changed files and
+    /// where each branch left its base. For the command line, which prints it all at once;
+    /// the panel shows `list` first.
+    public func scan(project: ProjectConfig) async throws -> ProjectSnapshot {
+        let listed = try await list(project: project)
+        let counted = listed.with(changeCounts: try await changeCounts(in: listed))
+        let git = self.git
+        var forks: [String: ForkPoint] = [:]
+        await withTaskGroup(of: ForkPoint.self) { group in
+            for state in counted.numbered {
+                group.addTask {
+                    let fork = await git.forkPoint(repoPath: state.repo.path, of: state.entry.branch ?? state.entry.head,
+                                                   from: state.meta.baseBranch)
+                    return ForkPoint(path: state.entry.path, commit: fork?.commit, date: fork?.date)
+                }
+            }
+            for await fork in group { forks[fork.path] = fork }
+        }
+        try Task.checkCancellation()
+        return counted.mapMetas { path, meta in
+            forks[path].map { meta.with(forkPoint: $0.commit, forkDate: $0.date) } ?? meta
+        }
+    }
+
+    /// Named for the same reason as `WorktreeScanResult`.
+    private struct ForkPoint: Sendable {
+        let path: String
+        let commit: String?
+        let date: Date?
+    }
+
+    /// A project's repos, its workspaces and worktrees with their branches, sessions and
+    /// distances — everything but the files changed in each (`changeCounts(in:)`), which take
+    /// longer than the rest together. A worktree nested in a workspace is its path and its
+    /// branch: agents leave them by the hundred, and their numbers are read when their fold
+    /// is opened (`numbers(of:project:)`).
+    ///
+    /// A failure is a line in the snapshot's `errors`. Throws only `CancellationError`: half
+    /// a scan is not a smaller project.
+    ///
+    /// `asksCmux`: false where nobody is looking yet. Asking cmux may bring up the system's
+    /// question whether Brow may control it, which must not greet the user at launch.
+    public func list(project: ProjectConfig, asksCmux: Bool = true) async throws -> ProjectSnapshot {
+        async let surroundings = surroundings(asksCmux: asksCmux)
         var errors: [String] = []
         let git = self.git
         let root = canonical(workspacesRoot(for: project))
@@ -213,17 +319,8 @@ public struct WorkspaceService {
         let repos = await git.discoverRepos(projectPath: projectPath,
                                             scanDepth: project.scanDepth,
                                             excluded: Set(project.excludedRepos).union([root]))
-
-        // Worktrees of every repo, in parallel.
-        let (worktreesByRepo, worktreeErrors) = await collectWorktrees(repos: repos)
+        let (worktreesByRepo, worktreeErrors) = await collectWorktrees(repos: repos.filter(Self.hasLinkedWorktrees))
         errors.append(contentsOf: worktreeErrors)
-
-        // Base branch per repo (override -> origin/HEAD -> main/master/dev).
-        var baseByRepo: [String: String] = [:]   // repo.path -> base branch
-        for repo in repos {
-            baseByRepo[repo.path] = await git.baseBranch(repo: repo,
-                                                         override: project.baseBranchOverrides[repo.dirName])
-        }
 
         // Classify non-main worktrees: under workspaces root -> feature workspace member
         // (grouped by umbrella subdir name); anything else -> loose.
@@ -235,7 +332,7 @@ public struct WorkspaceService {
         }
         var membersByName: [String: [Member]] = [:]
         var looseMembers: [Member] = []
-        for repo in repos.sorted(by: { $0.path < $1.path }) {
+        for repo in repos {
             for entry in worktreesByRepo[repo] ?? [] where !entry.isMain {
                 let path = canonical(entry.path)
                 if path.hasPrefix(rootPrefix) {
@@ -250,11 +347,38 @@ public struct WorkspaceService {
             }
         }
 
+        // Each repo's base (override -> origin/HEAD -> main/master/dev), and which of the
+        // workspaces' own checkouts build on which.
+        let names = membersByName.keys.sorted()
+        var directByRepo: [RepoInfo: [(workspace: String, entry: WorktreeEntry)]] = [:]
+        for name in names {
+            for member in membersByName[name] ?? [] where !member.nested {
+                directByRepo[member.repo, default: []].append((name, member.entry))
+            }
+        }
+        var baseByRepo: [RepoInfo: String] = [:]
+        var stackingByRepo: [RepoInfo: [String: [(tip: String, depth: Int)]]] = [:]
+        await withTaskGroup(of: RepoBase.self) { group in
+            for repo in Set(directByRepo.keys).union(looseMembers.map(\.repo)) {
+                let tips = (directByRepo[repo] ?? []).filter { $0.entry.branch != nil }.map(\.entry.head)
+                let override = project.baseBranchOverrides[repo.dirName]
+                group.addTask {
+                    let base = await git.baseBranch(repo: repo, override: override)
+                    let stacking = await git.stacking(repoPath: repo.path, tips: tips, base: base)
+                    return RepoBase(repo: repo, base: base, stacking: stacking)
+                }
+            }
+            for await found in group {
+                baseByRepo[found.repo] = found.base
+                stackingByRepo[found.repo] = found.stacking
+            }
+        }
+
         // Stacking: B is stacked on A when, in a shared repo, B's history contains
         // commits that are A's OWN — merge-base(B, A) lies off `base` (base does not
         // contain it) and is not B's own tip (merge-base is symmetric; the tip check
-        // rejects the reverse direction — an ancestor is not a child). Depth =
-        // rev-list --count base..mergeBase.
+        // rejects the reverse direction — an ancestor is not a child). Depth = the
+        // commits off base up to that merge base.
         //
         // NOT "merge-base(B, A) differs from merge-base(B, base)": two workspaces
         // forked from base at different times share a merge-base that IS on base
@@ -262,26 +386,16 @@ public struct WorkspaceService {
         // point — so three siblings read as a staircase, each "stacked" on the one
         // forked before it. A candidate whose branch has since been merged into
         // base drops out the same way: nothing of it is off base any more.
-        let names = membersByName.keys.sorted()
         var parentByName: [String: String] = [:]
         for childName in names {
             var candidates: [(name: String, depth: Int)] = []
-            for candidateName in names where candidateName != childName {
-                for member in membersByName[childName] ?? [] where !member.nested {
-                    guard let childBranch = member.entry.branch,
-                          let candidateMember = (membersByName[candidateName] ?? [])
-                              .first(where: { $0.repo == member.repo && !$0.nested }),
-                          let candidateBranch = candidateMember.entry.branch
-                    else { continue }
-                    let repoPath = member.repo.path
-                    let base = baseByRepo[repoPath] ?? "main"
-                    guard let mb = await git.mergeBase(repoPath: repoPath, childBranch, candidateBranch),
-                          mb != member.entry.head,
-                          !(await git.isAncestor(repoPath: repoPath, mb, of: base))
-                    else { continue }
-                    let depth = await git.revListCount(repoPath: repoPath, from: base, to: mb) ?? 0
-                    guard depth > 0 else { continue }
-                    candidates.append((name: candidateName, depth: depth))
+            for member in membersByName[childName] ?? [] where !member.nested && member.entry.branch != nil {
+                for shared in stackingByRepo[member.repo]?[member.entry.head] ?? [] {
+                    for candidate in names where candidate != childName {
+                        let first = directByRepo[member.repo]?.first { $0.workspace == candidate }?.entry
+                        guard first?.branch != nil, first?.head == shared.tip else { continue }
+                        candidates.append((name: candidate, depth: shared.depth))
+                    }
                 }
             }
             if let parent = resolveParentName(candidates: candidates) {
@@ -289,91 +403,189 @@ public struct WorkspaceService {
             }
         }
 
-        // cmux mapping: failures become snapshot errors, never throw.
-        var cmuxList: [CmuxWorkspace] = []
-        do {
-            cmuxList = try await cmux.listWorkspaces()
-        } catch {
-            errors.append("cmux: \(error)")
+        // What each checkout is measured against: the parent's branch when its workspace is
+        // stacked, the repo's base otherwise.
+        var measured: [RepoInfo: [(entry: WorktreeEntry, base: String)]] = [:]
+        for (repo, direct) in directByRepo {
+            let base = baseByRepo[repo] ?? "main"
+            measured[repo] = direct.map { name, entry in
+                let parentBranch = parentByName[name].flatMap { parent in
+                    direct.first { $0.workspace == parent }?.entry.branch
+                }
+                return (entry, parentBranch ?? base)
+            }
         }
 
-        // ONE liveness snapshot for the whole scan, from the single source of truth
-        // (file records ∪ process table). Filtered per path below by the session's
-        // id membership OR its cwd, since resumed table entries carry an id but no
-        // cwd, while fresh ones carry a cwd but no id.
-        let allLiveProcesses = claude.allLiveProcesses(accounts: config.accounts)
+        let around = await surroundings
+        if let error = around.cmuxError { errors.append(error) }
+        let loose = looseMembers.sorted(by: { $0.entry.path < $1.entry.path }).map { member in
+            attaching(around, to: LooseWorktree(repo: member.repo, entry: member.entry, meta: nil, sessions: [],
+                                                liveProcesses: [], cmuxWorkspaces: []))
+        }
+        // A worktree no session ran in and nothing runs in is one line of a count, not a
+        // row with its numbers: no git for it. A project can hold a hundred of them.
+        for worktree in loose where !worktree.isQuiet {
+            measured[worktree.repo, default: []].append((worktree.entry, baseByRepo[worktree.repo] ?? "main"))
+        }
+        var metas: [String: WorktreeMeta] = [:]
+        await withTaskGroup(of: [String: WorktreeMeta].self) { group in
+            for (repo, worktrees) in measured {
+                group.addTask { await git.metas(repoPath: repo.path, worktrees: worktrees) }
+            }
+            for await found in group { metas.merge(found) { $1 } }
+        }
 
-        // Assemble feature workspaces (meta relative to parent branch when stacked).
-        var workspaces: [FeatureWorkspace] = []
-        for name in names {
-            let umbrella = rootPrefix + name
-            let parent = parentByName[name]
+        let workspaces = names.map { name in
             var repoStates: [WorkspaceRepoState] = []
             var nestedStates: [WorkspaceRepoState] = []
             let members = (membersByName[name] ?? []).sorted {
                 ($0.repo.dirName, $0.entry.path) < ($1.repo.dirName, $1.entry.path)
             }
             for member in members {
-                let base = baseByRepo[member.repo.path] ?? "main"
-                var relativeTo = base
-                if !member.nested, let parent,
-                   let parentMember = (membersByName[parent] ?? []).first(where: { $0.repo == member.repo && !$0.nested }),
-                   let parentBranch = parentMember.entry.branch {
-                    relativeTo = parentBranch
-                }
-                let meta = await git.meta(repoPath: member.repo.path, worktree: member.entry, relativeTo: relativeTo)
-                let state = WorkspaceRepoState(repo: member.repo, entry: member.entry, meta: meta, scanError: nil)
+                let state = WorkspaceRepoState(repo: member.repo, entry: member.entry,
+                                               meta: member.nested ? nil : metas[member.entry.path], scanError: nil)
                 if member.nested { nestedStates.append(state) } else { repoStates.append(state) }
             }
-            let sessions = claude.sessions(for: umbrella, accounts: config.accounts)
-            let umbrellaSessionIds = Set(sessions.map { $0.id })
-            let live = allLiveProcesses.filter { p in
-                if !p.sessionId.isEmpty && umbrellaSessionIds.contains(p.sessionId) { return true }
-                let cwd = canonical(p.cwd)
-                return !cwd.isEmpty && (cwd == umbrella || cwd.hasPrefix(umbrella + "/"))
-            }.map { attributeAccount($0, sessions: sessions) }
-            let matched = cmuxList.filter {
-                let dir = canonical($0.currentDirectory)
-                return dir == umbrella || dir.hasPrefix(umbrella + "/")
+            return attaching(around, to: FeatureWorkspace(name: name, umbrellaPath: rootPrefix + name, repos: repoStates,
+                                                          nestedWorktrees: nestedStates, parentName: parentByName[name],
+                                                          sessions: [], liveProcesses: [], cmuxWorkspaces: []))
+        }
+        try Task.checkCancellation()
+        return ProjectSnapshot(project: project, repos: repos, workspaces: workspaces, loose: loose, errors: errors)
+            .mapLoose { $0.isQuiet ? nil : metas[$0.entry.path] }
+    }
+
+    /// Named for the same reason as `WorktreeScanResult`.
+    private struct RepoBase: Sendable {
+        let repo: RepoInfo
+        let base: String
+        let stacking: [String: [(tip: String, depth: Int)]]
+    }
+
+    // MARK: - Changed files
+
+    private struct ChangeCount: Sendable {
+        let path: String
+        let count: Int?
+    }
+
+    private func countChanges(at paths: [String]) async -> [String: Int?] {
+        let git = self.git
+        var counts: [String: Int?] = [:]
+        await withTaskGroup(of: ChangeCount.self) { group in
+            for path in paths {
+                // Behind every listing still to come (`ProcessLimiter`).
+                group.addTask(priority: .utility) {
+                    let count = await git.dirtyCount(worktreePath: path)
+                    return ChangeCount(path: path, count: count)
+                }
             }
-            workspaces.append(FeatureWorkspace(name: name,
-                                               umbrellaPath: umbrella,
-                                               repos: repoStates,
-                                               nestedWorktrees: nestedStates,
-                                               parentName: parent,
-                                               sessions: sessions,
-                                               liveProcesses: live,
-                                               cmuxWorkspaces: matched))
+            for await found in group { counts.updateValue(found.count, forKey: found.path) }
         }
+        return counts
+    }
 
-        // Assemble loose worktrees (meta relative to base; sessions keyed by worktree path).
-        var loose: [LooseWorktree] = []
-        for member in looseMembers.sorted(by: { $0.entry.path < $1.entry.path }) {
-            let base = baseByRepo[member.repo.path] ?? "main"
-            let cwd = canonical(member.entry.path)
-            let sessions = claude.sessions(for: cwd, accounts: config.accounts)
-            let looseSessionIds = Set(sessions.map { $0.id })
-            let live = allLiveProcesses.filter { p in
-                (!p.sessionId.isEmpty && looseSessionIds.contains(p.sessionId)) || canonical(p.cwd) == cwd
-            }.map { attributeAccount($0, sessions: sessions) }
-            // cmux matching for loose worktrees: exact directory equality (spec §2:
-            // all Claude/cmux actions are available for loose worktrees too).
-            let matched = cmuxList.filter { canonical($0.currentDirectory) == cwd }
-            // A worktree no session ran in and nothing runs in is one line of a count, not a
-            // row with its numbers: no git for it. A project can hold a hundred of them, and
-            // this runs on every refresh.
-            let quiet = sessions.isEmpty && live.isEmpty && matched.isEmpty
-            let meta = quiet ? nil : await git.meta(repoPath: member.repo.path, worktree: member.entry, relativeTo: base)
-            loose.append(LooseWorktree(repo: member.repo, entry: member.entry, meta: meta,
-                                       sessions: sessions, liveProcesses: live,
-                                       cmuxWorkspaces: matched))
+    /// The files changed in each checkout `snapshot` shows numbers for, by its path; nil for
+    /// one git would not say it of. For `ProjectSnapshot.with(changeCounts:)`, of whichever
+    /// snapshot is shown by the time they are counted.
+    public func changeCounts(in snapshot: ProjectSnapshot) async throws -> [String: Int?] {
+        try await changeCounts(of: snapshot.numbered.map(\.entry))
+    }
+
+    /// The same for these checkouts.
+    public func changeCounts(of checkouts: [WorktreeEntry]) async throws -> [String: Int?] {
+        let counts = await countChanges(at: checkouts.map(\.path))
+        try Task.checkCancellation()
+        return counts
+    }
+
+    /// The distances of worktrees nested in a workspace, by path, for the fold that lists
+    /// them; the files changed in them (`changeCounts(of:)`) take longer and come after. The
+    /// repos' bases are read again: a fold can be opened long after the scan.
+    public func numbers(of nested: [WorkspaceRepoState], project: ProjectConfig) async throws -> [String: WorktreeMeta] {
+        let git = self.git
+        var metas: [String: WorktreeMeta] = [:]
+        await withTaskGroup(of: [String: WorktreeMeta].self) { group in
+            for (repo, states) in Dictionary(grouping: nested, by: \.repo) {
+                let override = project.baseBranchOverrides[repo.dirName]
+                let entries = states.map(\.entry)
+                group.addTask {
+                    let base = await git.baseBranch(repo: repo, override: override)
+                    return await git.metas(repoPath: repo.path, worktrees: entries.map { ($0, base) })
+                }
+            }
+            for await found in group { metas.merge(found) { $1 } }
         }
+        try Task.checkCancellation()
+        return metas
+    }
 
-        return ProjectSnapshot(project: project,
-                               repos: repos,
-                               workspaces: workspaces,
-                               loose: loose,
-                               errors: errors)
+    // MARK: - Sessions
+
+    /// What runs on this Mac now, wherever it is: read once for any number of projects.
+    public struct Surroundings: Sendable {
+        let live: [LiveProcess]
+        let cmux: [CmuxWorkspace]
+        /// Why cmux could not be asked, as the snapshot's `errors` say it.
+        let cmuxError: String?
+    }
+
+    public func surroundings(asksCmux: Bool = true) async -> Surroundings {
+        // ONE liveness snapshot, from the single source of truth (file records ∪ process
+        // table). Filtered per path by the session's id membership OR its cwd, since
+        // resumed table entries carry an id but no cwd, while fresh ones carry a cwd but
+        // no id.
+        let live = claude.allLiveProcesses(accounts: config.accounts)
+        guard asksCmux else { return Surroundings(live: live, cmux: [], cmuxError: nil) }
+        do {
+            return Surroundings(live: live, cmux: try await cmux.listWorkspaces(), cmuxError: nil)
+        } catch {
+            return Surroundings(live: live, cmux: [], cmuxError: Self.cmuxErrorPrefix + "\(error)")
+        }
+    }
+
+    private static let cmuxErrorPrefix = "cmux: "
+
+    /// `snapshot` with its sessions, live processes and cmux workspaces read again, and
+    /// nothing else: no git.
+    public func attaching(_ around: Surroundings, to snapshot: ProjectSnapshot) -> ProjectSnapshot {
+        ProjectSnapshot(project: snapshot.project, repos: snapshot.repos,
+                        workspaces: snapshot.workspaces.map { attaching(around, to: $0) },
+                        loose: snapshot.loose.map { attaching(around, to: $0) },
+                        errors: snapshot.errors.filter { !$0.hasPrefix(Self.cmuxErrorPrefix) }
+                            + [around.cmuxError].compactMap { $0 })
+    }
+
+    private func attaching(_ around: Surroundings, to workspace: FeatureWorkspace) -> FeatureWorkspace {
+        let umbrella = workspace.umbrellaPath
+        let sessions = claude.sessions(for: umbrella, accounts: config.accounts)
+        let ids = Set(sessions.map(\.id))
+        let live = around.live.filter { process in
+            if !process.sessionId.isEmpty && ids.contains(process.sessionId) { return true }
+            let cwd = canonical(process.cwd)
+            return !process.cwd.isEmpty && (cwd == umbrella || cwd.hasPrefix(umbrella + "/"))
+        }.map { attributeAccount($0, sessions: sessions) }
+        let cmux = around.cmux.filter {
+            let dir = canonical($0.currentDirectory)
+            return dir == umbrella || dir.hasPrefix(umbrella + "/")
+        }
+        return FeatureWorkspace(name: workspace.name, umbrellaPath: umbrella, repos: workspace.repos,
+                                nestedWorktrees: workspace.nestedWorktrees, parentName: workspace.parentName,
+                                sessions: sessions, liveProcesses: live, cmuxWorkspaces: cmux)
+    }
+
+    private func attaching(_ around: Surroundings, to worktree: LooseWorktree) -> LooseWorktree {
+        let cwd = canonical(worktree.entry.path)
+        let sessions = claude.sessions(for: cwd, accounts: config.accounts)
+        let ids = Set(sessions.map(\.id))
+        let live = around.live.filter { process in
+            (!process.sessionId.isEmpty && ids.contains(process.sessionId)) || canonical(process.cwd) == cwd
+        }.map { attributeAccount($0, sessions: sessions) }
+        // cmux matching for loose worktrees: exact directory equality (spec §2:
+        // all Claude/cmux actions are available for loose worktrees too).
+        return LooseWorktree(repo: worktree.repo, entry: worktree.entry, meta: worktree.meta, sessions: sessions,
+                             liveProcesses: live,
+                             cmuxWorkspaces: around.cmux.filter { canonical($0.currentDirectory) == cwd })
     }
 
     /// A table-derived LiveProcess carries no account (ps can't tell which). Attribute
@@ -400,6 +612,21 @@ public struct WorkspaceService {
         guard name.range(of: "^[A-Za-z0-9._-]+$", options: .regularExpression) != nil else {
             return CreationReport(artifacts: [], logLines: ["invalid workspace name: \(name)"],
                                   failure: GroveError.invalidWorkspaceName(name).description)
+        }
+
+        // The picture this was asked from may be older than the disk: the repos have to be
+        // there, and the parent is on whatever branch its checkouts are on now.
+        for repo in repos where !fm.fileExists(atPath: repo.path) {
+            return CreationReport(artifacts: [], logLines: ["no repository at \(repo.path)"],
+                                  failure: "\(repo.dirName) is not at \(repo.path) any more")
+        }
+        var parentBranches: [String: String] = [:]
+        for state in parent?.repos ?? [] where repos.contains(where: { $0.path == state.repo.path }) {
+            guard fm.fileExists(atPath: state.entry.path) else {
+                return CreationReport(artifacts: [], logLines: ["no checkout at \(state.entry.path)"],
+                                      failure: "\(parent?.name ?? "the parent") has no checkout of \(state.repo.dirName) any more")
+            }
+            parentBranches[state.repo.path] = await git.checkedOutBranch(at: state.entry.path)
         }
 
         let root = workspacesRoot(for: project)
@@ -438,11 +665,7 @@ public struct WorkspaceService {
         for repo in repos {
             let base = await git.baseBranch(repo: repo, override: project.baseBranchOverrides[repo.dirName])
             var startPoint = base
-            if let parent,
-               let parentState = parent.repos.first(where: { $0.repo.path == repo.path }),
-               let parentBranch = parentState.entry.branch {
-                startPoint = parentBranch
-            }
+            if let parentBranch = parentBranches[repo.path] { startPoint = parentBranch }
             // startPointOverrides[dirName] takes highest precedence over both
             // the base branch and any stacking-parent branch.
             if let override = startPointOverrides[repo.dirName] {

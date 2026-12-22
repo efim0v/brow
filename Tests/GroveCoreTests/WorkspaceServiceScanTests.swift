@@ -31,25 +31,6 @@ final class WorkspaceServiceScanTests: XCTestCase {
         XCTAssertEqual(service.workspacesRoot(for: project), expandTilde("~/CustomRoot/special"))
     }
 
-    // MARK: - depth basis for parent ranking: rev-list --count base..mergeBase
-
-    func testRevListCountMeasuresDepthFromBase() async throws {
-        let base = try Fixture.tempDir("revlist").resolvingSymlinksInPath()
-        let repo = try Fixture.makeRepo(in: base, name: "r")
-        let wt = base.appendingPathComponent("wt")
-        try Fixture.addWorktree(repo: repo, branch: "feat/a", from: "main", at: wt)
-        try Fixture.commit(repo: wt, file: "a.txt", content: "a", message: "a1")
-        try Fixture.commit(repo: wt, file: "b.txt", content: "b", message: "a2")
-
-        let git = GitService()
-        let mbOpt = await git.mergeBase(repoPath: repo.path, "feat/a", "feat/a")
-        let mb = try XCTUnwrap(mbOpt)                      // tip of feat/a
-        let depthA = await git.revListCount(repoPath: repo.path, from: "main", to: mb)
-        XCTAssertEqual(depthA, 2)
-        let depthBase = await git.revListCount(repoPath: repo.path, from: "main", to: "main")
-        XCTAssertEqual(depthBase, 0)
-    }
-
     // MARK: - full scan fixture
 
     func testScanClassifiesGroupsAndStacks() async throws {
@@ -125,7 +106,7 @@ final class WorkspaceServiceScanTests: XCTestCase {
         let service = WorkspaceService(git: GitService(), claude: ClaudeService(),
                                        cmux: cmuxService, config: config)
 
-        let snapshot = await service.scan(project: project)
+        let snapshot = try await service.scan(project: project)
 
         // -- repos discovered, no errors anywhere
         XCTAssertEqual(Set(snapshot.repos.map(\.dirName)), ["r1", "r2"])
@@ -212,7 +193,7 @@ final class WorkspaceServiceScanTests: XCTestCase {
         let service = WorkspaceService(git: GitService(), claude: ClaudeService(),
                                        cmux: cmuxService, config: config)
 
-        let snapshot = await service.scan(project: project)
+        let snapshot = try await service.scan(project: project)
 
         // The failure is recorded, never thrown ...
         XCTAssertEqual(snapshot.errors.count, 1)
@@ -228,7 +209,9 @@ final class WorkspaceServiceScanTests: XCTestCase {
         let base = try Fixture.tempDir("scan-wt-fail").resolvingSymlinksInPath()
         let projectDir = base.appendingPathComponent("project")
         try FileManager.default.createDirectory(at: projectDir, withIntermediateDirectories: true)
-        _ = try Fixture.makeRepo(in: projectDir, name: "r1")
+        let r1 = try Fixture.makeRepo(in: projectDir, name: "r1")
+        // Without a worktree of its own a repo is not asked for them at all.
+        try Fixture.addWorktree(repo: r1, branch: "feat/x", from: "main", at: base.appendingPathComponent("wt"))
 
         // Repo discovery is filesystem-based, so r1 is still found; the FIRST
         // runner call is `git worktree list --porcelain`, which fails here ->
@@ -245,7 +228,7 @@ final class WorkspaceServiceScanTests: XCTestCase {
                                        cmux: CmuxService(runner: cmuxMock, cmuxPath: "/opt/fake/cmux"),
                                        config: config)
 
-        let snapshot = await service.scan(project: project)
+        let snapshot = try await service.scan(project: project)
 
         XCTAssertEqual(snapshot.repos.map(\.dirName), ["r1"])
         XCTAssertEqual(snapshot.errors.count, 1)
@@ -253,6 +236,185 @@ final class WorkspaceServiceScanTests: XCTestCase {
                       "worktree listing failure must be recorded as a 'worktrees r1:' snapshot error, got: \(snapshot.errors)")
         XCTAssertEqual(snapshot.workspaces.count, 0)
         XCTAssertEqual(snapshot.loose.count, 0)
+    }
+
+    // MARK: - what a scan costs
+
+    /// Counts git's calls and lets them through.
+    private final class CountingRunner: CommandRunning, @unchecked Sendable {
+        private let lock = NSLock()
+        private var recorded: [[String]] = []
+        private let base = GitRunner()
+        /// Args git is to refuse, as an older one would.
+        var refusing: String?
+
+        var calls: [[String]] { lock.withLock { recorded } }
+        func reset() { lock.withLock { recorded = [] } }
+
+        func run(_ executable: String, _ args: [String], cwd: String?, env: [String: String]?,
+                 timeout: TimeInterval) async throws -> ProcessResult {
+            lock.withLock { recorded.append(args) }
+            if let refusing, args.contains(where: { $0.contains(refusing) }) {
+                return ProcessResult(exitCode: 128, stdout: "", stderr: "fatal: unknown field name: \(refusing)")
+            }
+            return try await base.run(executable, args, cwd: cwd, env: env, timeout: timeout)
+        }
+    }
+
+    /// A project of `workspaces` workspaces of one repo, the first of them holding `nested`
+    /// worktrees below it, beside `idle` repos with no worktree at all.
+    private func countedProject(workspaces: Int, nested: Int, idle: Int) throws
+        -> (service: WorkspaceService, project: ProjectConfig, runner: CountingRunner, root: URL) {
+        let base = try Fixture.tempDir("scan-cost").resolvingSymlinksInPath()
+        let projectDir = base.appendingPathComponent("project")
+        let wsRoot = base.appendingPathComponent("workspaces")
+        try FileManager.default.createDirectory(at: projectDir, withIntermediateDirectories: true)
+        let repo = try Fixture.makeRepo(in: projectDir, name: "app")
+        for index in 0..<idle { _ = try Fixture.makeRepo(in: projectDir, name: "idle-\(index)") }
+        for index in 0..<workspaces {
+            let checkout = wsRoot.appendingPathComponent("ws-\(index)/app")
+            try Fixture.addWorktree(repo: repo, branch: "feat/ws-\(index)", from: "main", at: checkout)
+            try Fixture.commit(repo: checkout, file: "ws-\(index).txt", content: "x", message: "work \(index)")
+        }
+        for index in 0..<nested {
+            try Fixture.addWorktree(repo: repo, branch: "agent/\(index)", from: "feat/ws-0",
+                                    at: wsRoot.appendingPathComponent("ws-0/wt/agent-\(index)"))
+        }
+        var project = ProjectConfig(name: "counted", path: projectDir.path)
+        project.workspacesRoot = wsRoot.path
+        var config = GroveConfig.defaultConfig
+        config.projects = [project]
+        config.accounts = []
+        let runner = CountingRunner()
+        let cmux = CmuxService(runner: MockRunner(results: []), cmuxPath: "/opt/fake/cmux")
+        return (WorkspaceService(git: GitService(runner: runner), claude: ClaudeService(), cmux: cmux, config: config),
+                project, runner, wsRoot)
+    }
+
+    /// The guard on what a scan costs. One project here had 421 worktrees left by agents
+    /// inside its workspaces, and five git calls for each of them made its scan two minutes
+    /// long; a list has to cost the same however many there are.
+    func testNestedWorktreesAddNoGitCalls() async throws {
+        let few = try countedProject(workspaces: 3, nested: 1, idle: 0)
+        let many = try countedProject(workspaces: 3, nested: 25, idle: 4)
+        let fewListed = try await few.service.list(project: few.project)
+        let manyListed = try await many.service.list(project: many.project)
+        XCTAssertEqual(fewListed.workspaces[0].nestedWorktrees.count, 1)
+        XCTAssertEqual(manyListed.workspaces[0].nestedWorktrees.count, 25)
+        XCTAssertEqual(manyListed.workspaces[0].nestedWorktrees[0].entry.branch, "agent/0", "its path and branch are there")
+        XCTAssertNil(manyListed.workspaces[0].nestedWorktrees[0].meta, "and its numbers are not")
+        XCTAssertEqual(many.runner.calls.count, few.runner.calls.count, "\(many.runner.calls)")
+        XCTAssertLessThanOrEqual(many.runner.calls.count, 5, "one repo with worktrees, however many: \(many.runner.calls)")
+        XCTAssertFalse(many.runner.calls.contains { $0.contains { $0.contains("idle") } },
+                       "a repo with no worktrees is not asked about them")
+        XCTAssertFalse(many.runner.calls.contains { $0.contains("status") }, "the files are looked at after the list is up")
+
+        many.runner.reset()
+        let counted = manyListed.with(changeCounts: try await many.service.changeCounts(in: manyListed))
+        XCTAssertEqual(many.runner.calls.count, 3, "one status for each of the workspaces' own checkouts")
+        XCTAssertEqual(counted.workspaces.compactMap { $0.repos.first?.meta?.dirtyCount }, [0, 0, 0])
+    }
+
+    /// More workspaces cost no more calls either: branches are compared in one go, not in pairs.
+    func testWorkspacesAddNoGitCallsToTheList() async throws {
+        let few = try countedProject(workspaces: 2, nested: 0, idle: 0)
+        let many = try countedProject(workspaces: 9, nested: 0, idle: 0)
+        _ = try await few.service.list(project: few.project)
+        let listed = try await many.service.list(project: many.project)
+        XCTAssertEqual(listed.workspaces.compactMap { $0.repos.first?.meta?.ahead }, Array(repeating: 1, count: 9))
+        XCTAssertEqual(many.runner.calls.count, few.runner.calls.count)
+    }
+
+    /// The numbers of a fold: read when it opens, for the worktrees in it.
+    func testANestedFoldsNumbersAreReadWhenAsked() async throws {
+        let made = try countedProject(workspaces: 1, nested: 3, idle: 0)
+        let checkout = made.root.appendingPathComponent("ws-0/wt/agent-1")
+        try Fixture.commit(repo: checkout, file: "own.txt", content: "1", message: "agent work")
+        try "2".write(to: checkout.appendingPathComponent("new.txt"), atomically: true, encoding: .utf8)
+        let listed = try await made.service.list(project: made.project)
+        let nested = listed.workspaces[0].nestedWorktrees
+        made.runner.reset()
+        let numbers = try await made.service.numbers(of: nested, project: made.project)
+        let changes = try await made.service.changeCounts(of: nested.map(\.entry))
+        XCTAssertEqual(numbers.count, 3)
+        let agent = try XCTUnwrap(numbers.first { $0.key.hasSuffix("agent-1") }?.value)
+        XCTAssertEqual(agent.ahead, 2, "against the repo's base: the workspace's commit and its own")
+        XCTAssertNil(agent.dirtyCount, "the files are looked at after")
+        XCTAssertEqual(changes.first { $0.key.hasSuffix("agent-1") }?.value, 1)
+        XCTAssertEqual(changes.first { $0.key.hasSuffix("agent-0") }?.value, 0)
+        XCTAssertLessThanOrEqual(made.runner.calls.count, 5, "the base, the numbers in one call, a status each")
+    }
+
+    /// The same project read with a git that has no `%(ahead-behind)` (older than 2.41)
+    /// comes out the same, call by call.
+    func testAnOlderGitGivesTheSameScan() async throws {
+        let made = try countedProject(workspaces: 3, nested: 2, idle: 1)
+        // One stacked on another, and one on no branch.
+        let repo = URL(fileURLWithPath: made.project.path).appendingPathComponent("app")
+        let stacked = made.root.appendingPathComponent("ws-stacked/app")
+        try Fixture.addWorktree(repo: repo, branch: "feat/stacked", from: "feat/ws-1", at: stacked)
+        try Fixture.commit(repo: stacked, file: "s.txt", content: "s", message: "on top")
+        let detached = made.root.appendingPathComponent("ws-detached/app")
+        try Fixture.sh("git -C \(shellQuote(repo.path)) worktree add -q --detach \(shellQuote(detached.path)) feat/ws-2")
+        // An integration branch ahead of main, so both comparisons of the base are made too.
+        try Fixture.sh("git -C \(shellQuote(repo.path)) checkout -q -b dev")
+        try Fixture.commit(repo: repo, file: "dev.txt", content: "d", message: "dev work")
+
+        let now = try await made.service.scan(project: made.project)
+        let fastCalls = made.runner.calls.count
+        made.runner.reset()
+        made.runner.refusing = "ahead-behind"
+        let older = try await made.service.scan(project: made.project)
+        XCTAssertGreaterThan(made.runner.calls.count, fastCalls, "fixture check: the other way was taken")
+        XCTAssertEqual(older, now)
+        let stackedMeta = try XCTUnwrap(now.workspaces.first { $0.name == "ws-stacked" })
+        XCTAssertEqual(stackedMeta.parentName, "ws-1")
+        XCTAssertEqual(stackedMeta.repos.first?.meta?.baseBranch, "feat/ws-1")
+        XCTAssertEqual(stackedMeta.repos.first?.meta?.ahead, 1)
+        let plain = try XCTUnwrap(now.workspaces.first { $0.name == "ws-0" }?.repos.first?.meta)
+        XCTAssertEqual(plain.baseBranch, "dev")
+        XCTAssertEqual([plain.ahead, plain.behind], [1, 1])
+        XCTAssertEqual(now.workspaces.first { $0.name == "ws-detached" }?.repos.first?.meta?.ahead, 1)
+    }
+
+    /// Git that can't look into a checkout leaves its count unknown, not zero; and a list
+    /// read again keeps the counts already known until it has new ones.
+    func testAnUnknownCountIsNotAZero() async throws {
+        let made = try countedProject(workspaces: 1, nested: 0, idle: 0)
+        let checkout = made.root.appendingPathComponent("ws-0/app")
+        try "2".write(to: checkout.appendingPathComponent("new.txt"), atomically: true, encoding: .utf8)
+        let listed = try await made.service.list(project: made.project)
+        XCTAssertNotNil(listed.workspaces[0].repos[0].meta)
+        XCTAssertNil(listed.workspaces[0].repos[0].meta?.dirtyCount, "nobody has looked yet")
+        let counted = listed.with(changeCounts: try await made.service.changeCounts(in: listed))
+        XCTAssertEqual(counted.workspaces[0].repos[0].meta?.dirtyCount, 1)
+        XCTAssertEqual(listed.keepingChangeCounts(of: counted).workspaces[0].repos[0].meta?.dirtyCount, 1)
+        made.runner.refusing = "status"
+        let refused = counted.with(changeCounts: try await made.service.changeCounts(in: counted))
+        XCTAssertNil(refused.workspaces[0].repos[0].meta?.dirtyCount as Int?)
+        XCTAssertFalse(renderSnapshotTree(refused).contains("✓"))
+    }
+
+    /// A cancelled scan is no scan: it throws instead of answering with a project that has
+    /// nothing in it.
+    func testACancelledScanThrows() async throws {
+        let made = try countedProject(workspaces: 1, nested: 0, idle: 0)
+        // The whole scan, and the list alone, which is shown before the rest of it.
+        let looks: [@Sendable () async throws -> ProjectSnapshot] = [
+            { try await made.service.scan(project: made.project) },
+            { try await made.service.list(project: made.project) },
+        ]
+        for look in looks {
+            let scan = Task {
+                while !Task.isCancelled { await Task.yield() }
+                return try await look()
+            }
+            scan.cancel()
+            switch await scan.result {
+            case .success(let snapshot): XCTFail("answered with \(snapshot.workspaces.count) workspaces")
+            case .failure(let error): XCTAssertTrue(error is CancellationError, "got \(error)")
+            }
+        }
     }
 
     // MARK: - live processes: listed once per scan, filtered per path
@@ -297,7 +459,7 @@ final class WorkspaceServiceScanTests: XCTestCase {
                                        cmux: CmuxService(runner: cmuxMock, cmuxPath: "/opt/fake/cmux"),
                                        config: config)
 
-        let snapshot = await service.scan(project: project)
+        let snapshot = try await service.scan(project: project)
 
         XCTAssertEqual(snapshot.errors, [])
         XCTAssertEqual(validatorCalls, 1,

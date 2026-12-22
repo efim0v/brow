@@ -101,6 +101,60 @@ final class PetControllerTests: XCTestCase {
         XCTAssertEqual(saved(), 1300, accuracy: 1, "written on quit")
     }
 
+    // MARK: Feelings
+
+    /// The pointer rubbed over the pet by the controller's own monitors makes it ticklish; in the panel's
+    /// header as on the strip.
+    func testRubbingWithThePointerReachesTheBrain() async throws {
+        let s = try await setup()
+        for expanded in [false, true] {
+            s.pet.dockChanged(expanded: expanded)
+            s.clock.advance(5)
+            let zones = try XCTUnwrap(s.pet.layer.zones)
+            let zone = expanded ? zones.panel : try XCTUnwrap(zones.strip)
+            for n in 0..<90 {
+                s.clock.advance(1.0 / 120)
+                let x = 10 * Double(zone.scale) * sin(2 * .pi * 3 * Double(n) / 120)
+                s.pet.pointerMoved(to: CGPoint(x: Double(zone.anchor.x) + x, y: Double(zone.anchor.y) - 10 * Double(zone.scale)))
+            }
+            guard case .feeling(.rubbed)? = s.pet.brain.timeline.segments.last(where: { $0.start <= s.clock.now.mono })?.behaviour
+            else { return XCTFail("rubbed, expanded: \(expanded)") }
+        }
+    }
+
+    /// The sessions are looked at with the presence checks, and not while nobody is at the Mac.
+    func testTheSessionsAreLookedAtWithThePresenceChecks() async throws {
+        let s = try await setup()
+        var looks = 0
+        s.pet.lookAtSessions = { looks += 1 }
+        for idle in [0.0, 5, 700, 705] {
+            s.clock.advance(5)
+            s.pet.sensed(.presence(PetPresence(inputIdle: idle)), at: s.clock.now)
+        }
+        XCTAssertEqual(looks, 2)
+    }
+
+    /// Quitting stamps `pet.json`; the next launch reads how long Brow was closed, and once it has saved, the
+    /// stamp is gone, so a crash after that is not taken for the old quit.
+    func testAQuitIsStampedAndTheNextLaunchKnowsHowLongItWas() async throws {
+        let s = try await setup()
+        XCTAssertNil(s.pet.brain.closedFor.flatMap { $0 >= PetTuning.Missed.tooLong ? $0 : nil })
+        s.pet.flush()
+        let store = PetStore(directory: s.petFile.deletingLastPathComponent().path)
+        XCTAssertNotNil(store.load(now: t0).save.closing)
+
+        let boot = PetUptime.now()
+        let later = PetTestClock(PetTime(wall: t0.addingTimeInterval(3 * 86_400), mono: 50))
+        let next = PetController(store: s.store, petStore: store, clock: { later.now }, senses: false,
+                                 defaults: UserDefaults(suiteName: "brow-pet-tests-\(UUID().uuidString)")!,
+                                 uptime: { PetUptime(boot: boot.boot, seconds: boot.seconds + 3 * 86_400) })
+        next.layout(frames: PetStage.frames(.beside), aggregate: s.store.aggregate, showEars: true)
+        next.start()
+        XCTAssertEqual(try XCTUnwrap(next.brain.closedFor), 3 * 86_400, accuracy: 60)
+        XCTAssertEqual(next.brain.timeline.segments.last { $0.start <= 50 }?.behaviour, .feeling(.missedYou))
+        XCTAssertNil(store.load(now: later.now.wall).save.closing)
+    }
+
     // MARK: The pointer, the dock, the layout
 
     /// Every move goes on the track, which keeps 2 s and the sample before them; the brain hears the

@@ -429,6 +429,7 @@ final class NotchShellTests: XCTestCase {
         let petStore = PetStore(directory: dir.appendingPathComponent("pet").path)
         var save = PetSave(seed: 7, bornAt: now.addingTimeInterval(-86_400))
         save.introDone = true
+        save.savedAt = now                  // Brow was running just now, so nobody was missed
         try petStore.save(save)
         let pet = PetController(store: store, petStore: petStore, senses: false,
                                 defaults: UserDefaults(suiteName: "brow-notch-shell-\(UUID().uuidString)")!)

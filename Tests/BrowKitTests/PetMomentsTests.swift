@@ -189,16 +189,6 @@ final class PetMomentsTests: XCTestCase {
                        [.goodWeek(account: "b", used: 75), .goodWeek(account: "a", used: 80)])
     }
 
-    /// A 5-hour reset that frees 25 points of the aggregate is a fresh window; one that frees 10,
-    /// twenty minutes later, is not (and would be too soon anyway).
-    func testAFreshWindowNeedsTwentyPointsFreed() {
-        var pet = PetHarness()
-        pet.accounts = [.init(id: "a", five: 50, fiveReset: 1000), .init(id: "b", five: 20, fiveReset: 2200)]
-        pet.start()
-        pet.run(to: 2300)
-        XCTAssertEqual(pet.played(0...2300).filter { $0.behaviour == .freshWindow }.map(\.start), [1000])
-    }
-
     func testAtMostOneGoodWeekCelebrationADay() {
         var moments = PetMoments()
         XCTAssertTrue(moments.mayCelebrateGoodWeek(at: noon))

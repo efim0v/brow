@@ -4,6 +4,7 @@
 import AppKit
 import Combine
 import Foundation
+import GroveCore
 
 // The pet in the app: the one place that reads the clocks, hears Brow and the Mac, keeps the brain, and
 // hands the layer and the panel what they draw. The brain and the rig stay pure; every side effect of
@@ -143,6 +144,14 @@ public final class PetController {
     private(set) var timerDue: TimeInterval?
     private var wordsTimer: Timer?
     private var lastEarlyCheck: TimeInterval = -.infinity
+    private var strokes = PetStrokes()
+    private var sessionWatch = PetSessionWatch()
+    private var sentWindows: [PetLimitWindow]?
+    private var sentWaiting = 0
+    private let uptime: () -> PetUptime
+    /// What `pet.json` held at launch, for how long Brow was closed.
+    private let found: PetSave?
+    private let foundSign: Date?
 
     /// - Parameters:
     ///   - petStore: where `pet.json` lives; tests pass a temporary directory.
@@ -150,15 +159,21 @@ public final class PetController {
     ///   - senses: false in tests, which send what the Mac would say themselves: no notification
     ///     observers, no presence timer, no file watchers.
     public init(store: LimitsStore, petStore: PetStore = PetStore(), clock: @escaping () -> PetTime = { PetTime.now() },
-                senses: Bool = true, defaults: UserDefaults = .standard) {
+                senses: Bool = true, defaults: UserDefaults = .standard, uptime: @escaping () -> PetUptime = { .now() }) {
         self.store = store
         self.petStore = petStore
         self.clock = clock
         self.usesSenses = senses
         self.defaults = defaults
+        self.uptime = uptime
         let (save, origin) = petStore.load(now: clock().wall)
         brain = PetBrain(restoring: save)
+        switch origin {
+        case .found, .newer: found = save
+        case .new, .unreadable: found = nil
+        }
         if origin == .unreadable { BrowLog.pet.info("starting a new pet; pet.json was unreadable") }
+        foundSign = petStore.lastLimitsWrite()
         layer.seed = brain.seed
         if defaults.bool(forKey: "petPerfLog") { layer.perf = PetPerfLog() }
         panel.fiveHourFrameChanged = { [weak self] in self?.fiveHourFrame(changed: $0) }
@@ -177,6 +192,10 @@ public final class PetController {
         showEars = store.settings.showEars
         layer.isOn = showPet
         handle(.showPet(showPet))
+        if let found, showPet {
+            let away = PetAbsence.closedFor(found, lastSign: foundSign, now: clock().wall, uptime: uptime())
+            handle(.closed(for: away))
+        }
         if showPet { startSensing() }
         updateVisible()
         sendReadings(force: true)
@@ -204,7 +223,10 @@ public final class PetController {
 
     /// Writes `pet.json` whatever the schedule says: Brow is quitting.
     public func flush() {
-        save(at: clock())
+        let now = clock()
+        var last = brain.save(at: now)
+        last.closing = PetClosing(at: now.wall, uptime: uptime())
+        write(last, at: now)
         timer?.cancel()
         timer = nil
         timerDue = nil
@@ -270,9 +292,10 @@ public final class PetController {
             lastEarlyCheck = now.mono
             senses?.checkPresence()
         }
-        guard let eyes = eyes() else { return }
+        guard let zone = homeZone, let eyes = eyes() else { return }
         let distance = hypot(Double(location.x - eyes.x), Double(location.y - eyes.y))
         handle(.pointer(distance: distance), at: now)
+        if strokes.move(to: location, feet: zone.anchor, scale: Double(zone.scale), at: now.mono) { handle(.stroke, at: now) }
     }
 
     /// Whether the pet may be settled or dozing at `now`: the input idle the last presence check found, plus
@@ -287,6 +310,7 @@ public final class PetController {
     public func dockChanged(expanded: Bool) {
         guard expanded != self.expanded else { return }
         self.expanded = expanded
+        strokes.petMoved()
         let now = clock()
         appendDock(PetDockChange(t: now.mono, kind: expanded ? .expand : .collapse), at: now.mono)
         // The crouch, the flight, the landing and the spring settle within a second; the readouts-off
@@ -367,9 +391,30 @@ public final class PetController {
             watchers?.watch(configDirs: dirs)
         }
         let accounts = rows.map(PetAccount.init(row:))
-        guard force || accounts != sentAccounts else { return }
-        sentAccounts = accounts
-        handle(.readings(accounts))
+        if force || accounts != sentAccounts {
+            sentAccounts = accounts
+            handle(.readings(accounts))
+        }
+        let windows = PetLimitWindow.all(rows: rows)
+        if force || windows != sentWindows {
+            sentWindows = windows
+            handle(.limits(windows))
+        }
+    }
+
+    /// Asks for `sessions` at a presence check, while someone is at the Mac.
+    public var lookAtSessions: (() -> Void)?
+
+    /// The sessions Workspaces lists, each time its list changes; none while Workspaces is off.
+    public func sessions(_ live: [LiveProcess]) {
+        let now = clock()
+        let news = sessionWatch.update(live, at: now.mono)
+        guard started, showPet else { return }
+        if news.waiting != sentWaiting {
+            sentWaiting = news.waiting
+            handle(.waitingSessions(news.waiting), at: now)
+        }
+        if news.finished { handle(.taskDone, at: now) }
     }
 
     // MARK: The senses
@@ -404,6 +449,7 @@ public final class PetController {
         }
         handle(event, at: time)
         updateVisible()
+        if case .presence(let p) = event, started, showPet, p.inputIdle < PetTuning.Presence.away { lookAtSessions?() }
         if case .systemSleep = event { save(at: time) }
     }
 
@@ -552,10 +598,15 @@ public final class PetController {
         }
     }
 
+    /// The zone the pet is in: the open panel's header or the strip.
+    private var homeZone: PetZone? {
+        layer.zones.flatMap { expanded ? $0.panel : $0.strip }
+    }
+
     /// The pet's eyes in the zone it is in, for the pointer's distance: `Pointer.eyeHeight` above the
     /// anchor, at the zone's scale.
     private func eyes() -> CGPoint? {
-        guard let zones = layer.zones, let zone = expanded ? zones.panel : zones.strip else { return nil }
+        guard let zone = homeZone else { return nil }
         return CGPoint(x: zone.anchor.x, y: zone.anchor.y - CGFloat(PetTuning.Pointer.eyeHeight) * zone.scale)
     }
 

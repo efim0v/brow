@@ -68,6 +68,16 @@ public enum PetEvent: Sendable, Equatable {
     /// The panel opened (`true`) or closed, at the instant its outline starts to spring: at either end of
     /// the meter the pet greets whoever opened it.
     case panel(open: Bool)
+    /// The hand stroked the pet, there or back (`PetStrokes`).
+    case stroke
+    /// The visible accounts' limits, with every `readings`: for the moment one renews or is used up.
+    case limits([PetLimitWindow])
+    /// Once at start: how long Brow had been closed (`PetAbsence`).
+    case closed(for: TimeInterval)
+    /// How many sessions wait for the user (`PetSessionWatch`).
+    case waitingSessions(Int)
+    /// A session finished a long task.
+    case taskDone
     /// The instant `PetBrain.nextDeadline(after:)` asked for has come.
     case tick
     /// Script-only: sets H, so a test can make the pet hungry without hours of script.

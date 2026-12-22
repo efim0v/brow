@@ -29,6 +29,10 @@ public struct PetStatus: Sendable, Equatable {
     public var lastMealPoints: Double?
     /// Pace damping `f` (`PetLimits.pace`): at 0.5 or less the detail adds that the week is well fed.
     public var pace: Double
+    /// The strong feeling playing, whose words come before the situation's.
+    public var feeling: PetFeeling?
+    /// How long Brow was closed before this launch, for the tears' words.
+    public var closedFor: TimeInterval?
     /// The header's third line, newest first; the header shows the first.
     public var moments: [PetMomentLine]
 
@@ -94,6 +98,7 @@ public enum PetText {
     }
 
     static func words(_ status: PetStatus, now: Date, timeZone: TimeZone, calendar: Calendar) -> (String, [Part]) {
+        if let feeling = status.feeling, let words = words(feeling, closedFor: status.closedFor) { return words }
         switch status.situation {
         case .off:
             return ("", [])
@@ -202,6 +207,42 @@ public enum PetText {
             // cuts, never the number.
             if names.count > 1, let name = names[account] { return "Good week: \(percent) % used · \(name)" }
             return "Good week: \(percent) % of the weekly limit used"
+        case .renewed(let account, let kind, let model, let others):
+            return renewed(kind, model: model, name: names.count > 1 ? names[account] : nil, others: others)
+        }
+    }
+}
+
+extension PetText {
+    /// `Fresh week: Work and 2 more`; with one account, no name to tell.
+    static func renewed(_ kind: PetLimitKind, model: String?, name: String?, others: Int) -> String {
+        let what: String
+        switch kind {
+        case .weekly: what = "Fresh week"
+        case .weeklyModel: what = "Fresh \(model ?? "model") week"
+        case .fiveHour: what = "Fresh 5 hours"
+        }
+        guard let name else { return what }
+        return "\(what): \(name)" + (others > 0 ? " and \(others) more" : "")
+    }
+
+    /// The word and the detail while a feeling plays; nil for one that leaves the usual words.
+    static func words(_ feeling: PetFeeling, closedFor: TimeInterval?) -> (String, [Part])? {
+        switch feeling {
+        case .rubbed(.ticklish): return ("Ticklish", [Part("Hee hee")])
+        case .rubbed(.annoyed): return ("Annoyed", [Part("That is enough")])
+        case .rubbed(.furious): return ("Furious", [Part("Hands off!")])
+        case .sulk: return ("Sulking", [Part("Give it a moment")])
+        case .renewal: return ("Celebrating", [Part("A limit has renewed")])
+        case .lookingForward: return ("Counting down", [Part("The week renews within the hour")])
+        case .missedYou:
+            guard let closedFor else { return ("In tears", [Part("Missed you")]) }
+            let gone = duration(closedFor)
+            return ("In tears", [Part("Brow was closed for \(gone.shown)", spoken: "Brow was closed for \(gone.spoken)")])
+        case .relieved: return ("So glad", [Part("Missed you")])
+        case .needsYou: return ("Calling you", [Part("A session is waiting for you")])
+        case .taskDone: return ("Proud", [Part("A long task has finished")])
+        case .accountFull: return ("Phew", [Part("An account is used up")])
         }
     }
 }
@@ -226,9 +267,12 @@ extension PetBrain {
                 situation = playing == .eager || playing == .perk(.prompt) ? .eager : .awake(mood: mood)
             }
         }
-        return PetStatus(situation: situation, meter: min(max(now.meterValue, 0), 100), lastMeal: now.lastMealWall,
+        var status = PetStatus(situation: situation, meter: min(max(now.meterValue, 0), 100), lastMeal: now.lastMealWall,
                          lastMealPoints: now.lastMealPoints,
                          pace: now.accounts.map { PetLimits.pace($0, now: time.wall, food: now.food) } ?? 1,
-                         moments: now.moments.lines(at: time.wall, timeZone: now.timeZone))
+                         moments: now.renewedLines + now.moments.lines(at: time.wall, timeZone: now.timeZone))
+        if case .feeling(let feeling)? = playing { status.feeling = feeling }
+        status.closedFor = now.closedFor
+        return status
     }
 }

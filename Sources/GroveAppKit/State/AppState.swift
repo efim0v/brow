@@ -74,9 +74,14 @@ public final class AppState: ObservableObject {
         didSet {
             guard isPanelOpen != oldValue else { return }
             if isPanelOpen { sessionWatch.start() } else { sessionWatch.stop() }
+            if isPanelOpen { repoWatch.start() } else { repoWatch.stop() }
         }
     }
+    /// True while any project is being scanned.
     @Published public var isScanning: Bool = false
+    /// Projects whose folder is not there: a disk that is not connected, or a folder moved or
+    /// deleted. Said on their rows; never scanned. Filled by the scan.
+    @Published public internal(set) var missingProjects: Set<UUID> = []
     @Published public var actionError: String?
     @Published public var graphRepoPath: String?
     @Published public var graphNodes: [CommitNode] = []
@@ -160,6 +165,9 @@ public final class AppState: ObservableObject {
     /// is deterministic without artificial sleeps.
     internal var statsBranchDebounceInterval: TimeInterval = 0.25
 
+    /// What the scans ask git through; tests count and refuse its calls.
+    internal var git = GitService()
+
     /// Test seam: when set, every cmux interaction uses this service instead of
     /// a real `CmuxService()` (which would resolve and invoke the real cmux
     /// binary). Internal so GroveAppKitTests can inject via @testable import.
@@ -228,7 +236,8 @@ public final class AppState: ObservableObject {
     /// Told when an action hands the user to something else — a terminal, cmux, Finder — so
     /// a host that shows these screens in a panel can close it.
     public var onHandOff: (() -> Void)?
-    /// When the last full `refresh()` finished; nil before the first.
+    /// When the sessions and the projects were last read again (`refresh`, `refreshTick`);
+    /// nil before the first time.
     @Published public internal(set) var lastRefreshAt: Date?
     /// The screen the launch form was opened from, and goes back to.
     public internal(set) var launchOrigin: Route?
@@ -275,6 +284,28 @@ public final class AppState: ObservableObject {
     /// rows never move under the pointer. States update in place; the list sorts again the
     /// next time it opens.
     @Published public internal(set) var frozenOrder: ProjectsOrder?
+    /// The project scans that run, one per project.
+    lazy var scans: ScanQueue = {
+        let queue = ScanQueue()
+        queue.onBusyChange = { [weak self] busy in
+            guard let self, self.isScanning != busy else { return }
+            self.isScanning = busy
+        }
+        return queue
+    }()
+    /// Counts what scans have shown, so that a slower re-read of an older picture is told
+    /// from the one now on screen.
+    var snapshotEdition = 0
+    /// When every project was last asked to be scanned (`refresh`).
+    var lastFullScanAt: Date?
+    /// Watches the projects' repositories while the panel is open.
+    lazy var repoWatch = RepoWatch(state: self)
+    /// Whether the list has had anything to show since the launch.
+    var hasHadRows = false
+    /// Whether the session index has been read since the launch: until then the list is empty.
+    var hasIndex = false
+    /// Whether the Projects list is in view (`freezeOrder`).
+    var isListInView = false
     /// Watches the sessions while the Projects list is in view.
     lazy var sessionWatch = SessionWatch(state: self)
     /// The folders that are never a project because they are temporary: the system's.
@@ -338,14 +369,14 @@ public final class AppState: ObservableObject {
     // MARK: - Navigation (panel state machine)
 
     /// Navigates the panel. Pushes vs pops are classified by route depth
-    /// (deeper-or-equal = forward). Opening a project selects it and kicks
-    /// off a scan so the workspace tree is fresh by the time it settles.
+    /// (deeper-or-equal = forward). Opening a project selects it and asks for a scan of
+    /// it: the one that runs already, when there is one.
     public func open(_ target: Route) {
         routeIsForward = target.depth >= route.depth
         if case .project(let id) = target {
             if id != selectedProjectID { resetGraph() }
             selectedProjectID = id
-            refreshTask = Task { await self.refresh() }
+            refreshTask = Task { await self.scanProject(id) }
         }
         // INSTANT route change — no withAnimation. Animating the route swap made
         // Apple's Liquid Glass framework (DesignLibrary / MaterialProviderBox) recurse
@@ -444,6 +475,7 @@ public final class AppState: ObservableObject {
         config.projects.append(project)
         selectedProjectID = project.id
         persist()
+        if isPanelOpen { scan(project.id) }
     }
 
     /// Why `path` cannot be added next to `projects`; nil when it can.
@@ -469,7 +501,11 @@ public final class AppState: ObservableObject {
 
     public func removeProject(id: UUID) {
         config.projects.removeAll { $0.id == id }
+        scans.cancel(id)
         snapshots.removeValue(forKey: id)
+        missingProjects.remove(id)
+        recentSessionsByProject.removeValue(forKey: id)
+        sessionCountByProject.removeValue(forKey: id)
         // Drop all per-project code-stats state and delete its history file so a
         // re-added project at the same path starts clean (the UUID differs anyway).
         // Clear any stats-branch overrides for this project's repos before dropping
@@ -489,11 +525,23 @@ public final class AppState: ObservableObject {
         persist()
     }
 
+    /// "Remove" on a project whose folder is missing. The folder is looked for once more: a
+    /// disk connected since brings the project back instead.
+    public func removeMissingProject(id: UUID) async {
+        guard let project = config.projects.first(where: { $0.id == id }) else { return }
+        if fileExists(expandTilde(project.path)) { return await scanProject(id, fresh: true) }
+        removeProject(id: id)
+        if case .project(id) = route { goBack() }
+    }
+
     /// Replaces the project with the same id; unknown ids are ignored.
     public func updateProject(_ p: ProjectConfig) {
         guard let index = config.projects.firstIndex(where: { $0.id == p.id }) else { return }
+        let before = config.projects[index]
         config.projects[index] = p
         persist()
+        // Another folder or other rules for what is in it: what is shown is of the old ones.
+        if snapshots[p.id] != nil, !before.isScanned(like: p) { Task { await scanProject(p.id, fresh: true) } }
     }
 
     /// Global settings edit (GlobalSettingsScreen); persists like every other config mutation.
@@ -641,38 +689,7 @@ extension AppState {
     /// take effect on the next scan/creation without restarting. Reuses the
     /// persistent `claude` so its transcript parse-cache survives across scans.
     public var workspaceService: WorkspaceService {
-        WorkspaceService(git: GitService(), claude: claude, cmux: cmux(), config: config)
-    }
-
-    /// Scans the selected project; no-op when nothing is selected. scan() itself
-    /// never throws (per-repo/cmux failures degrade into snapshot.errors).
-    ///
-    /// Usage refresh (account-wide, independent of selection) runs CONCURRENTLY
-    /// with the scan via `async let`, and its heavy file I/O happens off the main
-    /// actor (see refreshUsage), so neither freezes the panel (item 2). Both are
-    /// awaited before returning so tests and the 15s loop stay deterministic.
-    /// Local only: captures, sessions and worktrees. Nothing here touches the
-    /// network — per-account limits are Brow's.
-    public func refresh() async {
-        let started = Date()
-        async let usage: Void = refreshUsage(now: started)
-        async let sessions: Void = refreshSessionIndex()
-        // Scan the selected project every tick (its detail view needs fresh data);
-        // scan the OTHERS once, when they have no snapshot yet, so EVERY project card
-        // shows its "N repos · M ws" count — not only the one that's been opened.
-        if !config.projects.isEmpty {
-            isScanning = true
-            for project in config.projects
-            where project.id == selectedProjectID || snapshots[project.id] == nil {
-                snapshots[project.id] = await workspaceService.scan(project: project)
-            }
-            isScanning = false
-            GroveLog.perf.info("scan \(self.config.projects.count, privacy: .public) projects: \(Int(Date().timeIntervalSince(started) * 1000))ms")
-        }
-        await usage
-        await sessions
-        await reconcileTranscripts()
-        lastRefreshAt = Date()
+        WorkspaceService(git: git, claude: claude, cmux: cmux(), config: config)
     }
 
     /// Refreshes branchesByRepo for `repos`, concurrently (one git call per

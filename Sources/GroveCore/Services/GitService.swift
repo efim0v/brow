@@ -40,9 +40,13 @@ public struct WorktreeEntry: Sendable, Equatable {
 public struct GitService: Sendable {
     let runner: any CommandRunning
 
-    public init(runner: any CommandRunning = ProcessRunner()) {
+    public init(runner: any CommandRunning = GitRunner()) {
         self.runner = runner
     }
+
+    /// For the commands that write: git takes the locks it wants, as in a terminal
+    /// (`GitRunner` runs everything else with `GIT_OPTIONAL_LOCKS=0`).
+    private static let writing = ["GIT_OPTIONAL_LOCKS": "1"]
 
     /// Directory names that are never descended into and never reported as repos —
     /// and, for code stats, never counted (generated/vendored output). `.next` is the
@@ -156,38 +160,50 @@ public struct GitService: Sendable {
 
     // MARK: - Branches
 
+    /// The refs `baseBranch` may answer with, or compare.
+    private static let releaseNames = ["main", "master", "dev"]
+    private static let integrationNames = ["dev", "develop"]
+
+    /// The ref a repo's branches are measured against: `override`, else the branch
+    /// `origin/HEAD` names, else the first of `releaseNames` there is, each given way to
+    /// an integration branch (`integrationBranch`). One git call says which of them exist,
+    /// a second compares the two when both do.
     public func baseBranch(repo: RepoInfo, override: String?) async -> String {
         if let override {
             return override
         }
-        if let result = try? await runner.run(
-            "git", ["-C", repo.path, "symbolic-ref", "refs/remotes/origin/HEAD"],
-            cwd: nil, env: nil, timeout: 10
-        ), result.exitCode == 0 {
-            let ref = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        let names = Self.integrationNames.map { "refs/remotes/origin/" + $0 }
+            + Set(Self.releaseNames + Self.integrationNames).sorted().map { "refs/heads/" + $0 }
+        let listed = try? await runner.run(
+            "git", ["-C", repo.path, "for-each-ref", "--format=%(refname) %(symref)", "refs/remotes/origin/HEAD"] + names,
+            cwd: nil, env: nil, timeout: 10)
+        var existing = Set<String>()
+        var release: String?
+        for line in (listed?.stdout ?? "").split(separator: "\n") {
+            let fields = line.split(separator: " ")
+            guard let ref = fields.first.map(String.init) else { continue }
             let prefix = "refs/remotes/origin/"
-            if ref.hasPrefix(prefix), ref.count > prefix.count {
-                let name = String(ref.dropFirst(prefix.count))
+            if ref == prefix + "HEAD" {
                 // Return the REMOTE-TRACKING ref (origin/<name>), not the bare local
                 // name. The local <name> is frequently stale (behind origin), which
                 // made every comparison relative to it wrong: a fresh fork off the
                 // current upstream counted its INHERITED commits as its own "ahead"
                 // (the +95 bug). Comparing against origin/<name> measures the user's
-                // real divergence from the upstream they actually forked from. Falls
-                // through to the offline (bare-name) path when the remote ref is
-                // absent (no fetch / no remote), preserving offline behavior.
-                if await refExists(repoPath: repo.path, "refs/remotes/origin/\(name)") {
-                    return await integrationBranch(repoPath: repo.path, over: "origin/\(name)")
+                // real divergence from the upstream they actually forked from.
+                if fields.count > 1, fields[1].hasPrefix(prefix) {
+                    release = "origin/" + fields[1].dropFirst(prefix.count)
                 }
-                return await integrationBranch(repoPath: repo.path, over: name)
+            } else {
+                existing.insert(ref.hasPrefix("refs/heads/") ? String(ref.dropFirst("refs/heads/".count))
+                                : "origin/" + ref.dropFirst(prefix.count))
             }
         }
-        for candidate in ["main", "master", "dev"] {
-            if await branchExists(repoPath: repo.path, candidate) {
-                return await integrationBranch(repoPath: repo.path, over: candidate)
-            }
-        }
-        return "main"
+        // An origin/HEAD that names a branch since deleted (no fetch, no remote) is left
+        // out of the listing: the local branches answer then.
+        guard let release = release ?? Self.releaseNames.first(where: existing.contains) else { return "main" }
+        let candidates = Self.integrationNames.flatMap { ["origin/" + $0, $0] }
+            .filter { existing.contains($0) && $0 != release }
+        return await integrationBranch(repoPath: repo.path, over: release, among: candidates)
     }
 
     /// Gitflow: `origin/HEAD` names the RELEASE branch (master/main) while the work
@@ -198,16 +214,20 @@ public struct GitService: Sendable {
     /// release branch, it is the base; remote-tracking first, for the same reason
     /// `origin/<name>` beats the local name above. A stale `dev` behind main stays
     /// out of the way.
-    func integrationBranch(repoPath: String, over release: String) async -> String {
-        for name in ["dev", "develop"] {
-            for candidate in ["origin/\(name)", name] {
-                guard await refExists(repoPath: repoPath, candidate),
-                      candidate != release,
-                      await isAncestor(repoPath: repoPath, release, of: candidate),
-                      !(await isAncestor(repoPath: repoPath, candidate, of: release))
-                else { continue }
-                return candidate
+    private func integrationBranch(repoPath: String, over release: String, among candidates: [String]) async -> String {
+        guard !candidates.isEmpty else { return release }
+        let refs = candidates.map { $0.hasPrefix("origin/") ? "refs/remotes/" + $0 : "refs/heads/" + $0 }
+        if let distances = await self.distances(repoPath: repoPath, refs: refs, from: [release]) {
+            for (candidate, ref) in zip(candidates, refs) {
+                if let counts = distances[ref]?.from.first, counts.behind == 0, counts.ahead > 0 { return candidate }
             }
+            return release
+        }
+        for candidate in candidates {
+            guard await isAncestor(repoPath: repoPath, release, of: candidate),
+                  !(await isAncestor(repoPath: repoPath, candidate, of: release))
+            else { continue }
+            return candidate
         }
         return release
     }
@@ -305,7 +325,7 @@ public struct GitService: Sendable {
             // checked out in another worktree -> runOK throws GroveError.processFailed.
             args += [path, branch]
         }
-        _ = try await runner.runOK("git", args)
+        _ = try await runner.runOK("git", args, env: Self.writing)
     }
 
     public func removeWorktree(repoPath: String, at path: String, force: Bool) async throws {
@@ -314,11 +334,11 @@ public struct GitService: Sendable {
             args.append("--force")
         }
         args.append(path)
-        _ = try await runner.runOK("git", args)
+        _ = try await runner.runOK("git", args, env: Self.writing)
     }
 
     public func deleteBranch(repoPath: String, _ branch: String) async throws {
-        _ = try await runner.runOK("git", ["-C", repoPath, "branch", "-D", branch])
+        _ = try await runner.runOK("git", ["-C", repoPath, "branch", "-D", branch], env: Self.writing)
     }
 }
 
@@ -335,13 +355,62 @@ extension GitService {
         return result.exitCode == 0
     }
 
-    /// `git merge-base a b`; nil when either ref is unknown or histories are unrelated.
-    public func mergeBase(repoPath: String, _ a: String, _ b: String) async -> String? {
-        guard let result = try? await runner.runOK("git", ["-C", repoPath, "merge-base", a, b]) else {
-            return nil
+    /// Which of these branch tips build on which: for each tip, the others whose OWN
+    /// commits — off `base` — are in its history, and how many commits off `base` the newest
+    /// of those is. A pair that shares only `base`'s history is left out, and so is a tip
+    /// that is itself in the other's history: an ancestor is not a child.
+    ///
+    /// One git call however many branches there are: the commits off `base` with their
+    /// parents answer every pair. Asked pair by pair, a dozen workspaces took hundreds.
+    func stacking(repoPath: String, tips: [String], base: String) async -> [String: [(tip: String, depth: Int)]] {
+        let tips = Array(Set(tips)).sorted()
+        guard tips.count > 1, let result = try? await runner.runOK(
+            "git", ["-C", repoPath, "rev-list", "--topo-order", "--parents"] + tips + ["--not", base]
+        ) else { return [:] }
+        return Self.stacking(tips: tips, offBase: result.stdout.split(separator: "\n").map {
+            $0.split(separator: " ").map(String.init)
+        })
+    }
+
+    /// The rule of `stacking(repoPath:tips:base:)`. `offBase`: each commit off base, then its
+    /// parents, no commit after one of its parents.
+    static func stacking(tips: [String], offBase: [[String]]) -> [String: [(tip: String, depth: Int)]] {
+        let parents = Dictionary(offBase.compactMap { line in line.first.map { ($0, line.dropFirst()) } },
+                                 uniquingKeysWith: { first, _ in first })
+        var depths: [String: Int] = [:]
+        func depth(of commit: String) -> Int {
+            if let known = depths[commit] { return known }
+            var seen: Set<String> = [commit]
+            var queue = [commit]
+            while let next = queue.popLast() {
+                for parent in parents[next] ?? [] where parents[parent] != nil && seen.insert(parent).inserted {
+                    queue.append(parent)
+                }
+            }
+            depths[commit] = seen.count
+            return seen.count
         }
-        let hash = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-        return hash.isEmpty ? nil : hash
+
+        var result: [String: [(tip: String, depth: Int)]] = [:]
+        // The tips that reach each commit, handed down from child to parent.
+        var reaching = Dictionary(uniqueKeysWithValues: tips.map { ($0, Set([$0])) })
+        var paired: [String: Set<String>] = [:]
+        for line in offBase {
+            guard let commit = line.first, let tipsHere = reaching[commit] else { continue }
+            for parent in line.dropFirst() where parents[parent] != nil {
+                reaching[parent, default: []].formUnion(tipsHere)
+            }
+            guard tipsHere.count > 1 else { continue }
+            // The first commit two tips share, children first, is their merge base.
+            for tip in tipsHere {
+                let new = tipsHere.subtracting(paired[tip] ?? []).subtracting([tip])
+                guard !new.isEmpty else { continue }
+                paired[tip, default: []].formUnion(new)
+                guard commit != tip else { continue }
+                result[tip, default: []] += new.sorted().map { (tip: $0, depth: depth(of: commit)) }
+            }
+        }
+        return result
     }
 }
 
@@ -353,12 +422,13 @@ public struct WorktreeMeta: Sendable, Equatable {
     public let forkDate: Date?
     public let ahead: Int
     public let behind: Int
-    public let dirtyCount: Int
+    /// Changed files; nil when nobody has looked yet, which is not the same as none.
+    public let dirtyCount: Int?
     public let lastCommitDate: Date?
     public let lastCommitSubject: String?
 
     public init(baseBranch: String, forkPoint: String?, forkDate: Date?,
-                ahead: Int, behind: Int, dirtyCount: Int,
+                ahead: Int, behind: Int, dirtyCount: Int?,
                 lastCommitDate: Date?, lastCommitSubject: String?) {
         self.baseBranch = baseBranch
         self.forkPoint = forkPoint
@@ -368,6 +438,18 @@ public struct WorktreeMeta: Sendable, Equatable {
         self.dirtyCount = dirtyCount
         self.lastCommitDate = lastCommitDate
         self.lastCommitSubject = lastCommitSubject
+    }
+
+    /// The same, with the count of changed files read since.
+    public func with(dirtyCount: Int?) -> WorktreeMeta {
+        WorktreeMeta(baseBranch: baseBranch, forkPoint: forkPoint, forkDate: forkDate, ahead: ahead, behind: behind,
+                     dirtyCount: dirtyCount, lastCommitDate: lastCommitDate, lastCommitSubject: lastCommitSubject)
+    }
+
+    /// The same, with where the branch left its base.
+    func with(forkPoint: String?, forkDate: Date?) -> WorktreeMeta {
+        WorktreeMeta(baseBranch: baseBranch, forkPoint: forkPoint, forkDate: forkDate, ahead: ahead, behind: behind,
+                     dirtyCount: dirtyCount, lastCommitDate: lastCommitDate, lastCommitSubject: lastCommitSubject)
     }
 }
 
@@ -492,28 +574,69 @@ public func parseISODate(_ raw: String) -> Date? { gitISODate(raw) }
 // MARK: - Worktree meta
 
 extension GitService {
-    /// Fork point, ahead/behind, dirty count and last-commit info for a worktree
-    /// relative to `base`. Never throws: every probe degrades to zeros/nils.
-    public func meta(repoPath: String, worktree: WorktreeEntry, relativeTo base: String) async -> WorktreeMeta {
-        let rev = worktree.branch ?? worktree.head
+    /// A ref's last commit and how far it is from each of the bases asked for.
+    struct RefDistance {
+        let lastCommitDate: Date?
+        let lastCommitSubject: String?
+        let from: [(ahead: Int, behind: Int)]
+    }
 
-        var forkPoint: String?
-        var forkDate: Date?
-        var ahead = 0
-        var behind = 0
-        var dirtyCount = 0
-        var lastCommitDate: Date?
-        var lastCommitSubject: String?
+    /// The commits each of `refs` (full names) has that each base lacks, and the other way
+    /// round, by ref: one git call for all of them. nil when git can't say — it is older
+    /// than 2.41, or a base names nothing — and the caller asks ref by ref.
+    func distances(repoPath: String, refs: [String], from bases: [String]) async -> [String: RefDistance]? {
+        let format = (["%(refname)", "%(committerdate:iso-strict)"] + bases.map { "%(ahead-behind:\($0))" }
+            + ["%(contents:subject)"]).joined(separator: "%00")
+        guard let result = try? await runner.runOK(
+            "git", ["-C", repoPath, "for-each-ref", "--format=" + format] + refs) else { return nil }
+        var found: [String: RefDistance] = [:]
+        for line in result.stdout.split(separator: "\n") {
+            let fields = line.split(separator: "\0", omittingEmptySubsequences: false)
+            guard fields.count == bases.count + 3 else { return nil }
+            var from: [(ahead: Int, behind: Int)] = []
+            for field in fields[2..<(2 + bases.count)] {
+                let counts = field.split(separator: " ").compactMap { Int($0) }
+                guard counts.count == 2 else { return nil }
+                from.append((ahead: counts[0], behind: counts[1]))
+            }
+            found[String(fields[0])] = RefDistance(lastCommitDate: gitISODate(String(fields[1])),
+                                                   lastCommitSubject: String(fields[fields.count - 1]), from: from)
+        }
+        return found
+    }
 
-        if let result = try? await runner.runOK("git", ["-C", repoPath, "merge-base", base, rev]) {
-            let mb = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !mb.isEmpty {
-                forkPoint = mb
-                if let dated = try? await runner.runOK("git", ["-C", repoPath, "log", "-1", "--format=%cI", mb]) {
-                    forkDate = gitISODate(dated.stdout)
-                }
+    /// Ahead/behind and the last commit of several checkouts of one repo, by path, each
+    /// against its own base: one git call for those on a branch, two more for each that is
+    /// not. The files changed in them and their fork points are left unread. Never throws:
+    /// what git can't answer stays zero or nil.
+    func metas(repoPath: String, worktrees: [(entry: WorktreeEntry, base: String)]) async -> [String: WorktreeMeta] {
+        let branched = worktrees.filter { $0.entry.branch != nil }
+        let bases = Array(Set(branched.map(\.base))).sorted()
+        let refs = Array(Set(branched.compactMap { $0.entry.branch.map { "refs/heads/" + $0 } })).sorted()
+        let known = refs.isEmpty ? [:] : await distances(repoPath: repoPath, refs: refs, from: bases) ?? [:]
+        var metas: [String: WorktreeMeta] = [:]
+        for (entry, base) in worktrees {
+            if let branch = entry.branch, let distance = known["refs/heads/" + branch],
+               let index = bases.firstIndex(of: base) {
+                metas[entry.path] = WorktreeMeta(
+                    baseBranch: base, forkPoint: nil, forkDate: nil,
+                    ahead: distance.from[index].ahead, behind: distance.from[index].behind, dirtyCount: nil,
+                    lastCommitDate: distance.lastCommitDate, lastCommitSubject: distance.lastCommitSubject)
+            } else {
+                metas[entry.path] = await numbers(repoPath: repoPath, worktree: entry, relativeTo: base)
             }
         }
+        return metas
+    }
+
+    /// `metas` for one checkout, asked of any git: a detached HEAD, or a git too old for
+    /// `%(ahead-behind)`.
+    private func numbers(repoPath: String, worktree: WorktreeEntry, relativeTo base: String) async -> WorktreeMeta {
+        let rev = worktree.branch ?? worktree.head
+        var ahead = 0
+        var behind = 0
+        var lastCommitDate: Date?
+        var lastCommitSubject: String?
 
         if let result = try? await runner.runOK("git", ["-C", repoPath, "rev-list", "--left-right", "--count", "\(base)...\(rev)"]) {
             // Output: "<commits only in base>\t<commits only in rev>" -> behind / ahead.
@@ -522,10 +645,6 @@ extension GitService {
                 behind = Int(counts[0]) ?? 0
                 ahead = Int(counts[1]) ?? 0
             }
-        }
-
-        if let result = try? await runner.runOK("git", ["-C", worktree.path, "status", "--porcelain"]) {
-            dirtyCount = result.stdout.split(separator: "\n").count
         }
 
         if let result = try? await runner.runOK("git", ["-C", repoPath, "log", "-1", "--format=%cI%x09%s", rev]) {
@@ -537,31 +656,24 @@ extension GitService {
             }
         }
 
-        return WorktreeMeta(
-            baseBranch: base,
-            forkPoint: forkPoint,
-            forkDate: forkDate,
-            ahead: ahead,
-            behind: behind,
-            dirtyCount: dirtyCount,
-            lastCommitDate: lastCommitDate,
-            lastCommitSubject: lastCommitSubject
-        )
+        return WorktreeMeta(baseBranch: base, forkPoint: nil, forkDate: nil, ahead: ahead, behind: behind,
+                            dirtyCount: nil, lastCommitDate: lastCommitDate, lastCommitSubject: lastCommitSubject)
     }
-}
 
-// MARK: - Stacking depth helper (used by WorkspaceService.scan)
+    /// The files changed in a checkout, untracked ones included; nil when git can't say.
+    /// The one read that looks at the files themselves, so the slowest of them.
+    func dirtyCount(worktreePath: String) async -> Int? {
+        guard let result = try? await runner.runOK("git", ["-C", worktreePath, "status", "--porcelain"]) else { return nil }
+        return result.stdout.split(separator: "\n").count
+    }
 
-extension GitService {
-    /// Commit distance from `base` to `tip`: `git rev-list --count <base>..<tip>`.
-    /// Ranks stacking-parent candidates (deeper merge-base wins).
-    /// Returns nil when git fails (unknown ref, not a repo, timeout).
-    func revListCount(repoPath: String, from base: String, to tip: String) async -> Int? {
-        guard let result = try? await runner.run(
-            "git", ["-C", repoPath, "rev-list", "--count", "\(base)..\(tip)"],
-            cwd: nil, env: nil, timeout: 10
-        ), result.exitCode == 0 else { return nil }
-        return Int(result.stdout.trimmingCharacters(in: .whitespacesAndNewlines))
+    /// Where a branch left its base, and when: for the command line, which prints them.
+    func forkPoint(repoPath: String, of rev: String, from base: String) async -> (commit: String, date: Date?)? {
+        guard let result = try? await runner.runOK("git", ["-C", repoPath, "merge-base", base, rev]) else { return nil }
+        let commit = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !commit.isEmpty else { return nil }
+        let dated = try? await runner.runOK("git", ["-C", repoPath, "log", "-1", "--format=%cI", commit])
+        return (commit, dated.flatMap { gitISODate($0.stdout) })
     }
 }
 

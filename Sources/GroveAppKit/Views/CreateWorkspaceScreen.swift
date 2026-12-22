@@ -365,7 +365,7 @@ struct CreateWorkspaceScreen: View {
                 } else {
                     logLines.append("done: \(result.artifacts.count) worktree(s) created")
                     phase = .succeeded
-                    await state.refresh()
+                    if let id = state.selectedProjectID { await state.scanProject(id, fresh: true) }
                 }
             } else {
                 phase = .failed(state.actionError ?? "Creation failed.")
@@ -382,7 +382,7 @@ struct CreateWorkspaceScreen: View {
             let lines = await state.rollback(artifacts)
             logLines += lines
             phase = .rolledBack
-            await state.refresh()
+            if let id = state.selectedProjectID { await state.scanProject(id, fresh: true) }
         }
     }
 }

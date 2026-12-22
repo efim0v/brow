@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Artem Efimov
+
+import XCTest
+@testable import GroveCore
+
+/// How Brow runs git: which binary, how many at once and in what order, and without taking
+/// a lock the user's own git would trip over.
+final class GitRunnerTests: XCTestCase {
+    /// Counts how many are in at once.
+    private final class Gauge: @unchecked Sendable {
+        private let lock = NSLock()
+        private var inside = 0
+        private(set) var most = 0
+        private(set) var order: [String] = []
+        func enter(_ name: String = "") { lock.withLock { inside += 1; most = max(most, inside); order.append(name) } }
+        func leave() { lock.withLock { inside -= 1 } }
+    }
+
+    func testNoMoreThanTheLimitRunAtOnce() async throws {
+        let limiter = ProcessLimiter(limit: 3)
+        let gauge = Gauge()
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            for _ in 0..<20 {
+                group.addTask {
+                    try await limiter.withSlot {
+                        gauge.enter()
+                        try await Task.sleep(nanoseconds: 5_000_000)
+                        gauge.leave()
+                    }
+                }
+            }
+            try await group.waitForAll()
+        }
+        XCTAssertEqual(gauge.order.count, 20)
+        XCTAssertEqual(gauge.most, 3)
+    }
+
+    /// Those that wait: the more urgent first, then in the order they came.
+    func testTheWaitingGoByPriorityThenInOrder() async throws {
+        let limiter = ProcessLimiter(limit: 1)
+        let gauge = Gauge()
+        let held = Task { try await limiter.withSlot { gauge.enter("held"); try await Task.sleep(nanoseconds: 300_000_000) } }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        var tasks: [Task<Void, any Error>] = []
+        for (name, priority) in [("low-1", TaskPriority.utility), ("low-2", .utility), ("high", .userInitiated)] {
+            tasks.append(Task.detached(priority: priority) { try await limiter.withSlot { gauge.enter(name) } })
+            try await Task.sleep(nanoseconds: 30_000_000)
+        }
+        try await held.value
+        for task in tasks { try await task.value }
+        XCTAssertEqual(gauge.order, ["held", "high", "low-1", "low-2"])
+    }
+
+    /// One cancelled while it waits takes no slot, and the next still gets one.
+    func testACancelledWaiterTakesNoSlot() async throws {
+        let limiter = ProcessLimiter(limit: 1)
+        let gauge = Gauge()
+        let held = Task { try await limiter.withSlot { try await Task.sleep(nanoseconds: 200_000_000) } }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        let waiting = Task { try await limiter.withSlot { gauge.enter("cancelled") } }
+        try await Task.sleep(nanoseconds: 30_000_000)
+        waiting.cancel()
+        switch await waiting.result {
+        case .success: XCTFail("it ran")
+        case .failure(let error): XCTAssertTrue(error is CancellationError)
+        }
+        try await held.value
+        try await limiter.withSlot { gauge.enter("next") }
+        XCTAssertEqual(gauge.order, ["next"])
+    }
+
+    /// Reads leave the index alone; what writes takes its locks; other commands pass as they are.
+    func testReadsTakeNoLocks() async throws {
+        let mock = MockRunner(results: [])
+        let git = GitService(runner: GitRunner(base: mock))
+        _ = await git.dirtyCount(worktreePath: "/made-up")
+        try await git.removeWorktree(repoPath: "/made-up", at: "/made-up/wt", force: false)
+        _ = try await GitRunner(base: mock).run("cmux", ["ping"], cwd: nil, env: nil, timeout: 1)
+        let calls = mock.invocations
+        XCTAssertEqual(calls.map { $0.env?["GIT_OPTIONAL_LOCKS"] }, ["0", "1", nil])
+        XCTAssertEqual(calls[2].executable, "cmux")
+        XCTAssertNotEqual(calls[0].executable, "/usr/bin/git", "Apple's stand-in starts xcrun each time")
+    }
+
+    /// The first git of the PATH, with Apple's stand-in resolved to the one it would start.
+    func testTheRealGitIsFound() async throws {
+        let bin = try Fixture.tempDir("git-binary").appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let own = bin.appendingPathComponent("git").path
+        FileManager.default.createFile(atPath: own, contents: Data(), attributes: [.posixPermissions: 0o755])
+        let first = await GitBinary.resolve(searchPath: "/nowhere:\(bin.path):/usr/bin")
+        XCTAssertEqual(first, own, "the user's own git comes first")
+
+        let xcrun = MockRunner(results: [ProcessResult(exitCode: 0, stdout: own + "\n", stderr: "")])
+        let resolved = await GitBinary.resolve(searchPath: "/usr/bin:/bin", runner: xcrun)
+        XCTAssertEqual(resolved, own)
+        XCTAssertEqual(xcrun.invocations.first?.args, ["-f", "git"])
+
+        let noTools = MockRunner(results: [ProcessResult(exitCode: 1, stdout: "", stderr: "xcrun: error")])
+        let unresolved = await GitBinary.resolve(searchPath: "/usr/bin:/bin", runner: noTools)
+        XCTAssertEqual(unresolved, "git")
+        let none = await GitBinary.resolve(searchPath: "/nowhere")
+        XCTAssertEqual(none, "git")
+    }
+}

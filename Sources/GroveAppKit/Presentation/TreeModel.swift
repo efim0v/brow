@@ -26,8 +26,9 @@ public struct WorkspaceBadges: Equatable {
     /// of the commit it forked from, so a fresh fork off a stale base reads "0d".
     public let ageDays: Int?
     public let ageBucket: AgeBucket
-    /// Sum of repos' meta.dirtyCount (repos without meta contribute 0).
-    public let dirtyTotal: Int
+    /// Files changed in the workspace's checkouts together. nil while that is not known to be
+    /// none: a checkout nobody has looked into yet is not a clean one.
+    public let dirtyTotal: Int?
     /// Live Claude processes with status "busy".
     public let busyCount: Int
     /// Live Claude processes with status "waiting".
@@ -35,7 +36,7 @@ public struct WorkspaceBadges: Equatable {
     /// Sessions with NO matching live process (matched by session id).
     public let resumableCount: Int
 
-    public init(ageDays: Int?, ageBucket: AgeBucket, dirtyTotal: Int,
+    public init(ageDays: Int?, ageBucket: AgeBucket, dirtyTotal: Int?,
                 busyCount: Int, waitingCount: Int, resumableCount: Int) {
         self.ageDays = ageDays
         self.ageBucket = ageBucket
@@ -63,7 +64,9 @@ public func badges(for ws: FeatureWorkspace, now: Date) -> WorkspaceBadges {
     case .some: ageBucket = .stale
     }
 
-    let dirtyTotal = ws.repos.reduce(0) { $0 + ($1.meta?.dirtyCount ?? 0) }
+    let counts = ws.repos.map { $0.meta?.dirtyCount }
+    let known = counts.compactMap { $0 }.reduce(0, +)
+    let dirtyTotal = known == 0 && counts.contains(nil) ? nil : known
 
     // Dedup by process identity (sessionId, or pid for fresh empty-id ones) so the
     // same process can't be counted twice if it surfaces in more than one container.

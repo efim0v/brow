@@ -36,6 +36,32 @@ final class ViewStatesRenderTests: XCTestCase {
         render(s2, projectSize)
     }
 
+    /// Before the first scan of a launch, with the sessions the index has read, and a project
+    /// whose folder is not there: on the list and on its own page.
+    func testAProjectNotScannedYetAndOneWithoutItsFolder() {
+        for state in [Self.unscannedState(), Self.missingState(.projects), Self.missingState(nil)] {
+            render(state, projectSize)
+        }
+    }
+
+    static func unscannedState() -> AppState {
+        let s = SnapshotMode.fixtureState()
+        s.route = .project(s.selectedProjectID!)
+        s.snapshots = [:]
+        s.isScanning = true
+        return s
+    }
+
+    static func missingState(_ route: Route?) -> AppState {
+        let s = SnapshotMode.fixtureState()
+        let gone = ProjectConfig(name: "old-shop", path: "/Volumes/Archive/old-shop")
+        s.config.projects.append(gone)
+        s.missingProjects = [gone.id]
+        s.selectedProjectID = gone.id
+        s.route = route ?? .project(gone.id)
+        return s
+    }
+
     func testWorkspacesSearchAndGraphTab() {
         let s = SnapshotMode.fixtureState()
         s.route = .project(s.selectedProjectID!)

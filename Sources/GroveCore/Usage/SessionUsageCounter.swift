@@ -173,7 +173,7 @@ public final class SessionUsageCounter: @unchecked Sendable {
     }
 
     private func fresh(own: (path: String, stat: SessionTranscripts.Stat)) -> UsageLedger {
-        let ancestors = Self.ancestors(nearTheTopOf: own.path, of: sessionId)
+        let ancestors = ancestors(nearTheTopOf: own.path, of: sessionId)
         var born = own.stat.born
         for ancestor in ancestors.reversed() {
             let id = ancestor.uuidString.lowercased()
@@ -283,11 +283,9 @@ public final class SessionUsageCounter: @unchecked Sendable {
                 // The next block of the same message, which says the same.
                 if id == message, line.tokens.written <= seen { return }
                 let time = id == message ? seconds.map(Double.init) : line.time
+                if let time, time > 0 { file.first = file.first == 0 ? Int(time) : min(file.first, Int(time)) }
                 if let time, let until = source.until, time > until { return }
-                if let time, time > 0 {
-                    file.first = file.first == 0 ? Int(time) : min(file.first, Int(time))
-                    file.newest = max(file.newest, Int(time))
-                }
+                if let time { file.newest = max(file.newest, Int(time)) }
                 file.ended = line.endsTurn
                 // An error Claude Code wrote itself, or a fork's copy of a message: the copies
                 // say 0, the original has the numbers.
@@ -335,19 +333,19 @@ public final class SessionUsageCounter: @unchecked Sendable {
     /// when the file is read.
     static let top = 8 << 20
 
-    private static func ancestors(nearTheTopOf path: String, of id: String) -> [UUID] {
+    private func ancestors(nearTheTopOf path: String, of id: String, depth: Int = 0) -> [UUID] {
         let descriptor = open(path, O_RDONLY | O_CLOEXEC)
         guard descriptor >= 0 else { return [] }
         defer { close(descriptor) }
         var info = stat()
         guard fstat(descriptor, &info) == 0 else { return [] }
         var found: [UUID]?, parent: UUID?
-        _ = TranscriptPieces().read(descriptor, from: 0, to: min(Int(info.st_size), top)) { _ in
+        _ = TranscriptPieces().read(descriptor, from: 0, to: min(Int(info.st_size), Self.top)) { _ in
             found == nil
         } line: { bytes, _, isWhole in
             guard found == nil, isWhole else { return }
             if bytes.holds(#""type":"derived-from""#), UsageLine(bytes)?.kind == .lineage {
-                found = ancestors(in: bytes, of: id).flatMap { $0.isEmpty ? nil : $0 }
+                found = Self.ancestors(in: bytes, of: id).flatMap { $0.isEmpty ? nil : $0 }
             } else if parent == nil, bytes.holds(#""forkedFrom":{"#) {
                 // A copy that has not ended yet may hold no record: its messages say it too.
                 let object = (try? JSONSerialization.jsonObject(with: Data(buffer: bytes))) as? [String: Any]
@@ -355,7 +353,13 @@ public final class SessionUsageCounter: @unchecked Sendable {
                     .flatMap(UUID.init(uuidString:)).flatMap { $0.uuidString.lowercased() == id ? nil : $0 }
             }
         }
-        return found ?? parent.map { [$0] } ?? []
+        if let found { return found }
+        // The messages name the last session only; that one's own top says where it came from.
+        guard let parent, depth < 50 else { return [] }
+        let before = transcripts.path(of: parent.uuidString.lowercased()).map {
+            ancestors(nearTheTopOf: $0.path, of: parent.uuidString.lowercased(), depth: depth + 1)
+        } ?? []
+        return before.filter { $0 != parent && $0.uuidString.lowercased() != id } + [parent]
     }
 
     /// The sessions a `derived-from` record names, in its order and each once, without the

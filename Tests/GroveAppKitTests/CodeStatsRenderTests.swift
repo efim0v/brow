@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Artem Efimov
 
+import AppKit
 import XCTest
 import SwiftUI
 @testable import GroveAppKit
@@ -157,6 +158,94 @@ final class CodeStatsRenderTests: XCTestCase {
 
         empty.isStatsScanning = true
         render(empty)
+    }
+
+    // MARK: - Numbers that are not whole, and the picker
+
+    /// The Stats tab as the notch shows it, at the panel's narrowest and at its widest. With
+    /// `BROW_REVIEW_DIR` set the pictures go there, to be looked at.
+    @discardableResult
+    private func draw(_ name: String, _ state: AppState, pickerRepo: String? = nil, file: StaticString = #filePath, line: UInt = #line) throws -> [Data] {
+        try [CGFloat(432), 720].map { width in
+            let view = CodeStatsScreen(state: state, pickerRepo: pickerRepo)
+                .frame(width: width - 24, height: 860)
+                .padding(12)
+                .background(.black)
+                .environment(\.colorScheme, .dark)
+                .environment(\.groveHost, .notch(width: width - 24))
+                .environment(\.isSnapshotRender, true)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 2
+            let image = try XCTUnwrap(renderer.cgImage, name, file: file, line: line)
+            let png = try XCTUnwrap(NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]), file: file, line: line)
+            if let folder = ProcessInfo.processInfo.environment["BROW_REVIEW_DIR"], !folder.isEmpty {
+                try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent("stats-\(name)-\(Int(width)).png"))
+            }
+            return png
+        }
+    }
+
+    /// The fixture's project with its first repository changed.
+    private func state(_ change: (inout RepoStats) -> Void = { _ in }) -> AppState {
+        let state = SnapshotMode.configuredState(for: .stats)
+        change(&state.repoStats[state.selectedProjectID!]![0])
+        return state
+    }
+
+    private func changed(_ repo: RepoStats, history: [RepoHistoryPoint]? = nil, lines: StatsState = .complete, historyState: StatsState = .complete) -> RepoStats {
+        RepoStats(repoPath: repo.repoPath, repoName: repo.repoName, defaultBranch: repo.defaultBranch, stats: repo.stats,
+                  history: history ?? repo.history, linesState: lines, historyState: historyState)
+    }
+
+    /// Each state of the numbers is told on the page: it does not look like the whole one.
+    func testNumbersThatAreNotWholeLookDifferent() throws {
+        let whole = try draw("whole", state())
+        let first = AppState(configStore: ConfigStore(url: FileManager.default.temporaryDirectory.appendingPathComponent("grove-\(UUID().uuidString).json")))
+        first.addProject(at: "/Users/demo/Workspaces/acme.shop")
+        first.isStatsScanning = true
+        var pictures = ["loading": try draw("loading", first)]
+
+        let reading = state { $0 = self.changed($0, history: [], historyState: .reading(done: 1_240, total: 4_318)) }
+        reading.isStatsScanning = true
+        // The sums are of the repositories: without this one's history they are the other's.
+        let id = reading.selectedProjectID!
+        reading.codeStatsHistory[id] = GitStatsService.aggregate(reading.repoStats[id]!, now: Date()).aggregateHistory
+        pictures["history"] = try draw("history-in-progress", reading)
+
+        let partial = state { $0 = self.changed($0, history: [], historyState: .notDownloaded) }
+        partial.canDownloadStatsHistory = true
+        pictures["partial"] = try draw("not-downloaded", partial)
+        partial.statsDownloads[partial.repoStats[projectID(partial)]![0].repoPath] = .running
+        pictures["downloading"] = try draw("downloading", partial)
+
+        let failed = state { $0 = self.changed($0, historyState: .failed("git took too long to answer.")) }
+        pictures["failed"] = try draw("failed", failed)
+
+        let pending = state()
+        pending.selectedStatsBranchByRepo[pending.repoStats[projectID(pending)]![0].repoPath] = "feature/upload-retries"
+        pending.isStatsScanning = true
+        pictures["pending"] = try draw("branch-pending", pending)
+
+        XCTAssertEqual(Set(pictures.values.map { $0[0] } + [whole[0]]).count, pictures.count + 1, "two states look the same")
+    }
+
+    private func projectID(_ state: AppState) -> UUID { state.selectedProjectID! }
+
+    /// The picker opens in the page, in sight without a menu.
+    func testOpenPickerDrawsItsBranches() throws {
+        let state = state()
+        let repo = state.repoStats[state.selectedProjectID!]![0].repoPath
+        let now = Date()
+        let words = ["upload-retries", "caption-overflow", "a-rather-long-name-for-a-branch-that-does-everything-at-once-and-more", "dark-mode",
+                     "queue-limits", "thumbnail-cache", "webhook-signature", "eu-storage", "cleanup", "player-seek"]
+        state.statsBranchesByRepo[repo] = (0..<40).map { index -> BranchTip in
+            let kind = ["feature/", "fix/", "demo/"][index % 3], number = index < 10 ? "" : "-\(index / 10)"
+            let name = index == 3 ? "main" : kind + words[index % words.count] + number
+            return BranchTip(name: name, date: now.addingTimeInterval(Double(index * index * -5_000)), isCurrent: index == 3)
+        }
+        let closed = try draw("whole", state), open = try draw("picker", state, pickerRepo: repo)
+        XCTAssertNotEqual(closed[0], open[0])
+        XCTAssertNotEqual(closed[1], open[1])
     }
 
     private func render(_ state: AppState) {

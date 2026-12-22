@@ -1044,4 +1044,77 @@ final class CodeStatsPresentationTests: XCTestCase {
 
         XCTAssertEqual(computeCount, 2, "changed scannedAt must invalidate RepoCellsCache")
     }
+
+    // MARK: - Branches to pick from
+
+    func testCurrentBranchComesFirstAndTheSearchNarrows() {
+        let branches = ["feature/One", "fix/two", "main", "feature/three"].enumerated().map { index, name in
+            BranchTip(name: name, date: Date(timeIntervalSince1970: Double(-index)), isCurrent: name == "main")
+        }
+        XCTAssertEqual(statsBranchRows(branches).map(\.name), ["main", "feature/One", "fix/two", "feature/three"])
+        XCTAssertEqual(statsBranchRows(branches, matching: " ONE ").map(\.name), ["feature/One"])
+        XCTAssertEqual(statsBranchRows(branches, matching: "e/").map(\.name), ["feature/One", "feature/three"])
+        XCTAssertEqual(statsBranchRows(branches, matching: "nothing").map(\.name), [])
+    }
+
+    // MARK: - Numbers that are not whole
+
+    private func repo(_ name: String, history: [RepoHistoryPoint] = [], lines: StatsState = .complete, historyState: StatsState = .complete,
+                      files: Int = 1) -> RepoStats {
+        RepoStats(repoPath: "/tmp/\(name)", repoName: name, defaultBranch: "main",
+                  stats: CodeStats(totalFiles: files, totalLines: 5, code: 5, comment: 0, blank: 0, byLanguage: [],
+                                   scannedAt: Date(timeIntervalSince1970: 0), skippedBinary: 0),
+                  history: history, linesState: lines, historyState: historyState)
+    }
+
+    private let point = RepoHistoryPoint(date: Date(timeIntervalSince1970: 0), netLines: 5)
+
+    func testNoticesSayWhatIsMissingAndWhatHelps() {
+        func notice(_ repo: RepoStats, download: StatsDownload? = nil, canDownload: Bool = true) -> StatsNotice? {
+            statsNotices([repo], downloads: download.map { [repo.repoPath: $0] } ?? [:], canDownload: canDownload).first
+        }
+        XCTAssertNil(notice(repo("a")))
+        XCTAssertNil(notice(repo("a", historyState: .reading(done: 1, total: 2))), "the chart has its own progress")
+        let partial = repo("a", historyState: .notDownloaded)
+        XCTAssertEqual(notice(partial)?.text, "History is not downloaded.")
+        XCTAssertEqual(notice(partial)?.action, .download)
+        XCTAssertNil(notice(partial, canDownload: false)?.action, "no button for what this git cannot do")
+        XCTAssertEqual(notice(partial, download: .running)?.action, .stop)
+        XCTAssertEqual(notice(partial, download: .failed("No network."))?.text, "No network.")
+        let failed = repo("a", history: [point], historyState: .failed("git broke."))
+        XCTAssertEqual(notice(failed)?.text, "git broke. This is the last history read.")
+        XCTAssertEqual(notice(failed)?.action, .retry)
+        XCTAssertEqual(notice(repo("a", historyState: .failed("git broke.")))?.text, "git broke.")
+        // One failure of both is told once.
+        XCTAssertEqual(notice(repo("a", lines: .failed("git broke."), historyState: .failed("git broke.")))?.text, "git broke. These are the last numbers.")
+        XCTAssertEqual(notice(repo("a", lines: .failed("git broke."), files: 0))?.text, "git broke.")
+        // Among several, whose it is.
+        XCTAssertEqual(statsNotices([repo("a"), partial], downloads: [:], canDownload: true).map(\.text), ["a: History is not downloaded."])
+    }
+
+    func testHistoryProgressAddsUpTheRepositories() {
+        XCTAssertNil(HistoryProgress([repo("a"), repo("b", historyState: .notDownloaded)]))
+        XCTAssertEqual(HistoryProgress([repo("a", historyState: .reading(done: 0, total: 0))])?.text, "Reading history…")
+        let both = HistoryProgress([repo("a", historyState: .reading(done: 200, total: 1_000)), repo("b", historyState: .reading(done: 300, total: 1_000)), repo("c")])
+        XCTAssertEqual(both?.text, "Reading history… 500 of 2,000 commits")
+        XCTAssertEqual(both?.fraction, 0.25)
+    }
+
+    /// Growth over a period is not zero while the history is missing: it is not known.
+    func testGrowthWithoutHistoryIsNotZero() {
+        let cards = repoCells([repo("a", historyState: .reading(done: 1, total: 9)), repo("b")], period: .d30, now: Date(timeIntervalSince1970: 100))
+        XCTAssertEqual(cards.map(\.triangle.label), ["—", "±0"])
+    }
+
+    func testFileTreeIsBuiltOnceForACount() {
+        let cache = FileTreeCache(), now = Date()
+        var built = 0
+        func nodes(_ scannedAt: Date?, _ ignored: Set<String> = []) { _ = cache.nodes(scannedAt: scannedAt, ignoredFolders: ignored) { built += 1; return [] } }
+        nodes(now); nodes(now)
+        XCTAssertEqual(built, 1)
+        nodes(now, ["a"])
+        XCTAssertEqual(built, 2)
+        nodes(now.addingTimeInterval(1), ["a"])
+        XCTAssertEqual(built, 3)
+    }
 }

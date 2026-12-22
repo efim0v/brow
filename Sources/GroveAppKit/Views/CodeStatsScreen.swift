@@ -145,7 +145,8 @@ struct CodeStatsScreen: View {
         .onAppear { selectedProjectID.map(state.showSavedStats) }
         .onChange(of: selectedProjectID) { _, id in id.map(state.showSavedStats) }
         .task(id: selectedProjectID) {
-            guard let id = selectedProjectID else { return }
+            // A picture is of the numbers it was given.
+            guard let id = selectedProjectID, !isSnapshotRender else { return }
             // A day selection is scoped to one project's series; clear it so a stale date
             // from the previous project can't resolve against a same-calendar day in the
             // new one (bar dates are GMT start-of-day). The repo scope is the SAME hazard:
@@ -215,7 +216,7 @@ struct CodeStatsScreen: View {
                 languageCard(stats: scopedStats)
             }
             // Still the numbers of the branch before.
-            .opacity(pending.isEmpty ? 1 : 0.45)
+            .opacity(pending.isEmpty ? 1 : 0.6)
         }
         .padding(host.isNotch ? EdgeInsets(top: 0, leading: 0, bottom: 8, trailing: 0)
                               : EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
@@ -415,7 +416,7 @@ struct CodeStatsScreen: View {
             withAnimation(.easeInOut(duration: 0.15)) { pickerRepo = isOpen ? nil : repo.repoPath }
         } label: {
             HStack(spacing: 4) {
-                if pendingBranch(repo) != nil { ProgressView().controlSize(.mini) }
+                if pendingBranch(repo) != nil { SnapshotSafeSpinner(size: .mini) }
                 Text(chosenBranch(repo))
                     .font(.caption2.monospacedDigit())
                     .lineLimit(1)
@@ -486,7 +487,7 @@ struct CodeStatsScreen: View {
             HStack(spacing: 6) {
                 Text("\(groupedThousands(stats.totalFiles)) files")
                     .font(.caption).foregroundStyle(.secondary)
-                if state.isStatsScanning { ProgressView().controlSize(.small) }
+                if state.isStatsScanning { SnapshotSafeSpinner(size: .small) }
                 if !pending.isEmpty {
                     Text(pending.count == 1 ? "Counting \(pending[0])…" : "Counting \(pending.count) branches…")
                         .font(.caption).foregroundStyle(.secondary)
@@ -965,6 +966,7 @@ struct CodeStatsScreen: View {
                         .clipShape(Capsule())
                         .frame(height: 3)
                 }
+                .padding(.bottom, 6)
             }
             if !hasCode {
                 Text(repos.allSatisfy(\.hasHistory) ? "No code history in this window yet."
@@ -1283,7 +1285,7 @@ struct CodeStatsScreen: View {
 
     private var scanningState: some View {
         VStack(spacing: 8) {
-            ProgressView().controlSize(.large)
+            SnapshotSafeSpinner(size: .large)
             Text("Scanning code…")
                 .font(.callout)
                 .foregroundStyle(.secondary)

@@ -41,7 +41,9 @@ struct StatsSettingsScreen: View {
                         onBack: { state.goBack() })
             content
         }
-        .task(id: projectID) { await state.refreshCodeStats(projectID: projectID, listingFiles: true) }
+        .task(id: projectID) {
+            if !isSnapshotRender { await state.refreshCodeStats(projectID: projectID, listingFiles: true) }
+        }
     }
 
     // MARK: - Content / states
@@ -56,7 +58,7 @@ struct StatsSettingsScreen: View {
             }
         } else if state.isStatsScanning {
             VStack(spacing: 8) {
-                ProgressView().controlSize(.large)
+                SnapshotSafeSpinner(size: .large)
                 Text("Scanning code…").font(.callout).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

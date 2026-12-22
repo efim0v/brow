@@ -41,8 +41,8 @@ final class PetFeelingLooksTests: XCTestCase {
         let red = { (r: Int, g: Int, b: Int) in r > 170 && r - g > 70 && r - b > 70 }
         let blue = { (r: Int, g: Int, b: Int) in b > 170 && b - r > 70 }
         let green = { (r: Int, g: Int, b: Int) in g > 120 && g - r > 60 && g - b > 60 }
-        XCTAssertGreaterThan(try count(.feeling(.rubbed(.furious)), 1.6, red), 300)
-        XCTAssertGreaterThan(try count(.feeling(.missedYou), 2, blue), 60)
+        XCTAssertGreaterThan(try count(.feeling(.rubbed(.furious)), 1.6, red), 600, "the flush, beyond its light")
+        XCTAssertGreaterThan(try count(.feeling(.missedYou), 2, blue), 180, "the streams, beyond the drops")
         XCTAssertGreaterThan(try count(.feeling(.renewal(PetRenewalShow(kind: .weekly, colors: [2]))), 1.5, green), 100)
         for colour in [red, blue, green] { XCTAssertLessThan(try count(.idle(.content), 3, colour), 10) }
     }

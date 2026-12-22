@@ -85,9 +85,9 @@ final class LimitsRenderTests: XCTestCase {
         }
 
         // The pickers, live ones: an alias, a version with a newer one out, a model without
-        // effort, a typed id, nothing chosen.
+        // effort (and with one saved before it), a typed id, nothing chosen.
         let saved: [(String?, String?)] = [(nil, nil), ("opus", nil), ("claude-opus-4-8", "high"), ("claude-haiku-4-5", nil),
-                                           ("claude-opus-4-6", "xhigh"), ("made-up-model", nil)]
+                                           ("claude-haiku-4-5", "max"), ("claude-opus-4-6", "xhigh"), ("made-up-model", nil)]
         try RenderKit.renderInWindow(Form {
             ForEach(saved.indices, id: \.self) { index in
                 LabeledContent("Default model") {
@@ -95,7 +95,7 @@ final class LimitsRenderTests: XCTestCase {
                 }
                 LabeledContent("Default effort") { EffortPicker(effort: .constant(saved[index].1), model: saved[index].0) }
             }
-        }.formStyle(.grouped).frame(width: 520, height: 700), to: file("pickers"))
+        }.formStyle(.grouped).frame(width: 520, height: 800), to: file("pickers"))
 
         // Settings › Accounts: the plan, a default with a newer model out.
         let world = try SessionsWorld.make(now: now, .init())

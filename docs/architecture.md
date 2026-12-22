@@ -14,7 +14,7 @@ GroveCore            ← no dependencies
 
 | Target | What it is |
 |---|---|
-| `GroveCore` | Accounts, Keychain credentials, the usage and profile endpoints, token refresh (the notch's), and git, worktrees, cmux, Claude Code sessions, the shared session store, the transcript safety net, session migration and code statistics (Workspaces'). |
+| `GroveCore` | Accounts, Keychain credentials, the usage and profile endpoints, token refresh (the notch's), and git, worktrees, cmux, Claude Code sessions, the shared session store, the transcript safety net, session migration, moving a running session between accounts and code statistics (Workspaces'). |
 | `GroveAppKit` | Workspaces' screens (`RootView` and its routes), their state (`AppState`) and the engine's launch work and cadence (`WorkspacesEngine`). It draws no window of its own and never imports `BrowKit`: what it needs from the app hosting it comes in as values, closures, the host's accounts (`HostAccount`), the `groveHost` and `groveAccent` environment values and the `AccountLimitsProviding` protocol. |
 | `BrowKit` | The notch (`NotchPanelController`, its shell `NotchShellView` and sections `NotchSections`, `LimitsSection`, `PanelView`), the limits (`LimitsStore`), the pet (`PetController` and the rest of `Pet/`), the Settings window, and `WorkspacesHost`, Brow's side of Workspaces, with the Projects and Agents sections (`ProjectsSection`, `AgentsSection`). |
 | `BrowApp` | `main.swift`: `--snapshot` and `--cmux-probe`, then the app. |
@@ -52,6 +52,10 @@ Nothing moved in 0.4.0. Brow keeps its own folder; Workspaces keeps Grove's.
 | Limits cache, token-refresh bookkeeping | `…/Brow/limits.json`, `…/Brow/token-attempts.json` | Brow |
 | The pet's hunger, the readings it has seen, the days it was fed | `…/Brow/pet.json` | Brow |
 | Per-account browser profiles | `…/Brow/browser-profiles/<accountKey>/` | the browser router |
+| Account queues, by the first session of each conversation | `…/Brow/sessions/queues.json` (600) | `brow queue` |
+| Moves between accounts: one journal each, kept a week, and a lock per conversation | `…/Brow/sessions/moves/` (600) | `SessionMover` |
+| What running `brow run`s say and are told | `…/Brow/sessions/runs/` (600, gone with the session) | `SessionSupervisor`, `SessionMover` |
+| Copies of the `brow` tool that sessions run under | `…/Brow/sessions/bin/brow-<hash>` | `SupervisorTool` |
 | Request pacing | `…/Grove/oauth-usage-ledger.json` | Brow (under Grove's folder for historical reasons) |
 | Projects, accounts, safety-net settings | `…/Grove/config.json` (+ `.bak`) | Workspaces; Grove 0.2.2 can still read and write it |
 | One engine at a time | `…/Grove/workspaces.lock` (empty; locked while an engine runs) | Workspaces |
@@ -76,6 +80,26 @@ These hold the halves together; change one side and the other breaks silently, s
 A session can migrate into an account **while that account is in use**. The target's `.claude.json`, `settings.json` and plugin registries are merged through `HotJSONFile`. Transcripts are copied into the target, never hardlinked across accounts — hardlinks are reserved for the safety net, where exactly one writer exists.
 
 What is still refused, deliberately: anything that would give **one session** two writers (sharing a session that is running; resuming under account B a session that is live under account A).
+
+## Moving a running session to another account
+
+`SessionMover` (GroveCore) does it in one order, and the order is the point: everything that can refuse is asked while the session still runs; the old process ends before the copy is made, so that the copy has its last word; and the copy starts only then, so that one conversation never runs twice.
+
+1. **Plan** (`plan`). The session's record, its process (pid and start time), its flags (`ClaudeLaunchFlags`, read back from the process), its place (`TerminalPlace`), the target's readiness (`AccountReadiness`: read from the account's files, never written there), `claude auth status`, and a rehearsal of the copy that keeps nothing.
+2. **End.** SIGTERM to that process, and the wait is for the process: its record goes first.
+3. **Copy.** `claude -p --resume <transcript> --fork-session --session-id <new> "/rename <title>"` under the target account: no model turn. The subagents' and workflows' folders beside the transcript are copied after it, which Claude Code does not do.
+4. **Start**, in the same place, with the flags as the conversation has them now: a resumed conversation brings its model by itself, not its effort or its permission mode.
+5. **Verify.** The new session's record with a *status* in it. The record alone proves nothing: Claude Code writes one before it has looked for the conversation, and takes it back when there is none.
+
+Whatever fails after step 2 starts the original again. Each step is in a journal (`MoveJournal`) before it is taken; `recover()` settles what a crash left, and belongs at the start of the app. The journal holds ids, folders and processes, and no text of the conversation.
+
+**`brow run`** (`SessionSupervisor`) stands between the shell and a session, in the same process group and on the same terminal, so keys, the window's size and signals reach the session as they would without it; it only waits. Mover and supervisor talk through three small files per run (`SupervisorRuns`): no socket and no signal, so either can be of another version, or gone. Under a *hold* the supervisor waits for the next command instead of ending with its child; a hold whose mover has died starts the original by itself. Sessions run under a copy of the tool named after its contents (`SupervisorTool`), which an update of the app never touches; the app ships the tool in `Contents/Helpers`.
+
+Without a supervisor, one line is typed into the shell the session has left, found by its terminal device, and only while `TerminalPlace.isAtPrompt`: the shell has the terminal and its line editor is reading. A shell gets the terminal back a moment before that, and what is typed in between is shown twice. Never through cmux's `surface.resume.set`, which would bind the surface to the old conversation, and never with a change of focus.
+
+**One conversation, several ids.** Every copy carries a `derived-from` record. `SessionLineage.root` is the first id, the name queues go by; `Conversations.superseded` says which sessions a list leaves out, and `Conversations.grouped` counts a conversation once.
+
+**The queue** (`AccountQueue.next`) is a pure function of the queue, the readings, the session's model families and the time. Nothing calls it on its own.
 
 ## Logs
 

@@ -10,11 +10,34 @@ enum QueueWords {
         "At 95% Brow tells you, and one click moves the session to the next account. "
             + (endsOnCredits ? "When all are full, it goes on with usage credits on \(last), for money." : "When all are full, it waits for the first reset.")
     }
-    static func withoutQueue(on account: String) -> String {
-        "Click the accounts this session may go on with after \(account), in the order to use them."
+    static func withoutQueue(on account: String, hasOthers: Bool = true) -> String {
+        guard hasOthers else { return "There is no other account to go on with. You can add one in Settings › Accounts." }
+        return "Click the accounts this session may go on with after \(account), in the order to use them."
     }
     static func credits(_ step: CreditsStep, on account: String) -> String {
         "All accounts are full. On \(account) it goes on with usage credits, for money" + (step.areOn ? "." : ", if they are on.")
+    }
+
+    /// "Spare: sign in again by Thursday. After that a session there stops."
+    static func signIn(_ signIn: AccountLimits.SignIn, of account: String, now: Date) -> String? {
+        signIn.words(now: now).map { "\(account): \($0)." + (signIn.endsAt > now ? " After that a session there stops." : "") }
+    }
+
+    /// Under "Usage credits", the step after the accounts. `account`: the last one, whose credits
+    /// they are; `isNamed`: the list on the screen ends with another.
+    static func creditsLine(_ credits: UsageCredits?, on account: String, isNamed: Bool = false) -> String {
+        guard let credits else { return (isNamed ? "after \(account), the last of its queue" : "after the last account") + ", for money" }
+        guard credits.canPay else { return (credits.isOn ? "used up" : "off") + " on \(account)" }
+        return "on, after \(isNamed ? account : "the last account"), " + (credits.amounts ?? "for money")
+    }
+    /// And under the list, with the words of the link to Anthropic's page.
+    static func creditsNote(_ credits: UsageCredits?, on account: String) -> (text: String, link: String) {
+        guard let credits else {
+            return ("There Anthropic charges for each token, if usage credits are on. Brow never turns them on.", "See them at Anthropic")
+        }
+        guard credits.isOn else { return ("Usage credits are off on \(account). Brow never turns them on.", "Turn them on at Anthropic") }
+        guard credits.canPay else { return ("The usage credits of \(account) are used up for now.", "See them at Anthropic") }
+        return ("There Anthropic charges for each token" + (credits.amounts.map { ": \($0) this month." } ?? "."), "See them at Anthropic")
     }
 }
 

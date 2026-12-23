@@ -140,7 +140,15 @@ public final class SessionQueues: ObservableObject {
     /// The card a session is shown on: its own, or the one of the session it was moved from.
     func card(of session: String) -> String { cards[session] ?? session }
 
-    private var names: QueueNames { QueueNames(accounts: state?.config.accounts ?? []) }
+    /// Made anew only when the accounts have changed.
+    var names: QueueNames {
+        let accounts = state?.config.accounts ?? []
+        if let keptNames, keptNames.accounts == accounts { return keptNames }
+        let names = QueueNames(accounts: accounts)
+        keptNames = names
+        return names
+    }
+    private var keptNames: QueueNames?
 
     public func order(of session: String, runningAs account: String?) -> QueueOrder { names.order(queues[session], current: account) }
 
@@ -190,17 +198,22 @@ public final class SessionQueues: ObservableObject {
         edit(.move(account, to: index + step), of: ref.sessionId, runningAs: ref.accountName)
     }
 
-    /// ↑ and ↓ in the editor.
-    func moveFocus(by step: Int, in ref: SessionRef) {
+    /// ↑ and ↓ in a list of accounts: the editor's, which always ends on the credits, or the form's.
+    func moveFocus(by step: Int, in order: QueueOrder, showsCredits: Bool = true) {
         guard let state else { return }
-        let order = order(of: ref.sessionId, runningAs: ref.accountName)
+        let credits = showsCredits ? [QueueListRow.credits] : []
         let unused = state.accounts.map(\.config.name).filter { !order.accounts.contains($0) }
-        let rows = order.endsOnCredits ? order.accounts + [QueueListRow.credits] + unused : order.accounts + unused + [QueueListRow.credits]
+        let rows = order.endsOnCredits ? order.accounts + credits + unused : order.accounts + unused + credits
         guard let index = focus.flatMap({ rows.firstIndex(of: $0) }) else {
             focus = step > 0 ? rows.first : rows.last
             return
         }
         focus = rows[min(max(index + step, 0), rows.count - 1)]
+    }
+
+    /// The launch form shows the step on credits only of a queue that has it: it is added in the editor.
+    func showsCredits(in request: LaunchRequest) -> Bool {
+        request.sessionId.map { order(of: $0, runningAs: nil).endsOnCredits } ?? false
     }
 
     func name(ofFolder folder: String) -> String? { names.name(ofFolder: folder) }
@@ -224,13 +237,13 @@ public final class SessionQueues: ObservableObject {
     /// The other running sessions that use an account: a closed one spends nothing.
     func others(on account: AccountConfig, besides session: String?) -> AccountStanding.Others {
         guard let state else { return .init() }
-        let folders = Set(account.allConfigDirs.map(AccountQueue.key))
+        let names = names
         var others = AccountStanding.Others()
         var seen: Set<String> = []
         for process in state.liveSessions where !process.isAutomated && !process.sessionId.isEmpty
             && process.sessionId != session && seen.insert(process.sessionId).inserted {
             if process.accountName == account.name { others.running += 1 }
-            else if queues[process.sessionId]?.accounts.contains(where: folders.contains) == true { others.queued += 1 }
+            else if queues[process.sessionId]?.accounts.contains(where: { names.name(ofFolder: $0) == account.name }) == true { others.queued += 1 }
         }
         return others
     }

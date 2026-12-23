@@ -81,8 +81,8 @@ struct SessionScreen: View {
             }
             model.show(sessionID, preview: head.preview)
             let session = head.ref.sessionId
-            await model.follow(sessionID, reader: state.pageReader(of: head)) { [weak state] in
-                state?.liveSessions.liveProcess(forSessionId: session, cwd: "")
+            await model.follow(sessionID, reader: state.pageReader(of: head)) {
+                state.liveSessions.liveProcess(forSessionId: session, cwd: "")
             }
         }
         .onChange(of: head?.state) { model.stateChanged() }
@@ -108,7 +108,7 @@ struct SessionScreen: View {
         // A session that has written nothing has used nothing anybody could show.
         if page.hasTranscript != false {
             SessionPageSection { SessionPageTokens(count: page.count, now: model.now) }
-            if let known = page.known {
+            if let known = page.known, known.subagents.started > 0 {
                 SessionPageSection {
                     SessionPageSubagents(subagents: known.subagents, now: model.now, showsNames: state.showsMessagePreviews)
                 }

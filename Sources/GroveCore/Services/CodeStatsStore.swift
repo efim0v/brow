@@ -81,7 +81,7 @@ public struct CodeStatsStore: Sendable {
     public func save(projectID: UUID, _ stats: SavedCodeStats) throws {
         var stats = stats
         stats.repos = stats.repos.compactMap(\.lastGood)
-        try writePrivately(try JSONEncoder().encode(stats), to: url(for: projectID))
+        try PrivateFile.write(try JSONEncoder().encode(stats), to: url(for: projectID))
     }
 
     /// Forgets a project, and what was read of its repositories: another project that has
@@ -98,7 +98,7 @@ public struct CodeStatsStore: Sendable {
     /// Named after the repository's git folder with every link resolved, which is one
     /// however a project's path reaches it.
     private func cacheFile(repoPath: String) -> URL {
-        RepoStatsCache.file(forGitDirectory: GitStatsService.standardize(repoPath) + "/.git",
+        RepoStatsCache.file(forGitDirectory: canonicalPath(repoPath) + "/.git",
                             in: dir.appendingPathComponent("repositories", isDirectory: true))
     }
 }

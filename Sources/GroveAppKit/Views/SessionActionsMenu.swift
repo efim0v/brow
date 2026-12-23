@@ -222,7 +222,6 @@ struct SessionMenuContent: View {
 struct DeleteTranscriptConfirm: View {
     let onDelete: () -> Void
     let onCancel: () -> Void
-    @Environment(\.groveAccent) private var accent
 
     var body: some View {
         HStack(spacing: 8) {

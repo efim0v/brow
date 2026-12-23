@@ -75,8 +75,11 @@ enum MadeUpLimits {
     /// The first `count` accounts of `all`, read at `now`. `sameDay`: every weekly window
     /// resets on one day, the day after `now` — the panel's tallest calendar.
     /// `noFiveHour`: the places of the accounts whose plan has no 5-hour limit.
+    /// `signInEnds`: in how many hours an account has to sign in again, by its place.
+    /// `credits`: an account's usage credits, by its place.
     /// `settings` adjusts what Settings has on (the calendar, the pet, Workspaces).
-    static func store(count: Int = 3, sameDay: Bool = false, noFiveHour: Set<Int> = [], now: Date, appDir: String,
+    static func store(count: Int = 3, sameDay: Bool = false, noFiveHour: Set<Int> = [], signInEnds: [Int: Double] = [:],
+                      credits: [Int: UsageCredits] = [:], now: Date, appDir: String,
                       settings adjust: (inout BrowSettings) -> Void = { _ in }) throws -> LimitsStore {
         let iso = ISO8601DateFormatter()
         iso.formatOptions = [.withInternetDateTime]
@@ -92,7 +95,8 @@ enum MadeUpLimits {
             expiries[dir] = expiry
             discovered.append(DiscoveredAccount(organizationUuid: account.organization, email: account.email,
                                                 tier: account.tier, configDir: dir, aliasDirs: [],
-                                                tokenExpiresAt: expiry))
+                                                tokenExpiresAt: expiry,
+                                                signInEnds: signInEnds[index].map { [dir: now.addingTimeInterval($0 * 3600)] } ?? [:]))
             func window(_ used: Double, in seconds: Double) -> CapturedWindow {
                 let at = (now.addingTimeInterval(seconds).timeIntervalSince1970 / 3600).rounded() * 3600
                 return CapturedWindow(usedPercentage: used, resetsAt: iso.string(from: Date(timeIntervalSince1970: at)))
@@ -102,9 +106,8 @@ enum MadeUpLimits {
                 organizationUuid: account.organization, fetchedAt: now.addingTimeInterval(-25),
                 fiveHour: lacksFiveHour ? nil : window(account.fiveHour, in: account.fiveHourResetHours * 3600),
                 sevenDay: window(account.weekly, in: weeklyDays * 86_400),
-                weeklyScoped: account.opusWeekly.map { window($0, in: weeklyDays * 86_400) },
-                weeklyScopedModel: account.opusWeekly == nil ? nil : "Opus",
-                noFiveHourLimit: lacksFiveHour)
+                scoped: account.opusWeekly.map { [ScopedLimit(model: "Opus", window: window($0, in: weeklyDays * 86_400))] } ?? [],
+                noFiveHourLimit: lacksFiveHour, credits: credits[index])
             if let days = account.renewsInDays {
                 var utc = Calendar(identifier: .gregorian)
                 utc.timeZone = TimeZone(identifier: "UTC")!

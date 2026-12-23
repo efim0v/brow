@@ -41,7 +41,10 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
 
     /// The bus, opened once. After an error it is opened anew: the file may have been put right.
     private func ask<T>(_ body: (Bus) throws -> T) throws -> T {
-        let (kept, dirs) = lock.withLock { (opened, accounts.keys.sorted()) }
+        let (kept, dirs) = lock.withLock {
+            if opened?.store.isGone == true { opened = nil }
+            return (opened, accounts.keys.sorted())
+        }
         let bus = try kept ?? Bus.open(folder: folder, context: context ?? .live(configDirs: dirs))
         do {
             let answer = try body(bus)
@@ -99,7 +102,7 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
             // One the bus has not met has no name there yet.
             let name = board.members[id] == nil ? record.flatMap { BusName.of($0.isNamedByUser ? $0.name : ($0.cwd as NSString).lastPathComponent) } : nil
             let dir = record?.configDir ?? board.members[id]?.configDir
-            return AgentSession(id: id, name: name ?? board.name(of: id), account: dir.flatMap { accounts[NotchBadges.key($0)] })
+            return AgentSession(id: id, name: name ?? board.name(of: id), account: dir.flatMap { accounts[AccountQueue.key($0)] })
         }
 
         func party(_ session: String?) -> AgentParty { session.map { .session(self.session($0)) } ?? .terminal }

@@ -58,8 +58,9 @@ public struct DeliveredAnswer: Sendable, Equatable {
 ///       └──► withdrawn by its agent, or not needed any more in the user's words
 ///
 /// What is closed is deleted after 30 days.
-public final class HarnessStore: @unchecked Sendable {
+public final class HarnessStore: Sendable {
     public let db: HarnessDatabase
+    public var isGone: Bool { db.isGone }
 
     /// How long an answer can be undone, and how long when the panel has been closed.
     public static let pause: TimeInterval = 10
@@ -266,7 +267,7 @@ public final class HarnessStore: @unchecked Sendable {
     ///
     /// Only this is followed, for questions, queues and lists alike. Claude Code's own
     /// `derived-from` list is not enough: a branch the user made by hand carries it too, and two
-    /// branches must not share their questions. `Heir` reads it for a suggestion.
+    /// branches must not share their questions.
     public func recordMove(from old: String, to new: String, now: Date = Date()) throws {
         guard old != new else { return }
         let clock = try? context.clock()

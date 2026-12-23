@@ -89,11 +89,11 @@ final class BusWaiterTests: XCTestCase {
     }
 
     private func eventually(_ what: String, file: StaticString = #filePath, line: UInt = #line, _ condition: () throws -> Bool) throws {
-        for _ in 0..<800 {
+        for _ in 0..<1_200 {
             if try condition() { return }
             usleep(25_000)
         }
-        XCTFail("not in 20 seconds: \(what)", file: file, line: line)
+        XCTFail("not in 30 seconds: \(what)", file: file, line: line)
     }
 
     private func waits(_ claude: FakeClaude, _ count: Int, file: StaticString = #filePath, line: UInt = #line) throws {
@@ -207,6 +207,25 @@ final class BusWaiterTests: XCTestCase {
         try switches.set(account: fixture.root.path + "/.claude", .leaving)
         let other = try sync.hook()
         try eventually("nor in an account that is left out") { sync.code(other) == 0 }
+    }
+
+    /// Deleted under those who sit there, the store is left: they would never hear anything again.
+    func testItEndsWhenTheStoreIsDeleted() throws {
+        let one = try claude("media-1", folder: "media-upload")
+        _ = try one.hook()
+        try waits(one, 1)
+        _ = try one.hook()
+        try waits(one, 2)
+        let files = FileManager.default, folder = fixture.folder.root
+        // The file they watch as the last one.
+        for name in try files.contentsOfDirectory(atPath: folder.path).sorted(by: >) { try files.removeItem(at: folder.appendingPathComponent(name)) }
+        try eventually("both have gone") { one.code(1) == 0 && one.code(2) == 0 }
+        XCTAssertFalse(files.fileExists(atPath: fixture.folder.database.path), "and made no new one")
+
+        bus = try .open(folder: fixture.folder)
+        let next = try one.hook()
+        try waits(one, 1)
+        XCTAssertNil(one.code(next), "the next turn's sits by the new one")
     }
 
     /// Claude Code was closed before it had read what woke it: it is told again.

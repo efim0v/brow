@@ -86,7 +86,7 @@ public final class AgentsHost {
         var found: [String: AgentSession.Account] = [:]
         for (index, row) in rows.enumerated() {
             for dir in [row.account.configDir] + row.account.aliasDirs {
-                found[NotchBadges.key(dir)] = AgentSession.Account(name: row.name, colorIndex: index)
+                found[AccountQueue.key(dir)] = AgentSession.Account(name: row.name, colorIndex: index)
             }
         }
         return found

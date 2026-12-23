@@ -17,14 +17,35 @@ public enum NotchTheme {
     /// #FFD05C: a session needs the user.
     public static let needsYou = Color(.sRGB, red: 0xFF / 255, green: 0xD0 / 255, blue: 0x5C / 255)
 
-    public static func primary(_ contrast: Bool = false) -> Color { Color.white.opacity(0.94) }
-    public static func secondary(_ contrast: Bool = false) -> Color { Color.white.opacity(contrast ? 0.80 : 0.58) }
-    public static func tertiary(_ contrast: Bool = false) -> Color { Color.white.opacity(contrast ? 0.60 : 0.36) }
-    public static func hairline(_ contrast: Bool = false) -> Color { Color.white.opacity(contrast ? 0.25 : 0.09) }
-    public static func card(_ contrast: Bool = false) -> Color { Color.white.opacity(contrast ? 0.09 : 0.055) }
-    public static func cardEdge(_ contrast: Bool = false) -> Color { Color.white.opacity(contrast ? 0.25 : 0.07) }
+    // `contrast`: Increase Contrast, for a view that has to know it anyway; nil follows the system.
+    public static func primary(_ contrast: Bool? = nil) -> Color { Color.white.opacity(0.94) }
+    public static func secondary(_ contrast: Bool? = nil) -> Color { whites.secondary[contrast] }
+    public static func tertiary(_ contrast: Bool? = nil) -> Color { whites.tertiary[contrast] }
+    public static func hairline(_ contrast: Bool? = nil) -> Color { whites.hairline[contrast] }
+    public static func card(_ contrast: Bool? = nil) -> Color { whites.card[contrast] }
+    public static func cardEdge(_ contrast: Bool? = nil) -> Color { whites.cardEdge[contrast] }
     /// The switch's track.
-    public static func track(_ contrast: Bool = false) -> Color { Color.white.opacity(contrast ? 0.14 : 0.075) }
+    public static func track(_ contrast: Bool? = nil) -> Color { whites.track[contrast] }
+
+    private static let whites = (secondary: White(0.58, increased: 0.80), tertiary: White(0.36, increased: 0.60),
+                                 hairline: White(0.09, increased: 0.25), card: White(0.055, increased: 0.09),
+                                 cardEdge: White(0.07, increased: 0.25), track: White(0.075, increased: 0.14))
+
+    /// White at one strength, and at a greater one while Increase Contrast is on.
+    private struct White {
+        let normal: Color, increased: Color, system: Color
+
+        init(_ opacity: Double, increased: Double) {
+            normal = .white.opacity(opacity)
+            self.increased = .white.opacity(increased)
+            system = Color(nsColor: NSColor(name: nil) { appearance in
+                let high = [NSAppearance.Name.accessibilityHighContrastDarkAqua, .accessibilityHighContrastAqua].contains(appearance.name)
+                return NSColor(white: 1, alpha: high ? increased : opacity)
+            })
+        }
+
+        subscript(contrast: Bool?) -> Color { contrast.map { $0 ? increased : normal } ?? system }
+    }
 
     /// An account's colour, the calendar's: one dot before its name wherever it is named.
     public static func account(_ colorIndex: Int) -> Color { CalendarView.color(colorIndex) }

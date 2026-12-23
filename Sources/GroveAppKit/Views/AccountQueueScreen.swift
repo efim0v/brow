@@ -82,7 +82,10 @@ struct AccountQueueScreen: View {
     /// The first account after the current one that could take the session now.
     private func next(_ order: QueueOrder, _ ref: SessionRef) -> String? {
         guard queues.mover != nil, queues.moves[queues.card(of: ref.sessionId)]?.isUnderWay != true else { return nil }
-        return order.upcoming.first { standing($0, ref)?.canTake == true }
+        let now = queues.now()
+        let able = order.upcoming.compactMap { name in standing(name, ref).map { (name: name, comesLast: $0.comesLast(now), canTake: $0.canTake) } }
+            .filter(\.canTake)
+        return (able.first { !$0.comesLast } ?? able.first)?.name
     }
 
     private func standing(_ name: String, _ ref: SessionRef) -> AccountStanding? {
@@ -109,25 +112,38 @@ struct AccountQueueScreen: View {
         let unused = state.accounts.filter { !order.accounts.contains($0.config.name) }.map { row($0, position: nil) }
         let credits = QueueListRow(id: QueueListRow.credits, kind: .credits, position: order.endsOnCredits ? used.count + 1 : nil,
                                    dot: nil, name: "Usage credits",
-                                   line: "after the last account, for money")
+                                   line: QueueWords.creditsLine(credits(order, ref), on: last(order)))
         return order.endsOnCredits ? used + [credits] + unused : used + unused + [credits]
+    }
+
+    /// The last account's name, and what is known of its usage credits: they are the step after it.
+    private func last(_ order: QueueOrder) -> String { order.accounts.last.map { state.displayName(forAccountNamed: $0) } ?? "" }
+    private func credits(_ order: QueueOrder, _ ref: SessionRef) -> UsageCredits? {
+        order.accounts.last.flatMap { standing($0, ref) }?.credits
     }
 
     // MARK: - What it all means
 
     @ViewBuilder private func notes(_ order: QueueOrder, _ ref: SessionRef) -> some View {
-        let last = order.accounts.last.map { state.displayName(forAccountNamed: $0) } ?? ""
+        let last = last(order), credits = credits(order, ref)
         VStack(alignment: .leading, spacing: 8) {
-            Text(order.accounts.count > 1 ? QueueWords.whatHappens(endsOnCredits: order.endsOnCredits, last: last)
-                 : QueueWords.withoutQueue(on: state.displayName(forAccountNamed: ref.accountName)))
+            Text(order.accounts.count > 1 ? QueueWords.whatHappens(endsOnCredits: order.endsOnCredits && credits?.canPay ?? true, last: last)
+                 : QueueWords.withoutQueue(on: state.displayName(forAccountNamed: ref.accountName), hasOthers: state.accounts.contains { !order.accounts.contains($0.config.name) }))
                 .foregroundStyle(.secondary)
                 .contentTransition(.opacity)
             if order.endsOnCredits {
+                let note = QueueWords.creditsNote(credits, on: last)
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text("There Anthropic charges for each token, if usage credits are on. Brow never turns them on. \(Text("[See them at Anthropic](\(Self.creditsPage.absoluteString))"))")
+                    Text("\(note.text) \(Text(LocalizedStringKey("[\(note.link)](\(Self.creditsPage.absoluteString))")))")
                         .foregroundStyle(.secondary).tint(accent)
                 }
                 .transition(.opacity)
+            }
+            ForEach(order.accounts, id: \.self) { name in
+                if let signIn = standing(name, ref)?.signIn,
+                   let text = QueueWords.signIn(signIn, of: state.displayName(forAccountNamed: name), now: queues.now()) {
+                    SignInNote(text: text, command: signIn.command)
+                }
             }
             let early = queues.spendsEarly(order)
             if !early.isEmpty {
@@ -141,5 +157,31 @@ struct AccountQueueScreen: View {
         .font(.system(size: 11.5))
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 3).padding(.top, 9)
+    }
+}
+
+/// An account whose sign-in ends soon, and the command that signs in again.
+private struct SignInNote: View {
+    let text: String
+    let command: String
+    @State private var isCopied = false
+    @Environment(\.groveAccent) private var accent
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10)).foregroundStyle(.orange)
+            Text(text)
+            Spacer(minLength: 4)
+            Button {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(command, forType: .string)
+                isCopied = true
+            } label: {
+                Text(isCopied ? "Copied" : "Copy the command").fontWeight(.medium).foregroundStyle(accent).fixedSize()
+            }
+            .buttonStyle(.plain)
+            .help(command)
+        }
+        .transition(.opacity)
     }
 }

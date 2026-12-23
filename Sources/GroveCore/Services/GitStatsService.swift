@@ -383,7 +383,7 @@ public struct GitStatsService: Sendable {
     /// test compares apples to apples. A repo nested at the same path as another is never
     /// considered its own ancestor (strict prefix with a trailing "/").
     static func dropUmbrellaAncestors(_ repos: [RepoInfo]) -> [RepoInfo] {
-        let standardized = repos.map { ($0, standardize($0.path)) }
+        let standardized = repos.map { ($0, canonicalPath($0.path)) }
         return standardized.filter { repo, path in
             !standardized.contains { other, otherPath in
                 otherPath != path && otherPath.hasPrefix(path + "/")
@@ -391,21 +391,14 @@ public struct GitStatsService: Sendable {
         }.map(\.0)
     }
 
-    /// git emits symlink-resolved paths (/private/var/… on macOS); standardize both
-    /// sides so the worktree filter compares apples to apples.
-    static func standardize(_ path: String) -> String {
-        URL(fileURLWithPath: path).resolvingSymlinksInPath().path
-    }
-
     /// The PROJECT-root-relative directory prefix for a repo: `repoPath` made relative
     /// to `projectPath` (both symlink-resolved so git's `/private/var/…` paths compare
     /// cleanly). Returns "" when the repo IS the project root, or when `repoPath` is not
     /// under `projectPath` (a defensive fallback — the discovery walk only yields repos
-    /// inside the project). Pure string math on standardized components, mirroring the
-    /// `standardize` convention used elsewhere in this service.
+    /// inside the project).
     static func projectRelativePrefix(repoPath: String, projectPath: String) -> String {
-        let repoComps = URL(fileURLWithPath: standardize(repoPath)).pathComponents
-        let projComps = URL(fileURLWithPath: standardize(projectPath)).pathComponents
+        let repoComps = URL(fileURLWithPath: canonicalPath(repoPath)).pathComponents
+        let projComps = URL(fileURLWithPath: canonicalPath(projectPath)).pathComponents
         guard repoComps.count >= projComps.count else { return "" }
         for i in 0..<projComps.count where repoComps[i] != projComps[i] { return "" }
         return repoComps[projComps.count...].joined(separator: "/")

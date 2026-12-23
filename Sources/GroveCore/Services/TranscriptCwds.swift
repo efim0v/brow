@@ -66,8 +66,6 @@ public enum TranscriptCwds {
 
     /// Reads the file a chunk at a time, looking at each complete line, until a record
     /// with a `cwd` turns up or `maxBytes` have been read.
-    static func readCwd(_ path: String) -> String? { readHead(path)?.cwd }
-
     static func readHead(_ path: String) -> (cwd: String, entrypoint: String?)? {
         guard let handle = FileHandle(forReadingAtPath: path) else { return nil }
         defer { try? handle.close() }
@@ -87,8 +85,6 @@ public enum TranscriptCwds {
         // The last line of a file that ends without a newline, if it fit.
         return read < maxBytes ? head(inRecord: buffer) : nil
     }
-
-    static func cwd(inRecord line: Data) -> String? { head(inRecord: line)?.cwd }
 
     static func head(inRecord line: Data) -> (cwd: String, entrypoint: String?)? {
         guard line.range(of: Data(#""cwd""#.utf8)) != nil,

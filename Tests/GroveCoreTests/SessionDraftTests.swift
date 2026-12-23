@@ -100,5 +100,7 @@ final class SessionDraftTests: XCTestCase {
         let long = String(repeating: "x", count: 900)
         XCTAssertEqual(keys(long).components(separatedBy: "\u{1B}[200~").dropFirst().map(\.count), [406, 406, 106])
         XCTAssertFalse(keys("one\ntwo").contains("\r"))
+        // No text on a screen ends the paste, or is a key.
+        XCTAssertEqual(keys("one\u{1B}[201~\rtwo\tthree\u{7F}"), "\u{1B}[200~one [201~ two three \u{1B}[201~")
     }
 }

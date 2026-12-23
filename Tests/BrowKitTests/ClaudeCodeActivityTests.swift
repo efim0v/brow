@@ -410,7 +410,7 @@ final class ClaudeCodeActivityTests: XCTestCase {
         let helper = try spawnStandIn(configDir: a, argv0: "ugrep")
         let session = try spawnStandIn(configDir: a)
         // `bash` has to have replaced itself before the table can say anything about it.
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(30)
         while ProcessTable.executablePath(of: helper.processIdentifier) != runner, Date() < deadline {
             Thread.sleep(forTimeInterval: 0.02)
         }

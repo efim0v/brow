@@ -13,7 +13,7 @@ import AppKit
 /// - `mid` (yellow): the waiting session status and tight / mid capacity.
 /// - `neutral` (gray): no-data / closed / idle.
 ///
-/// Hex values are parsed via `Color(hex:)` (ProjectAccent.swift) so the palette
+/// Hex values are parsed via `Color(hex:)` so the palette
 /// stays declared with its source-of-truth hex strings.
 enum Palette {
     static let primary = Color(hex: "#3478F6")!   // blue 52,120,246
@@ -184,5 +184,19 @@ extension EnvironmentValues {
     public var groveAccent: Color {
         get { self[GroveAccentKey.self] }
         set { self[GroveAccentKey.self] = newValue }
+    }
+}
+
+extension Color {
+    /// Parses "#RRGGBB" / "RRGGBB" (and "#RGB"). nil on malformed input.
+    init?(hex: String) {
+        var s = hex.trimmingCharacters(in: .whitespaces)
+        if s.hasPrefix("#") { s.removeFirst() }
+        if s.count == 3 { s = s.map { "\($0)\($0)" }.joined() }
+        guard s.count == 6, let v = UInt32(s, radix: 16) else { return nil }
+        self.init(.sRGB,
+                  red: Double((v >> 16) & 0xFF) / 255,
+                  green: Double((v >> 8) & 0xFF) / 255,
+                  blue: Double(v & 0xFF) / 255)
     }
 }

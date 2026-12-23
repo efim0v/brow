@@ -98,6 +98,17 @@ final class BusAgentsTests: XCTestCase {
         XCTAssertNil(try agents.read().thing("test-box"))
     }
 
+    /// The store was deleted under the running app, and the sessions have made a new one.
+    func testItReadsTheStoreThatIsThereNow() throws {
+        let checkout = mac.session("s-1", folder: "checkout-redesign")
+        _ = try bus.reserve(wish(48, "full test run"), by: checkout)
+        XCTAssertNotNil(try agents.read().thing("test-box")?.hold)
+        try FileManager.default.removeItem(at: folder.root)
+        bus = try Bus.open(folder: folder, context: mac.context)
+        _ = try bus.reserve(Wish("staging", minutes: 5, for: "deploy", about: "the server"), by: checkout)
+        XCTAssertEqual(try agents.read().things.map(\.name), ["staging"])
+    }
+
     func testTheUsersActionsGoThroughTheBus() throws {
         let checkout = mac.session("s-1", folder: "checkout-redesign"), media = mac.session("s-2", folder: "media-upload")
         _ = try bus.reserve(wish(48, "full test run"), by: checkout)
@@ -306,7 +317,7 @@ final class BusAgentsTests: XCTestCase {
         heard.assertForOverFulfill = false
         let watching = agents.watch { heard.fulfill() }
         _ = try bus.reserve(wish(48, "full test run"), by: mac.session("s-1", folder: "checkout-redesign"))
-        wait(for: [heard], timeout: 10)
+        wait(for: [heard], timeout: 30)
         withExtendedLifetime(watching) {}
     }
 
@@ -381,7 +392,7 @@ final class BusAgentsTests: XCTestCase {
         let host = AgentsHost(model: MadeUpAgents.model(nil))
         host.model.isShown = false
         func until(_ condition: () -> Bool) async {
-            for _ in 0..<600 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+            for _ in 0..<3_000 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
         }
         host.start(store: store, isOn: { turned.isOn }, turnOn: {
             if turned.fails { throw BusAgents.Refused("There is no plugin in this copy.") }

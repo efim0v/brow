@@ -181,6 +181,15 @@ public final class SessionSupervisor {
     private static let stopSignal = Atomic<Int32>(0)
     private static var isStopped: Bool { stopSignal.load(ordering: .sequentiallyConsistent) != 0 }
 
+    /// A draft on its way into a session's input box, key by key.
+    private struct Typing: Sendable {
+        /// The session's process; 0: nothing is typed, or nothing more.
+        var reader: pid_t = 0
+        /// The session may not have read all of it yet.
+        var isUnread = false
+    }
+    private static let typing = Mutex(Typing())
+
     public init(runs: SupervisorRuns, id: String) {
         self.runs = runs
         self.id = id
@@ -281,22 +290,41 @@ public final class SessionSupervisor {
     private func type(_ draft: String, for command: SupervisedCommand, _ pid: pid_t) {
         guard let flag = command.arguments.firstIndex(of: "--resume"), let session = command.arguments.dropFirst(flag + 1).first else { return }
         let configDir = command.set[ProcessArguments.configDirName] ?? NSHomeDirectory() + "/.claude"
-        let terminal = terminal, isThere = { @Sendable in Self.child.load(ordering: .sequentiallyConsistent) == pid }
+        Self.typing.withLock { $0 = Typing(reader: pid) }
+        let terminal = terminal, isWanted = { @Sendable in Self.typing.withLock { $0.reader == pid } }
+        let unread = { @Sendable () -> Int32 in
+            var count: Int32 = 0
+            return ioctl(terminal, Self.unreadKeys, &count) == 0 ? count : 0
+        }
         Thread.detachNewThread {
             // Keys that come before the session has a status are lost: it is loading still, or
             // asks its user something first.
             let deadline = Date().addingTimeInterval(Self.holdLimit)
             while !SessionRegistry.sessions(configDir: configDir).contains(where: { $0.sessionId == session && $0.status != nil }) {
-                guard isThere(), Date() < deadline else { return }
+                guard isWanted(), Date() < deadline else { return }
                 usleep(50_000)
             }
             for var key in SessionDraft.keys(for: draft) {
                 // The terminal keeps about a thousand, and drops the ones after them.
-                var unread: Int32 = 0
-                while ioctl(terminal, Self.unreadKeys, &unread) == 0, unread > 512, isThere() { usleep(2_000) }
-                guard isThere(), ioctl(terminal, TIOCSTI, &key) == 0 else { return }
+                while unread() > 512, isWanted() { usleep(2_000) }
+                let isTyped = Self.typing.withLock { typing in
+                    guard typing.reader == pid, ioctl(terminal, TIOCSTI, &key) == 0 else { return false }
+                    typing.isUnread = true
+                    return true
+                }
+                guard isTyped else { return }
             }
+            while unread() > 0, isWanted() { usleep(2_000) }
+            Self.typing.withLock { if $0.reader == pid { $0 = Typing() } }
         }
+    }
+
+    /// Before anybody else reads the terminal: what the session has not read of its draft goes.
+    /// The shell would run it, line by line.
+    private func dropDraft(_ typing: inout Typing) {
+        guard typing.isUnread else { return }
+        tcflush(terminal, TCIFLUSH)
+        typing = Typing()
     }
 
     /// `FIONREAD`, which Swift does not import.
@@ -312,10 +340,14 @@ public final class SessionSupervisor {
                 if errno == EINTR { continue }
                 return 0
             }
-            guard status & 0x7F == 0x7F else { return status }      // WIFSTOPPED
+            guard status & 0x7F == 0x7F else {                      // WIFSTOPPED
+                Self.typing.withLock { dropDraft(&$0); $0 = Typing() }
+                return status
+            }
             // Ctrl-Z, or the session stopping itself: the shell watches this process, not the
             // child, so this one stops as well, by the same signal. `fg` wakes the whole group.
-            stop(by: (status >> 8) & 0xFF)
+            // Under the lock: until then nothing is typed.
+            Self.typing.withLock { dropDraft(&$0); stop(by: (status >> 8) & 0xFF) }
             if ProcessTable.kin(of: pid)?.isStopped == true { kill(pid, SIGCONT) }
         }
     }

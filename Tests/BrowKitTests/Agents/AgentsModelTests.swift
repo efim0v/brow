@@ -9,7 +9,7 @@ import XCTest
 final class AgentsModelTests: XCTestCase {
     private typealias M = MadeUpAgents
 
-    private func settle(until condition: () -> Bool, within seconds: TimeInterval = 5) async {
+    private func settle(until condition: () -> Bool, within seconds: TimeInterval = 30) async {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(5)) }
     }

@@ -365,7 +365,7 @@ struct CodeStatsScreen: View {
                             } label: {
                                 Image(systemName: included ? "checkmark.square.fill" : "square")
                                     .font(.system(size: 13))
-                                    .foregroundStyle(included ? Color.accentColor : .secondary)
+                                    .foregroundStyle(included ? accent : .secondary)
                             }
                             .buttonStyle(.plain)
                             .help(included ? "Exclude from totals" : "Include in totals")
@@ -1305,51 +1305,5 @@ struct CodeStatsScreen: View {
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-/// A minimal left-to-right wrapping flow `Layout` for the repo legend: places each child
-/// at its ideal size, wrapping to a new row when the next child would overflow the
-/// proposed width. Deterministic, so it renders identically live and offscreen (unlike a
-/// width-driven `ScrollView`, which doesn't lay out under ImageRenderer).
-struct FlowingLegend: Layout {
-    var spacing: CGFloat = 8
-    var rowSpacing: CGFloat = 4
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Void) -> CGSize {
-        let maxWidth = proposal.width ?? .infinity
-        var rowWidth: CGFloat = 0, rowHeight: CGFloat = 0
-        var totalWidth: CGFloat = 0, totalHeight: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if rowWidth > 0 && rowWidth + spacing + size.width > maxWidth {
-                totalWidth = max(totalWidth, rowWidth)
-                totalHeight += rowHeight + rowSpacing
-                rowWidth = 0; rowHeight = 0
-            }
-            rowWidth += (rowWidth > 0 ? spacing : 0) + size.width
-            rowHeight = max(rowHeight, size.height)
-        }
-        totalWidth = max(totalWidth, rowWidth)
-        totalHeight += rowHeight
-        return CGSize(width: min(totalWidth, maxWidth), height: totalHeight)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize,
-                       subviews: Subviews, cache: inout Void) {
-        let maxWidth = bounds.width
-        var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
-        for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
-            if x > bounds.minX && x - bounds.minX + size.width > maxWidth {
-                x = bounds.minX
-                y += rowHeight + rowSpacing
-                rowHeight = 0
-            }
-            subview.place(at: CGPoint(x: x, y: y), anchor: .topLeading,
-                          proposal: ProposedViewSize(size))
-            x += size.width + spacing
-            rowHeight = max(rowHeight, size.height)
-        }
     }
 }

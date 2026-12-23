@@ -113,11 +113,10 @@ public final class ClaudeAccess: ObservableObject {
 
     /// Follows the accounts Brow finds. A new one gets the plugin like the others.
     func follow(_ store: LimitsStore) {
-        accounts = store.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self, weak store] in
-            guard let self, let store else { return }
-            self.keep(store.allRows.map(\.account).flatMap(Self.folders))
-        }
-        keep(store.allRows.map(\.account).flatMap(Self.folders))
+        let folders = { [weak store] in store?.allRows.map(\.account).flatMap(Self.folders) ?? [] }
+        // A store that says something else is new, as it does all day, is no reason to read a file.
+        accounts = store.objectWillChange.receive(on: DispatchQueue.main).map { folders() }.prepend(folders()).removeDuplicates()
+            .sink { [weak self] in self?.keep($0) }
     }
 
     static func folders(of account: DiscoveredAccount) -> [String] { [account.configDir] + account.aliasDirs }

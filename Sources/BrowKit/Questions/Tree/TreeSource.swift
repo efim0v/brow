@@ -17,7 +17,7 @@ extension QuestionTree.Session {
         self.init(id: facts.id, name: facts.name, folder: facts.cwd,
                   // Its subagents go on while it is idle: then it works, for whoever waits for it.
                   state: works ? .working : facts.state,
-                  color: facts.configDir.flatMap { around.colors[NotchBadges.key($0)] },
+                  color: facts.configDir.flatMap { around.colors[AccountQueue.key($0)] },
                   doing: facts.waitingFor ?? (works ? facts.prompt : facts.reply),
                   fullUntil: facts.standing.fullUntil)
     }

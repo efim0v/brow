@@ -73,7 +73,7 @@ struct QuestionsIntroCard: View {
                     .foregroundStyle(PanelWhite.tertiary(increased))
                     .frame(width: 18, height: 22).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).help("Not for me").accessibilityLabel("Don’t show this again")
+            .buttonStyle(.plain).help("Not for me").accessibilityLabel("Don't show this again")
         }
         .padding(.horizontal, 8).padding(.vertical, 7)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous)

@@ -156,7 +156,7 @@ struct AnswerForm: View {
             let number = question.parts.first?.options.firstIndex { $0.text == action }.map { "\($0 + 1)" }
             return "No answer by \(QuestionTime.text(at)): Claude goes on with \(number ?? "“\(action)”")."
         }
-        return question.silent.map { "If you don’t answer: \($0)" }
+        return question.silent.map { "If you don't answer: \($0)" }
     }
 }
 
@@ -374,14 +374,8 @@ private struct AnswerFormButtons: View {
 /// ahead or behind, else "20 Dec".
 enum QuestionTime {
     static func text(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
-        let format = DateFormatter()
-        format.calendar = calendar
-        format.timeZone = calendar.timeZone
-        format.locale = Locale(identifier: "en_GB")
-        if calendar.isDate(date, inSameDayAs: now) { format.dateFormat = "HH:mm" }
-        else if abs(date.timeIntervalSince(now)) < 6 * 86_400 { format.dateFormat = "EEE HH:mm" }
-        else { format.dateFormat = "d MMM" }
-        return format.string(from: date)
+        let pattern = calendar.isDate(date, inSameDayAs: now) ? "HH:mm" : abs(date.timeIntervalSince(now)) < 6 * 86_400 ? "EEE HH:mm" : "d MMM"
+        return DateFormats.formatter(pattern, locale: "en_GB", timeZone: calendar.timeZone, calendar: calendar.identifier).string(from: date)
     }
 
     /// "at 07:00", "on Thu 07:00", "on 20 Dec".

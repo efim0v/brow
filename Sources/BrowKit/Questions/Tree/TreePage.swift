@@ -183,26 +183,17 @@ private struct TreeFilterRow: View {
         .accessibilityHint("Shows which files")
     }
 
-    @ViewBuilder
     private var chips: some View {
-        let row = HStack(spacing: 12) {
-            ForEach(model.tree.isEmpty ? [] : model.groups) { group in
-                // Threads and trees can be many, and long: one button for all of them.
-                if group.name == "Threads" || group.name == "Whose" { TreeFilterMenu(model: model, group: group) } else {
-                    HStack(spacing: 6) { ForEach(group.items) { TreeFilterChip(model: model, item: $0) } }
-                        .accessibilityElement(children: .contain).accessibilityLabel(group.name)
-                }
-            }
-        }
-        if isSnapshotRender { row.fixedSize().frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).clipped() } else {
-            ScrollView(.horizontal) { row.padding(.trailing, 20) }
-                .scrollIndicators(.never)
-                .mask {
-                    HStack(spacing: 0) {
-                        Color.black
-                        LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 20)
+        FadingRow {
+            HStack(spacing: 12) {
+                ForEach(model.tree.isEmpty ? [] : model.groups) { group in
+                    // Threads and trees can be many, and long: one button for all of them.
+                    if group.name == "Threads" || group.name == "Whose" { TreeFilterMenu(model: model, group: group) } else {
+                        HStack(spacing: 6) { ForEach(group.items) { TreeFilterChip(model: model, item: $0) } }
+                            .accessibilityElement(children: .contain).accessibilityLabel(group.name)
                     }
                 }
+            }
         }
     }
 
@@ -390,7 +381,7 @@ private struct TreeHintView: View {
             if let name = hint.name { Text(name).font(.system(size: 12.5, weight: .medium)).foregroundStyle(NotchTheme.primary()) }
             if let session = hint.session {
                 HStack(spacing: 6) {
-                    Circle().fill(session.color.map(NotchTheme.account) ?? NotchTheme.tertiary()).frame(width: 7, height: 7)
+                    AccountDot(session.color.map(NotchTheme.account))
                     Text([session.name, session.word()].compactMap { $0 }.joined(separator: ", ")).foregroundStyle(NotchTheme.primary())
                 }
                 .font(.system(size: 12))

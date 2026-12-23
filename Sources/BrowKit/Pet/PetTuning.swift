@@ -211,10 +211,7 @@ public enum PetTuning {
         /// No visible account: a peek out of the den every 60 to 120 s (on the pill, a look around).
         public static let peekMinimum: TimeInterval = 60
         public static let peekMaximum: TimeInterval = 120
-        /// Hibernating beside, at least this share of the body's area is past the notch's edge.
-        public static let hiddenArea: Double = 0.70
-        /// What stays visible breathes: glow 0.15 to 0.25 on a 6 s cycle, a Zzz from the edge every 6 s.
-        public static let glowMinimum: Double = 0.15
+        /// What stays visible breathes: a glow on a 6 s cycle, a Zzz from the edge every 6 s.
         public static let glowMaximum: Double = 0.25
         public static let glowCycle: TimeInterval = 6.0
         public static let zzzEvery: TimeInterval = 6.0
@@ -358,14 +355,8 @@ public enum PetTuning {
     /// The strip's zones. Offsets are from the notch (`frames.notch`) and from the bottom of the room
     /// the pet stands in, so they hold on any notched Mac.
     public enum Zone {
-        /// The body's rest envelope at scale 1, centred on the anchor and standing on it. The drawing
-        /// may change the silhouette, not this.
-        public static let restWidth: Double = 24
-        public static let restHeight: Double = 22
-        /// Extremes every pose is clamped to: squash keeps the area (`sx = 1 / sy`), so the width
-        /// reaches `maxWidth` × rest at the deepest squash.
+        /// Extremes every pose is clamped to; squash keeps the area (`sx = 1 / sy`).
         public static let minimumSquash: Double = 0.80
-        public static let maxWidth: Double = 1.25
         public static let maxLeanDegrees: Double = 14
         /// Every zone stops this far from its room's top and bottom edges (y 1 to 31 beside).
         public static let edgeInset: Double = 1
@@ -389,10 +380,8 @@ public enum PetTuning {
         public static let pillFeetAboveBottom: Double = 3
         public static let pillScale: Double = 0.82
         public static let pillMaxStretch: Double = 1.15
-        /// Asleep in the open, lying at the anchor, the pet is at most this tall; its Zzz rise toward
-        /// `zzzCeiling` below the screen's top edge.
+        /// Asleep in the open, lying at the anchor, the pet is at most this tall.
         public static let asleepMaxHeight: Double = 14
-        public static let zzzCeiling: Double = 2
     }
 
     /// The panel header: the first row of `PanelView` while the pet is on.
@@ -436,9 +425,9 @@ public enum PetTuning {
 
     /// The words' thresholds (`PetText`).
     public enum Words {
-        /// A meal within this long reads `Ate 3 % · 2 min ago`; later, `Last meal 3 h ago`.
+        /// A meal within this long reads `Ate 3% · 2 min ago`; later, `Last meal 3 h ago`.
         public static let recentMeal: TimeInterval = 10 * 60
-        /// A meal below this many points reads `<1 %`.
+        /// A meal below this many points reads `<1%`.
         public static let lessThanOne: Double = 0.5
         /// At or below this pace factor f, the detail adds `· well fed this week`.
         public static let wellFedPace: Double = 0.5
@@ -479,9 +468,6 @@ public enum PetTuning {
         /// Asleep, drowsy or hibernating there is no hop: a glide along the straight line, eased in and
         /// out.
         public static let glide: TimeInterval = 0.34
-        /// The hop overlay lasts 0.26 to 0.80 s.
-        public static let overlayMinimum: TimeInterval = 0.26
-        public static let overlayMaximum: TimeInterval = 0.80
         /// Reduce Motion: the strip pet fades out while the header pet fades in, overlapping a little.
         public static let reducedFadeOut: TimeInterval = 0.15
         public static let reducedFadeIn: TimeInterval = 0.15
@@ -543,8 +529,6 @@ public enum PetTuning {
         /// Moods shift posture and rates: Full breathes slower and rounder; Hungry leans forward,
         /// lower, with bigger eyes and three times the glances at the food source; Eager stands taller.
         public static let fullBreathPeriod: TimeInterval = 4.2
-        public static let hungryLeanDegrees: Double = 3
-        public static let hungryGlances: Double = 3
         public static let eagerHeight: Double = 1.04
         /// Moves ease in and out (cubic); pops ease out with this overshoot ("back"). No linear tweens.
         public static let popOvershoot: Double = 1.2
@@ -572,9 +556,7 @@ public enum PetTuning {
         public static let zzzLife: TimeInterval = 2.6
         public static let zzzDrift: Double = 2
         public static let zzzAlive = 3
-        /// Celebrations: 4 to 6 four-point stars, 1.5 to 3 pt, each twinkling 0.6 s.
-        public static let sparklesMinimum = 4
-        public static let sparklesMaximum = 6
+        /// Celebrations: four-point stars of 1.5 to 3 pt, each twinkling 0.6 s.
         public static let sparkleSizeMinimum: Double = 1.5
         public static let sparkleSizeMaximum: Double = 3
         public static let sparkleTwinkle: TimeInterval = 0.6
@@ -583,14 +565,7 @@ public enum PetTuning {
     /// Light, made of gradients only so that a frame stays cheap: no `.blur`, no `.shadow`, no
     /// offscreen pass per frame.
     public enum Light {
-        /// The rim: a 0.75 pt stroke at scale 1, warm white at 35 %.
-        public static let rimWidth: Double = 0.75
-        public static let rimOpacity: Double = 0.35
-        /// The glow: a radial gradient of this radius, the accent at 10 to 16 %, times the mood's
-        /// factor. Where it reaches the readout it is under `glowAtReadout`.
-        public static let glowRadius: Double = 18
-        public static let glowMinimum: Double = 0.10
-        public static let glowMaximum: Double = 0.16
+        /// The glow's factor in each mood. Where it reaches the readout it is under `glowAtReadout`.
         public static let glowEager: Double = 1.2
         public static let glowAsleep: Double = 0.6
         public static let glowHibernating: Double = 0.3

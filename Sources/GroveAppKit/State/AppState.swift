@@ -349,15 +349,6 @@ public final class AppState: ObservableObject {
         limitsProvider?.label(forConfigDirs: account.allConfigDirs.map(expandTilde))?.plan
     }
 
-    /// An account as the pickers list it: "Work — 5h 42% · week 61%". The
-    /// numbers are what Brow says about room; the menu is where the work moves.
-    public func menuTitle(_ verb: String, _ account: AccountConfig) -> String {
-        let name = displayName(for: account)
-        let base = verb.isEmpty ? name : "\(verb) \(name)"
-        guard let label = limits(for: account)?.label else { return base }
-        return "\(base) — \(label)"
-    }
-
     /// `folders` defaults to folders beside the config file — see `folders`.
     public init(configStore: ConfigStore, folders: WorkspacesFolders? = nil) {
         self.configStore = configStore
@@ -980,6 +971,7 @@ extension AppState {
             skipPermissions: effectiveSkipPermissions(cwd: cwd),
             target: .cmux)
         launchRequest?.endsOnCredits = sessionId.flatMap { queues.queues[$0]?.endsOnCredits } ?? false
+        queues.focus = nil
         // The form is a screen of its own, pushed over the one it was asked from.
         if route != .launch {
             launchOrigin = route
@@ -1373,12 +1365,6 @@ extension AppState {
 
     private func claudeJSONPath(for account: AccountConfig) -> String {
         folders.claudeJSONPath(configDir: account.configDir)
-    }
-
-    /// Opens the account's config dir in Finder (`open <configDir>`). Snapshot-safe
-    /// callers gate this off; production reveals the real dir.
-    public func openConfigDir(_ account: AccountConfig) {
-        NSWorkspace.shared.open(URL(fileURLWithPath: expandTilde(account.configDir)))
     }
 
     /// Installs the grove statusline wrapper for `account`, saving its prior

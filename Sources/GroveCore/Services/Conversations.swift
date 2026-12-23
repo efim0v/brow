@@ -34,10 +34,6 @@ public struct Conversations: Sendable, Equatable {
         return current
     }
 
-    /// The sessions of one conversation together, under the id of its first: for statistics,
-    /// where a conversation counts once.
-    public func grouped(_ ids: some Sequence<String>) -> [String: [String]] { Dictionary(grouping: ids, by: root) }
-
     /// Brow had this session made. Claude Code copies a conversation without a terminal, and the
     /// copy's first entries say so: by them it would pass for a program's session.
     public func isCopy(_ id: String) -> Bool { copies.contains(id) }
@@ -86,6 +82,7 @@ public struct Conversations: Sendable, Equatable {
 
         func read() -> Conversations {
             lock.withLock {
+                if store?.isGone == true { store = nil }
                 if store == nil, access(folder.database.path, F_OK) == 0 { store = try? HarnessStore(folder: folder) }
                 return (try? store?.conversations()) ?? Conversations()
             }

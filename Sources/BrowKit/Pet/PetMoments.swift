@@ -29,7 +29,7 @@ public struct PetStreak: Codable, Sendable, Equatable {
     }
 }
 
-/// A good week the panel mentions for a day: `Good week: 82 % of the weekly limit used`. Kept in
+/// A good week the panel mentions for a day: `Good week: 82% of the weekly limit used`. Kept in
 /// `pet.json` so a relaunch inside the day does not lose the line.
 public struct PetGoodWeekLine: Codable, Sendable, Equatable {
     /// The organisation; `PetText` gives it the account's panel name when there are several.
@@ -44,7 +44,7 @@ public struct PetGoodWeekLine: Codable, Sendable, Equatable {
 public enum PetMomentLine: Sendable, Equatable {
     /// `Streak: 7 fed days`, for the rest of the day the milestone was reached.
     case streak(days: Int)
-    /// `Good week: 82 % of the weekly limit used`, for 24 hours.
+    /// `Good week: 82% of the weekly limit used`, for 24 hours.
     case goodWeek(account: String, used: Double)
     /// `Fresh week: Work`, for two hours after the limit renewed; `others`: accounts that renewed with it.
     case renewed(account: String, kind: PetLimitKind, model: String?, others: Int)

@@ -84,24 +84,9 @@ private struct SessionUsageJSON: Encodable {
     }
 }
 
-/// Every Claude Code folder on this Mac: `~/.claude` and the ones under `~/.claude-accounts`.
-private func claudeFolders() -> [String] {
-    let root = NSHomeDirectory() + "/.claude-accounts"
-    let others = ((try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []).filter { !$0.hasPrefix(".") }.sorted()
-    return [NSHomeDirectory() + "/.claude"] + others.map { root + "/" + $0 }
-}
-
-private func shortCount(_ tokens: Int) -> String {
-    for (unit, name) in [(1e9, "B"), (1e6, "M"), (1e3, "K")] where Double(tokens) >= unit {
-        let value = Double(tokens) / unit
-        return String(format: value < 10 ? "%.1f" : "%.0f", value) + name
-    }
-    return String(tokens)
-}
-
 private func describe(_ usage: SessionUsage) -> String {
     func row(_ name: String, _ value: (SessionUsage.Span) -> Int) -> String {
-        ([usage.today, usage.sevenDays, usage.all].map(value).map(shortCount))
+        ([usage.today, usage.sevenDays, usage.all].map(value).map(TokenCount.short))
             .reduce(name.padding(toLength: 24, withPad: " ", startingAt: 0)) { line, text in
                 line + String(repeating: " ", count: max(1, 10 - text.count)) + text
             }
@@ -120,10 +105,10 @@ private func describe(_ usage: SessionUsage) -> String {
         + (agents.workflows > 0 ? " (\(agents.startedBySession) by the session, \(agents.startedByWorkflows) in \(agents.workflows) workflow\(agents.workflows == 1 ? "" : "s"))" : ""))
     for agent in agents.working {
         let minutes = agent.startedAt.map { "\(max(0, Int(Date().timeIntervalSince($0) / 60))) min" }
-        lines.append("  " + [agent.description ?? agent.id, agent.model, minutes, shortCount(agent.tokens.written)]
+        lines.append("  " + [agent.description ?? agent.id, agent.model, minutes, TokenCount.short(agent.tokens.written)]
             .compactMap { $0 }.joined(separator: " · "))
     }
-    var end = ["context   " + (usage.contextTokens.map(shortCount) ?? "not known until the next reply")]
+    var end = ["context   " + (usage.contextTokens.map(TokenCount.short) ?? "not known until the next reply")]
     if let start = usage.startedAt { end.append("started " + start.formatted(date: .abbreviated, time: .omitted)) }
     lines.append(end.joined(separator: " · "))
     return lines.joined(separator: "\n")
@@ -135,7 +120,7 @@ func cmdSession(_ rest: [String]) async -> Int32 {
         return 2
     }
     let id = parsed.positionals[0].lowercased()
-    let folders = claudeFolders()
+    let folders = Asker.configDirs()
     let record = folders.lazy.flatMap { SessionRegistry.sessions(configDir: $0) }.first { $0.sessionId.lowercased() == id }
     let counter = SessionUsageCounter(sessionId: id, configDirs: folders, qos: .userInitiated)
     let showsProgress = isatty(STDERR_FILENO) == 1

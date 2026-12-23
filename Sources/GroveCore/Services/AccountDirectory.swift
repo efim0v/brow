@@ -25,9 +25,12 @@ public struct DiscoveredAccount: Sendable, Equatable, Identifiable {
     /// No dir of this account gave a token, and at least one has a Keychain item the
     /// app may not read without the user's consent — the fix is a grant, not a login.
     public let keychainLocked: Bool
+    /// When the sign-in of each of its folders ends, by folder, where Claude Code has written it
+    /// down (`ClaudeToken.signInEndsAt`): two folders of one account are two sign-ins.
+    public let signInEnds: [String: Date]
 
     public init(organizationUuid: String, email: String?, tier: String?, plan: String? = nil, configDir: String,
-                aliasDirs: [String], tokenExpiresAt: Date?, keychainLocked: Bool = false) {
+                aliasDirs: [String], tokenExpiresAt: Date?, keychainLocked: Bool = false, signInEnds: [String: Date] = [:]) {
         self.organizationUuid = organizationUuid
         self.email = email
         self.tier = tier
@@ -36,6 +39,7 @@ public struct DiscoveredAccount: Sendable, Equatable, Identifiable {
         self.aliasDirs = aliasDirs
         self.tokenExpiresAt = tokenExpiresAt
         self.keychainLocked = keychainLocked
+        self.signInEnds = signInEnds
     }
 }
 
@@ -63,11 +67,15 @@ public struct AccountDirectory: Sendable {
         // read from a dir written by an older CLI silently weighs the account at
         // 1/20th of its real capacity in the tier-weighted aggregate.
         var members: [String: [(dir: String, expiry: Date?, locked: Bool, id: Identity)]] = [:]
+        var signInEnds: [String: [String: Date]] = [:]  // the same, by dir
         for dir in Self.candidateDirs(home: home, extraDirs: extraDirs) {
             guard let id = Self.identity(configDir: dir, home: home) else { continue }
             let access = credentials.access(configDir: dir)
             let expiry: Date?
-            if case .token(let token) = access { expiry = token.expiresAt } else { expiry = nil }
+            if case .token(let token) = access {
+                expiry = token.expiresAt
+                signInEnds[id.org, default: [:]][dir] = token.signInEndsAt
+            } else { expiry = nil }
             if members[id.org] == nil { order.append(id.org) }
             members[id.org, default: []].append((dir, expiry, access == .locked, id))
         }
@@ -94,7 +102,8 @@ public struct AccountDirectory: Sendable {
                                      configDir: primary.dir,
                                      aliasDirs: ranked.dropFirst().map(\.dir),
                                      tokenExpiresAt: primary.expiry,
-                                     keychainLocked: primary.expiry == nil && ranked.contains { $0.locked })
+                                     keychainLocked: primary.expiry == nil && ranked.contains { $0.locked },
+                                     signInEnds: signInEnds[org] ?? [:])
         }
     }
 
@@ -163,12 +172,9 @@ public struct AccountDirectory: Sendable {
         public let confirmedAt: Date?
     }
 
-    /// Reads `oauthAccount` from the dir's `.claude.json`. The default account
-    /// keeps that file in `$HOME`, custom dirs keep it inside the dir — same rule
-    /// as `AppState.claudeJSONPath(for:)`.
+    /// Reads `oauthAccount` from the dir's `.claude.json`.
     public static func identity(configDir: String, home: String) -> Identity? {
-        let path = configDir == home + "/.claude" ? home + "/.claude.json" : configDir + "/.claude.json"
-        guard let data = FileManager.default.contents(atPath: path),
+        guard let data = FileManager.default.contents(atPath: claudeJSONPath(configDir: configDir, home: home)),
               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let oauth = json["oauthAccount"] as? [String: Any],
               let org = oauth["organizationUuid"] as? String, !org.isEmpty

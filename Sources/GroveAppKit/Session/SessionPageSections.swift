@@ -98,7 +98,7 @@ struct SessionPageMessages: View {
                         Text(SessionPreviewCard.age(age, now: model.now))
                             .font(.system(size: 10.5)).monospacedDigit().foregroundStyle(PanelWhite.tertiary(increased))
                             .fixedSize()
-                            .help(age.formatted(date: .abbreviated, time: .shortened))
+                            .help(QueueClock.time(age, now: model.now))
                     }
                 }
             }
@@ -285,7 +285,7 @@ struct SessionPageTokens: View {
                 .accessibilityLabel(row.isPart ? "Written by subagents" : row.name)
                 .accessibilityValue(usage.map { usage in
                     zip(["today", "7 days", "all"], spans(usage)).map { name, span in
-                        "\(name) \(span.map { SessionPageText.tokens(row.value($0)) } ?? "counting")"
+                        "\(name) \(span.map { TokenCount.short(row.value($0)) } ?? "counting")"
                     }.joined(separator: ", ")
                 } ?? "counting")
             }
@@ -298,7 +298,7 @@ struct SessionPageTokens: View {
 
     /// nil: not known yet.
     private func number(_ value: Int?, isPart: Bool) -> some View {
-        Text(value.map(SessionPageText.tokens) ?? "…")
+        Text(value.map(TokenCount.short) ?? "…")
             .font(.system(size: 12.5, weight: isPart ? .regular : .semibold)).monospacedDigit()
             .foregroundStyle(value ?? 0 == 0 ? PanelWhite.tertiary(increased) : isPart ? PanelWhite.secondary(increased) : Color.white.opacity(0.94))
             .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(value ?? 0)))
@@ -346,7 +346,7 @@ struct SessionPageSubagents: View {
         let few = subagents.working.count <= Self.shown + 1 ? subagents.working : Array(subagents.working.prefix(Self.shown))
         SessionPageCaption(title: "SUBAGENTS", detail: SessionPageText.subagents(subagents))
         if few.isEmpty {
-            SessionPageNote(subagents.started == 0 ? "No subagents." : "None is working now.").transition(.sessionPageRow)
+            SessionPageNote("None is working now.").transition(.sessionPageRow)
         } else {
             SessionPageList {
                 ForEach(few) { agent in
@@ -371,7 +371,7 @@ struct SessionPageSubagents: View {
     private func row(_ agent: WorkingSubagent) -> some View {
         let name = showsNames ? agent.description ?? "Subagent" : "Subagent"
         let parts = [agent.model.map(SessionPageText.family), agent.startedAt.map { SessionPageText.duration(now.timeIntervalSince($0)) },
-                     agent.tokens.written > 0 ? SessionPageText.tokens(agent.tokens.written) : nil].compactMap { $0 }
+                     agent.tokens.written > 0 ? TokenCount.short(agent.tokens.written) : nil].compactMap { $0 }
         return HStack(spacing: 9) {
             SessionStatusGlyph(status: .working, size: 12)
             Text(name).font(.system(size: 12.5)).foregroundStyle(Color.white.opacity(0.94)).lineLimit(1).truncationMode(.tail)

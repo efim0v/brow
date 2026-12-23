@@ -345,7 +345,7 @@ final class OneWindowRenderTests: XCTestCase {
     private func settleStats<V: View>(_ world: World, rendering view: V) async throws {
         let renderer = ImageRenderer(content: view)
         _ = renderer.cgImage
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(30)
         while world.state.isStatsScanning, Date() < deadline {
             try await Task.sleep(nanoseconds: 50_000_000)
         }

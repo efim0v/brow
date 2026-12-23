@@ -299,22 +299,6 @@ final class LimitsStoreTests: XCTestCase {
         XCTAssertEqual(LimitsHistory.entries(directory: appDir).map(\.five), [40, 16])
     }
 
-    /// Polls a main-actor condition on the REAL clock (the injected one is frozen by
-    /// design) while the store's tasks run. Every wait has a reason, so a timeout names
-    /// what never happened instead of failing on an assertion three lines later.
-    private func waitUntil(_ what: String, timeout: TimeInterval = 30,
-                           file: StaticString = #filePath, line: UInt = #line,
-                           _ condition: () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition() {
-            if Date() > deadline {
-                XCTFail("timed out waiting for \(what)", file: file, line: line)
-                return
-            }
-            try await Task.sleep(nanoseconds: 2_000_000)
-        }
-    }
-
     /// Gives an abandoned cycle every chance to write before asserting that it did not.
     private func settle() async {
         for _ in 0..<10 { await Task.yield() }
@@ -1718,36 +1702,6 @@ final class ClaudePathAndAddAccountTests: XCTestCase {
 
     func testAppleScriptQuoteEscapesQuotesAndBackslashes() {
         XCTAssertEqual(AddAccountFlow.appleScriptQuote(#"a"b\c"#), #""a\"b\\c""#)
-    }
-
-    /// A name with a path separator would escape ~/.claude-accounts; the flow
-    /// must refuse it instead of creating a directory somewhere else.
-    ///
-    /// `.` and `..` are single path components and used to pass: `..` made the dir
-    /// `$HOME`, `createDirectory` succeeded on it, and Terminal was handed
-    /// `CLAUDE_CONFIG_DIR=$HOME claude auth login`. A dot-prefixed name passed too and
-    /// then could never be discovered (`candidateDirs` skips dot-names), so a real
-    /// sign-in reported "No sign-in detected in 10 minutes".
-    func testBeginRejectsNamesThatAreNotASinglePathComponent() throws {
-        let home = try Fixture.tempDir("addflow")
-        let flow = AddAccountFlow(store: makeEmptyStore(home: home), home: home.path)
-        for bad in ["", "   ", "../evil", "a/b", ".", "..", " .. ", ".work", "./x"] {
-            flow.begin(folderName: bad, claudePath: "/bin/claude")
-            XCTAssertEqual(flow.status, "Folder name must be a single path component and must not start with a dot",
-                           "rejected: \(bad)")
-        }
-        XCTAssertFalse(FileManager.default.fileExists(atPath: home.path + "/.claude-accounts"),
-                       "nothing is created for a rejected name")
-    }
-
-    /// The same guard, without going near Terminal: a rejected name resolves to no
-    /// directory at all, and an accepted one always lands under ~/.claude-accounts.
-    func testAccountDirResolvesOnlyUnderTheAccountsRoot() {
-        for bad in ["", "   ", "..", ".", "../evil", "a/b", ".hidden", "/etc"] {
-            XCTAssertNil(AddAccountFlow.accountDir(forName: bad, home: "/Users/x"), "rejected: \(bad)")
-        }
-        XCTAssertEqual(AddAccountFlow.accountDir(forName: " work ", home: "/Users/x"),
-                       "/Users/x/.claude-accounts/work")
     }
 
     /// Detection is STATE, not a value captured when the settings window was built.

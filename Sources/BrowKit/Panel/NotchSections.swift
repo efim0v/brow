@@ -3,6 +3,7 @@
 
 import Combine
 import GroveAppKit
+import GroveCore
 import SwiftUI
 
 /// The open panel's sections, in the switch's order.
@@ -206,13 +207,6 @@ public final class NotchBadges: ObservableObject {
 
     /// The live count for an account by its config folder, however the folder is spelled.
     public func live(configDir: String) -> Int {
-        liveByConfigDir[Self.key(configDir)] ?? 0
-    }
-
-    /// One spelling of a config folder: `~` expanded, no trailing slash.
-    nonisolated public static func key(_ dir: String) -> String {
-        var path = (dir as NSString).expandingTildeInPath
-        while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
-        return path
+        liveByConfigDir[AccountQueue.key(configDir)] ?? 0
     }
 }

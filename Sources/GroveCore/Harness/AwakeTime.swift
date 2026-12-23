@@ -22,16 +22,18 @@ public struct AwakeTime: Sendable, Equatable {
 
     /// Throws when the kernel does not say which start this is (a sandbox can forbid the
     /// question): without it no written time can be trusted.
-    public static func now() throws -> AwakeTime {
+    @Sendable public static func now() throws -> AwakeTime {
+        guard let boot = thisBoot() else { throw HarnessError.failed("this Mac does not say when it was started") }
+        return AwakeTime(boot: boot, seconds: TimeInterval(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1_000_000_000)
+    }
+
+    /// The kernel's name for this start of the Mac.
+    public static func thisBoot() -> String? {
         var size = 0
-        guard sysctlbyname("kern.bootsessionuuid", nil, &size, nil, 0) == 0, size > 1 else {
-            throw HarnessError.failed("this Mac does not say when it was started")
-        }
-        var buffer = [CChar](repeating: 0, count: size)
-        guard sysctlbyname("kern.bootsessionuuid", &buffer, &size, nil, 0) == 0 else {
-            throw HarnessError.failed("this Mac does not say when it was started")
-        }
-        return AwakeTime(boot: String(cString: buffer), seconds: TimeInterval(clock_gettime_nsec_np(CLOCK_UPTIME_RAW)) / 1_000_000_000)
+        guard sysctlbyname("kern.bootsessionuuid", nil, &size, nil, 0) == 0, size > 1 else { return nil }
+        var bytes = [UInt8](repeating: 0, count: size)
+        guard sysctlbyname("kern.bootsessionuuid", &bytes, &size, nil, 0) == 0 else { return nil }
+        return String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
     }
 
     /// Seconds since `earlier`; 0 when that was in another start of the Mac.

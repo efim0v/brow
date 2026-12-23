@@ -218,7 +218,7 @@ public final class RepoStatsCache: @unchecked Sendable {
                 return encode(nameLength: nameLength)
             }
             guard let data else { return }
-            do { try writePrivately(data, to: file) } catch { locked { unsaved = true } }
+            do { try PrivateFile.write(data, to: file) } catch { locked { unsaved = true } }
         }
     }
 
@@ -282,21 +282,5 @@ public final class RepoStatsCache: @unchecked Sendable {
             }
             nameLength = Int(length)
         }
-    }
-}
-
-/// Replaces `file` in one step, readable by the user alone: the numbers name their folders
-/// and branches. Makes the folder when it is not there.
-func writePrivately(_ data: Data, to file: URL) throws {
-    let folder = file.deletingLastPathComponent()
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let temporary = folder.appendingPathComponent(".\(file.lastPathComponent).\(UUID().uuidString.prefix(8))")
-    guard FileManager.default.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
-        throw GroveError.io("failed to write \(temporary.path)")
-    }
-    guard rename(temporary.path, file.path) == 0 else {
-        let reason = String(cString: strerror(errno))
-        unlink(temporary.path)
-        throw GroveError.io("failed to replace \(file.path): \(reason)")
     }
 }

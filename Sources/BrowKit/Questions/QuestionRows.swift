@@ -51,7 +51,6 @@ struct QuestionRow<Actions: View>: View {
     let perform: () -> Void
     @ViewBuilder var actions: () -> Actions
     @State private var isHovered = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 9) {
@@ -337,7 +336,7 @@ enum QuestionWords {
         let minutes = Int(now.timeIntervalSince(since) / 60)
         if minutes < 1 { return nil }
         if minutes < 60 { return "\(minutes)m" }
-        return minutes < 48 * 60 ? "\(minutes / 60)h" : "\(minutes / 1440)d"
+        return minutes < 1440 ? "\(minutes / 60)h" : "\(minutes / 1440)d"
     }
 
     /// What a session with questions does now, in the fewest words.

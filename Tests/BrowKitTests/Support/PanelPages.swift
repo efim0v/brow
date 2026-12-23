@@ -244,8 +244,8 @@ enum PanelPages {
     }
 
     /// `view` with its real controls — no offscreen stand-ins — in a window far off every screen,
-    /// written @2x. `settle` runs before it is taken, after the page's own tasks have.
-    static func shoot<V: View>(_ view: V, size: CGSize, settle: () -> Void = {}, to url: URL) throws {
+    /// written @2x, or at `scale`. `settle` runs before it is taken, after the page's own tasks have.
+    static func shoot<V: View>(_ view: V, size: CGSize, scale: CGFloat = 2, settle: () -> Void = {}, to url: URL) throws {
         _ = NSApplication.shared
         let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height, alignment: .top)
             .environment(\.colorScheme, .dark))
@@ -262,7 +262,7 @@ enum PanelPages {
         RunLoop.current.run(until: Date().addingTimeInterval(0.4))
         window.displayIfNeeded()
         let rep = try XCTUnwrap(NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2),
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
         rep.size = size

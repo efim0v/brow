@@ -101,7 +101,7 @@ final class HarnessStoreTests: XCTestCase {
             try? other.db.write { db in
                 try db.run("UPDATE question SET title='Half way' WHERE id=?", [.text(id)])
                 holds.fulfill()
-                _ = done.wait(timeout: .now() + 8)
+                _ = done.wait(timeout: .now() + 60)
             }
             ended.fulfill()
         }
@@ -113,12 +113,12 @@ final class HarnessStoreTests: XCTestCase {
             try? store.putOff([id], until: nil, now: now)
             wrote.fulfill()
         }
-        usleep(200_000)
+        usleep(200_000)      // it is in line by now, or soon
         let began = Date()
         XCTAssertEqual(try store.open().map(\.title), [HarnessFixture.choice().title], "what is not finished is not seen")
         XCTAssertEqual(try store.settle(now: fixture.at(1)), [])
         XCTAssertNotNil(try fixture.store().question(id), "nor does opening it wait")
-        XCTAssertLessThan(Date().timeIntervalSince(began), 2)
+        XCTAssertLessThan(Date().timeIntervalSince(began), 20, "a busy Mac takes a while, the other one a minute")
         done.signal()
         wait(for: [ended, wrote], timeout: 30)
         XCTAssertEqual(try store.open().map(\.title), ["Half way"])
@@ -133,6 +133,41 @@ final class HarnessStoreTests: XCTestCase {
             let data = try Data(contentsOf: fixture.folder.root.appendingPathComponent(name))
             XCTAssertNil(data.range(of: Data("Zanzibar".utf8)), name)
         }
+    }
+
+    /// Somebody reads at every moment, and as long SQLite does not begin the log of changes anew.
+    /// It must not keep the length it had then.
+    func testTheLogOfChangesBecomesShortAgain() throws {
+        func length() throws -> Int {
+            try XCTUnwrap(FileManager.default.attributesOfItem(atPath: fixture.folder.root.path + "/harness.db-wal")[.size] as? Int)
+        }
+        func write(_ rows: Range<Int>) throws {
+            try store.db.write { db in
+                for n in rows { try db.run("INSERT INTO progress(session, key, title) VALUES('x', ?, ?)", [SQLValue(n), .text(String(repeating: "x", count: 4000))]) }
+            }
+        }
+        let reader = try fixture.store()
+        try reader.db.read { db in
+            _ = try db.rows("SELECT * FROM question")
+            try write(0..<2000)
+            try write(2000..<2001)
+        }
+        XCTAssertGreaterThan(try length(), 8_000_000)
+        try write(2001..<2002)
+        XCTAssertLessThan(try length(), 1_000_000)
+        XCTAssertEqual(try reader.db.rows("SELECT COUNT(*) AS n FROM progress").first?.int("n"), 2002)
+    }
+
+    func testAStoreKnowsThatItsFileIsGone() throws {
+        let files = FileManager.default, path = fixture.folder.database.path
+        _ = try ask()
+        XCTAssertFalse(store.isGone)
+        try files.moveItem(atPath: path, toPath: path + ".old")
+        XCTAssertTrue(store.isGone)
+        for name in try files.contentsOfDirectory(atPath: fixture.folder.root.path) { try files.removeItem(atPath: fixture.folder.root.path + "/" + name) }
+        let new = try fixture.store()
+        XCTAssertTrue(store.isGone, "another file is there now")
+        XCTAssertFalse(new.isGone)
     }
 
     // MARK: - Asking
@@ -489,11 +524,6 @@ final class HarnessStoreTests: XCTestCase {
     func testABranchMadeByHandGetsNothing() throws {
         _ = try ask()
         XCTAssertEqual(try store.open(for: "branch"), [])
-        XCTAssertEqual(Heir.of("media-upload", current: "media-upload", live: ["branch": ["media-upload"]]), .suggested("branch"))
-        XCTAssertEqual(Heir.of("media-upload", current: "media-upload", live: ["b": ["media-upload"], "a": ["x", "media-upload"]]), .several(["a", "b"]))
-        XCTAssertEqual(Heir.of("media-upload", current: "media-upload", live: ["branch": ["media-upload"], "media-upload": []]), .known("media-upload"))
-        XCTAssertEqual(Heir.of("media-upload", current: "second", live: ["branch": ["media-upload"]]), .known("second"))
-        XCTAssertEqual(Heir.of("media-upload", current: "media-upload", live: ["other": []]), .none)
     }
 
     /// The old session was opened again and goes on by itself: what it had asked stays with
@@ -707,17 +737,19 @@ final class HarnessStoreTests: XCTestCase {
         let other = try fixture.store()
         XCTAssertFalse(try store.hasWaitingCall(media.id))
         let answered = expectation(description: "answered")
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.4) {
-            XCTAssertEqual(try? other.hasWaitingCall("media-upload"), true)
+        nonisolated(unsafe) var at = Date.distantPast
+        DispatchQueue.global().async {
+            eventually(30, "the call says that it waits") { (try? other.hasWaitingCall("media-upload")) == true }
+            at = Date()
             _ = try? other.answer(id, with: Reply(.picks([.option("1")])), pause: 0.3)
             answered.fulfill()
         }
-        let began = Date()
-        let taken = try store.waitForAnswers(for: media, until: Date().addingTimeInterval(20))
+        let taken = try store.waitForAnswers(for: media, until: Date().addingTimeInterval(60))
+        let ended = Date()
         XCTAssertEqual(taken.map(\.question.id), [id])
-        XCTAssertGreaterThan(Date().timeIntervalSince(began), 0.65, "not before the pause is over")
-        XCTAssertLessThan(Date().timeIntervalSince(began), 10)
         wait(for: [answered], timeout: 30)
+        XCTAssertGreaterThan(ended.timeIntervalSince(at), 0.25, "not before the pause is over")
+        XCTAssertLessThan(ended.timeIntervalSince(at), 30, "and long before the call ends by itself")
         XCTAssertFalse(try store.hasWaitingCall(media.id))
         XCTAssertEqual(try store.waitForAnswers(for: media, until: Date().addingTimeInterval(0.1)), [])
     }

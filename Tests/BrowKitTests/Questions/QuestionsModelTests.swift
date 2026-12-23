@@ -95,7 +95,7 @@ final class QuestionsWorld {
     func leaf(_ id: String) throws -> [String: AnyHashable]? { try AnswersFile.read(answersFile)[id] as? [String: AnyHashable] }
 
     /// Waits for something that happens by itself.
-    func eventually(_ what: String, within seconds: TimeInterval = 20, _ isTrue: () throws -> Bool) async throws {
+    func eventually(_ what: String, within seconds: TimeInterval = 30, _ isTrue: () throws -> Bool) async throws {
         let end = Date().addingTimeInterval(seconds)
         while try !isTrue() {
             guard Date() < end else { return XCTFail("never: \(what)") }
@@ -333,9 +333,7 @@ final class QuestionsModelTests: XCTestCase {
         try world.ask("Raise the limit?", from: "media")
         try await world.eventually("the question is read") { world.model.standing == 1 }
         // The look that follows a new watch.
-        try await Task.sleep(nanoseconds: 3_500_000_000)
-        await world.model.caughtUp()
-        let reads = world.model.reads
+        let reads = try await quiet(world.model, for: 3.5)
         for round in 0..<20 {
             try world.session("search", name: "search-filters", status: round % 2 == 0 ? "idle" : "busy", pid: 12, since: 0, inPlace: round % 4 < 2)
             try world.session("extra-\(round)", name: "field-notes", status: "busy", pid: Int32(20 + round), since: 0)
@@ -367,6 +365,23 @@ final class QuestionsModelTests: XCTestCase {
         await world.read()
         XCTAssertNil(world.model.problem)
         XCTAssertEqual(world.model.decided.map(\.question.id), [due])
+    }
+
+    /// Deleted under the running app, the store is not read and written on as if somebody heard it.
+    func testADeletedStoreIsLeft() async throws {
+        let world = try QuestionsWorld()
+        try world.ask("Raise the limit?", from: "media")
+        await world.read()
+        XCTAssertEqual(world.model.open.count, 1)
+        let folder = world.agent.db.folder, files = FileManager.default
+        for name in try files.contentsOfDirectory(atPath: folder.root.path).sorted(by: >) { try files.removeItem(at: folder.root.appendingPathComponent(name)) }
+        try await world.eventually("it is seen") { world.model.open.isEmpty }
+        XCTAssertFalse(files.fileExists(atPath: folder.database.path), "looking makes no new one")
+        // The next session that asks makes it anew.
+        let agent = try HarnessStore(folder: folder)
+        let id = try agent.ask([NewQuestion(title: "Tab order?", why: "It decides what comes next.", kind: .check, steps: ["Open it"], expect: "It opens.", build: "1")],
+                               from: Asker(id: "sync"), now: world.clock.now)[0].id
+        try await world.eventually("the new question is there") { world.model.open.map(\.id) == [id] }
     }
 
     /// A check that keeps its session waiting stands with the session's questions, and the number on
@@ -539,13 +554,23 @@ final class QuestionsModelTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.database.path))
         let store = try HarnessStore(folder: folder)
         _ = try store.ask([NewQuestion(title: "Raise the limit?", why: "Clips are 90 MB.", parts: [Question.Part(options: [.init(key: "1", text: "Yes"), .init(key: "2", text: "No")])])], from: Asker(id: "media"))
-        let end = Date().addingTimeInterval(20)
-        while model.open.isEmpty, Date() < end { try await Task.sleep(nanoseconds: 20_000_000) }
+        try await waitUntil("the question to be read") { !model.open.isEmpty }
         XCTAssertTrue(model.isOn)
         // Its own reading must not wake it again.
-        try await Task.sleep(nanoseconds: 1_000_000_000)
-        let reads = model.reads
-        try await Task.sleep(nanoseconds: 1_500_000_000)
+        let reads = try await quiet(model, for: 1.5)
+        try await Task.sleep(nanoseconds: 1_500_000_000)      // nothing is to happen
         XCTAssertEqual(model.reads, reads)
+    }
+
+    /// Reads come late on a busy Mac: the number of them once none came for `seconds`.
+    private func quiet(_ model: QuestionsModel, for seconds: Double, file: StaticString = #filePath, line: UInt = #line) async throws -> Int {
+        let end = Date().addingTimeInterval(30)
+        while true {
+            let reads = model.reads
+            try await Task.sleep(nanoseconds: UInt64(seconds * 1e9))
+            await model.caughtUp()
+            if model.reads == reads { return reads }
+            guard Date() < end else { XCTFail("it goes on reading", file: file, line: line); return model.reads }
+        }
     }
 }

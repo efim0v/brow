@@ -146,11 +146,16 @@ public enum ProcessTable {
     /// The process group in the foreground of `pid`'s terminal; nil for another user's
     /// process, one without a terminal, and one that is gone.
     public static func foregroundGroup(of pid: pid_t) -> pid_t? {
+        guard let info = info(of: pid), info.e_tdev != UInt32.max, info.e_tpgid > 0 else { return nil }
+        return pid_t(bitPattern: info.e_tpgid)
+    }
+
+    /// The kernel's own record of a process of this user; nil for anybody else's, and for one
+    /// that is gone.
+    static func info(of pid: pid_t) -> proc_bsdinfo? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
-              info.e_tdev != UInt32.max, info.e_tpgid > 0 else { return nil }
-        return pid_t(bitPattern: info.e_tpgid)
+        return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size ? info : nil
     }
 
     /// The executable's path as the kernel resolved it.

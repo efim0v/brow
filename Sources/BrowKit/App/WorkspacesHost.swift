@@ -550,11 +550,11 @@ public final class WorkspacesHost: ObservableObject {
         }
         var byDir: [String: Int] = [:]
         for row in store.rows {
-            let dirs = Set(([row.account.configDir] + row.account.aliasDirs).map(NotchBadges.key))
+            let dirs = Set(([row.account.configDir] + row.account.aliasDirs).map(AccountQueue.key))
             let count = state.config.accounts
-                .filter { !dirs.isDisjoint(with: $0.allConfigDirs.map(NotchBadges.key)) }
+                .filter { !dirs.isDisjoint(with: $0.allConfigDirs.map(AccountQueue.key)) }
                 .reduce(0) { $0 + (byAccount[$1.name] ?? 0) }
-            if count > 0 { byDir[NotchBadges.key(row.account.configDir)] = count }
+            if count > 0 { byDir[AccountQueue.key(row.account.configDir)] = count }
         }
         if badges.liveByConfigDir != byDir { badges.liveByConfigDir = byDir }
         liveChanged?(live)
@@ -582,10 +582,10 @@ public final class WorkspacesHost: ObservableObject {
     /// An account's "N live" chip: Projects, narrowed to that account.
     func openAccount(configDir: String) {
         guard let state, activation == .on else { return }
-        let key = NotchBadges.key(configDir)
-        let row = store.rows.first { NotchBadges.key($0.account.configDir) == key }
-        let dirs = Set(([configDir] + (row?.account.aliasDirs ?? [])).map(NotchBadges.key))
-        guard let account = state.config.accounts.first(where: { !dirs.isDisjoint(with: $0.allConfigDirs.map(NotchBadges.key)) })
+        let key = AccountQueue.key(configDir)
+        let row = store.rows.first { AccountQueue.key($0.account.configDir) == key }
+        let dirs = Set(([configDir] + (row?.account.aliasDirs ?? [])).map(AccountQueue.key))
+        guard let account = state.config.accounts.first(where: { !dirs.isDisjoint(with: $0.allConfigDirs.map(AccountQueue.key)) })
         else { return }
         state.filter(account: account.name)
         state.searchQuery = ""

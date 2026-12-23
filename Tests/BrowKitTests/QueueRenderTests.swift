@@ -25,17 +25,17 @@ final class QueueRenderTests: XCTestCase {
         return world
     }
 
-    private func page<V: View>(_ view: V, height: CGFloat? = nil) -> some View {
-        view.environment(\.groveHost, .notch(width: 432))
+    private func page<V: View>(_ view: V, height: CGFloat? = nil, width: CGFloat = 432) -> some View {
+        view.environment(\.groveHost, .notch(width: width))
             .environment(\.groveAccent, NotchTheme.cream)
             .environment(\.colorScheme, .dark)
-            .frame(width: 432, height: height, alignment: .top)
+            .frame(width: width, height: height, alignment: .top)
             .padding(14)
             .background(Color.black)
     }
 
-    private func draw<V: View>(_ name: String, _ view: V, height: CGFloat? = nil) throws {
-        let view = page(view, height: height).snapshotRender()
+    private func draw<V: View>(_ name: String, _ view: V, height: CGFloat? = nil, width: CGFloat = 432) throws {
+        let view = page(view, height: height, width: width).snapshotRender()
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         XCTAssertNotNil(renderer.cgImage, name)
@@ -130,6 +130,21 @@ final class QueueRenderTests: XCTestCase {
         try draw("launch-resume-credits", LaunchFormScreen(state: state), height: 620)
     }
 
+    /// Beside "Moved from Work just now" stand the numbers of the account it runs on by then.
+    func testAfterAMoveTheLineStartsAtTheNewAccount() async throws {
+        let engine = StillEngine()
+        let state = try world(work: 96, mover: engine).state
+        state.queues.move(accounts.ref(state), to: "work")
+        state.queues.confirm(MadeUpQueue.session)
+        try await until { !engine.asked.isEmpty }
+        engine.say(.session("s-checkout-2"))
+        engine.finish(.moved(session: "s-checkout-2", pause: 3, note: nil))
+        try await until { state.queues.moves[MadeUpQueue.session]?.isUnderWay == false }
+        let told = AccountQueueStrip(state: state, ref: accounts.ref(state), models: []).help
+        XCTAssertTrue(told.hasPrefix("Runs on Personal, week 34%; then Team"), told)
+        try draw("card-10-moved", card(state))
+    }
+
     /// Long names, one account, and two hundred of them.
     func testTheOddOnes() throws {
         accounts.accounts[0].name = "Client — Northwind Enterprise, payments and checkout"
@@ -143,6 +158,45 @@ final class QueueRenderTests: XCTestCase {
         let many = try world(queue: accounts.accounts.map(\.key))
         try draw("many-card", card(many.state))
         try draw("many-editor", AccountQueueScreen(state: many.state, sessionID: MadeUpQueue.session), height: 560)
+    }
+
+    /// The name over a limit's bar is as bright as the line beside it, and follows the display's
+    /// contrast as that does.
+    func testTheNameOverABarCanBeRead() throws {
+        func brightest(increased: Bool) throws -> Int {
+            let meter = QueueMeter(meter: .init(label: "week", used: 34), increased: increased).foregroundStyle(.white).environment(\.colorScheme, .dark)
+            let ink = try PetZoneRenderTests.pixels(meter, size: CGSize(width: 96, height: 24))
+            return (0..<56).map { x in (0..<26).map { Int(ink.white(x, $0)) }.max()! }.max()!
+        }
+        let usual = try brightest(increased: false)
+        XCTAssertEqual(usual, 92, accuracy: 10)
+        XCTAssertGreaterThan(try brightest(increased: true), usual + 40)
+    }
+
+    /// What an account's credits and the end of its sign-in put on the screen, in the panel as it
+    /// is and as wide as a session's page.
+    func testCreditsAndSignIns() throws {
+        func scene(_ name: String, credits: UsageCredits?, signInEnds: Double? = nil) throws {
+            // Every account full: the card speaks of the credits.
+            accounts.accounts[1].week = credits == nil ? 34 : 98
+            (accounts.accounts[1].credits, accounts.accounts[1].signInEnds) = (credits, signInEnds)
+            let state = try world(work: 96, queue: []).state
+            state.queues.save(QueueOrder(["default", "team", "work"], endsOnCredits: true), for: MadeUpQueue.session)
+            for width in [432, 572] as [CGFloat] {
+                try draw("notices-\(name)-editor-\(Int(width))", AccountQueueScreen(state: state, sessionID: MadeUpQueue.session), height: 600, width: width)
+                try draw("notices-\(name)-card-\(Int(width))", card(state), width: width)
+            }
+            state.queues.save(QueueOrder(["default", "work"], endsOnCredits: true), for: "s-closed")
+            state.beginResume(SessionRef(sessionId: "s-closed", cwd: "/Users/demo/Desktop/acme.shop", accountName: "default", title: "Checkout", isLive: false,
+                                         lastActivity: MadeUpQueue.now))
+            for width in [432, 572] as [CGFloat] { try draw("notices-\(name)-launch-\(Int(width))", LaunchFormScreen(state: state), height: 640, width: width) }
+        }
+        try scene("on", credits: UsageCredits(isOn: true, spent: 12, limit: 50, currency: "USD"))
+        try scene("off", credits: UsageCredits(isOn: false))
+        try scene("used-up", credits: UsageCredits(isOn: true, isUsedUp: true, spent: 50, limit: 50, currency: "USD"))
+        // Thursday evening; and in the coming hours, when another account goes first.
+        try scene("sign-in-day", credits: nil, signInEnds: 43)
+        try scene("sign-in-hours", credits: nil, signInEnds: 5)
     }
 
     // MARK: - In motion
@@ -211,7 +265,7 @@ final class QueueRenderTests: XCTestCase {
     private func pause(_ seconds: Double) async throws { try await Task.sleep(nanoseconds: UInt64(seconds * 1e9)) }
 
     private func until(_ condition: () -> Bool) async throws {
-        let end = Date().addingTimeInterval(20)
+        let end = Date().addingTimeInterval(30)
         while !condition(), Date() < end { try await pause(0.005) }
         XCTAssertTrue(condition())
     }

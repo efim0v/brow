@@ -111,7 +111,6 @@ public struct RootView: View {
 /// dismiss it. Grove's own config problem too, which no button fixes.
 struct NoticeLine: View {
     @ObservedObject var state: AppState
-    @Environment(\.groveAccent) private var accent
 
     var body: some View {
         if state.actionError != nil || state.configIssue != nil {

@@ -93,7 +93,7 @@ final class SessionPageReader: SessionPageReading, @unchecked Sendable {
             if projects.lastPathComponent == "projects" { dirs.append(projects.deletingLastPathComponent) }
         }
         var seen: Set<String> = []
-        return dirs.map(AppState.normalizedDir).filter { seen.insert($0).inserted }
+        return dirs.map(AccountQueue.key).filter { seen.insert($0).inserted }
     }
 
     func talk() async -> SessionTalk? {
@@ -119,8 +119,8 @@ final class SessionPageReader: SessionPageReading, @unchecked Sendable {
             accounts.isEmpty ? nil : claude.session(id: id, cwd: cwd, accounts: accounts)
         }
         func unnamed(_ dirs: [String]) -> [AccountConfig] {
-            let known = Set(accounts.flatMap(\.allConfigDirs).map(AppState.normalizedDir))
-            return dirs.map(AppState.normalizedDir).filter { !known.contains($0) }.map { AccountConfig(name: "", configDir: $0) }
+            let known = Set(accounts.flatMap(\.allConfigDirs).map(AccountQueue.key))
+            return dirs.map(AccountQueue.key).filter { !known.contains($0) }.map { AccountConfig(name: "", configDir: $0) }
         }
         return look(in: accounts + unnamed([configDir].compactMap { $0 }))
             ?? look(in: unnamed((try? openStore()?.configDirs(of: id)) ?? []))
@@ -177,7 +177,8 @@ final class SessionPageReader: SessionPageReading, @unchecked Sendable {
 
     private func openStore() throws -> HarnessStore? {
         try storeLock.withLock {
-            if let store { return store }
+            if let store, !store.isGone { return store }
+            store = nil
             guard FileManager.default.fileExists(atPath: folder.database.path) else { return nil }
             store = try HarnessStore(folder: folder)
             return store

@@ -61,12 +61,12 @@ enum PetFeelingReels {
                        words: { t in
                            let (word, detail): (String, String)
                            switch t {
-                           case ..<on: (word, detail) = ("Content", "Ate 3 % · 2 min ago")
+                           case ..<on: (word, detail) = ("Content", "Ate 3% · 2 min ago")
                            case ..<annoyed: (word, detail) = ("Ticklish", "Hee hee")
                            case ..<furious: (word, detail) = ("Annoyed", "That is enough")
                            case ..<(off + 0.7): (word, detail) = ("Furious", "Hands off!")
                            case ..<(off + 0.7 + PetTuning.Feelings.sulk): (word, detail) = ("Sulking", "Give it a moment")
-                           default: (word, detail) = ("Content", "Ate 3 % · 2 min ago")
+                           default: (word, detail) = ("Content", "Ate 3% · 2 min ago")
                            }
                            return PetText.Header(word: word, detail: detail, moment: nil)
                        })

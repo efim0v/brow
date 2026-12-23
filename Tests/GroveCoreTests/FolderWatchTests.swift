@@ -37,10 +37,14 @@ final class FolderWatchTests: XCTestCase {
     /// What a closed panel relies on: nothing listens, and nothing is lost.
     func testWhatHappenedWhileNobodyWatchedIsToldFromAnEarlierPlace() async throws {
         let folder = try Fixture.tempDir("folder-watch-history")
+        // The journal is written a moment after the disk is: whoever watches says when.
+        let earlier = Heard()
+        var watched = FolderWatch(folders: [folder.path], latency: 0.05) { earlier.add($0) }
         try Data("0".utf8).write(to: folder.appendingPathComponent("before.txt"))
-        // The journal is written a moment after the disk is.
-        try await Task.sleep(nanoseconds: 1_000_000_000)
-        let place = FolderWatch.now
+        let written = await until { earlier.has("before.txt") }
+        XCTAssertTrue(written)
+        let place = try XCTUnwrap(watched).heard
+        watched = nil
         try Data("1".utf8).write(to: folder.appendingPathComponent("meanwhile.txt"))
         try await Task.sleep(nanoseconds: 1_000_000_000)
 

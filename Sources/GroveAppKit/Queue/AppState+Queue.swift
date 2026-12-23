@@ -108,18 +108,31 @@ extension AppState {
         return true
     }
 
-    /// Whether the queue's editor in front took the key.
+    /// Whether the list of accounts in front, the queue's editor or the launch form, took the key.
     public func queueKey(_ key: QueueKey) -> Bool {
+        if route == .launch { return launchKey(key) }
         guard case .queue(let id) = route, let ref = session(id: queues.current(of: id)) ?? session(id: id) else { return false }
         switch key {
-        case .up: queues.moveFocus(by: -1, in: ref)
-        case .down: queues.moveFocus(by: 1, in: ref)
+        case .up, .down: queues.moveFocus(by: key == .up ? -1 : 1, in: queues.order(of: ref.sessionId, runningAs: ref.accountName))
         case .toggle:
             guard let focus = queues.focus else { return false }
             queues.toggle(focus, in: ref)
         case .raise, .lower:
             guard let focus = queues.focus else { return false }
             queues.shift(focus, by: key == .raise ? -1 : 1, in: ref)
+        }
+        return true
+    }
+
+    private func launchKey(_ key: QueueKey) -> Bool {
+        guard let request = launchRequest else { return false }
+        if key == .up || key == .down {
+            queues.moveFocus(by: key == .up ? -1 : 1, in: request.order, showsCredits: queues.showsCredits(in: request))
+            return true
+        }
+        guard let focus = queues.focus else { return false }
+        if key == .toggle { launchRequest?.toggle(focus) } else if let index = request.order.accounts.firstIndex(of: focus) {
+            launchRequest?.order.move(focus, to: index + (key == .raise ? -1 : 1))
         }
         return true
     }

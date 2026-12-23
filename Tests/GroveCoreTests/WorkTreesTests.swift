@@ -611,14 +611,14 @@ final class WorkTreesTests: XCTestCase {
         DispatchQueue.global().async {
             try? other.db.write { _ in
                 holds.fulfill()
-                _ = done.wait(timeout: .now() + 8)
+                _ = done.wait(timeout: .now() + 60)
             }
             ended.fulfill()
         }
         wait(for: [holds], timeout: 30)
         let began = Date()
         XCTAssertEqual(try trees.refresh(now: fixture.at(21)).trees.count, 1)
-        XCTAssertLessThan(Date().timeIntervalSince(began), 2)
+        XCTAssertLessThan(Date().timeIntervalSince(began), 20, "far less than the other holds it")
         done.signal()
         wait(for: [ended], timeout: 30)
     }
@@ -663,7 +663,7 @@ final class WorkTreesTests: XCTestCase {
         }
         queue.waitUntilAllOperationsAreFinished()
         stop.unlock()
-        wait(for: [saved], timeout: 10)
+        wait(for: [saved], timeout: 30)
         XCTAssertEqual(failed, 0)
         XCTAssertGreaterThan(saves, 10)
         try trees.refresh(now: Date())

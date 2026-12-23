@@ -53,8 +53,7 @@ final class PetControllerTests: XCTestCase {
         XCTAssertNil(s.pet.layer.frame(at: s.clock.now.mono))
         await s.store.bootstrap()
         XCTAssertTrue(s.store.hasScanned)
-        try await Task.sleep(nanoseconds: 50_000_000)
-        XCTAssertEqual(s.pet.brain.condition, .noAccounts)
+        try await waitUntil("the brain to hear of no accounts") { s.pet.brain.condition == .noAccounts }
         XCTAssertFalse(s.pet.layer.timeline.segments.isEmpty)
     }
 
@@ -160,10 +159,10 @@ final class PetControllerTests: XCTestCase {
         s.pet.timerFired()
         XCTAssertEqual(calls(), 1)
         s.store.settings.showPet = false
-        try await Task.sleep(nanoseconds: 50_000_000)
+        try await waitUntil("the pet to go") { s.pet.brain.condition == .off }
         s.clock.advance(1300)                       // past the brain's memory and the limit on small feelings
         s.store.settings.showPet = true
-        try await Task.sleep(nanoseconds: 50_000_000)
+        try await waitUntil("the pet to come back") { s.pet.brain.condition != .off }
         s.pet.sessions(waiting(2))
         s.clock.advance(5)
         s.pet.timerFired()
@@ -226,8 +225,7 @@ final class PetControllerTests: XCTestCase {
         s.pet.pointerMoved(to: CGPoint(x: eyes.x - 60, y: eyes.y + 80))
         XCTAssertEqual(s.pet.layer.rate, .fps(60))
         s.clock.advance(0.6)
-        try await Task.sleep(nanoseconds: 700_000_000)
-        XCTAssertEqual(s.pet.layer.rate, .fps(30), "the eyes are idle again")
+        try await waitUntil("the eyes to be idle again") { s.pet.layer.rate == .fps(30) }
     }
 
     /// The timer walked the way the app walks it, each firing a moment after the deadline it was set
@@ -403,8 +401,7 @@ final class PetControllerTests: XCTestCase {
         let s = try await setup()
         s.clock.advance(1)
         s.store.settings.showPet = false
-        try await Task.sleep(nanoseconds: 50_000_000)
-        XCTAssertEqual(s.pet.brain.condition, .off)
+        try await waitUntil("the pet to be off") { s.pet.brain.condition == .off }
         XCTAssertEqual(s.pet.layer.rate, .fps(60))
         XCTAssertFalse(s.pet.layer.isOn)
         s.clock.advance(0.5)
@@ -422,8 +419,7 @@ final class PetControllerTests: XCTestCase {
         let seed = s.pet.brain.seed
         s.clock.advance(1)
         s.store.settings.showNotch = false
-        try await Task.sleep(nanoseconds: 50_000_000)
-        XCTAssertEqual(s.pet.brain.condition, .off)
+        try await waitUntil("the pet to be off") { s.pet.brain.condition == .off }
         XCTAssertFalse(s.pet.layer.isOn)
         s.clock.advance(0.5)
         s.pet.timerFired()
@@ -432,8 +428,7 @@ final class PetControllerTests: XCTestCase {
         XCTAssertNil(s.pet.brain.nextDeadline(after: s.clock.now))
         s.clock.advance(60)
         s.store.settings.showNotch = true
-        try await Task.sleep(nanoseconds: 50_000_000)
-        XCTAssertTrue(s.pet.layer.isOn)
+        try await waitUntil("the pet to be on again") { s.pet.layer.isOn }
         XCTAssertEqual(s.pet.brain.condition, .awake(.content))
         XCTAssertEqual(s.pet.brain.seed, seed, "the same pet")
     }

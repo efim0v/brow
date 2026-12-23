@@ -117,3 +117,5 @@ The rules are `Sources/GroveCore/Harness/BusRules.swift`, pure functions on a `B
 What the server cannot see, the plugin's `PreToolUse` hook knows: `brow hook approve` writes `"agent": true` into a call that comes from an agent, and into the store how the session asks for permission now.
 
 Messages follow the same way: `BusMail.swift` has their rules, `BusTools` what an agent says and gets, `BusWaiter` the process that wakes. `Bus.read` gives a screen all there is in one value, with what waits for the user; `deliver`, `drop` and `deleteMessages` are what the user can do about it. Every change touches `harness.changed`, and everyone who waits sleeps on that file: the app only writes and never talks to a session.
+
+The store can be deleted while Brow and sessions run; the next one who writes makes a new one. A process that keeps it open therefore asks `HarnessStore.isGone` before each use and opens the new one, and a session's waiter ends: the next turn has its own.

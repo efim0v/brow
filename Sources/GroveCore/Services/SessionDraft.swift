@@ -78,9 +78,11 @@ enum SessionDraft: Sendable, Equatable {
     /// The keys that write `text` into an input box and do not send it. As a terminal pastes, or a
     /// character could count as a key; line by line, with Ctrl-J for a new one, and a long line in
     /// pieces: of a paste with three lines or 800 characters the box shows "[Pasted text #1]".
+    /// Nothing else in it is a key: whatever a terminal's text may have besides is a space.
     static func keys(for text: String) -> [UInt8] {
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { line in
-            stride(from: 0, to: line.count, by: 400).map { "\u{1B}[200~\(line.dropFirst($0).prefix(400))\u{1B}[201~" }.joined()
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { row in
+            let line = String(String.UnicodeScalarView(row.unicodeScalars.map { $0.properties.generalCategory == .control ? " " : $0 }))
+            return stride(from: 0, to: line.count, by: 400).map { "\u{1B}[200~\(line.dropFirst($0).prefix(400))\u{1B}[201~" }.joined()
         }
         return Array(lines.joined(separator: "\n").utf8)
     }

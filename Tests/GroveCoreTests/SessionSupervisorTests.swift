@@ -109,6 +109,31 @@ final class SessionSupervisorTests: XCTestCase {
         }
     }
 
+    /// A session that ends, or stops, before it has read what its user had typed: the shell reads
+    /// next, and would run every line.
+    func testADraftTheSessionHasNotReadNeverReachesTheShell() throws {
+        let session = "aaaaaaaa-0000-4000-8000-000000000001", account = folder.appendingPathComponent("plum").path
+        try FileManager.default.createDirectory(atPath: account + "/sessions", withIntermediateDirectories: true)
+        for end in ["exit 5", "kill -STOP $$; exit 5"] {
+            let record = #"{\"pid\":$$,\"sessionId\":\"\#(session)\",\"cwd\":\"/\",\"kind\":\"interactive\",\"startedAt\":$(date +%s)000,\"status\":\"idle\"}"#
+            var command = shell("stty -icanon -echo; echo \"\(record)\" > $CLAUDE_CONFIG_DIR/sessions/$$.json; echo up; sleep 1; stty icanon echo; \(end)")
+            command.arguments += ["--resume", session]
+            command.set = ["CLAUDE_CONFIG_DIR": account]
+            command.draft = "echo ran:$((2 * 3))\necho ran:$((3 * 3))"
+            try runs.setNext(command, for: "ab12")
+            let terminal = try PtySession("/bin/zsh", ["-f", "-i"], environment: environment)
+            terminal.wait(for: "% ")
+            terminal.send("\(try browTool().path) run ab12\r")
+            terminal.wait(for: "up\r\n")
+            if end.hasPrefix("kill") { terminal.wait(for: "suspended") } else { eventually { runs.live().isEmpty } }
+            terminal.send("echo here:$((6 * 7))\r")
+            terminal.wait(for: "here:42")
+            XCTAssertFalse(terminal.output.contains("ran:6") || terminal.output.contains("ran:9"), terminal.output)
+            terminal.send("fg\r")
+            eventually { runs.live().isEmpty }
+        }
+    }
+
     func testAMissingCommandIsSaidAndCountsAsNotFound() throws {
         let terminal = try PtySession(browTool().path, ["run", "--", "/no/such/program"], environment: environment)
         XCTAssertEqual(try XCTUnwrap(terminal.waitForEnd()) >> 8, 127)

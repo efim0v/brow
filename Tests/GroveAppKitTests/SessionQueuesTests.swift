@@ -93,7 +93,7 @@ final class SessionQueuesTests: XCTestCase {
     private func rows(_ state: AppState) -> [ProjectSessionRow] { state.recentSessionsByProject.values.joined().map { $0 } }
     private func ref(_ state: AppState) -> SessionRef { SessionRef(row: rows(state)[0]) }
     private func wait(_ what: String, _ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
-        let end = Date().addingTimeInterval(20)
+        let end = Date().addingTimeInterval(30)
         while !condition(), Date() < end { try? await Task.sleep(nanoseconds: 5_000_000) }
         XCTAssertTrue(condition(), what, file: file, line: line)
     }
@@ -194,6 +194,31 @@ final class SessionQueuesTests: XCTestCase {
         XCTAssertTrue(state.queues.order(of: "old", runningAs: "work").endsOnCredits)
         state.route = .projects
         XCTAssertFalse(state.queueKey(.down))
+    }
+
+    /// The launch form is worked by the keyboard alone too: a session goes on elsewhere without the mouse.
+    func testTheKeysChooseTheAccountsOfTheLaunchForm() {
+        let state = state()
+        state.beginResume(SessionRef(sessionId: "s1", cwd: "/ws", accountName: "work", title: "t", isLive: false, lastActivity: Date()))
+        XCTAssertFalse(state.queueKey(.toggle), "nothing has the focus yet")
+        XCTAssertTrue(state.queueKey(.down))
+        XCTAssertEqual(state.queues.focus, "work")
+        XCTAssertTrue(state.queueKey(.toggle))
+        XCTAssertEqual(state.launchRequest?.order.accounts, [], "clicked away: the next one is where it starts")
+        for _ in 0..<9 { _ = state.queueKey(.down) }
+        XCTAssertEqual(state.queues.focus, "team", "the step on credits is not shown here")
+        _ = state.queueKey(.toggle)
+        XCTAssertEqual(state.launchRequest?.account, "team")
+        _ = state.queueKey(.down)
+        _ = state.queueKey(.toggle)
+        _ = state.queueKey(.raise)
+        XCTAssertEqual(state.launchRequest?.order.accounts, ["work", "team"])
+        XCTAssertEqual(state.launchRequest?.hasNewOrder, true)
+        state.cancelLaunch()
+        XCTAssertFalse(state.queueKey(.down))
+        state.beginResume(SessionRef(sessionId: "s1", cwd: "/ws", accountName: "work", title: "t", isLive: false, lastActivity: Date()))
+        XCTAssertNil(state.queues.focus)
+        XCTAssertEqual(state.launchRequest?.order.accounts, ["work"])
     }
 
     // MARK: - The move
@@ -322,7 +347,7 @@ final class SessionQueuesTests: XCTestCase {
         state.queues.move(ref(state), to: "personal")
         await wait("asked") { if case .asking? = state.queues.moves["old"]?.phase { true } else { false } }
         XCTAssertEqual(state.queues.moves["old"]?.phase,
-                       .asking("Its turn is over, but this stops 2 agents and “npm test”. Claude takes this up again as personal."))
+                       .asking("Its turn is over, but this stops 2 agents and “npm test”. Claude takes this up again on personal."))
         XCTAssertTrue(engine.asked.isEmpty)
         state.route = .session("old")
         XCTAssertTrue(state.answerMove(false), "Esc")
@@ -334,7 +359,7 @@ final class SessionQueuesTests: XCTestCase {
     func testWhatOnlyItsUserCanBringBackIsAskedAbout() async {
         let command = "Your command “make run” stops. Start it again yourself."
         for (work, text) in [(StoppedWork(), command),
-                             (StoppedWork(agents: 1), "Its turn is over, but this stops 1 agent. Claude takes this up again as personal. " + command)] {
+                             (StoppedWork(agents: 1), "Its turn is over, but this stops 1 agent. Claude takes this up again on personal. " + command)] {
             let state = state()
             let engine = Engine(end: .moved(session: "new", pause: nil, note: nil))
             engine.losses = [command]

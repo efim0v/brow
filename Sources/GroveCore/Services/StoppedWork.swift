@@ -27,7 +27,7 @@ public struct StoppedWork: Sendable, Equatable {
 
     /// Reads the end of the transcript and asks the kernel: not for the main thread.
     /// `configDirs`: where its transcript may lie, the likeliest first.
-    public static func read(of session: String, cwd: String, configDirs: [String], pid: Int32) -> StoppedWork {
+    @Sendable public static func read(of session: String, cwd: String, configDirs: [String], pid: Int32) -> StoppedWork {
         let file = "/projects/" + ClaudeService.mangle(cwd) + "/" + session + ".jsonl"
         guard let process = ProcessIdentity(pid: pid),
               let transcript = configDirs.lazy.map({ AccountQueue.key($0) + file }).first(where: { access($0, R_OK) == 0 }) else { return StoppedWork() }

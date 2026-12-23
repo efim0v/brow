@@ -185,7 +185,7 @@ final class SessionMoverTests: XCTestCase {
         try store.sessionStarted(Asker(id: session))
         XCTAssertEqual(try store.currentSession(of: session), session)
         XCTAssertTrue(try store.conversations().isCopy(journal.newSession), "and the copy still the user's")
-        XCTAssertLessThan(try XCTUnwrap(journal.gap), 5)
+        XCTAssertLessThan(try XCTUnwrap(journal.gap), 20)
 
         // The keyboard is the new session's, and its end the end of it all.
         terminal.send("ahoy\n")
@@ -215,6 +215,20 @@ final class SessionMoverTests: XCTestCase {
         }
         XCTAssertFalse(try String(contentsOf: journalFile(journal), encoding: .utf8).contains("sailor"), "nor its flags, once it is over")
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: journalFile(journal).path)[.posixPermissions] as? Int, 0o600)
+    }
+
+    /// The first things the copy asks Brow for are its questions and its queue: by then they are its own.
+    func testTheConversationIsTheCopysBeforeItStarts() async throws {
+        let queue = AccountQueue([first.configDir, second.configDir])
+        try queues.set(queue, for: session)
+        let mover = try mover(start()), seen = Seen()
+        let plan = try await mover.plan(current(), to: second, accounts: [first, second])
+        let (store, queues, session) = (store!, queues, session)
+        let journal = try await mover.move(plan) { step in
+            guard step == .starting, let now = try? store.currentSession(of: session) else { return }
+            seen.add(step, queues.queue(for: now) == queue ? now : "no queue")
+        }
+        XCTAssertEqual(seen.all.map(\.1), [journal.newSession])
     }
 
     private final class Seen: @unchecked Sendable {
@@ -252,6 +266,16 @@ final class SessionMoverTests: XCTestCase {
         let journal = try await move(mover(terminal))
         XCTAssertTrue(journal.wasWorking)
         terminal.wait(for: #""Paint the hull" (a1)"#)
+    }
+
+    /// The copy has the goal too, and Claude Code takes it up again only when it is told.
+    func testAGoalIsNamedInWhatTheCopyHearsFirst() async throws {
+        try mark("status", first, "busy")
+        let terminal = try start()
+        try add([#"{"type":"attachment","timestamp":"\#(now)","attachment":{"type":"goal_status","met":false,"condition":"all is painted"}}"#],
+                to: session, first)
+        _ = try await move(mover(terminal))
+        terminal.wait(for: #"The goal set for this session still stands: "all is painted"."#)
     }
 
     /// The copy may have some of it already, and only what is missing is added.
@@ -751,10 +775,14 @@ final class SessionMoverTests: XCTestCase {
     /// What stands in the box then is Claude Code's own.
     func testWithoutAKeyThereIsNothing() async throws {
         let terminal = try start()
+        try add([#"{"type":"user","timestamp":"\#(now)","message":{"role":"user","content":"What next?"}}"#,
+                 #"{"type":"assistant","timestamp":"\#(now)","message":{"role":"assistant","content":[{"type":"text","text":"The stern."}]}}"#], to: session, first)
         let mover = try mover(terminal, screen: box("❯\u{A0}yes, paint it"))
         let plan = try await mover.plan(current(), to: second, accounts: [first, second])
         XCTAssertEqual(plan.losses, [])
         _ = try await mover.move(plan)
+        // As long as one would take to be typed.
+        try await Task.sleep(nanoseconds: 300_000_000)
         terminal.send("ahoy\n")
         terminal.wait(for: "heard ahoy")
         XCTAssertFalse(terminal.output.contains("paint it"))

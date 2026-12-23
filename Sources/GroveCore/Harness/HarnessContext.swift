@@ -77,7 +77,7 @@ public struct HarnessContext: Sendable {
         return prompt
     }
 
-    public static func isInside(_ process: ProcessIdentity, _ other: ProcessIdentity) -> Bool {
+    @Sendable public static func isInside(_ process: ProcessIdentity, _ other: ProcessIdentity) -> Bool {
         var next: pid_t? = process.pid
         for _ in 0..<32 {
             guard let pid = next, pid > 1 else { return false }

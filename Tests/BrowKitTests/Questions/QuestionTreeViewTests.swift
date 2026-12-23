@@ -196,6 +196,7 @@ final class QuestionTreeViewTests: XCTestCase {
         again.write("", in: nil)
         again.answer()
         XCTAssertNil(section.canvas.question)
+        await world.model.caughtUp()
         world.clock.pass(11)
         await world.read()
         XCTAssertEqual(try world.leaf("guide-check"), ["status": "ok"])

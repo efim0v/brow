@@ -6,6 +6,6 @@ import GroveCore
 
 final class ScaffoldTests: XCTestCase {
     func testVersionConstant() {
-        XCTAssertEqual(BrowVersion.current, "0.5.2")
+        XCTAssertEqual(BrowVersion.current, "0.6.0")
     }
 }

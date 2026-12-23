@@ -55,6 +55,7 @@ final class PathsTests: XCTestCase {
         let folder = root + "/" + name
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         XCTAssertFalse(shellQuote(folder).unicodeScalars.contains { $0.properties.generalCategory == .control })
+        XCTAssertEqual(shellQuote("two\nlines"), "'two\nlines'", "every shell reads it, fish too")
         for shell in ["/bin/zsh", "/bin/bash", "/bin/sh"] {
             XCTAssertEqual(try Fixture.sh("\(shell) -c \(shellQuote("printf %s " + shellQuote(folder)))"), folder, shell)
         }

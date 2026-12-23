@@ -85,7 +85,7 @@ public final class WorkspacesHost: ObservableObject {
     private var started = false
     /// Told what runs whenever that changes, and that nothing does once Workspaces is off: the pet's.
     public var liveChanged: (([LiveProcess]) -> Void)?
-    private var sessionRecords = PetSessionRecords()
+    let sessionRecords = PetSessionRecords()
 
     /// Starts telling `onChange` about every app that launches or quits, for as long as
     /// the returned object is kept.
@@ -520,15 +520,14 @@ public final class WorkspacesHost: ObservableObject {
         liveChanged?(live)
     }
 
-    /// The pet's look at the sessions while the panel is closed, when nothing else reads them: it rides
-    /// the presence check that wakes Brow every 5 s anyway, and reads the records only when one changed.
+    /// The pet's look at the sessions while Projects does not read them itself: it rides the presence
+    /// check that wakes Brow every 5 s anyway, comes only while the pet can be seen, and opens only the
+    /// records written since the last one.
     public func lookAtSessions() {
         guard activation == .on, let state, let liveChanged, !state.isPanelOpen else { return }
         let dirs = Set(state.config.accounts.flatMap(\.allConfigDirs).map(expandTilde)).sorted()
-        guard sessionRecords.changed(in: dirs) else { return }
-        Task { [weak self] in
-            let live = await Task.detached(priority: .utility) { PetSessionRecords.live(in: dirs) }.value
-            guard let self, self.activation == .on else { return }
+        Task(priority: .utility) { [weak self, sessionRecords] in
+            guard let live = await sessionRecords.look(in: dirs), let self, self.activation == .on else { return }
             liveChanged(live)
         }
     }

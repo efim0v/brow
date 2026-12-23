@@ -34,29 +34,38 @@ struct PetSessionWatch: Sendable, Equatable {
     }
 }
 
-/// Whether any session has written its record since the last look: a `stat` of each file in the
-/// accounts' `sessions` folders, a couple of dozen of them, and nothing opened. Claude Code rewrites a
-/// record in place, so the folder's own date does not tell.
-struct PetSessionRecords: Sendable {
-    private var seen: [String: timespec] = [:]
+/// The sessions' records as the last look found them. A look is a `stat` of each file in the accounts'
+/// `sessions` folders, a couple of dozen of them, and only one written since is opened: with many live
+/// sessions some record changes at nearly every look. Claude Code rewrites a record in place, so the
+/// folder's own date does not tell. An actor, so none of it is the main thread's.
+actor PetSessionRecords {
+    private var seen: [String: (written: timespec, record: RegisteredSession?)] = [:]
+    /// Records opened so far, for the tests.
+    private(set) var opened = 0
 
-    mutating func changed(in configDirs: [String]) -> Bool {
-        var now: [String: timespec] = [:]
+    /// What runs, checked against the kernel as everywhere else; nil when no record was written, added
+    /// or removed since the last look.
+    func look(in configDirs: [String]) -> [LiveProcess]? {
+        var now: [String: (written: timespec, record: RegisteredSession?)] = [:]
+        var changed = false
         for dir in configDirs {
-            let folder = dir + "/sessions"
-            for name in (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [] where name.hasSuffix(".json") {
+            for path in SessionRegistry.recordPaths(configDir: dir) {
                 var info = stat()
-                if stat(folder + "/" + name, &info) == 0 { now[folder + "/" + name] = info.st_mtimespec }
+                guard stat(path, &info) == 0 else { continue }
+                let written = info.st_mtimespec
+                if let known = seen[path], known.written.tv_sec == written.tv_sec, known.written.tv_nsec == written.tv_nsec {
+                    now[path] = known
+                } else {
+                    now[path] = (written, SessionRegistry.record(atPath: path, configDir: dir))
+                    opened += 1
+                    changed = true
+                }
             }
         }
-        defer { seen = now }
-        return now.count != seen.count || now.contains { path, time in
-            seen[path].map { $0.tv_sec != time.tv_sec || $0.tv_nsec != time.tv_nsec } ?? true
-        }
-    }
-
-    /// What runs, from the records alone, checked against the kernel as everywhere else.
-    static func live(in configDirs: [String]) -> [LiveProcess] {
-        configDirs.flatMap { SessionRegistry.sessions(configDir: $0) }.map { LiveProcess(record: $0, accountName: "") }
+        changed = changed || now.count != seen.count
+        seen = now
+        guard changed else { return nil }
+        return now.values.compactMap(\.record).filter { SessionRegistry.isLive($0) }.sorted { $0.pid < $1.pid }
+            .map { LiveProcess(record: $0, accountName: "") }
     }
 }

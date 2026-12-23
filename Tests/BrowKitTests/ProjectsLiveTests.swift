@@ -132,22 +132,33 @@ final class ProjectsLiveTests: XCTestCase {
         }
         var told: [[String]] = []
         try await Task.sleep(nanoseconds: 200_000_000)       // the start's own empty list
-        host.liveChanged = { told.append($0.map(\.status)) }
-        func look() async throws {
+        // The scan at launch may tell the same once more, whenever it gets there.
+        host.liveChanged = { live in
+            let states = live.map(\.status)
+            if told.last != states { told.append(states) }
+        }
+        /// A look, and the time it needs: until `count` have been told, or a while for one that tells nothing.
+        func look(until count: Int) async throws {
+            let before = told.count
             host.lookAtSessions()
-            try await Task.sleep(nanoseconds: 200_000_000)
+            for _ in 0..<(count > before ? 250 : 10) where told.count < count || count == before {
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
         }
         try write("busy")
-        try await look()
-        try await look()
+        try await look(until: 1)
+        try await look(until: 1)
         XCTAssertEqual(told, [["busy"]], "read once, nothing changed since")
         try write("idle")
-        try await look()
+        try await look(until: 2)
         XCTAssertEqual(told, [["busy"], ["idle"]])
+        let opened = await host.sessionRecords.opened
+        XCTAssertEqual(opened, 2, "one reading for each writing")
         state.isPanelOpen = true
         try write("busy")
-        try await look()
-        XCTAssertEqual(told.count, 2, "in view, Projects keeps its own watch")
+        try await look(until: 2)
+        let after = await host.sessionRecords.opened
+        XCTAssertEqual(after, 2, "in view, Projects keeps its own watch")
     }
 
     /// ↓ reaches a suggestion before the sessions; ↩ adds it, ⌫ turns it down.

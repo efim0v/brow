@@ -179,13 +179,13 @@ final class QuestionTreeTests: XCTestCase {
         try store.answer(asked[0].id, with: Reply(.picks([.option("1")])), now: fixture.at(1))
         try store.recordMove(from: "old", to: "new", now: fixture.at(2))
         let sessions = [QuestionTree.Session(id: "new", name: "media-upload", folder: "/made-up/acme", state: .working)]
-        var parts = QuestionTree.Parts(questions: try store.asked(), progress: try store.progress(), sessions: sessions)
-        for index in parts.questions.indices { parts.questions[index].session = try store.currentSession(of: "old") }
-        for index in parts.progress.indices { parts.progress[index].session = try store.currentSession(of: "old") }
-        let made = QuestionTree(parts, now: fixture.at(3))
+        let state = try QuestionDesk(store: store).read(now: fixture.at(3))
+        XCTAssertEqual(state.inTree, ["new"], "the session that goes on from it")
+        let made = QuestionTree(state.parts(sessions: sessions, projects: []), now: fixture.at(3))
         XCTAssertEqual(made.root.name, "acme")
-        XCTAssertEqual(names(made), ["media-upload"], "the session that goes on from it")
+        XCTAssertEqual(names(made), ["media-upload"])
         XCTAssertEqual(made.nodes[1].children.map { made.nodes[$0].leaf?.state }, [.answered, .ask, .work])
+        XCTAssertEqual(made.nodes.compactMap(\.leaf?.answer).map(\.words.first?.answer), ["200 MB for video only"])
     }
 
     func testALeafOfAConnectedTreeKeepsAllItWasToldWith() throws {

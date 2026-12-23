@@ -222,6 +222,7 @@ enum MadeUpTree {
             question.silent = item.silent
             question.state = answered ? .answered : .open
             tree.questions.append(question)
+            if answered, let first = parts.first?.options.first { tree.answers[question.id] = LeafAnswer(reply: nil, words: [.init(question: nil, answer: first.text, advised: false)]) }
         }
 
         mutating func ask(_ title: String, _ path: String, options: [String], advice: String? = nil, about: String? = nil, minutes: Int? = nil, holds: Bool = false,

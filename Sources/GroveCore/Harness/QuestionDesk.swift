@@ -26,6 +26,11 @@ public struct QuestionsState: Sendable, Equatable {
     public var trees = WorkTrees.State()
     /// Open questions asked through Brow, those put off as well.
     public var asked: [Question] = []
+    /// These and the answered ones, as long as the store keeps them, in the order they were asked: an
+    /// answered question keeps its place in the tree.
+    public var everAsked: [Question] = []
+    /// What was answered to those, by their ids.
+    public var answers: [String: LeafAnswer] = [:]
     public var drafts: [String: ReplyDraft] = [:]
     /// The answers that have not left, the next to go first.
     public var leaving: [LeavingAnswer] = []
@@ -39,6 +44,17 @@ public struct QuestionsState: Sendable, Equatable {
     public var next: Date?
 
     public init() {}
+
+    /// The sessions the tree of everything names: those that asked or said how far they are, and
+    /// those that keep a connected tree.
+    public var inTree: Set<String> {
+        Set(everAsked.compactMap(\.session) + progress.compactMap(\.session) + trees.trees.flatMap { $0.sources.compactMap(\.session) })
+    }
+
+    /// What the tree of everything is made of. `sessions`: what they are called and do now.
+    public func parts(sessions: [QuestionTree.Session], projects: [QuestionTree.Project]) -> QuestionTree.Parts {
+        QuestionTree.Parts(trees: trees.trees, questions: everAsked, answers: answers, progress: progress, sessions: sessions, projects: projects)
+    }
 
     /// Every open question, whatever it was asked through.
     public var open: [Question] { asked + trees.questions }
@@ -72,9 +88,13 @@ public final class QuestionDesk: @unchecked Sendable {
         try store.settle(now: now)
         state.trees = try trees.refresh(now: now)
         state.hasFolders = try !trees.folders().isEmpty
-        state.asked = try store.open()
-        for index in state.asked.indices {
-            if let session = state.asked[index].session { state.asked[index].session = try store.currentSession(of: session) }
+        state.everAsked = try store.asked()
+        for index in state.everAsked.indices {
+            if let session = state.everAsked[index].session { state.everAsked[index].session = try store.currentSession(of: session) }
+        }
+        state.asked = state.everAsked.filter { $0.state == .open }
+        for question in state.everAsked where question.state == .answered {
+            state.answers[question.id] = try store.answers(to: question.id).last.map { LeafAnswer(reply: $0.reply, words: $0.words, note: $0.note) }
         }
         state.drafts = try store.drafts()
         state.leaving = (try store.leaving(now: now) + trees.leaving(in: state.trees, now: now)).sorted { $0.releaseAt < $1.releaseAt }
@@ -82,6 +102,9 @@ public final class QuestionDesk: @unchecked Sendable {
         state.decided = try store.decidedWithoutYou(now: now)
         state.places = try store.places()
         state.progress = try store.progress()
+        for index in state.progress.indices {
+            state.progress[index].session = try state.progress[index].session.map(store.currentSession(of:))
+        }
         // What is due and could not be done now is tried again in a while, not at once.
         state.next = [try store.nextMoment(after: now), try trees.nextMoment(), try store.putOff().values.filter { $0 > now }.min()]
             .compactMap { $0 }.min().map { $0 > now ? $0 : now.addingTimeInterval(300) }

@@ -50,6 +50,8 @@ public struct QuestionSurroundings: Sendable, Equatable {
     public var fullUntil: [String: Date] = [:]
     /// Claude may leave questions here: then the section is there while it is empty, too.
     public var mayAsk = false
+    /// The accounts' places in Brow's colours, by their config folders (`NotchBadges.key`).
+    public var colors: [String: Int] = [:]
     /// The names of the sessions that Projects already knows.
     public var names: [String: String] = [:]
 

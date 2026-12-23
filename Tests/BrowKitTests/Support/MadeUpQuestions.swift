@@ -76,7 +76,10 @@ enum MadeUpQuestions {
             return DeliveredAnswer(question: closed, answer: Answer(question: $0.0, number: 1, reply: nil, words: [AnswerWords(question: nil, answer: $0.2, advised: true)],
                                                                     note: nil, by: .nobody, givenAt: at, releaseAt: at, sentAt: nil, knocks: 0, readAt: nil), corrects: false)
         }
-        return reading(state, sessions: sessions, inTerminal: [terminal], working: 2, now: now)
+        var reading = reading(state, sessions: sessions, inTerminal: [terminal], working: 2, now: now)
+        // The tree has more in it than questions.
+        reading.parts = MadeUpTree.parts()
+        return reading
     }
 
     static func reading(_ state: QuestionsState, sessions: [SessionFacts], inTerminal: [SessionFacts] = [], working: Int = 0, now: Date) -> QuestionsReading {
@@ -86,6 +89,7 @@ enum MadeUpQuestions {
         reading.home = QuestionsHome.make(state, facts: reading.facts, inTerminal: inTerminal, working: working, now: now)
         reading.home.inWork = sessions.filter { $0.state == .working }
         reading.byID = Dictionary(uniqueKeysWithValues: state.open.map { ($0.id, $0) })
+        reading.parts = QuestionTree.Parts(state, facts: reading.facts, around: QuestionSurroundings())
         return reading
     }
 

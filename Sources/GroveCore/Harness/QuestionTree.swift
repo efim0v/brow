@@ -28,6 +28,8 @@ public struct QuestionTree: Sendable, Equatable {
         public let question: Question?
         /// Whose it is: `Source.id`.
         public let source: String
+        /// What was answered.
+        public var answer: LeafAnswer?
 
         public var isCheck: Bool { item.kind == "phone" }
         /// Something for the user, whatever became of it. The rest is the agents' own work.
@@ -202,14 +204,17 @@ public struct QuestionTree: Sendable, Equatable {
         public var trees: [WorkTree]
         /// Questions asked through Brow, open and answered.
         public var questions: [Question]
+        /// What the answered ones were answered, by their ids.
+        public var answers: [String: LeafAnswer]
         public var progress: [HarnessStore.Progress]
         public var sessions: [Session]
         public var projects: [Project]
 
-        public init(trees: [WorkTree] = [], questions: [Question] = [], progress: [HarnessStore.Progress] = [],
+        public init(trees: [WorkTree] = [], questions: [Question] = [], answers: [String: LeafAnswer] = [:], progress: [HarnessStore.Progress] = [],
                     sessions: [Session] = [], projects: [Project] = []) {
             self.trees = trees
             self.questions = questions
+            self.answers = answers
             self.progress = progress
             self.sessions = sessions
             self.projects = projects
@@ -334,7 +339,7 @@ public struct QuestionTree: Sendable, Equatable {
                 default: state = .done
                 }
                 add(Node(id: id, name: item.title, parent: own[item.branch] ?? home,
-                         leaf: Leaf(state: state, item: item, question: question, source: self.id(of: item.source, in: tree))))
+                         leaf: Leaf(state: state, item: item, question: question, source: self.id(of: item.source, in: tree), answer: tree.answers[id])))
             }
         }
 
@@ -356,7 +361,7 @@ public struct QuestionTree: Sendable, Equatable {
             if branch != home, let session, comesBefore(session, nodes[branch].session) { nodes[branch].session = session }
             let source = "session/" + (name ?? "")
             if let session, given.insert(source).inserted { sources.append(Source(id: source, name: session.name, updated: nil)) }
-            add(Node(id: id, name: item.title, parent: branch, leaf: Leaf(state: state, item: item, question: question, source: source)))
+            add(Node(id: id, name: item.title, parent: branch, leaf: Leaf(state: state, item: item, question: question, source: source, answer: parts.answers[id])))
         }
 
         /// Of several sessions on one branch the one that matters now is named.

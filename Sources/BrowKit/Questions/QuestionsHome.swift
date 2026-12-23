@@ -133,4 +133,6 @@ struct QuestionsReading: Sendable, Equatable {
     var problem: String?
 
     var byID: [String: Question] = [:]
+    /// What the tree is made of (`TreeCanvasModel.load`).
+    var parts = QuestionTree.Parts()
 }

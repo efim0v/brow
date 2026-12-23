@@ -47,6 +47,8 @@ enum TreeMove {
     case select
     /// This node in sight, with what is open under it where there is room.
     case show(Int)
+    /// To where a page of the tree begins (`TreeCamera.opening`).
+    case opening
     case whole
     case zoom(by: CGFloat)
 }
@@ -55,7 +57,8 @@ enum TreeMove {
 @MainActor
 protocol TreeCanvas: AnyObject {
     func perform(_ move: TreeMove)
-    var camera: TreeCamera { get }
+    /// nil: it has not been on the screen yet.
+    var camera: TreeCamera? { get }
 }
 
 /// The tree page's state: which tree, what is open, chosen, filtered and searched. The canvas
@@ -74,13 +77,18 @@ final class TreeCanvasModel: ObservableObject {
     /// The filters with how many leaves each means, as the row above the canvas shows them.
     @Published private(set) var groups: [FilterGroup] = []
     @Published private(set) var isSearching = false
-    @Published private(set) var found: [Int] = []
+    /// Goes up with each ⌘F: the field takes the keys, and what is in it is selected.
+    @Published private(set) var searchRequest = 0
+    /// By their ids: the tree may change while they are looked at.
+    @Published private(set) var found: [String] = []
     /// Which of those found is in front.
     @Published private(set) var hit = 0
     @Published private(set) var panelWidth = TreeCanvasModel.usualPanelWidth
+    /// The card with what could not be read is open.
+    @Published var showsProblems = false
     /// False until the first tree is there.
     @Published private(set) var isReady = false
-    var words = "" { didSet { if words != oldValue { search() } } }
+    var words = "" { didSet { if words != oldValue { search(flies: true) } } }
 
     /// Which nodes are open, by their ids: those of trees that are not there now too.
     private(set) var open: Set<String> = [QuestionTree.rootID]
@@ -88,10 +96,11 @@ final class TreeCanvasModel: ObservableObject {
     private var openBefore: Set<String>?
     private(set) var scene: TreeRenderer.Scene?
     weak var canvas: (any TreeCanvas)?
+    /// Where one looked last, under a filter too: the canvas's view is made again on every way back to
+    /// the page, and goes on from here.
+    private(set) var camera: TreeCamera?
     /// Opens a session's page.
     var onSession: (String) -> Void = { _ in }
-    /// Opens a page of an agent's.
-    var onLink: (String) -> Void = { url in URL(string: url).map { _ = NSWorkspace.shared.open($0) } }
 
     private let file: URL?
     private(set) var memory: TreeMemory
@@ -109,6 +118,7 @@ final class TreeCanvasModel: ObservableObject {
         self.file = file
         memory = file.map(TreeMemory.read) ?? TreeMemory()
         if let open = memory.open { self.open = open }
+        camera = memory.camera
         panelWidth = memory.panelWidth ?? Self.usualPanelWidth
         TreeRenderer.prepare()
     }
@@ -165,7 +175,7 @@ final class TreeCanvasModel: ObservableObject {
             // Gone somewhere else meanwhile: there it stays.
             guard let self, self.selected == id, !self.goToNext(after: id) else { return }
             self.choose(nil)
-            self.canvas?.perform(.whole)
+            self.canvas?.perform(.opening)
         }
     }
 
@@ -187,13 +197,16 @@ final class TreeCanvasModel: ObservableObject {
         self.scene = scene
         isReady = true
         // A filter without anything left in it is over, and so is a node that is gone.
-        if let filter, next.count(filter) == 0 { endFilter() }
+        let isOver = filter.map { next.count($0) == 0 } ?? false
+        if isOver { endFilter() }
         if let selected, next.index(of: selected) == nil { self.selected = nil }
+        if next.problems.isEmpty { showsProblems = false }
         layout = TreeLayout(next, open: open, filter: filter)
         groups = Self.groups(of: next)
-        if isSearching { search() }
+        if isSearching { search(flies: false) }
         let earlier = next.nodes.map { isFirst ? nil : before.index(of: $0.id) }
         canvas?.perform(.scene(before: earlier, gone: scene?.gone ?? []))
+        if isOver { canvas?.perform(.opening) }
         if let asked { self.asked = nil; go(to: asked) }
     }
 
@@ -223,13 +236,13 @@ final class TreeCanvasModel: ObservableObject {
         open = Set([QuestionTree.rootID] + tree.root.children.map { tree.nodes[$0].id })
         if let index = selected.flatMap(tree.index(of:)), !tree.path(to: index).dropLast().allSatisfy({ open.contains(tree.nodes[$0].id) }) { choose(nil) }
         settle(keeps: nil)
-        canvas?.perform(.whole)
+        canvas?.perform(.opening)
     }
 
     func unfoldAll() {
         open.formUnion(tree.nodes.lazy.filter(\.isBranch).map(\.id))
         settle(keeps: nil)
-        canvas?.perform(.whole)
+        canvas?.perform(.opening)
     }
 
     private func settle(keeps: Int?) {
@@ -314,8 +327,7 @@ final class TreeCanvasModel: ObservableObject {
         ]
         if !tree.threads.isEmpty { groups.append(FilterGroup(name: "Threads", items: tree.threads.map { item(.thread($0.id), $0.name) })) }
         if tree.sources.count > 1 { groups.append(FilterGroup(name: "Whose", items: tree.sources.map { item(.source($0.id), $0.name) })) }
-        let pages = tree.count(.artifacts) + tree.nodes.reduce(0) { $0 + $1.artifacts.count }
-        if pages > 0 { groups.append(FilterGroup(name: "", items: [.init(filter: .artifacts, name: "Artifacts", count: pages)])) }
+        if tree.count(.artifacts) > 0 { groups.append(FilterGroup(name: "", items: [item(.artifacts, "Artifacts")])) }
         return groups
     }
 
@@ -330,7 +342,7 @@ final class TreeCanvasModel: ObservableObject {
             open = Set(tree.nodes.indices.filter { lit[$0] && tree.nodes[$0].isBranch }.map { tree.nodes[$0].id }).union([QuestionTree.rootID])
         } else { endFilter() }
         settle(keeps: nil)
-        canvas?.perform(.whole)
+        canvas?.perform(.opening)
     }
 
     private func endFilter() {
@@ -339,15 +351,28 @@ final class TreeCanvasModel: ObservableObject {
         openBefore = nil
     }
 
-    /// The part of the canvas a filter means, or all of it.
-    var lit: CGRect {
-        guard filter != nil else { return CGRect(origin: .zero, size: layout.size) }
-        return layout.places.reduce(CGRect.null) { $1.isShown && $1.isLit ? $0.union($1.frame) : $0 }
+    /// The nodes in sight a filter means, or all of them.
+    var meant: [CGRect] { layout.places.filter { $0.isShown && $0.isLit }.map(\.frame) }
+
+    /// What the page is to begin with: the first leaf a filter means; without one, the first thing that is
+    /// most important, or the top.
+    var first: CGRect {
+        let index = tree.nodes.indices.first { index in
+            guard layout.places[index].isShown, layout.places[index].isLit else { return false }
+            let node = tree.nodes[index]
+            if filter != nil { return node.leaf != nil }
+            return node.tally.important > 0 && !layout.places[index].isOpen
+        }
+        return index.map { layout.places[$0].frame } ?? .zero
     }
 
     // MARK: - Search
 
-    func beginSearch() { isSearching = true }
+    func beginSearch() {
+        guard !tree.isEmpty else { return }
+        isSearching = true
+        searchRequest += 1
+    }
 
     func endSearch() {
         isSearching = false
@@ -357,18 +382,20 @@ final class TreeCanvasModel: ObservableObject {
 
     private var looking: Task<Void, Never>?
 
-    private func search() {
+    /// `flies`: to the first hit. Not when only the tree has changed: then the hit in front stays there.
+    private func search(flies: Bool) {
         looking?.cancel()
         let (tree, words) = (tree, words)
         looking = Task { [weak self] in
             // A letter at a time costs nothing: only the last one is looked for.
             try? await Task.sleep(for: .milliseconds(90))
             guard !Task.isCancelled else { return }
-            let found = await Task.detached { tree.search(words) }.value
+            let found = await Task.detached { tree.search(words).map { tree.nodes[$0].id } }.value
             guard !Task.isCancelled, let self else { return }
+            let inFront = self.found.indices.contains(self.hit) ? self.found[self.hit] : nil
             self.found = found
-            self.hit = 0
-            if let first = found.first { self.go(to: tree.nodes[first].id) }
+            self.hit = flies ? 0 : inFront.flatMap(found.firstIndex(of:)) ?? 0
+            if flies, let first = found.first { self.go(to: first) }
         }
     }
 
@@ -376,7 +403,7 @@ final class TreeCanvasModel: ObservableObject {
     func nextHit(backwards: Bool = false) {
         guard !found.isEmpty else { return }
         hit = (hit + (backwards ? -1 : 1) + found.count) % found.count
-        go(to: tree.nodes[found[hit]].id)
+        go(to: found[hit])
     }
 
     // MARK: - Keys
@@ -388,6 +415,7 @@ final class TreeCanvasModel: ObservableObject {
             switch key {
             case .down, .open: nextHit()
             case .up: nextHit(backwards: true)
+            case .find: beginSearch()
             default: return false
             }
             return true
@@ -418,8 +446,9 @@ final class TreeCanvasModel: ObservableObject {
         return true
     }
 
-    /// Esc: the search, then the side panel. False when neither is there: the page closes.
+    /// Esc: what lies over the canvas, the search, then the side panel. False when neither is there: the page closes.
     func escape() -> Bool {
+        if showsProblems { showsProblems = false; return true }
         if isSearching { endSearch(); return true }
         guard selected != nil else { return false }
         choose(nil)
@@ -449,6 +478,7 @@ final class TreeCanvasModel: ObservableObject {
 
     /// The camera stands still, something was folded, the panel is wider: kept a little later, once.
     func remember() {
+        keepCamera()
         guard let file else { return }
         saving?.cancel()
         saving = Task { [weak self] in
@@ -460,16 +490,19 @@ final class TreeCanvasModel: ObservableObject {
 
     /// Now: the page is closing.
     func rememberNow() {
+        keepCamera()
         guard let file else { return }
         saving?.cancel()
         save(to: file)
     }
 
+    func keepCamera() { camera = canvas?.camera ?? camera }
+
     private func save(to file: URL) {
         var next = memory
         // Not the folds of a filter: it is not there the next time.
         next.open = openBefore ?? open
-        if filter == nil, let camera = canvas?.camera { next.camera = camera }
+        if filter == nil { next.camera = camera }
         next.panelWidth = panelWidth
         guard next != memory else { return }
         memory = next

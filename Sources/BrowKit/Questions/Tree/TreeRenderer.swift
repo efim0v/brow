@@ -43,6 +43,7 @@ final class TreeRenderer: @unchecked Sendable {
         var mapScale = SIMD2<Float>.zero
         var map = SIMD4<Float>.zero
         var window = SIMD4<Float>.zero
+        var mapShows: Float = 1
     }
 
     /// Where a node stands, and where it comes from.
@@ -244,7 +245,7 @@ final class TreeRenderer: @unchecked Sendable {
             encoder.setVertexBuffer(scene.page.table, offset: 0, index: 3)
             encoder.setFragmentTexture(scene.page.texture, index: 0)
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: scene.markCount)
-            if frame.map.z > 0 {
+            if frame.map.z > 0, frame.mapShows > 0 {
                 encoder.setRenderPipelineState(plate)
                 encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: 1)
                 encoder.setRenderPipelineState(map)

@@ -163,12 +163,7 @@ final class AppStateActionTests: XCTestCase {
             let state = makeState(runner: runner)
             state.config.accounts = [account]
             state.folders.home = root.appendingPathComponent("home-\(isAnswered)").path
-            if isAnswered {
-                let store = try HarnessStore(folder: state.harness), long = Date().addingTimeInterval(-600)
-                let asked = try store.ask([NewQuestion(title: "Which font?", why: "Two fit.", parts: [.init(options: [.init(key: "1", text: "Serif"), .init(key: "2", text: "Sans")])])],
-                                          from: Asker(id: "s1"), now: long)
-                try store.answer(asked[0].id, with: Reply(.picks([.option("2")])), now: long)
-            }
+            if isAnswered { try answerAQuestion(of: "s1", in: HarnessStore(folder: state.harness)) }
             await state.resume(ref("s1", "work"), sending: true)
             let call = try XCTUnwrap(runner.calls(startingWith: "new-workspace").first)
             let commandIndex = try XCTUnwrap(call.args.firstIndex(of: "--command"))
@@ -180,18 +175,26 @@ final class AppStateActionTests: XCTestCase {
     /// The user's answers count as read once the session is on its way with them, and not when it
     /// did not start: then the next Resume has them still.
     func testTheAnswersAreTakenOnlyByAStart() async throws {
-        try ConfigStore(url: configURL).save(GroveConfig(
-            version: 1, workspacesRootTemplate: "~/Workspaces/{project}", projects: [], accounts: [account]))
         for starts in [false, true] {
             let runner = ScriptedRunner(responses: ["ping": .ok("PONG"), "new-workspace": starts ? .ok() : .fail("no window")])
             let state = makeState(runner: runner)
-            let taken = expectation(description: "taken")
-            taken.isInverted = !starts
-            await state.resume(ref("s1", "work"), saying: { _ in StartWords(text: "Answers.", started: { taken.fulfill() }) })
+            state.config.accounts = [account]
+            state.folders.home = root.appendingPathComponent("home-\(starts)").path
+            let store = try HarnessStore(folder: state.harness)
+            try answerAQuestion(of: "s1", in: store)
+            await state.resume(ref("s1", "work"), sending: true)
             XCTAssertEqual(runner.calls(startingWith: "new-workspace").count, 1)
             XCTAssertEqual(state.actionError == nil, starts)
-            await fulfillment(of: [taken], timeout: 0.1)
+            XCTAssertEqual(try store.waitingAnswers(for: "s1", now: Date()), starts ? 0 : 1)
         }
+    }
+
+    /// A question that a session has asked, and the user has answered while it was closed.
+    private func answerAQuestion(of session: String, in store: HarnessStore) throws {
+        let long = Date().addingTimeInterval(-600)
+        let asked = try store.ask([NewQuestion(title: "Which font?", why: "Two fit.", parts: [.init(options: [.init(key: "1", text: "Serif"), .init(key: "2", text: "Sans")])])],
+                                  from: Asker(id: session), now: long)
+        try store.answer(asked[0].id, with: Reply(.picks([.option("2")])), now: long)
     }
 
     // MARK: - goToCmux

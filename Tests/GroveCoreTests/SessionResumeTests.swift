@@ -52,8 +52,9 @@ final class SessionResumeTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
-    private func write(_ id: String, _ account: AccountConfig, _ prompt: String, at time: String = "2026-10-15T00:00:00.000Z") throws {
-        try Data(([#"{"type":"user","cwd":"\#(work)","sessionId":"\#(id)","message":{"role":"user","content":"\#(prompt)"},"timestamp":"\#(time)"}"#,
+    private func write(_ id: String, _ account: AccountConfig, _ prompt: String, at time: String = "2026-10-15T00:00:00.000Z",
+                       entrypoint: String = "cli") throws {
+        try Data(([#"{"type":"user","entrypoint":"\#(entrypoint)","cwd":"\#(work)","sessionId":"\#(id)","message":{"role":"user","content":"\#(prompt)"},"timestamp":"\#(time)"}"#,
                    #"{"type":"assistant","effort":"high","timestamp":"\#(time)","message":{"role":"assistant","#
                     + #""model":"claude-haiku-5-5","content":[{"type":"text","text":"Aye."}]}}"#]
             .joined(separator: "\n") + "\n").utf8).write(to: URL(fileURLWithPath: transcript(id, account)))
@@ -141,7 +142,8 @@ final class SessionResumeTests: XCTestCase {
     /// part, and nobody has opened it.
     func testACopyNobodyHasOpenedYetIsTheSession() async throws {
         let copy = "bbbbbbbb-0000-4000-8000-000000000002"
-        try write(copy, second, "Paint the boat")
+        // Claude Code makes a copy without a terminal, and writes that into it.
+        try write(copy, second, "Paint the boat", entrypoint: "sdk-cli")
         try store.recordMove(from: session, to: copy)
         let mover = try mover()
         let closed = try XCTUnwrap(mover.closedSession(session, accounts: [first, second]))

@@ -78,7 +78,9 @@ extension SessionMover {
     /// nothing was said in the old one since. nil: its transcript is not there.
     public func closedSession(_ id: String, cwd: String? = nil, accounts: [AccountConfig]) throws -> ClosedSession? {
         let claude = ClaudeService()
-        let moves = try setup.store.conversations().moves
+        let moved = try setup.store.conversations(), moves = moved.moves
+        // Without it a copy passes for a program's session.
+        claude.conversations = { moved }
         var found = claude.session(id: id, cwd: cwd, accounts: accounts)
         var seen: Set<String> = [id]
         // Also one nobody has opened yet, left behind by a move that was cut off.

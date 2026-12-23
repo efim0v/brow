@@ -58,13 +58,20 @@ final class SessionMoverTests: XCTestCase {
         exit 0 if $is{"--no-session-persistence"};
         if (-e "$dir/no-copy") { print STDERR "Warning: something else\nDisk is full\n"; exit 1 }
         my $id = after("--session-id"); (my $old = after("--resume")) =~ s/.*\/|\.jsonl$//g;
-        spill("$dir/projects/$name/$id.jsonl", "{\"type\":\"derived-from\",\"v\":1,\"sessionId\":\"$id\",\"sessions\":[{\"id\":\"$old\",\"via\":\"fork\"}]}\n$text");
+        my $from = "{\"type\":\"derived-from\",\"v\":1,\"sessionId\":\"$id\",\"sessions\":[{\"id\":\"$old\",\"via\":\"fork\"}]}\n";
+        $from .= "{\"type\":\"mode\",\"remoteSourced\":true}\n" if -e "$dir/from-outside";
+        spill("$dir/projects/$name/$id.jsonl", "$from$text");
+        spill("$dir/copied-with", ($ENV{CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING} // "") . (slurp("$dir/file-history/$old/v1") // ""));
         note(after("--resume") =~ /^\Q$dir\E\/projects\/\Q$name\E\// ? "copy" : "copy-from-outside", $id); exit 0;
     }
     my $id = after("--resume"); my $record = "$dir/sessions/$$.json"; my $at = int(time * 1000);
     sub record { spill($record, "{\"pid\":$$,\"sessionId\":\"$id\",\"cwd\":\"$cwd\",\"kind\":\"interactive\",\"startedAt\":$at" . ($_[0] ? ",\"status\":\"$_[0]\"" : "") . "}") }
-    $SIG{TERM} = sub { unlink $record; sleep 0.05; note("end", $id); exit 143 };
-    note("start", $id);
+    $SIG{TERM} = sub {
+        unlink $record; sleep 0.05; note("end", $id);
+        if (my $words = slurp("$dir/last-words")) { open(my $f, ">>", "$dir/projects/$name/$id.jsonl"); print $f $words; close $f }
+        exit 143;
+    };
+    note("start", $id); spill("$dir/started-with", $ENV{CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING} // "nothing");
     record(); sleep 0.15;
     if (-e "$dir/broken" or !-e "$dir/projects/$name/$id.jsonl") { unlink $record; print "No conversation found\n"; note("end", $id); exit 1 }
     my ($account) = $dir =~ /([^\/]+)$/;
@@ -278,6 +285,107 @@ final class SessionMoverTests: XCTestCase {
         XCTAssertEqual(SessionMover.fill(theirs.path, from: mine.path, but: ["left"]), 1, "counted, and said")
     }
 
+    /// Among thousands of long outputs one may be unreadable. The others go along, and it is one
+    /// that did not, not a whole folder.
+    func testOneFileThatCannotBeReadIsOne() throws {
+        let (mine, theirs) = (root.appendingPathComponent("mine/deep"), root.appendingPathComponent("theirs"))
+        try FileManager.default.createDirectory(at: mine, withIntermediateDirectories: true)
+        for name in ["a", "b", "c"] { try Data("x".utf8).write(to: mine.appendingPathComponent(name)) }
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: mine.path + "/b")
+        XCTAssertEqual(SessionMover.fill(theirs.path, from: root.path + "/mine"), 1)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: theirs.path + "/deep").sorted(), ["a", "c"])
+    }
+
+    // MARK: - What the end cuts off
+
+    private func add(_ lines: [String], to id: String, _ account: AccountConfig) throws {
+        let file = try FileHandle(forWritingTo: URL(fileURLWithPath: transcript(id, account)))
+        try file.seekToEnd()
+        try file.write(contentsOf: Data((lines.joined(separator: "\n") + "\n").utf8))
+        try file.close()
+    }
+    private var now: String { Date().formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)) }
+
+    /// It waited in the session's queue, and was nowhere to be found after the move.
+    func testWhatTheUserHadTypedAheadGoesAlongWhole() async throws {
+        let terminal = try start()
+        _ = try current()
+        try add([#"{"type":"queue-operation","operation":"enqueue","timestamp":"\#(now)","content":"Now the mast.\nIn green."}"#,
+                 #"{"type":"queue-operation","operation":"enqueue","timestamp":"\#(now)","content":"/deploy harbor"}"#], to: session, first)
+        let journal = try await move(mover(terminal))
+        XCTAssertTrue(journal.wasWorking)
+        terminal.wait(for: "you have not seen it yet. Do it as well:")
+        terminal.wait(for: "Now the mast.\r\nIn green.")
+        XCTAssertEqual(journal.notes, ["/deploy, which you had typed ahead, did not run. Type it again."])
+        let text = try String(contentsOf: journalFile(journal), encoding: .utf8)
+        XCTAssertFalse(text.contains("mast"), "the journal holds no words of the user's")
+    }
+
+    /// Claude Code itself says which commands its end has stopped, also one it had put in the
+    /// background by itself. Nobody looked for that one, and the session stayed silent.
+    func testACommandClaudeCodeMovedToTheBackgroundIsNamed() async throws {
+        let terminal = try start()
+        _ = try current()
+        try add([#"{"type":"assistant","timestamp":"\#(now)","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"make boats"}}]}}"#,
+                 #"{"type":"user","timestamp":"\#(now)","toolUseResult":{"backgroundTaskId":"b1"},"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"Command was moved to the background (ID: b1)"}]}}"#],
+                to: session, first)
+        let notice = #"<task-notification>\n<task-id>b1</task-id>\n<tool-use-id>t1</tool-use-id>\n<status>killed</status>\n</task-notification>"#
+        try mark("last-words", first, #"{"type":"queue-operation","operation":"enqueue","timestamp":"\#(Date().addingTimeInterval(60).formatted(.iso8601))","content":"\#(notice)"}"# + "\n")
+        let journal = try await move(mover(terminal))
+        XCTAssertEqual(journal.step, .moved)
+        terminal.wait(for: "monitors that were stopped: `make boats`.")
+    }
+
+    func testThePointsToGoBackToAreLentForTheCopyAlone() async throws {
+        let mine = "\(first.configDir)/file-history/\(session)"
+        try FileManager.default.createDirectory(atPath: mine, withIntermediateDirectories: true)
+        try Data("-old".utf8).write(to: URL(fileURLWithPath: mine + "/v1"))
+        let terminal = try start()
+        _ = try await move(mover(terminal))
+        func read(_ name: String) throws -> String { try String(contentsOfFile: second.configDir + "/" + name, encoding: .utf8) }
+        XCTAssertEqual(try read("copied-with"), "1-old", "the variable, and the old versions of the files")
+        XCTAssertEqual(try read("started-with"), "nothing", "it is not the session's")
+        XCTAssertNil(FileStat("\(second.configDir)/file-history/\(session)"))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: mine + "/v1"))
+    }
+
+    /// Between two disks there is no second name for a file.
+    func testACopyThatWasLentIsKnownAsOneAndNothingElseIsTakenAway() throws {
+        let terminal = try start()
+        let mover = try mover(terminal)
+        var journal = try leave(.ended, old: nobody, run: "ab12", copy: copyID)
+        let own = transcript(session, second)
+        journal.lent = own
+        mover.lendCopy(journal, as: own)
+        XCTAssertEqual(try String(contentsOfFile: own, encoding: .utf8), try String(contentsOfFile: transcript(session, first), encoding: .utf8))
+        XCTAssertEqual(mover.lend(journal), own)
+        mover.takeBack(&journal)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: own))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: project(second)), [])
+
+        try Data("another".utf8).write(to: URL(fileURLWithPath: own))
+        journal.lent = own
+        XCTAssertNil(mover.lend(journal))
+        mover.takeBack(&journal)
+        XCTAssertEqual(try String(contentsOfFile: own, encoding: .utf8), "another")
+    }
+
+    /// Such a copy looks whole, and has no job, no goal and no point to go back to.
+    func testACopyThatLeftThingsOutIsNotPassedOverInSilence() async throws {
+        try mark("from-outside", second)
+        let terminal = try start()
+        _ = try current()
+        try add([#"{"type":"attachment","timestamp":"\#(now)","attachment":{"type":"goal_status","met":false,"condition":"all is painted"}}"#,
+                 #"{"type":"user","timestamp":"\#(now)","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"Scheduled recurring job ab12cd34 (Every day)."}]}}"#],
+                to: session, first)
+        let journal = try await move(mover(terminal), continuing: .always)
+        XCTAssertEqual(journal.notes, ["The scheduled jobs did not come along. Have Claude create them again.",
+                                       "The goal did not come along. Set it again with /goal."])
+        terminal.wait(for: "The session was moved to another account by Brow.")
+        XCTAssertFalse(terminal.output.contains("still stands"))
+        XCTAssertFalse(terminal.output.contains("still set"))
+    }
+
     // MARK: - The queue
 
     /// It is the conversation's, wherever the conversation has gone. And a session that has one
@@ -358,7 +466,94 @@ final class SessionMoverTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: transcript(session, first)))
     }
 
+    /// The session had ended when the journal could not take the next entry: that was the end of
+    /// the move as well, with nothing running.
+    func testAJournalThatTakesNoMoreEntriesDoesNotLoseTheSession() async throws {
+        let terminal = try start()
+        let mover = try mover(terminal)
+        let plan = try await mover.plan(current(), to: second, accounts: [first, second])
+        let moves = folders.moves.path
+        defer { chmod(moves, 0o700) }
+        let journal = try await mover.move(plan) { step in if step == .ending { chmod(moves, 0o500) } }
+        XCTAssertEqual(journal.step, .moved)
+        XCTAssertEqual(running(second).map(\.sessionId), [journal.newSession])
+        // Its last word is not on the disk. The next look finds out, though its mover still runs.
+        chmod(moves, 0o700)
+        let settled = await mover.recover()
+        XCTAssertEqual(settled.map(\.step), [.moved])
+        XCTAssertEqual(try store.currentSession(of: session), journal.newSession)
+    }
+
+    /// One session has started another, in a terminal of its own. Moved as the one the supervisor
+    /// runs, the inner one never came back, and the outer was ended as its copy.
+    func testASessionInsideAnotherIsNotTakenForIt() async throws {
+        let terminal = try PtySession(browTool().path, ["run", "--", "/usr/bin/script", "-q", "/dev/null", claude.path, "--resume", session],
+                                      environment: environment, cwd: work)
+        terminal.wait(for: "open pear")
+        let inner = try current()
+        let runs = SupervisorRuns(folders: folders)
+        let outer = try XCTUnwrap(runs.live().first?.child)
+        XCTAssertNotEqual(outer.pid, inner.pid)
+        XCTAssertNil(runs.supervising(inner.pid))
+        XCTAssertNotNil(runs.supervising(outer.pid))
+        let mover = try mover(terminal)
+        let problem = await problem { _ = try await mover.plan(inner, to: second, accounts: [first, second]) }
+        XCTAssertEqual(problem, .cannotStay(.unknownTerminal(name: "Lantern")))
+        XCTAssertTrue(outer.isRunning)
+        XCTAssertEqual(running(first).map(\.pid), [inner.pid])
+    }
+
     // MARK: - Refused while the session still runs
+
+    /// Nobody misses it until the session is started again, and then it starts nowhere.
+    func testASessionWhoseServersFileIsGoneIsNotEnded() async throws {
+        let file = work + "/servers.json"
+        try Data("{}".utf8).write(to: URL(fileURLWithPath: file))
+        let terminal = try start(["--mcp-config", "./servers.json", "--settings", #"{"a":1}"#])
+        let (mover, session) = (try mover(terminal), try current())
+        try FileManager.default.removeItem(atPath: file)
+        let problem = await problem { _ = try await mover.plan(session, to: second, accounts: [first, second]) }
+        XCTAssertEqual(problem, .fileGone("./servers.json"))
+        XCTAssertEqual(problem?.description, "servers.json, which this session was started with, is gone. Without it the session cannot start again.")
+        XCTAssertEqual(running(first).map(\.pid), [session.pid])
+
+        try Data("{}".utf8).write(to: URL(fileURLWithPath: file))
+        _ = try await move(mover)
+        terminal.wait(for: "|--mcp-config|\(file)|--settings|{")
+    }
+
+    func testAnAccountWhoseFolderForTheProjectLeadsNowhereIsRefused() async throws {
+        try FileManager.default.removeItem(atPath: project(second))
+        try FileManager.default.createSymbolicLink(atPath: project(second), withDestinationPath: root.path + "/nowhere")
+        let terminal = try start()
+        let (mover, session) = (try mover(terminal), try current())
+        let problem = await problem { _ = try await mover.plan(session, to: second, accounts: [first, second]) }
+        XCTAssertEqual(problem, .brokenLink("Plum", project(second)))
+    }
+
+    func testASessionThatWentToTheBackgroundIsLeftAlone() async throws {
+        let terminal = try start()
+        let (mover, session) = (try mover(terminal), try current())
+        try FileManager.default.createDirectory(atPath: first.configDir + "/jobs/ab12", withIntermediateDirectories: true)
+        try write(["sessionId": copyID, "movedFromSessionId": session.sessionId], to: first.configDir + "/jobs/ab12/state.json")
+        let problem = await problem { _ = try await mover.plan(session, to: second, accounts: [first, second]) }
+        XCTAssertEqual(problem, .halfInBackground)
+    }
+
+    /// Text in the input box goes with the session, and nothing can fetch it.
+    func testAKeyAfterTheLastPromptMayBeADraft() async throws {
+        let terminal = try start()
+        let session = try current()
+        let path = transcript(self.session, first)
+        terminal.send("ahoy\n")
+        terminal.wait(for: "heard ahoy")
+        XCTAssertLessThan(try XCTUnwrap(SessionMover.lastKey(of: session.pid)).distance(to: Date()), 5)
+        XCTAssertTrue(SessionMover.mayHaveDraft(session, transcript: path))
+        let plan = try await mover(terminal).plan(session, to: second, accounts: [first, second])
+        XCTAssertEqual(plan.losses, ["Text you have typed and not sent is lost. Send it or copy it first."])
+        try add([#"{"type":"user","timestamp":"\#(now)","message":{"role":"user","content":"ahoy"}}"#], to: self.session, first)
+        XCTAssertFalse(SessionMover.mayHaveDraft(session, transcript: path), "that was the prompt")
+    }
 
     func testWhatWouldFailIsSaidBeforeAnythingIsTouched() async throws {
         let terminal = try start()
@@ -467,6 +662,28 @@ final class SessionMoverTests: XCTestCase {
         XCTAssertEqual(running(first).map(\.pid), [session.pid])
         let again = await (try mover(terminal)).recover()
         XCTAssertEqual(again.map(\.step), [], "once")
+    }
+
+    /// Its process still runs, and may be this one. Only the lock says that somebody is at it.
+    func testAMoveIsLeftToWhoeverHoldsItsLockAndToNobodyElse() async throws {
+        let terminal = try start()
+        let old = try XCTUnwrap(ProcessIdentity(pid: current().pid))
+        let left = try leave(.planned, old: old, run: "ab12", copy: copyID)
+        let journals = MoveJournals(folders: folders)
+        var lock = try journals.lock(session)
+        // A week in, the file of a lock looks old, and is held all the same.
+        let file = folders.moves.appendingPathComponent(session + ".lock").path
+        try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: -8 * 24 * 3600)], ofItemAtPath: file)
+        let held = await (try mover(terminal)).recover()
+        XCTAssertEqual(held, [])
+        XCTAssertNil(try journals.lock(session), "nobody else gets it")
+        XCTAssertEqual(journals.latest(left)?.step, .planned)
+        withExtendedLifetime(lock) {}
+        lock = nil
+        _ = journals.all()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file), "nobody holds it now")
+        let settled = await (try mover(terminal)).recover()
+        XCTAssertEqual(settled.map(\.step), [.kept])
     }
 
     func testTheSupervisorBringsTheSessionBackAndTheJournalSaysSo() async throws {

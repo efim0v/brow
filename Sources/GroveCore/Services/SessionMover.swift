@@ -72,9 +72,9 @@ public struct SessionMover: Sendable {
 
     let setup: Setup
     var patience = Patience()
-    private var runs: SupervisorRuns { SupervisorRuns(folders: setup.folders) }
-    private var journals: MoveJournals { MoveJournals(folders: setup.folders) }
-    private var queues: AccountQueueStore { AccountQueueStore(folders: setup.folders) }
+    var runs: SupervisorRuns { SupervisorRuns(folders: setup.folders) }
+    var journals: MoveJournals { MoveJournals(folders: setup.folders) }
+    var queues: AccountQueueStore { AccountQueueStore(folders: setup.folders) }
 
     public init(_ setup: Setup) { self.setup = setup }
 
@@ -105,6 +105,9 @@ public struct SessionMover: Sendable {
         let isQueued: Bool
         /// Where a new tab opens when the session cannot stay.
         let app: TerminalPlace.App?
+        /// What only the user can take along or start again, in words: to be said before the
+        /// session is ended.
+        public internal(set) var losses: [String] = []
     }
 
     /// Checks everything a move of `session` to `target` depends on, without touching the
@@ -113,7 +116,9 @@ public struct SessionMover: Sendable {
     public func plan(_ session: RegisteredSession, to target: AccountConfig, accounts: [AccountConfig],
                      newTab: Bool = false) async throws -> Plan {
         guard session.kind == nil || session.kind == "interactive" else { throw MoveProblem.notInTerminal }
-        guard !session.hasBackgroundTwin else { throw MoveProblem.halfInBackground }
+        guard !session.hasBackgroundTwin, !Self.wentToBackground(session.sessionId, configDir: session.configDir) else {
+            throw MoveProblem.halfInBackground
+        }
         let from = accounts.first { $0.allConfigDirs.map(AccountQueue.key).contains(AccountQueue.key(session.configDir)) }
             ?? AccountConfig(name: (session.configDir as NSString).lastPathComponent, configDir: session.configDir)
         guard !target.allConfigDirs.map(AccountQueue.key).contains(AccountQueue.key(session.configDir)) else {
@@ -137,17 +142,21 @@ public struct SessionMover: Sendable {
         guard let arguments = ProcessTable.arguments(of: session.pid, keeping: { name in
             if Self.loginVariables.contains(name) { hasKey = true }
             if name == "CMUX_CLAUDE_PID" { hasCmuxHooks = true }
-            return Self.goesAlong(name) || [Self.surfaceVariable, Launch.variable].contains(name)
+            return Self.goesAlong(name) || [Self.surfaceVariable, Launch.variable, "PWD"].contains(name)
         }) else { throw MoveProblem.notRunningOnce }
         // `node …/cli.js --resume …`: the runtime's script is not a prompt.
         let own = Array(arguments.argv.dropFirst(arguments.argv.dropFirst().first?.hasSuffix(".js") == true ? 2 : 1))
         guard !ClaudeLaunchFlags(arguments: own).isHeadless else { throw MoveProblem.notInTerminal }
-        let flags = arguments.environment[Launch.variable].flatMap { Launch($0, of: own) }?.flags ?? ClaudeLaunchFlags(arguments: own)
+        var flags = arguments.environment[Launch.variable].flatMap { Launch($0, of: own) }?.flags ?? ClaudeLaunchFlags(arguments: own)
 
         guard let transcript = transcript(of: session) else { throw MoveProblem.nothingSaved }
         let state = TranscriptState.read(path: transcript)
         guard state.credential.map({ $0 == "login" }) ?? !hasKey else { throw MoveProblem.notOnALogin }
         let cwd = folder(of: session, transcript: transcript)
+        // The shell's folder as the process found it: relative paths among its flags start there.
+        let gone = flags.resolveFiles(in: [arguments.environment["PWD"], cwd, session.cwd].compactMap { $0 })
+        if let gone = gone.first { throw MoveProblem.fileGone(gone) }
+        if let link = brokenLink(for: cwd, in: target) { throw MoveProblem.brokenLink(target.name, link) }
 
         let run = runs.supervising(session.pid)
         var place: TerminalPlace?
@@ -169,14 +178,16 @@ public struct SessionMover: Sendable {
                                             readsServers: !flags.kept.contains("--strict-mcp-config"), home: setup.home)
         if let obstacle = readiness.obstacles.first { throw MoveProblem.notReady(target.name, obstacle) }
         let name = (cwd as NSString).lastPathComponent
-        let plan = Plan(session: session, from: from, to: target, root: try setup.store.conversations().root(of: session.sessionId), process: process,
+        var plan = Plan(session: session, from: from, to: target, root: try setup.store.conversations().root(of: session.sessionId), process: process,
                         transcript: transcript, cwd: cwd, flags: flags,
                         title: state.title ?? session.name.flatMap(TranscriptTail.oneLine) ?? name,
                         place: place, run: run, carried: arguments.environment.filter { Self.goesAlong($0.key) },
                         hasCmuxHooks: hasCmuxHooks, asksAboutChrome: readiness.asksAboutChrome,
                         isQueued: queues.queue(for: session.sessionId) != nil, app: app)
+        plan.losses = losses(of: session, transcript: transcript, since: process.startDate)
+        let checked = plan
         async let login = signedIn(target)
-        async let rehearsal = copy(plan, as: nil)
+        async let rehearsal = copy(checked, as: nil)
         guard try await login else { throw MoveProblem.signedOut(target.name) }
         if let failure = await rehearsal { throw MoveProblem.cannotCopy(failure) }
         return plan
@@ -231,7 +242,56 @@ public struct SessionMover: Sendable {
         return candidates.first { ClaudeService.mangle($0) == name && access($0, X_OK) == 0 } ?? session.cwd
     }
 
-    private func signedIn(_ account: AccountConfig) async throws -> Bool {
+    /// The target's folder for this project, when it is a link that leads nowhere. Claude Code
+    /// says nothing about it, and writes nothing there.
+    private func brokenLink(for cwd: String, in target: AccountConfig) -> String? {
+        let folder = "\(AccountQueue.key(target.configDir))/projects/\(ClaudeService.mangle(cwd))"
+        return FileStat(folder) != nil && access(folder, F_OK) != 0 ? folder : nil
+    }
+
+    /// A session sent to the background goes on there under another id, and says from which.
+    static func wentToBackground(_ session: String, configDir: String) -> Bool {
+        let jobs = AccountQueue.key(configDir) + "/jobs"
+        return ((try? FileManager.default.contentsOfDirectory(atPath: jobs)) ?? []).contains { name in
+            guard let data = FileManager.default.contents(atPath: "\(jobs)/\(name)/state.json"),
+                  let job = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
+            return job["movedFromSessionId"] as? String == session
+        }
+    }
+
+    private func losses(of session: RegisteredSession, transcript: String, since start: Date) -> [String] {
+        var losses: [String] = []
+        let work = OpenWork.read(transcript: transcript, since: start)
+        let isInTool = TranscriptTail.preview(path: transcript)?.turn == .tool
+        let cut = CutOff.read(transcript: transcript, since: start, ending: nil, shells: Self.shells(under: session.pid),
+                              hasOthers: !work.agents.isEmpty || work.hasWorkflows || isInTool)
+        for command in cut.usersCommands {
+            losses.append("Your command `\(ContinuePrompt.line(command, 60))` stops. Start it again yourself.")
+        }
+        if Self.mayHaveDraft(session, transcript: transcript) {
+            losses.append("Text you have typed and not sent is lost. Send it or copy it first.")
+        }
+        return losses
+    }
+
+    /// Whether there may be text in the session's input box: a key was read from its terminal
+    /// after the last prompt was sent. false is certain. Claude Code also reads there that its
+    /// window was clicked, so true is not.
+    static func mayHaveDraft(_ session: RegisteredSession, transcript: String) -> Bool {
+        guard let key = lastKey(of: session.pid) else { return false }
+        let prompts = TranscriptMessages().read(transcript, reach: .far)?.messages.all.filter { $0.author == .you } ?? []
+        return prompts.compactMap(\.at).max().map { key.timeIntervalSince($0) > 3 } ?? true
+    }
+
+    /// When the process's terminal was last read from: when its user last typed there. A move
+    /// that nobody has asked for just now should wait while somebody is typing.
+    public static func lastKey(of pid: Int32) -> Date? {
+        var info = stat()
+        guard let terminal = SessionRegistry.terminal(of: pid), stat(terminal, &info) == 0 else { return nil }
+        return Date(timeIntervalSince1970: TimeInterval(info.st_atimespec.tv_sec) + TimeInterval(info.st_atimespec.tv_nsec) / 1_000_000_000)
+    }
+
+    func signedIn(_ account: AccountConfig) async throws -> Bool {
         let result = try await claude(["auth", "status"], as: account, cwd: setup.home, timeout: 20)
         let status = (try? JSONSerialization.jsonObject(with: Data(result.stdout.utf8))) as? [String: Any]
         return status?["loggedIn"] as? Bool == true
@@ -243,13 +303,16 @@ public struct SessionMover: Sendable {
     ///
     /// `transcript`: the path to copy from. Of a transcript that lies outside the account's own
     /// `projects`, Claude Code leaves the scheduled jobs and the goal behind (`lend`).
-    private func copy(_ plan: Plan, from transcript: String? = nil, as id: String?) async -> String? {
+    func copy(_ plan: Plan, from transcript: String? = nil, as id: String?) async -> String? {
         var arguments = ["-p", "--resume", transcript ?? plan.transcript, "--fork-session", "--output-format", "json",
                          // None of the user's servers and hooks is needed for this, and each takes time.
                          "--strict-mcp-config", "--settings", #"{"disableAllHooks":true}"#]
         arguments += id.map { ["--session-id", $0] } ?? ["--no-session-persistence"]
         do {
-            let result = try await claude(arguments + ["/rename " + plan.title], as: plan.to, cwd: plan.cwd, with: plan.carried, timeout: 60)
+            // Without the variable, which is the Agent SDK's, a copy made this way has none of the
+            // points `/rewind` goes back to.
+            let result = try await claude(arguments + ["/rename " + plan.title], as: plan.to, cwd: plan.cwd,
+                                          with: plan.carried.merging(["CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "1"]) { $1 }, timeout: 60)
             if result.exitCode == 0 { return nil }
             let words = result.stderr.split(separator: "\n").last { !$0.hasPrefix("Warning:") }
             return words.map(String.init) ?? "claude ended with \(result.exitCode)"
@@ -304,7 +367,7 @@ public struct SessionMover: Sendable {
     }
 
     /// How `sessionId` is started under `account`, as the session was started before.
-    private func command(_ plan: Plan, sessionId: String, as account: AccountConfig, run: String,
+    func command(_ plan: Plan, sessionId: String, as account: AccountConfig, run: String,
                          now: ClaudeLaunchFlags.Now) -> SupervisedCommand {
         var arguments = plan.flags.arguments(resuming: sessionId, now: now)
         if account.configDir == plan.to.configDir, plan.asksAboutChrome,
@@ -378,18 +441,23 @@ public struct SessionMover: Sendable {
               session.sessionId == plan.session.sessionId, plan.process.isRunning else { throw MoveProblem.notRunningOnce }
         let before = TranscriptState.read(path: plan.transcript)
         let openWork = OpenWork.read(transcript: plan.transcript, since: plan.process.startDate)
-        // A turn that is over, with a command still running behind it, goes on when the session
-        // is the one that started the command: its transcript says so, once it is complete.
-        let works = openWork.isWaitedFor ? true : Self.isWorking(session, turn: before.turn)
         let shells = Self.shells(under: session.pid)
-        let goesOn = { (hasCommands: Bool) -> Bool in
+        // A shell that no call in the transcript explains is an agent's, or, while Claude waits for
+        // a tool, one of its own: the user's have to wait until it is through.
+        let hasOthers = !openWork.agents.isEmpty || openWork.hasWorkflows || before.turn == .tool
+        let cutBefore = CutOff.read(transcript: plan.transcript, since: plan.process.startDate, ending: nil, shells: shells, hasOthers: hasOthers)
+        let isBusy = openWork.isWaitedFor || Self.isWorking(session, turn: before.turn)
+        let goesOn = { (cut: CutOff) -> Bool in
             switch continuing {
             case .always: return true
             case .never: return false
-            case .ifWorking: return works ?? hasCommands
+            case .ifWorking: return isBusy || !cut.isEmpty
             }
         }
-        let wasWorking = goesOn(!shells.isEmpty)
+        // A command of the user's own keeps a session busy whose turn is long over: it is told of
+        // the command, and has nothing to go on with.
+        let hasTurn = continuing == .always || openWork.isWaitedFor || Self.isWorking(session, turn: before.turn, hasOwnCommand: !cutBefore.usersCommands.isEmpty)
+        let wasWorking = goesOn(cutBefore)
 
         let newSession = UUID().uuidString.lowercased()
         let run = plan.run?.id ?? SupervisorRuns.newID()
@@ -406,24 +474,31 @@ public struct SessionMover: Sendable {
         // From here on a supervisor whose session ends waits instead of ending with it, and
         // starts the original by itself if this process goes away.
         let message = "Moving this session to \(plan.to.name)…"
-        try hold(run, message, fallback: Self.prompted(journal.original!, wasWorking ? ContinuePrompt(moved: false, work: openWork).text : nil))
+        let images = Self.images(of: session.sessionId, cwd: plan.cwd, tmp: plan.carried["CLAUDE_CODE_TMPDIR"])
+        func prompt(_ cut: CutOff, work: OpenWork) -> ContinuePrompt {
+            ContinuePrompt(moved: false, work: work, stoppedCommands: cut.commands, usersCommands: cut.usersCommands,
+                           messages: cut.messages, images: images, isWorking: hasTurn || !cut.commands.isEmpty)
+        }
+        try hold(run, message, fallback: Self.prompted(journal.original!, wasWorking ? prompt(cutBefore, work: openWork).text : nil))
         try enter(.ending, &journal, progress)
         guard await end(plan.process, writing: plan.transcript) else {
             journal.problem = "The session did not end."
-            try finish(.kept, &journal, progress)
+            finish(.kept, &journal, progress)
             throw MoveProblem.didNotEnd
         }
+        // Nothing below may leave by an error: the session runs nowhere now. A journal that takes
+        // no more entries is no reason to leave it so.
         let own = placeInAccount(journal)
         journal.lent = access(own, F_OK) == 0 ? nil : own
-        try enter(.ended, &journal, progress)
+        note(.ended, &journal, progress)
 
         // The transcript is complete now, and says what the flags of the start may not.
         let after = TranscriptState.read(path: plan.transcript)
-        let commands = shells.isEmpty ? [] : TranscriptState.backgroundCommands(transcript: plan.transcript, running: shells)
-        var stopped = ContinuePrompt(moved: false, work: .left(by: journal), stoppedCommands: commands)
+        let cut = CutOff.read(transcript: plan.transcript, since: plan.process.startDate, ending: journal.ending, shells: shells, hasOthers: hasOthers)
+        var stopped = prompt(cut, work: .left(by: journal))
         journal.original = command(plan, sessionId: session.sessionId, as: plan.from, run: run, now: after.now)
         journal.copy = command(plan, sessionId: newSession, as: plan.to, run: run, now: after.now)
-        let isToGoOn = goesOn(!commands.isEmpty)
+        let isToGoOn = goesOn(cut)
         var original = Self.prompted(journal.original!, isToGoOn ? stopped.text : nil)
         try? hold(run, message, fallback: original)
 
@@ -436,31 +511,63 @@ public struct SessionMover: Sendable {
             stopped.leftRunning = Self.leftRunning(by: session.sessionId)
             original = Self.prompted(journal.original!, stopped.text)
         }
-        stopped.moved = true
-        let copied = Self.prompted(journal.copy!, isToGoOn ? stopped.text : nil)
         let isSeated = await seat
-        guard isSeated else { throw try lose(&journal, "There was no terminal to start the session in.", progress) }
+        guard isSeated else { throw lose(&journal, "There was no terminal to start the session in.", progress) }
         if let failure {
             return try await goBack(&journal, original, because: "Claude Code did not copy the conversation: \(failure)", progress)
         }
         do {
-            try enter(.copied, &journal, progress)
+            note(.copied, &journal, progress)
             journal.notes = takeAlong(journal)
+            // Where the conversation goes on is written down, or it does not go: its questions and
+            // its queue would stay with the original.
             try record(journal)
-            try enter(.starting, &journal, progress)
+            note(.starting, &journal, progress)
         } catch {
             return try await goBack(&journal, original, because: String(describing: error), progress)
         }
-        if let failure = await start(copied, session: newSession, in: journal.to, run: run) {
+        let copied = CopiedConversation.compare(original: plan.transcript, copy: copyPath(journal))
+        let left = Self.notes(on: copied, goal: stopped.work.goal, cut: cut, isTold: isToGoOn)
+        if !left.isEmpty { journal.notes = (journal.notes ?? []) + left }
+        (stopped.moved, stopped.hasJobs) = (true, copied.hasJobs && !copied.isFromOutside)
+        if copied.isFromOutside { stopped.work.goal = nil }
+        if stopped.work.hasWorkflows || access(filesFolder(journal) + "/tool-results", F_OK) == 0 { stopped.filesFolder = filesFolder(journal) }
+        if let failure = await start(Self.prompted(journal.copy!, isToGoOn ? stopped.text : nil), session: newSession, in: journal.to, run: run) {
             return try await goBack(&journal, original, because: failure, progress)
         }
-        try finish(.moved, &journal, progress)
+        finish(.moved, &journal, progress)
         return journal
+    }
+
+    /// What the user has to be told of a move that went through, each in a sentence. No words of
+    /// theirs: the journal keeps this. `isTold`: the session is told what was cut off, and says so
+    /// itself.
+    private static func notes(on copied: CopiedConversation, goal: String?, cut: CutOff, isTold: Bool) -> [String] {
+        var notes: [String] = []
+        if copied.isFromOutside, copied.hasJobs { notes.append("The scheduled jobs did not come along. Have Claude create them again.") }
+        if copied.isFromOutside, goal != nil { notes.append("The goal did not come along. Set it again with /goal.") }
+        if copied.lostPoints { notes.append("The points /rewind goes back to did not come along.") }
+        for command in cut.waitingCommands { notes.append("\(command), which you had typed ahead, did not run. Type it again.") }
+        guard !isTold else { return notes }
+        if !cut.messages.isEmpty {
+            notes.append("What you had typed ahead did not reach Claude: \(cut.messages.count) message\(cut.messages.count == 1 ? "" : "s"). Send it again.")
+        }
+        if !cut.usersCommands.isEmpty { notes.append("A command you had started with ! was stopped. Start it again.") }
+        return notes
+    }
+
+    /// The pictures pasted into a session, by their number, where Claude Code puts them. They stay
+    /// when it ends, until the system clears its temporary folder.
+    private static func images(of session: String, cwd: String, tmp: String?) -> [Int: String] {
+        let folder = "\(tmp ?? "/private/tmp")/claude-\(getuid())/\(ClaudeService.mangle(cwd))/\(session)/images"
+        return ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []).reduce(into: [:]) {
+            if let number = Int(($1 as NSString).deletingPathExtension) { $0[number] = "\(folder)/\($1)" }
+        }
     }
 
     /// From here on the conversation is the copy's: its questions, its queue, its place in the
     /// lists. Before the copy starts, so that the first thing it asks for is there already.
-    private func record(_ journal: MoveJournal) throws {
+    func record(_ journal: MoveJournal) throws {
         try setup.store.recordMove(from: journal.oldSession, to: journal.newSession)
         try queues.follow(from: journal.oldSession, to: journal.newSession)
     }
@@ -471,7 +578,7 @@ public struct SessionMover: Sendable {
         try? queues.follow(from: journal.oldSession, to: journal.newSession)
     }
 
-    private func unrecord(_ journal: MoveJournal) {
+    func unrecord(_ journal: MoveJournal) {
         guard (try? setup.store.conversations())?.moves[journal.oldSession]?.to == journal.newSession else { return }
         try? setup.store.cancelMove(from: journal.oldSession)
         try? queues.follow(from: journal.newSession, to: journal.oldSession)
@@ -483,23 +590,28 @@ public struct SessionMover: Sendable {
         journal.problem = reason
         try? enter(.returning, &journal, progress)
         // The copy may be up and stuck: it goes first. It is this move's own, by its run.
-        if let copy = runs.run(journal.run)?.child, copy != journal.old { _ = await end(copy, writing: copyPath(journal)) }
+        // By its start as well: whatever ran there before the session was asked to end is not.
+        if let copy = runs.run(journal.run)?.child, copy != journal.old, let ending = journal.ending, copy.startDate >= ending {
+            _ = await end(copy, writing: copyPath(journal))
+        }
         unrecord(journal)
         if let failure = await start(original, session: journal.oldSession, in: journal.from, run: journal.run) {
-            throw try lose(&journal, "\(reason) Then the session did not start again: \(failure)", progress)
+            throw lose(&journal, "\(reason) Then the session did not start again: \(failure)", progress)
         }
         discardCopy(journal)
-        try finish(.returned, &journal, progress)
+        finish(.returned, &journal, progress)
         return journal
     }
 
     /// Deletes the copy of a move that did not happen, unless something was said in it. The
     /// original is still there, and two of one conversation would only confuse. The mirror's
     /// link goes too, or the mirror would bring the copy back.
-    private func discardCopy(_ journal: MoveJournal) {
+    func discardCopy(_ journal: MoveJournal) {
         let path = copyPath(journal)
         if let said = TranscriptTail.preview(path: path)?.at, let copied = journal.times[MoveJournal.Step.copied.rawValue],
            said.timeIntervalSince1970 > copied { return }
+        try? FileManager.default.removeItem(atPath: "\(journal.to)/file-history/\(journal.newSession)")
+        // The transcript itself, and its second name in the mirror.
         try? TranscriptMirror().purge(sessionId: journal.newSession, accounts: [MirrorAccount(key: accountKey(journal.to), configDir: journal.to)],
                                       canonicalDir: setup.canonicalDir)
         try? FileManager.default.removeItem(atPath: String(path.dropLast(".jsonl".count)))
@@ -507,20 +619,23 @@ public struct SessionMover: Sendable {
 
     // MARK: - After a crash
 
-    /// Settles every move whose mover is gone: at the start of Brow, and before a new move.
+    /// Settles every move that nobody carries on: at the start of Brow, and before a new move.
     /// Returns the journals it settled, each at one of the four ends.
     public func recover(now: Date = Date()) async -> [MoveJournal] {
         var settled: [MoveJournal] = []
-        for journal in journals.all(now: now) where !journal.step.isOver && !journal.mover.isRunning {
+        for journal in journals.all(now: now) where !journal.step.isOver {
+            // A move under way holds its lock. Whether its process still runs says less: it may be
+            // this one, with a move behind it whose last word did not get onto the disk.
             guard let lock = try? journals.lock(journal.root) else { continue }
             defer { withExtendedLifetime(lock) {} }
-            var journal = journal
-            if (try? await settle(&journal, now: now)) != nil { settled.append(journal) }
+            guard var journal = journals.latest(journal), !journal.step.isOver else { continue }
+            await settle(&journal, now: now)
+            if journal.step.isOver { settled.append(journal) }
         }
         return settled
     }
 
-    private func settle(_ journal: inout MoveJournal, now: Date) async throws {
+    private func settle(_ journal: inout MoveJournal, now: Date) async {
         let quiet: Progress = { _ in }
         journal.isRecovered = true
         takeBack(&journal)
@@ -528,38 +643,44 @@ public struct SessionMover: Sendable {
         if journal.old.isRunning {
             let old = journal.old
             guard journal.step == .ending, await wait(patience.end, for: { !old.isRunning }) else {
-                return try finish(.kept, &journal, quiet)
+                return finish(.kept, &journal, quiet)
             }
         }
         // A supervisor without its mover starts the original again by itself, in a moment.
         let (id, from, to, oldSession, newSession) = (journal.run, journal.from, journal.to, journal.oldSession, journal.newSession)
         if runs.run(id)?.supervisor.isRunning == true {
+            // Its mover may still be there, and have given up on it.
+            if runs.run(id)?.child == nil, !runs.hasNext(id) { runs.fallBack(id) }
             _ = await wait(patience.start, every: 50_000_000) {
                 Self.isOpen(oldSession, in: from) || Self.isOpen(newSession, in: to) || runs.run(id)?.supervisor.isRunning != true
             }
         }
-        if Self.isOpen(newSession, in: to) { return try finish(.moved, &journal, quiet) }
+        if Self.isOpen(newSession, in: to) { return finish(.moved, &journal, quiet) }
         // By this supervisor, or by the user in the meantime.
         if Self.isOpen(oldSession, in: from) {
             unrecord(journal)
             discardCopy(journal)
             journal.problem = journal.problem ?? "Brow was closed in the middle of the move."
-            return try finish(.returned, &journal, quiet)
+            return finish(.returned, &journal, quiet)
         }
         // Nothing runs. Go on to the end where the copy is whole, back otherwise; but only in
         // the shell the session has left, and only while its user may still be waiting for it.
         let isRecent = now.timeIntervalSince1970 - journal.at < Self.recoverWithin
         let hasCopy = [.copied, .starting].contains(journal.step) && access(copyPath(journal), R_OK) == 0
         if isRecent, let place = journal.place, place.isAtPrompt, let original = journal.original, let copy = journal.copy {
-            let wasWorking = journal.wasWorking
             let work = OpenWork.left(by: journal)
-            let prompt = { (moved: Bool) in wasWorking ? ContinuePrompt(moved: moved, work: work).text : nil }
+            let cut = CutOff.read(transcript: journal.transcript, since: journal.old.startDate, ending: journal.ending, shells: [], hasOthers: true)
+            let wasWorking = journal.wasWorking || !cut.isEmpty
+            let images = Self.images(of: oldSession, cwd: journal.cwd, tmp: original.set["CLAUDE_CODE_TMPDIR"])
+            let prompt = { (moved: Bool) in
+                wasWorking ? ContinuePrompt(moved: moved, work: work, stoppedCommands: cut.commands, messages: cut.messages, images: images).text : nil
+            }
             let back = Self.prompted(original, prompt(false))
-            try hold(journal.run, "Starting this session again…", fallback: back)
+            try? hold(journal.run, "Starting this session again…", fallback: back)
             if await seat(journal.run, in: place, isSeated: false, title: "", cwd: journal.cwd, app: nil, inNewTab: false) {
                 if hasCopy, (try? record(journal)) != nil,
                    await start(Self.prompted(copy, prompt(true)), session: newSession, in: to, run: id) == nil {
-                    return try finish(.moved, &journal, quiet)
+                    return finish(.moved, &journal, quiet)
                 }
                 let reason = "Brow was closed in the middle of the move."
                 _ = try? await goBack(&journal, back, because: reason, quiet)
@@ -567,15 +688,17 @@ public struct SessionMover: Sendable {
             }
         }
         journal.problem = "Brow was closed in the middle of the move."
-        try finish(.lost, &journal, quiet)
+        finish(.lost, &journal, quiet)
     }
 
-    /// true: in the middle of something, false: waiting for its user, nil: its turn is over and
-    /// a command still runs in the background.
-    static func isWorking(_ session: RegisteredSession, turn: SessionPreview.Turn) -> Bool? {
+    /// true: in the middle of something, false: waiting for its user. `hasOwnCommand`: the user
+    /// runs a command in it ("!"), which makes it busy whatever its turn is.
+    static func isWorking(_ session: RegisteredSession, turn: SessionPreview.Turn, hasOwnCommand: Bool = false) -> Bool {
         switch session.status {
-        case .busy: return true
-        case .shell: return nil
+        case .busy: return !hasOwnCommand || turn == .working || turn == .tool || turn == .failed
+        // Its turn is over, and it goes on by itself when what it started in the background is
+        // done. What that is may be nowhere to be found; that it waits is certain.
+        case .shell: return true
         // Stopped by an error of the service, a limit most of all: the work was not finished.
         case .idle: return turn == .failed
         case .waiting:
@@ -599,17 +722,17 @@ public struct SessionMover: Sendable {
     }
 
     /// The command lines of the shells directly under `pid`: what its Bash tool runs now.
-    private static func shells(under pid: pid_t) -> [String] {
+    static func shells(under pid: pid_t) -> [String] {
         ProcessTable.userProcesses().filter { $0.ppid == pid && TerminalPlace.shells.contains($0.name) }
             .compactMap { ProcessTable.arguments(of: $0.pid, keeping: { _ in false })?.argv }
             .filter { $0.count > 2 && $0[1] == "-c" }.map { $0[2] }
     }
 
-    private func hold(_ run: String, _ message: String, fallback: SupervisedCommand) throws {
+    func hold(_ run: String, _ message: String, fallback: SupervisedCommand) throws {
         try runs.setHold(SupervisorRuns.Hold(message: message, fallback: fallback), for: run)
     }
 
-    private func enter(_ step: MoveJournal.Step, _ journal: inout MoveJournal, _ progress: Progress) throws {
+    func enter(_ step: MoveJournal.Step, _ journal: inout MoveJournal, _ progress: Progress) throws {
         journal.step = step
         journal.at = Date().timeIntervalSince1970
         journal.times[step.rawValue] = journal.at
@@ -617,21 +740,29 @@ public struct SessionMover: Sendable {
         progress(step)
     }
 
-    private func finish(_ step: MoveJournal.Step, _ journal: inout MoveJournal, _ progress: Progress) throws {
+    /// `enter`, from the moment on when the session has ended: a full disk stops the journal, and
+    /// nothing else. What is missing in it `recover` finds out by looking at what runs.
+    func note(_ step: MoveJournal.Step, _ journal: inout MoveJournal, _ progress: Progress) {
+        do { try enter(step, &journal, progress) } catch { progress(step) }
+    }
+
+    func finish(_ step: MoveJournal.Step, _ journal: inout MoveJournal, _ progress: Progress) {
         if step == .moved { recordEnd(journal) }
         journal.original = nil
         journal.copy = nil
         runs.clearHold(journal.run)
+        // Whatever is still there to be started would start when this session ends.
+        runs.clearNext(journal.run)
         // No supervisor has come up that would do it at its end.
         if runs.run(journal.run) == nil { runs.forget(journal.run) }
-        try enter(step, &journal, progress)
+        note(step, &journal, progress)
     }
 
-    private func lose(_ journal: inout MoveJournal, _ reason: String, _ progress: Progress) throws -> MoveProblem {
+    private func lose(_ journal: inout MoveJournal, _ reason: String, _ progress: Progress) -> MoveProblem {
         let how = resume(journal)
         unrecord(journal)
         journal.problem = reason
-        try finish(.lost, &journal, progress)
+        finish(.lost, &journal, progress)
         return .lost(reason, resume: how)
     }
 
@@ -645,7 +776,7 @@ public struct SessionMover: Sendable {
     /// Ends the process that was recorded, and no other. Its record goes away before it does,
     /// so it is the process that is waited for. `transcript`: what it may still be writing, which
     /// a kill would cut off.
-    private func end(_ process: ProcessIdentity, writing transcript: String) async -> Bool {
+    func end(_ process: ProcessIdentity, writing transcript: String) async -> Bool {
         for (signal, patience) in [(SIGTERM, patience.end), (SIGHUP, patience.hangup), (SIGKILL, 2)] {
             if signal == SIGKILL { await waitUntilStill(transcript, while: process) }
             guard process.isRunning else { return true }
@@ -665,7 +796,7 @@ public struct SessionMover: Sendable {
         }
     }
 
-    private func wait(_ limit: TimeInterval, every step: UInt64 = 10_000_000, for condition: () -> Bool) async -> Bool {
+    func wait(_ limit: TimeInterval, every step: UInt64 = 10_000_000, for condition: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(limit)
         while !condition() {
             guard Date() < deadline else { return false }
@@ -698,26 +829,60 @@ public struct SessionMover: Sendable {
     // MARK: - What the copy needs from the original's account
 
     /// Where the target account would keep the original.
-    private func placeInAccount(_ journal: MoveJournal) -> String {
+    func placeInAccount(_ journal: MoveJournal) -> String {
         "\(journal.to)/projects/\(ClaudeService.mangle(journal.cwd))/\(journal.oldSession).jsonl"
     }
 
     /// The original as the target account's own: a link there for as long as it is copied,
-    /// unless the accounts share the folder and it is there anyway. nil: it could not be put
-    /// there, or something else by its name is, and it is copied from where it is.
-    private func lend(_ journal: MoveJournal) -> String? {
+    /// unless the accounts share the folder and it is there anyway. Between two disks there is no
+    /// such link, and a copy does as well. nil: it could not be put there, or something else by
+    /// its name is, and it is copied from where it is. The old versions of the files it has
+    /// changed are lent with it, or the copy would have no points to go back to.
+    func lend(_ journal: MoveJournal) -> String? {
         let own = placeInAccount(journal)
         if journal.lent != nil {
             try? FileManager.default.createDirectory(atPath: (own as NSString).deletingLastPathComponent, withIntermediateDirectories: true,
                                                      attributes: [.posixPermissions: 0o700])
-            link(journal.transcript, own)
+            if link(journal.transcript, own) != 0, errno != EEXIST { lendCopy(journal, as: own) }
         }
-        return FileStat(own).map { $0.inode == FileStat(journal.transcript)?.inode } == true ? own : nil
+        let (mine, theirs) = Self.fileHistories(journal)
+        if access(mine, F_OK) == 0, FileStat(theirs) == nil {
+            try? FileManager.default.createDirectory(atPath: (theirs as NSString).deletingLastPathComponent, withIntermediateDirectories: true,
+                                                     attributes: [.posixPermissions: 0o700])
+            symlink(mine, theirs)
+        }
+        guard let there = FileStat(own) else { return nil }
+        return there.inode == FileStat(journal.transcript)?.inode || Self.isLent(own, by: journal) ? own : nil
     }
 
-    private func takeBack(_ journal: inout MoveJournal) {
+    /// Marked before it gets its name: whatever happens then, the copy is known for what it is.
+    func lendCopy(_ journal: MoveJournal, as own: String) {
+        let draft = (own as NSString).deletingLastPathComponent + "/.\(journal.id).lent"
+        let id = Data(journal.id.utf8)
+        guard copyfile(journal.transcript, draft, nil, copyfile_flags_t(COPYFILE_CLONE | COPYFILE_EXCL)) == 0,
+              id.withUnsafeBytes({ setxattr(draft, Self.lentMark, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW) }) == 0,
+              renamex_np(draft, own, UInt32(RENAME_EXCL)) == 0 else { unlink(draft); return }
+    }
+
+    private static let lentMark = "brow.lent"
+
+    private static func isLent(_ path: String, by journal: MoveJournal) -> Bool {
+        var id = [UInt8](repeating: 0, count: 64)
+        let count = getxattr(path, lentMark, &id, id.count, 0, XATTR_NOFOLLOW)
+        return count > 0 && id.prefix(count).elementsEqual(journal.id.utf8)
+    }
+
+    /// Where both accounts keep the old versions of the files the original has changed.
+    private static func fileHistories(_ journal: MoveJournal) -> (mine: String, theirs: String) {
+        ("\(journal.from)/file-history/\(journal.oldSession)", "\(journal.to)/file-history/\(journal.oldSession)")
+    }
+
+    func takeBack(_ journal: inout MoveJournal) {
         // Only what is the original's other name.
-        if let own = journal.lent, let link = FileStat(own), link.links > 1, link.inode == FileStat(journal.transcript)?.inode { unlink(own) }
+        if let own = journal.lent, let link = FileStat(own),
+           (link.links > 1 && link.inode == FileStat(journal.transcript)?.inode) || Self.isLent(own, by: journal) { unlink(own) }
+        let (mine, theirs) = Self.fileHistories(journal)
+        if mine != theirs, (try? FileManager.default.destinationOfSymbolicLink(atPath: theirs)) == mine { unlink(theirs) }
         journal.lent = nil
     }
 
@@ -725,7 +890,7 @@ public struct SessionMover: Sendable {
     /// conversation cannot take up its subagents and workflows again, nor read the long outputs it
     /// was only given the path of. Also its task list, and the notes of the project's memory.
     /// Returns what could not be taken along, in words.
-    private func takeAlong(_ journal: MoveJournal) -> [String]? {
+    func takeAlong(_ journal: MoveJournal) -> [String]? {
         guard access(copyPath(journal), F_OK) == 0 else { return nil }
         var notes: [String] = []
         func add(_ source: String, to target: String, but left: Set<String> = [], _ what: String) {
@@ -763,12 +928,21 @@ public struct SessionMover: Sendable {
             let (mine, theirs) = ("\(source)/\(name)", "\(target)/\(name)")
             var isFolder: ObjCBool = false
             if fm.fileExists(atPath: theirs, isDirectory: &isFolder) { return failed + (isFolder.boolValue ? fill(theirs, from: mine) : 0) }
+            // A folder with all that is in it, at once: thousands of files in the time of one.
+            if clonefile(mine, theirs, UInt32(CLONE_NOFOLLOW)) == 0 { return failed }
+            // Another disk, or something in it that cannot be read: file by file, and only that is left out.
+            if fm.fileExists(atPath: mine, isDirectory: &isFolder), isFolder.boolValue, FileStat(mine)?.isLink == false {
+                return failed + fill(theirs, from: mine)
+            }
             return failed + ((try? fm.copyItem(atPath: mine, toPath: theirs)) == nil ? 1 : 0)
         }
     }
 
+    /// The folder beside the copy.
+    private func filesFolder(_ journal: MoveJournal) -> String { String(copyPath(journal).dropLast(".jsonl".count)) }
+
     /// Where Claude Code puts the copy: in the folder named after the one it was made in.
-    private func copyPath(_ journal: MoveJournal) -> String {
+    func copyPath(_ journal: MoveJournal) -> String {
         "\(journal.to)/projects/\(ClaudeService.mangle(journal.cwd))/\(journal.newSession).jsonl"
     }
 
@@ -785,7 +959,7 @@ public struct SessionMover: Sendable {
 
     /// Has the supervisor of `run` start `command`, and waits until `session` is open. nil: it
     /// is. Otherwise what went wrong.
-    private func start(_ command: SupervisedCommand, session: String, in configDir: String, run: String) async -> String? {
+    func start(_ command: SupervisedCommand, session: String, in configDir: String, run: String) async -> String? {
         let starts = runs.run(run)?.starts ?? 0
         do { try runs.setNext(command, for: run) } catch { return String(describing: error) }
         var failure: String?
@@ -813,6 +987,9 @@ public enum MoveProblem: Error, Sendable, Equatable, CustomStringConvertible {
     case notRunningOnce
     case fromInside
     case suspended
+    /// A file the session was started with, as it was given.
+    case fileGone(String)
+    case brokenLink(String, String)
     case alreadyThere(String)
     case alreadyMoving
     case nothingSaved
@@ -837,6 +1014,11 @@ public enum MoveProblem: Error, Sendable, Equatable, CustomStringConvertible {
             return "A session cannot move itself. Run this in another terminal."
         case .suspended:
             return "This session is suspended. Bring it back with fg and try again."
+        case .fileGone(let file):
+            return "\((file as NSString).lastPathComponent), which this session was started with, is gone. Without it the session cannot"
+                + " start again."
+        case .brokenLink(let account, let folder):
+            return "\(account) keeps this project behind a link that leads nowhere: \(folder). Claude Code would save nothing there."
         case .alreadyThere(let account):
             return "This session already runs as \(account)."
         case .alreadyMoving:

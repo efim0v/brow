@@ -143,7 +143,10 @@ public struct Question: Sendable, Equatable, Identifiable {
 
     /// It asks for leave, whatever its agent called it: to publish, to pay or to delete. Nothing is
     /// chosen for the user here, and nothing accepted together with others.
-    public var needsOwnYes: Bool { kind == .approval || NeedsAYes.isNamed(in: self, action: "") }
+    public var needsOwnYes: Bool {
+        // What would be done is what is recommended. Without that, all that is written counts.
+        kind == .approval || (parts.isEmpty ? [""] : parts.map { $0.adviceText ?? advice ?? "" }).contains { NeedsAYes.isNamed(in: self, action: $0) }
+    }
 
     /// Every part has a recommendation, and nothing in it needs the user's own yes, hands or
     /// eyes: it can be accepted together with others.

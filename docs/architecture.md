@@ -42,6 +42,8 @@ Copies of Brow are told apart by a lock rather than by bundle id, since the deve
 
 A page out of view is not in the tree of views: what has to be there on the way back lives outside its view, in the section or its model. Lists have a place for that already: `FadingScrollView(remembersPlace: true)`, for the one main list of a page, keeps where it was scrolled to (`PageScrolls`) until the page is left by Back or the panel has been closed for a quarter of an hour.
 
+**Questions.** `QuestionsModel` is the one object behind the tab, its number, the canvas, the pill on a session's card in Projects and the notification. Everything that touches the store or a file is on one queue of its own (`QuestionsWorker`): it reads when the store's signal file or a connected folder changes, when the next moment is due, and after each thing the user does. It follows what sessions do only while the tab is in front or a question holds one up. `QuestionDesk` makes a question asked through Brow and one in a connected tree the same thing to answer, take back and let go. An answer is in the store when the form is left, and only `release_at` says when it leaves: Undo needs no copy in memory, answers to one session wait for each other while its cards are in front, quitting lets them go, and what a killed Brow had left is done by the next start.
+
 **How a page joins the panel.**
 
 1. In Questions or Agents: a case in `QuestionsPage` or `AgentsPage`, a view in its own file that gets the section and its model, and a line in the section's switch over its pages. In Projects: a `Route`, with its way back and width, and a line in `RootView`.

@@ -48,6 +48,10 @@ public enum NotchKey: Equatable, Sendable {
     case tab
     /// ⌘+, ⌘− and ⌘0 on a canvas; ⌘0 shows all of it.
     case zoomIn, zoomOut, zoomToFit
+    /// ⌘Z outside a text field: takes back what the section can still take back.
+    case undo
+    /// Any other character typed while no field has the keyboard: a note begins with it.
+    case text(String)
 }
 
 /// What one section of the panel draws and does. The panel draws Limits itself;
@@ -198,7 +202,7 @@ public final class NotchBadges: ObservableObject {
     }
 
     /// One spelling of a config folder: `~` expanded, no trailing slash.
-    public static func key(_ dir: String) -> String {
+    nonisolated public static func key(_ dir: String) -> String {
         var path = (dir as NSString).expandingTildeInPath
         while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
         return path

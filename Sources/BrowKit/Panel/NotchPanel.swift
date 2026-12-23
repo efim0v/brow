@@ -284,6 +284,8 @@ public protocol NotchPresenting: AnyObject {
     func goBack(from place: PanelPlace) -> Bool
     /// Whether the panel is open on `tab`.
     func isShowing(_ tab: NotchTab) -> Bool
+    /// Keeps the open panel open and gives it the keyboard, for a page that is worked in.
+    func pin()
     /// Closes the open panel, the pointer latched out of reopening it.
     func dismiss(_ reason: NotchDismissal)
     /// Gets the notch out of the way (it sits above every panel the system shows), activates
@@ -819,7 +821,7 @@ public final class NotchPanelController: NotchPresenting {
     // MARK: - Pinning
 
     /// Keeps the panel open and gives it the keyboard.
-    func pin() {
+    public func pin() {
         guard expanded else { return }
         if !model.pinned { model.pinned = true }
         collapseWork?.cancel(); collapseWork = nil
@@ -1220,8 +1222,9 @@ struct NotchKeyPress: Equatable {
     init(command: Command?) { self.command = command }
 
     /// `editingText`: a text field has the keyboard, so the keys that move or confirm in it
-    /// (arrows, ↩, ⌫, Tab) are its own.
-    init(keyCode: UInt16, characters: String, modifiers: NSEvent.ModifierFlags, editingText: Bool) {
+    /// (arrows, ↩, ⌫, Tab) are its own. `typed`: the text the key would write there, Shift and
+    /// Option counted.
+    init(keyCode: UInt16, characters: String, modifiers: NSEvent.ModifierFlags, editingText: Bool, typed: String? = nil) {
         let flags = modifiers.intersection([.command, .control, .option, .shift])
         let key = Self.latinKey(keyCode: keyCode, characters: characters)
         switch (keyCode, flags) {
@@ -1247,6 +1250,8 @@ struct NotchKeyPress: Equatable {
             command = .section(.zoomOut)
         case (_, [.command]) where key == "0":
             command = .section(.zoomToFit)
+        case (_, [.command]) where key == "z":
+            command = editingText ? nil : .section(.undo)
         case (36, [.command]), (76, [.command]):
             command = .section(.openWithOptions)
         case (36, []), (76, []):
@@ -1265,9 +1270,17 @@ struct NotchKeyPress: Equatable {
             command = editingText ? nil : .section(.delete)
         case (48, []):
             command = editingText ? nil : .section(.tab)
+        case (_, let held) where !editingText && held.isDisjoint(with: [.command, .control]):
+            command = typed.flatMap { Self.isText($0) ? .section(.text($0)) : nil }
         default:
             command = nil
         }
+    }
+
+    /// Something to write: not a control character, and none of the private ones AppKit gives the
+    /// function keys.
+    private static func isText(_ typed: String) -> Bool {
+        !typed.isEmpty && typed.unicodeScalars.allSatisfy { !$0.properties.generalCategory.isUnwritable }
     }
 
     private static func tab(for key: String) -> NotchTab? {
@@ -1280,7 +1293,7 @@ struct NotchKeyPress: Equatable {
 
     init(event: NSEvent, editingText: Bool) {
         self.init(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers ?? "",
-                  modifiers: event.modifierFlags, editingText: editingText)
+                  modifiers: event.modifierFlags, editingText: editingText, typed: event.characters)
     }
 
     /// The key a shortcut is read by: the layout's own character when it is a Latin one (⌘F
@@ -1295,6 +1308,10 @@ struct NotchKeyPress: Equatable {
 
     /// The keys the panel's shortcuts use, by their place (`kVK_ANSI_*`).
     private static let usPlaces: [UInt16: String] = [
-        18: "1", 19: "2", 20: "3", 21: "4", 24: "=", 27: "-", 29: "0", 3: "f", 15: "r", 12: "q", 13: "w", 43: ",",
+        18: "1", 19: "2", 20: "3", 21: "4", 24: "=", 27: "-", 29: "0", 3: "f", 15: "r", 12: "q", 13: "w", 43: ",", 6: "z",
     ]
+}
+
+private extension Unicode.GeneralCategory {
+    var isUnwritable: Bool { self == .control || self == .privateUse || self == .unassigned || self == .surrogate }
 }

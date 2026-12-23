@@ -51,6 +51,14 @@ final class AnswerFormModel: ObservableObject {
     @Published private(set) var draft: ReplyDraft
     /// The agent changed the question while it was open here: the choice is gone, the words stay.
     @Published private(set) var hasChanged = false
+    /// What happened to it while the user was elsewhere.
+    var notice: String? {
+        switch question.cameBack {
+        case .changed?: return "This question has changed. Your answer did not go out."
+        case .page?: return "Your answer was taken back on the page."
+        case nil: return hasChanged ? "This question has changed." : nil
+        }
+    }
     /// Why ↩ did nothing. Said until the next key.
     @Published private(set) var hint: String?
     /// The part the keys choose in.
@@ -306,6 +314,9 @@ final class AnswerFormModel: ObservableObject {
             self.field = field
         case .answer: answer()
         case .text(let text):
+            // The key 0 is a choice where there is a recommendation in words.
+            if let digit = Int(text), press(.digit(digit)) { return true }
+            guard !Self.isBlank(text) else { return false }
             let target = isWritten(part) ? part : nil
             write(words(target) + text, in: target)
             focus(target)

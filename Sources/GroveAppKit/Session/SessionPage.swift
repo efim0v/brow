@@ -54,6 +54,9 @@ public struct SessionPage: Sendable, Equatable {
         }
     }
 
+    /// Its subagents, once they are known; nil when it started none: there is no section to say so.
+    var subagents: SessionUsage.Subagents? { known.flatMap { $0.subagents.started > 0 ? $0.subagents : nil } }
+
     /// "context 412K · started 14 Nov": the footer's line; nil while neither is known.
     public func footer(now: Date, calendar: Calendar = .current) -> String? {
         guard let known else { return nil }

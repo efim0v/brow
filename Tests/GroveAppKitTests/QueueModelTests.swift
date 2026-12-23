@@ -192,6 +192,7 @@ final class QueueModelTests: XCTestCase {
     }
 
     func testTheLaunchFormSaysWhatWillHappen() {
+        XCTAssertEqual([true, false].map { LaunchFormScreen.button(isResume: $0) }, ["Resume", "Start session"], "the word every other button has for it")
         XCTAssertEqual(LaunchFormScreen.hint([]), "Click the account to start on.")
         XCTAssertEqual(LaunchFormScreen.hint(["Work"]), "Starts on Work.")
         XCTAssertEqual(LaunchFormScreen.hint(["Work", "Personal", "Team"]), "Starts on Work. Next in its queue: Personal, then Team.")

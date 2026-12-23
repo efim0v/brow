@@ -14,17 +14,32 @@ public protocol NotificationPosting: AnyObject {
     /// Asks macOS for `[.alert, .sound]` and answers with the status that follows.
     func requestAuthorization() async -> NotificationAuthorization
     func post(_ notice: LimitNotice) async
+    /// The reset notices of accounts; a session's own stay.
     func removePending()
     func removePending(ids: [String])
 }
 
+/// A poster that says when the user has clicked a session's notice, or its button.
+@MainActor
+protocol NotificationAnswering: AnyObject {
+    var onAnswer: ((_ session: String, _ account: String, _ isAction: Bool) -> Void)? { get set }
+}
+
 /// `UNUserNotificationCenter`. Local notifications only: nothing here talks to a server.
-final class SystemNotifications: NSObject, NotificationPosting, UNUserNotificationCenterDelegate {
+final class SystemNotifications: NSObject, NotificationPosting, NotificationAnswering, UNUserNotificationCenterDelegate {
     /// `UNUserNotificationCenter.current()` traps without an app bundle (`swift run`,
     /// `swift test`).
     static var isSupported: Bool { Bundle.main.bundleIdentifier != nil && Bundle.main.bundlePath.hasSuffix(".app") }
 
     private let center = UNUserNotificationCenter.current()
+    @MainActor var onAnswer: ((_ session: String, _ account: String, _ isAction: Bool) -> Void)? {
+        didSet { deliverEarly() }
+    }
+    /// A click that started Brow comes before anyone listens.
+    @MainActor private var early: (session: String, account: String, isAction: Bool)?
+    /// A button's words belong to a category, and macOS takes them all at once.
+    @MainActor private var categories: [String: UNNotificationCategory] = [:]
+    private static let button = "move"
 
     override init() {
         super.init()
@@ -51,6 +66,10 @@ final class SystemNotifications: NSObject, NotificationPosting, UNUserNotificati
         content.title = notice.title
         content.body = notice.body
         content.sound = notice.kind == .reset ? nil : .default
+        if case .queue(let session, let account) = notice.kind {
+            content.userInfo = ["session": session, "account": account]
+            if let action = notice.action { content.categoryIdentifier = await category(for: action) }
+        }
         // Scheduled with the system, so a reset notice is on time even if the Mac
         // sleeps through it or Brow has quit.
         let trigger = notice.deliverAt.map {
@@ -60,9 +79,23 @@ final class SystemNotifications: NSObject, NotificationPosting, UNUserNotificati
         catch { BrowLog.notify.error("notification \(notice.id, privacy: .public) not added: \(error.localizedDescription, privacy: .public)") }
     }
 
-    /// Brow schedules nothing but reset notices, so clearing every pending request is
-    /// clearing those.
-    func removePending() { center.removeAllPendingNotificationRequests() }
+    @MainActor private func category(for action: String) async -> String {
+        let id = "queue." + action
+        if categories[id] == nil {
+            // Those of an earlier launch as well: its notices are still in the list.
+            for old in await center.notificationCategories() where categories[old.identifier] == nil { categories[old.identifier] = old }
+            categories[id] = UNNotificationCategory(identifier: id, actions: [UNNotificationAction(identifier: Self.button, title: action)],
+                                                    intentIdentifiers: [])
+            center.setNotificationCategories(Set(categories.values))
+        }
+        return id
+    }
+
+    func removePending() {
+        center.getPendingNotificationRequests { [center] requests in
+            center.removePendingNotificationRequests(withIdentifiers: requests.map(\.identifier).filter { !$0.hasPrefix(QueueWatch.idPrefix) })
+        }
+    }
 
     func removePending(ids: [String]) { center.removePendingNotificationRequests(withIdentifiers: ids) }
 
@@ -73,17 +106,33 @@ final class SystemNotifications: NSObject, NotificationPosting, UNUserNotificati
         completionHandler([.banner, .list, .sound])
     }
 
-    /// A click on a question's notice opens its card; on a limit's it does nothing special.
+    /// Opens a question's card.
     var onOpen: ((String) -> Void)?
 
+    /// A click on a question's notice opens its card. One on a session's notice opens its page,
+    /// and the notice's button moves the session. A click on a limit's does nothing special.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        let request = response.notification.request
-        if request.identifier.hasPrefix(StandstillNotice.prefix), response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-           let question = request.content.userInfo["question"] as? String {
-            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.onOpen?(question) } }
+        let request = response.notification.request, info = request.content.userInfo
+        if request.identifier.hasPrefix(StandstillNotice.prefix) {
+            if response.actionIdentifier == UNNotificationDefaultActionIdentifier, let question = info["question"] as? String {
+                DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.onOpen?(question) } }
+            }
+        } else if let session = info["session"] as? String, let account = info["account"] as? String,
+                  response.actionIdentifier != UNNotificationDismissActionIdentifier {
+            let isAction = response.actionIdentifier == Self.button
+            Task { @MainActor in
+                early = (session, account, isAction)
+                deliverEarly()
+            }
         }
         completionHandler()
+    }
+
+    @MainActor private func deliverEarly() {
+        guard let onAnswer, let early else { return }
+        self.early = nil
+        onAnswer(early.session, early.account, early.isAction)
     }
 }
 

@@ -240,8 +240,8 @@ final class QuestionPagesTests: XCTestCase {
 
     func testACardSaysHowManyQuestionsItsSessionLeft() throws {
         let (host, _, section, _) = try open()
-        XCTAssertEqual(host.model.questionsBySession["s-promo"], SessionQuestions(count: 2, holdsUp: true))
-        XCTAssertEqual(host.model.questionsBySession["s-trail"], SessionQuestions(count: 10, holdsUp: false))
+        XCTAssertEqual(host.model.questionsBySession["s-promo"], SessionQuestionCount(count: 2, holdsUp: true))
+        XCTAssertEqual(host.model.questionsBySession["s-trail"], SessionQuestionCount(count: 10, holdsUp: false))
         host.openCards(of: "s-promo")
         XCTAssertEqual(section.page, .question("q-video"))
         XCTAssertEqual(host.model.place(of: "q-video")?.of, 2)
@@ -253,7 +253,7 @@ final class QuestionPagesTests: XCTestCase {
         let state = world.state
         state.turnOnQuestions = {}
         let rows = Array(state.recentSessionsByProject.values.joined().prefix(3))
-        state.questionsBySession = [rows[0].sessionId: SessionQuestions(count: 2, holdsUp: true), rows[1].sessionId: SessionQuestions(count: 3, holdsUp: false)]
+        state.questionsBySession = [rows[0].sessionId: SessionQuestionCount(count: 2, holdsUp: true), rows[1].sessionId: SessionQuestionCount(count: 3, holdsUp: false)]
         let waited = ProjectSessionRow(sessionId: "s-promo", title: "media-upload", cwd: "/tmp/acme-shop", location: "acme-shop", accountName: "work",
                                        lastActivity: Date().addingTimeInterval(-2400), state: .asksYou, cmuxWorkspaceId: nil)
         let view = VStack(spacing: 8) {

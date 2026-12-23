@@ -354,6 +354,9 @@ public final class NotchPanelController: NotchPresenting {
     private var frames: NotchFrames
     private var expanded = false
     private var collapseWork: DispatchWorkItem?
+    /// Pending while the pointer is on the pet in the strip (`PetController.keepsPanelShut`): a look at
+    /// whether the hover opens the panel after all.
+    private var petWork: DispatchWorkItem?
     /// Pending while the pointer rests on the strip of a panel that would open on the stage.
     private var stageWork: DispatchWorkItem?
     /// How the pages opened with `open(_:)` were reached.
@@ -498,6 +501,7 @@ public final class NotchPanelController: NotchPresenting {
         if expanded { setExpanded(false) }
         unpin()
         collapseWork?.cancel(); collapseWork = nil
+        petWork?.cancel(); petWork = nil
         stageWork?.cancel(); stageWork = nil
         removePointerMonitors()
         if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver); self.occlusionObserver = nil }
@@ -556,10 +560,16 @@ public final class NotchPanelController: NotchPresenting {
     /// The pointer at `point`, in screen coordinates: `NSEvent.mouseLocation` from the monitors.
     func pointerMoved(to point: NSPoint) {
         pointer = point
-        syncClickThrough()
         // Wherever it is on the screen: the pet notices it from 160 pt and watches it.
         // Ahead of the latch, which holds the notch shut, not the pet's eyes.
         if isShown { pet?.pointerMoved(to: petPoint(hostPoint(fromScreen: point))) }
+        hover(at: point)
+    }
+
+    /// What the pointer at `point` opens and closes.
+    private func hover(at point: NSPoint, rested: Bool = false) {
+        petWork?.cancel(); petWork = nil
+        defer { syncClickThrough() }
         // After a close the notch stays shut until the pointer has left its area once.
         guard latch.allowsHover(pointerInExpandedArea: frames.expanded.contains(point)) else { return }
         // With the readouts hidden there is nothing beside the notch to hover: the
@@ -578,7 +588,7 @@ public final class NotchPanelController: NotchPresenting {
             collapseWork?.cancel(); collapseWork = nil
             // With the notch off there is no strip to hover open: only the item, the menu
             // and a reopen open the panel.
-            if !expanded, isShown { hoverOpen() }
+            if !expanded, isShown { hoverOpens(rested: rested) }
         } else if !expanded {
             stageWork?.cancel(); stageWork = nil
         } else if collapseWork == nil {
@@ -590,11 +600,19 @@ public final class NotchPanelController: NotchPresenting {
         }
     }
 
-    /// The pointer is on the strip: the panel opens where it was. On the stage only once the
-    /// pointer has rested there.
-    private func hoverOpen() {
+    /// The pointer is on the strip: the panel opens where it was. On the stage only once the pointer has
+    /// rested there; and not while the hand strokes the pet, there it opens when the pointer rests or moves
+    /// on along the strip.
+    private func hoverOpens(rested: Bool) {
+        if let wait = pet?.keepsPanelShut() {
+            stageWork?.cancel(); stageWork = nil
+            let work = DispatchWorkItem { [weak self] in Task { @MainActor in self?.petWaitOver() } }
+            petWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+            return
+        }
         let tab = remembered
-        guard sections.section(tab)?.wantsStage == true else { return open(on: tab) }
+        guard !rested, sections.section(tab)?.wantsStage == true else { return open(on: tab) }
         guard stageWork == nil else { return }
         let work = DispatchWorkItem { [weak self] in
             Task { @MainActor in
@@ -605,6 +623,16 @@ public final class NotchPanelController: NotchPresenting {
         }
         stageWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.stageDelay, execute: work)
+    }
+
+    /// Whether the panel waits for the hand on the pet.
+    var waitsForThePet: Bool { petWork != nil }
+
+    /// The wait is over: opens under a pointer that is still there, on the stage too, for it has rested; or
+    /// waits on. Not private, for tests.
+    func petWaitOver() {
+        guard petWork != nil, let pointer else { return }
+        hover(at: pointer, rested: true)
     }
 
     /// The section a hover opens on: the one the panel closed on, if that was less than
@@ -652,6 +680,7 @@ public final class NotchPanelController: NotchPresenting {
         guard expanded != value else { return }
         expanded = value
         collapseWork?.cancel(); collapseWork = nil
+        petWork?.cancel(); petWork = nil
         stageWork?.cancel(); stageWork = nil
         settleWork?.cancel(); settleWork = nil
         if !value {
@@ -669,6 +698,7 @@ public final class NotchPanelController: NotchPresenting {
         // The same instant as the outline's spring: the hop is timed against it. The pet hops
         // into the header only on Limits; elsewhere it stays on its ledge beside the camera.
         pet?.dockChanged(expanded: value && model.tab == .limits)
+        pet?.panelChanged(open: value)
         for tab in sections.tabs { sections.section(tab)?.panelOpenChanged(value) }
         sections.section(model.tab)?.visibilityChanged(value)
         withAnimation(value ? Self.openAnimation : Self.closeAnimation) {
@@ -853,7 +883,10 @@ public final class NotchPanelController: NotchPresenting {
         guard clickMonitor == nil else { return }
         clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             MainActor.assumeIsolated {
-                guard let self, self.expanded else { return }
+                guard let self else { return }
+                // On the pet in the strip a click does not wait for the hover to open the panel.
+                if !self.expanded, self.waitsForThePet, event.window === self.panel { self.open(on: self.remembered) }
+                guard self.expanded else { return }
                 if event.window === self.panel {
                     self.pinnedAtMouseDown = self.model.pinned
                     if event.type == .leftMouseDown {
@@ -1185,7 +1218,7 @@ public final class NotchPanelController: NotchPresenting {
         let beside = pointer.map {
             panel.frame.contains($0) && !frames.expanded.contains($0) && shrinking?.contains($0) != true
         } ?? false
-        let through = !expanded || beside
+        let through = !(expanded || waitsForThePet) || beside
         if panel.ignoresMouseEvents != through { panel.ignoresMouseEvents = through }
     }
 
@@ -1260,6 +1293,10 @@ struct NotchKeyPress: Equatable {
             command = editingText ? nil : .section(.up)
         case (125, []):
             command = editingText ? nil : .section(.down)
+        case (126, [.option]):
+            command = editingText ? nil : .section(.raise)
+        case (125, [.option]):
+            command = editingText ? nil : .section(.lower)
         case (123, []):
             command = editingText ? nil : .section(.left)
         case (124, []):

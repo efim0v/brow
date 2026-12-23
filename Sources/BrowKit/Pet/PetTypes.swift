@@ -68,6 +68,20 @@ public enum PetEvent: Sendable, Equatable {
     /// The panel opened (`true`) or closed, at the instant its outline starts to spring: at either end of
     /// the meter the pet greets whoever opened it.
     case panel(open: Bool)
+    /// The hand stroked the pet, there or back (`PetStrokes`).
+    case stroke
+    /// The panel is open on whatever section (`true`), or closed: who looks at it sees for themselves
+    /// which session waits.
+    case panelUp(Bool)
+    /// The visible accounts' limits, with every `readings`: for the moment one renews or is used up.
+    /// `accounts`: those listed without one of their windows, or without any reading.
+    case limits([PetLimitWindow], accounts: Set<String> = [])
+    /// Once at start: how long Brow had been closed (`PetAbsence`).
+    case closed(for: TimeInterval)
+    /// How many sessions wait for the user (`PetSessionWatch`).
+    case waitingSessions(Int)
+    /// A session finished a long task.
+    case taskDone
     /// The instant `PetBrain.nextDeadline(after:)` asked for has come.
     case tick
     /// Script-only: sets H, so a test can make the pet hungry without hours of script.
@@ -208,9 +222,6 @@ public enum PetBehaviour: Sendable, Hashable {
     case boop(giggle: Bool)
     /// A streak milestone (2.4 s) or a good week (2.8 s).
     case celebrate(Celebration)
-    /// A 5-hour period closed and freed 20 points or more: it looks at the readout and hops once,
-    /// 1.0 s.
-    case freshWindow
     /// Stuffed: a yawn, a droop, a curl, 2.6 s.
     case fallAsleep
     /// Asleep at the 5-hour limit, lying at the anchor at most 14 pt tall, Zzz rising.
@@ -250,6 +261,8 @@ public enum PetBehaviour: Sendable, Hashable {
     case doze
     /// Back after 600 s or more away: a blink and a small stretch, 1.8 s.
     case welcomeBack
+    /// Something stronger than appetite: rubbed, a limit renewed, left alone for a day.
+    case feeling(PetFeeling)
     /// `showPet` turned off: a 0.2 s fade, then nothing. Whatever segment follows fades in over 0.3 s.
     case off
 
@@ -362,7 +375,6 @@ extension PetBehaviour {
         case .boop(let giggle): return giggle ? PetTuning.Boop.giggle : PetTuning.Boop.boop
         case .celebrate(.streak): return B.celebrateStreak
         case .celebrate(.goodWeek): return B.celebrateGoodWeek
-        case .freshWindow: return B.freshWindow
         case .fallAsleep: return B.fallAsleep
         case .wake: return B.wake
         case .rollOver: return B.rollOver
@@ -371,6 +383,7 @@ extension PetBehaviour {
         case .peek: return B.peek
         case .dozeIn: return B.dozeIn
         case .welcomeBack: return B.welcomeBack
+        case .feeling(let feeling): return feeling.duration
         case .idle, .settled, .eager, .asleep, .drowsy, .stirring, .hibernating, .denWait, .unsureIdle, .doze, .off:
             return nil
         }
@@ -393,11 +406,13 @@ extension PetBehaviour {
             return .fast
         case .wake:
             return elapsed >= B.wakeStir + B.wakeStretch ? .fast : .action
+        case .feeling(let feeling):
+            return feeling.frameClass(elapsed: elapsed)
         case .off:
             return elapsed < B.fadeOut ? .action : .off
         case .denWait, .doze:
             return .off
-        case .intro, .perk, .satisfied, .celebrate, .freshWindow, .fallAsleep, .enterDen, .leaveDen, .peek,
+        case .intro, .perk, .satisfied, .celebrate, .fallAsleep, .enterDen, .leaveDen, .peek,
              .welcomeBack:
             return .action
         }

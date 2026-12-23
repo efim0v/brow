@@ -17,6 +17,12 @@ final class GitRunnerTests: XCTestCase {
         func leave() { lock.withLock { inside -= 1 } }
     }
 
+    private func until(_ condition: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(30)
+        while !condition(), Date() < deadline { try? await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertTrue(condition())
+    }
+
     func testNoMoreThanTheLimitRunAtOnce() async throws {
         let limiter = ProcessLimiter(limit: 3)
         let gauge = Gauge()
@@ -40,14 +46,14 @@ final class GitRunnerTests: XCTestCase {
     func testTheWaitingGoByPriorityThenInOrder() async throws {
         let limiter = ProcessLimiter(limit: 1)
         let gauge = Gauge()
-        let held = Task { try await limiter.withSlot { gauge.enter("held"); try await Task.sleep(nanoseconds: 300_000_000) } }
-        try await Task.sleep(nanoseconds: 50_000_000)
+        let held = Task { try await limiter.withSlot { gauge.enter("held"); try await Task.sleep(nanoseconds: 60_000_000_000) } }
+        await until { gauge.order == ["held"] }
         var tasks: [Task<Void, any Error>] = []
         for (name, priority) in [("low-1", TaskPriority.utility), ("low-2", .utility), ("high", .userInitiated)] {
             tasks.append(Task.detached(priority: priority) { try await limiter.withSlot { gauge.enter(name) } })
-            try await Task.sleep(nanoseconds: 30_000_000)
+            await until { limiter.waiting == tasks.count }
         }
-        try await held.value
+        held.cancel()
         for task in tasks { try await task.value }
         XCTAssertEqual(gauge.order, ["held", "high", "low-1", "low-2"])
     }
@@ -56,18 +62,18 @@ final class GitRunnerTests: XCTestCase {
     func testACancelledWaiterTakesNoSlot() async throws {
         let limiter = ProcessLimiter(limit: 1)
         let gauge = Gauge()
-        let held = Task { try await limiter.withSlot { try await Task.sleep(nanoseconds: 200_000_000) } }
-        try await Task.sleep(nanoseconds: 50_000_000)
+        let held = Task { try await limiter.withSlot { gauge.enter("held"); try await Task.sleep(nanoseconds: 60_000_000_000) } }
+        await until { gauge.order == ["held"] }
         let waiting = Task { try await limiter.withSlot { gauge.enter("cancelled") } }
-        try await Task.sleep(nanoseconds: 30_000_000)
+        await until { limiter.waiting == 1 }
         waiting.cancel()
         switch await waiting.result {
         case .success: XCTFail("it ran")
         case .failure(let error): XCTAssertTrue(error is CancellationError)
         }
-        try await held.value
+        held.cancel()
         try await limiter.withSlot { gauge.enter("next") }
-        XCTAssertEqual(gauge.order, ["next"])
+        XCTAssertEqual(gauge.order, ["held", "next"])
     }
 
     /// Reads leave the index alone; what writes takes its locks; other commands pass as they are.
@@ -92,10 +98,11 @@ final class GitRunnerTests: XCTestCase {
         XCTAssertEqual(String(decoding: named.stdout, as: UTF8.self), "93fbb4d0f7ae295f67bfdb8f110400065fc36190\n")
 
         let limiter = ProcessLimiter(limit: 1)
-        let held = Task { try await limiter.withSlot { try await Task.sleep(nanoseconds: 5_000_000_000) } }
-        try await Task.sleep(nanoseconds: 50_000_000)
+        let gauge = Gauge()
+        let held = Task { try await limiter.withSlot { gauge.enter(); try await Task.sleep(nanoseconds: 60_000_000_000) } }
+        await until { gauge.most == 1 }
         let waiting = Task { try await GitRunner(limiter: limiter).runData("git", ["version"], stdin: nil, cwd: nil, env: nil, timeout: 10) }
-        try await Task.sleep(nanoseconds: 50_000_000)
+        await until { limiter.waiting == 1 }
         waiting.cancel()
         switch await waiting.result {
         case .success: XCTFail("it ran while the only slot was taken")

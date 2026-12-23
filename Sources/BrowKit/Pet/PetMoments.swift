@@ -46,6 +46,8 @@ public enum PetMomentLine: Sendable, Equatable {
     case streak(days: Int)
     /// `Good week: 82 % of the weekly limit used`, for 24 hours.
     case goodWeek(account: String, used: Double)
+    /// `Fresh week: Work`, for two hours after the limit renewed; `others`: accounts that renewed with it.
+    case renewed(account: String, kind: PetLimitKind, model: String?, others: Int)
 }
 
 /// Days, the streak and good weeks. Nothing random and nothing lost: no moment depends on chance, and a

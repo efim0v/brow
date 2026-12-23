@@ -26,6 +26,8 @@ final class QuestionsWorker: @unchecked Sendable {
     private var isDue = false
     private var isStopped = false
     private var last = QuestionsReading()
+    /// What was last known of the sessions the tree names.
+    private var inTree: [String: SessionFacts] = [:]
     private var problem: String?
     /// For tests: how often everything was read.
     private(set) var reads = 0
@@ -116,8 +118,10 @@ final class QuestionsWorker: @unchecked Sendable {
             }
         }
         let state = next.state
-        let ids = Set(state.open.compactMap(\.session) + state.leaving.compactMap(\.question.session)
+        var ids = Set(state.open.compactMap(\.session) + state.leaving.compactMap(\.question.session)
             + state.sent.map(\.session) + state.decided.compactMap(\.question.session))
+        // Of a session that is only in the tree its name is enough until somebody looks.
+        ids.formUnion(isWatched ? state.inTree : state.inTree.subtracting(inTree.keys))
         if !ids.isEmpty || isWatched {
             let found = sessions.read(ids, places: state.places, around: around,
                                       withLive: state.trees.questions.contains { $0.session == nil }, withWork: isWatched)
@@ -129,6 +133,8 @@ final class QuestionsWorker: @unchecked Sendable {
             next.home = QuestionsHome.make(state, facts: [:], inTerminal: [], working: 0, now: now)
         }
         next.byID = Dictionary(state.open.map { ($0.id, $0) }) { first, _ in first }
+        inTree = inTree.merging(next.facts) { _, new in new }.filter { state.inTree.contains($0.key) }
+        next.parts = QuestionTree.Parts(state, facts: inTree, around: around)
         rewatch(state)
         reschedule(next, now: now)
         last = next

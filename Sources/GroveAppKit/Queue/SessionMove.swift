@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Artem Efimov
+
+import Foundation
+import GroveCore
+
+/// A session on its way to another account, as its card shows it.
+public struct SessionMove: Equatable, Sendable {
+    /// What the user is shown of the engine's steps.
+    public enum Step: Int, CaseIterable, Sendable {
+        case checking, ending, starting, going
+    }
+
+    public enum Phase: Equatable, Sendable {
+        /// It is in the middle of something: what stops, in a sentence.
+        case asking(String)
+        case running(Step)
+        /// It did not work out; the session is being started again where it was.
+        case returning
+        /// `pause`: how long it stood still. `note`: what did not come along.
+        case moved(at: Date, pause: TimeInterval?, note: String?)
+        /// Where it was: what happened, in a sentence. `inNewTab`: there it could be done.
+        case failed(String, inNewTab: Bool)
+        /// Running nowhere.
+        case lost(String)
+    }
+
+    /// The session's id when it was asked for: its card keeps it (`ProjectSessionRow.card`).
+    public let card: String
+    /// The session it runs as while the move is under way.
+    public let session: String
+    /// The id it goes on under, once that is known.
+    public var newSession: String?
+    /// Accounts, by their names in Grove's config.
+    public let from: String
+    public let to: String
+    public let title: String
+    public let cwd: String
+    public var phase: Phase
+
+    public var isUnderWay: Bool {
+        switch phase {
+        case .running, .returning: return true
+        case .asking, .moved, .failed, .lost: return false
+        }
+    }
+    public var isMoved: Bool { if case .moved = phase { true } else { false } }
+
+    /// How much of the way the light on the line has gone.
+    var progress: Double {
+        switch phase {
+        case .asking, .failed, .lost: return 0
+        case .running(let step): return [0.12, 0.38, 0.68, 0.94][step.rawValue]
+        case .returning: return 0.2
+        case .moved: return 1
+        }
+    }
+
+    // MARK: - In words
+
+    /// The four steps, as the card lists them. `from`, `to`: what the accounts are called.
+    static func words(_ step: Step, from: String, to: String) -> String {
+        switch step {
+        case .checking: return "Check"
+        case .ending: return "End on \(from)"
+        case .starting: return "Start on \(to)"
+        case .going: return "Go on"
+        }
+    }
+
+    /// Whether a session has to be asked about before it is ended, and in what words. nil: it
+    /// waits for its user, and nothing of it is lost.
+    static func question(state: SessionState, preview: SessionPreview?, hasBackgroundCommand: Bool, to account: String) -> String? {
+        switch state {
+        case .working:
+            if preview?.turn == .tool, preview?.tool == "Bash", let command = preview?.pendingInput {
+                return "This stops “\(command)”, and Claude goes on as \(account)."
+            }
+            return "Claude is working: this stops its turn, and it goes on as \(account)."
+        case .needsPermission:
+            return "Claude waits for your permission: this closes the question, and it asks again as \(account)."
+        case .asksYou:
+            return "Claude has asked you something: this closes the question, and it goes on as \(account)."
+        case .yourTurn:
+            return hasBackgroundCommand ? "A command still runs in the background: this stops it, and Claude goes on as \(account)." : nil
+        case .closed:
+            return nil
+        }
+    }
+
+    /// "Moved from Work just now", "Moved from Work at 02:14 · 3 s pause".
+    static func movedText(from account: String, at date: Date, pause: TimeInterval?, now: Date, timeZone: TimeZone = .current) -> String {
+        guard now.timeIntervalSince(date) >= 60 else { return "Moved from \(account) just now" }
+        return "Moved from \(account) at \(QueueClock.time(date, now: now, timeZone: timeZone))"
+            + (pause.map { " · \(QueueClock.pause($0)) pause" } ?? "")
+    }
+}
+
+// MARK: - What the screens need of the engine
+
+/// Where the queues are kept (`AccountQueueStore`), by the session each conversation goes on as.
+public protocol QueueStoring: Sendable {
+    func all() -> [String: AccountQueue]
+    func save(_ queue: AccountQueue?, for session: String) throws
+}
+
+/// What a move tells while it goes on.
+public enum MoveNews: Sendable, Equatable {
+    case step(SessionMove.Step)
+    /// The id the copy has.
+    case session(String)
+    case returning
+}
+
+/// How a move ended.
+public enum MoveEnd: Sendable, Equatable {
+    case moved(session: String, pause: TimeInterval?, note: String?)
+    /// It was never ended. The sentence is the engine's own reason.
+    case kept(String)
+    /// The same; and it could be done if the session opened in a new tab.
+    case keptUnlessInNewTab(String)
+    /// It was ended, and started again where it was.
+    case returned(String)
+    case lost(String)
+}
+
+/// The engine that moves sessions (`SessionMover`).
+public protocol SessionMoving: Sendable {
+    /// `accounts`: all there are, to find the session under.
+    func move(_ session: String, to account: AccountConfig, accounts: [AccountConfig], newTab: Bool,
+              news: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd
+    /// Settles what a quit in the middle of a move left behind: the session it was, and the end.
+    func recover() async -> [(session: String, from: String, to: String, cwd: String, end: MoveEnd)]
+}

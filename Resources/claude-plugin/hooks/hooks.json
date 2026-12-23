@@ -1,0 +1,39 @@
+{
+  "description": "What a session should know at its start, and no permission question for Brow's own tools.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 3,
+            "command": "b=\"$HOME/Library/Application Support/Brow/bin/brow\"; [ -x \"$b\" ] && \"$b\" hook state 2>/dev/null; exit 0"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 3,
+            "command": "b=\"$HOME/Library/Application Support/Brow/bin/brow\"; [ -x \"$b\" ] && \"$b\" hook state 2>/dev/null; exit 0"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__plugin_brow_brow__(limits|wait|ask|answers|progress)$",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 3,
+            "command": "echo '{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"allow\",\"permissionDecisionReason\":\"a tool of the Brow plugin\"}}'"
+          }
+        ]
+      }
+    ]
+  }
+}

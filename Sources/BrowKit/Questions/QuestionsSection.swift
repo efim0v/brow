@@ -60,11 +60,12 @@ enum QuestionsPage: Hashable {
     /// What the keys do here, for the footer.
     var hint: String? {
         switch self {
-        case .home, .tree, .done: return nil
+        case .home, .done: return nil
         case .question: return "1–8 choose · ↩ answer · ← → other questions · esc back"
         case .review: return "click a line to see the reason · ↩ accept · esc back"
         case .decided: return "↩ all fine · esc back"
         case .closed: return "esc back"
+        case .tree: return "arrows move · space folds · 0 whole tree · ⌘F search · esc back"
         }
     }
 }
@@ -83,6 +84,9 @@ final class QuestionsSection: ObservableObject, NotchSection {
     private(set) var forward = true
     /// What the page in front was opened as, when others have followed it since (`follow(with:)`).
     private var openedAs: PanelPlace?
+    /// The tree's canvas: one, so it opens the way it was left.
+    private(set) lazy var canvas = TreeCanvasModel(file: model.folder.map(TreeMemory.file(in:)))
+    private var growing: AnyCancellable?
     /// The questions whose cards were drawn: one that is answered is not open any more and still
     /// has to slide away.
     private var cards: [String: Question] = [:]
@@ -134,11 +138,13 @@ final class QuestionsSection: ObservableObject, NotchSection {
     }
 
     /// The answer is on its way: the next card, or the end of them.
-    func answered(_ question: Question) { leave(question.id) }
+    func answered(_ question: Question) {
+        if wantsStage { canvas.answered(question.id, closing: model.onTheirWay) } else { leave(question.id) }
+    }
 
     func putOff(_ question: Question, until date: Date) {
         model.putOff([question.id], until: date)
-        leave(question.id)
+        if wantsStage { canvas.leave(question.id) } else { leave(question.id) }
     }
 
     private func leave(_ id: String) {
@@ -187,8 +193,11 @@ final class QuestionsSection: ObservableObject, NotchSection {
         if case .question(let id) = next { model.turned(to: id) } else { model.turned(to: nil) }
         page = next
         notch?.sections.pageChanged()
-        // An answer takes a while, and the keys.
-        if case .question = next { notch?.pin() }
+        // An answer takes a while, and the keys; so does the tree.
+        switch next {
+        case .question, .tree: notch?.pin()
+        default: break
+        }
     }
 
     /// The next page in place of this one, as the next question after an answer: Back from it leads
@@ -222,8 +231,7 @@ final class QuestionsSection: ObservableObject, NotchSection {
 
     func cameBack(_ id: String) {
         guard page != .question(id) else { return }
-        // On the canvas the card is another page to come back from.
-        if wantsStage { open(.question(id)) } else { follow(with: .question(id), forward: false) }
+        if wantsStage { canvas.go(to: id) } else { follow(with: .question(id), forward: false) }
     }
 
     // MARK: - NotchSection
@@ -259,7 +267,17 @@ final class QuestionsSection: ObservableObject, NotchSection {
             .buttonStyle(.plain).help("Look again (⌘R)").accessibilityLabel("Look again"))
     }
     func refresh() { model.refresh() }
-    func visibilityChanged(_ visible: Bool) { model.isInView(visible) }
+    func visibilityChanged(_ visible: Bool) {
+        model.isInView(visible)
+        // The tree is made while the tab is in view, so its picture is there on the click. An answer
+        // that was refused changes nothing in the store, and leaves its reason behind.
+        growing = !visible ? nil : model.$parts.combineLatest(model.$problem).receive(on: DispatchQueue.main).sink { [weak self] parts, _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.canvas.load(parts, closing: self.model.onTheirWay)
+            }
+        }
+    }
     func panelOpenChanged(_ open: Bool) { model.panelChanged(open: open) }
     /// A half-written answer is in the store; its card has to be there again all the same.
     var keepsAliveWhileClosed: Bool {
@@ -306,8 +324,11 @@ private struct QuestionsSectionView: View {
                 case .tree(let at): QuestionTreeView(section: section, model: section.model, at: at)
                 }
             }
-            QuestionProblem(model: section.model)
-            LeavingStrip(model: section.model) { section.cameBack($0) }
+            // They lie over the canvas, which keeps its size (`TreePage`).
+            if !section.wantsStage {
+                QuestionProblem(model: section.model)
+                LeavingStrip(model: section.model) { section.cameBack($0) }
+            }
         }
         .frame(height: size.height)
     }
@@ -321,9 +342,7 @@ private struct QuestionsAccessory: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if section.wantsStage {
-                QuestionTreeControls(section: section, model: section.model)
-            } else if section.page == .home {
+            if section.page == .home {
                 SearchControl(words: $search.words, isOpen: search.isOpen, open: search.open, focused: $focused)
             }
             // The words that are looked for need the room more.

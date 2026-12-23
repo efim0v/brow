@@ -31,6 +31,10 @@ public struct PetSave: Codable, Sendable, Equatable {
     public var lastGoodWeekCelebratedAt: Date?
     /// The good weeks of the last day, for their panel lines after a relaunch.
     public var goodWeekLines: [PetGoodWeekLine]
+    /// The limits' periods, so a restart across a reset neither loses its show nor repeats it.
+    public var renewals: PetRenewals
+    /// When Brow last quit; nil while it runs, and after a run that ended without quitting.
+    public var closing: PetClosing?
 
     /// A pet that has just been born: H 30, every tracker empty, so its first readings are baselines.
     public init(seed: UInt64, bornAt: Date) {
@@ -48,11 +52,13 @@ public struct PetSave: Codable, Sendable, Equatable {
         goodWeeks = []
         lastGoodWeekCelebratedAt = nil
         goodWeekLines = []
+        renewals = PetRenewals()
+        closing = nil
     }
 
     private enum CodingKeys: String, CodingKey {
         case v, seed, bornAt, introDone, hunger, savedAt, lastMealAt, lastMealPoints, trackers, days, streak,
-             goodWeeks, lastGoodWeekCelebratedAt, goodWeekLines
+             goodWeeks, lastGoodWeekCelebratedAt, goodWeekLines, renewals, closing
     }
 
     /// One unreadable entry of a list or a map is dropped on its own.
@@ -84,6 +90,8 @@ public struct PetSave: Codable, Sendable, Equatable {
         goodWeeks = (field([Lenient<String>].self, .goodWeeks) ?? []).compactMap(\.value)
         lastGoodWeekCelebratedAt = field(Date.self, .lastGoodWeekCelebratedAt)
         goodWeekLines = (field([Lenient<PetGoodWeekLine>].self, .goodWeekLines) ?? []).compactMap(\.value)
+        renewals = field(PetRenewals.self, .renewals) ?? PetRenewals()
+        closing = field(PetClosing.self, .closing)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -102,6 +110,8 @@ public struct PetSave: Codable, Sendable, Equatable {
         try c.encode(goodWeeks, forKey: .goodWeeks)
         try c.encodeIfPresent(lastGoodWeekCelebratedAt, forKey: .lastGoodWeekCelebratedAt)
         try c.encode(goodWeekLines, forKey: .goodWeekLines)
+        try c.encode(renewals, forKey: .renewals)
+        try c.encodeIfPresent(closing, forKey: .closing)
     }
 
     /// False for a file that had no seed: not encoded, and not compared.
@@ -112,6 +122,7 @@ public struct PetSave: Codable, Sendable, Equatable {
             && a.savedAt == b.savedAt && a.lastMealAt == b.lastMealAt && a.lastMealPoints == b.lastMealPoints
             && a.trackers == b.trackers && a.days == b.days && a.streak == b.streak && a.goodWeeks == b.goodWeeks
             && a.lastGoodWeekCelebratedAt == b.lastGoodWeekCelebratedAt && a.goodWeekLines == b.goodWeekLines
+            && a.renewals == b.renewals && a.closing == b.closing
     }
 
     /// Keeps the file in shape whatever the clock did: no instant after `now`, so a clock that went back
@@ -206,6 +217,12 @@ public struct PetStore: Sendable {
         return true
     }
 
+    /// When `limits.json` beside it was last written: Brow was running then (`PetAbsence`).
+    func lastLimitsWrite() -> Date? {
+        let path = directory + "/limits.json"
+        return (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+    }
+
     public static func randomSeed() -> UInt64 {
         var generator = SystemRandomNumberGenerator()
         return generator.next()
@@ -280,6 +297,7 @@ extension PetBrain {
         bornAt = save.bornAt
         lastMealWall = save.lastMealAt
         lastMealPoints = save.lastMealPoints
+        feelings.renewals = save.renewals
     }
 
     /// What to write to `pet.json` at `time`.
@@ -297,6 +315,7 @@ extension PetBrain {
         save.goodWeeks = now.moments.goodWeeks
         save.lastGoodWeekCelebratedAt = now.moments.lastGoodWeekCelebratedAt
         save.goodWeekLines = now.moments.goodWeekLines
+        save.renewals = now.feelings.renewals
         return save.tidied(now: time.wall)
     }
 }

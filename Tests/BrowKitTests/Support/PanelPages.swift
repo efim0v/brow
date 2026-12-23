@@ -57,7 +57,9 @@ enum PanelPages {
         fillBranches(state)
         switch page {
         case .limits, .questions, .question, .review, .tree, .agents, .shared: break
-        case .session: state.route = .session("s-promo")
+        case .session:
+            state.route = .session("s-promo")
+            state.sessionPage.show(MadeUpSessionPages.crowded("s-promo", Date()), now: Date())
         case .queue: state.route = .queue("s-promo")
         case .projects: state.missingProjects = Set(state.config.projects.map(\.id)).subtracting([shop])
         case .otherFolders: state.route = .otherSessions
@@ -148,6 +150,8 @@ enum PanelPages {
     /// sections stay registered with what they show.
     static func addRooms(to controller: NotchPanelController) {
         QuestionsHost(model: MadeUpQuestions.model()).notch = controller
+        // Made at once: a render waits for no other queue.
+        (controller.sections.section(.questions) as? QuestionsSection)?.canvas.loadNow(MadeUpTree.parts(), now: MadeUpTree.now)
         AgentsHost(model: MadeUpAgents.model()).notch = controller
     }
 

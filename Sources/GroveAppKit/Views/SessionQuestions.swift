@@ -5,7 +5,7 @@ import GroveCore
 import SwiftUI
 
 /// What a session has left for the user in the host's Questions tab.
-public struct SessionQuestions: Equatable, Sendable {
+public struct SessionQuestionCount: Equatable, Sendable {
     public let count: Int
     /// It stands still until they are answered.
     public let holdsUp: Bool
@@ -19,7 +19,7 @@ public struct SessionQuestions: Equatable, Sendable {
 /// "2 questions ›" at the end of a session card's account line: cream while the session stands
 /// still for them, quiet otherwise. Opens that session's cards.
 struct SessionQuestionsPill: View {
-    let questions: SessionQuestions
+    let questions: SessionQuestionCount
     let open: () -> Void
     @Environment(\.groveAccent) private var accent
 

@@ -83,16 +83,19 @@ final class ProjectsSection: NotchSection {
 
     func handleKey(_ key: NotchKey) -> Bool {
         guard let state = host.state, host.activation == .on else { return false }
+        if case .queue = state.route, let queueKey = Self.queueKey(key) { return state.queueKey(queueKey) }
         switch key {
         case .find:
             guard state.route.isSearched else { return false }
             search.open()
             return true
         case .up, .down:
+            if case .session = state.route { state.movePageFocus(by: key == .up ? -1 : 1); return true }
             guard state.route == .projects else { return false }
             state.moveKeyboardFocus(by: key == .up ? -1 : 1)
             return true
         case .open:
+            if case .session = state.route { state.openFocusedPageRow(); return true }
             // The launch form's own ↩ (its default button) when it is in front.
             guard state.route == .projects else { return false }
             if let suggestion = state.focusedSuggestion {
@@ -103,6 +106,7 @@ final class ProjectsSection: NotchSection {
             SessionMenu.primary(SessionRef(row: row), state: state)
             return true
         case .openWithOptions:
+            if case .session(let id) = state.route { return state.resumeWithOptions(id) }
             guard state.route == .projects, let row = state.focusedSessionRow, row.state == .closed else { return false }
             state.beginResume(row)
             return true
@@ -116,8 +120,19 @@ final class ProjectsSection: NotchSection {
             state.dismissSuggestion(suggestion)
             state.moveKeyboardFocus(by: 0)
             return true
-        case .tab, .left, .digit, .zoomIn, .zoomOut, .zoomToFit, .undo, .text:
+        case .tab, .left, .digit, .raise, .lower, .zoomIn, .zoomOut, .zoomToFit, .undo, .text:
             return false
+        }
+    }
+
+    private static func queueKey(_ key: NotchKey) -> QueueKey? {
+        switch key {
+        case .up: return .up
+        case .down: return .down
+        case .open: return .toggle
+        case .raise: return .raise
+        case .lower: return .lower
+        default: return nil
         }
     }
 
@@ -306,7 +321,7 @@ struct ProjectsFooterStatus: View {
 
     var body: some View {
         if let state = host.state, host.activation != .paused {
-            ProjectsFooterLine(host: host, state: state)
+            ProjectsFooterLine(host: host, state: state, page: state.sessionPage)
         } else {
             Self.label(host.activation == .paused ? "Paused while Grove runs" : "")
         }
@@ -323,7 +338,9 @@ struct ProjectsFooterStatus: View {
         switch state.route {
         case .launch: return "↩ start · esc back"
         case .createWorkspace: return "tab next · ↩ create · esc back"
-        case .projectSettings, .statsSettings, .session, .queue: return "esc back"
+        case .projectSettings, .statsSettings: return "esc back"
+        case .session(let id): return state.sessionPage.page.flatMap { $0.id == id ? $0.footer(now: now) : nil } ?? "esc back"
+        case .queue: return "↩ add or remove · ⌥↑↓ order · for this session only"
         default: break
         }
         if !state.searchQuery.isEmpty {
@@ -367,6 +384,7 @@ struct ProjectsFooterStatus: View {
 private struct ProjectsFooterLine: View {
     @ObservedObject var host: WorkspacesHost
     @ObservedObject var state: AppState
+    @ObservedObject var page: SessionPageModel
     @Environment(\.groveIsShowing) private var isShowing
 
     var body: some View {

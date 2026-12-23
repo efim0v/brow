@@ -36,6 +36,8 @@ public final class QuestionsModel: ObservableObject {
     /// Since when nobody has worked on a tree's source (`WorkTrees.State.unchangedSince`).
     @Published public internal(set) var unchangedSince: [String: Date] = [:]
     @Published public internal(set) var progress: [HarnessStore.Progress] = []
+    /// What the tree is made of.
+    @Published private(set) var parts = QuestionTree.Parts()
     /// Why the last thing the user asked for was not done.
     @Published public internal(set) var problem: String?
     /// The store has been read at least once.
@@ -46,6 +48,8 @@ public final class QuestionsModel: ObservableObject {
     /// Told after every reading: the notification, the badge.
     var onChange: (() -> Void)?
 
+    /// Where the questions are kept; nil: nowhere.
+    let folder: HarnessFolder?
     private var worker: QuestionsWorker!
     private let clock: @Sendable () -> Date
     private var questions: [String: Question] = [:]
@@ -71,6 +75,7 @@ public final class QuestionsModel: ObservableObject {
     public init(folder: HarnessFolder? = nil, isLive: @escaping (RegisteredSession) -> Bool = SessionRegistry.isLive,
                 clock: @escaping @Sendable () -> Date = { Date() }) {
         self.clock = clock
+        self.folder = folder
         guard let folder else { return }
         worker = QuestionsWorker(folder: folder, isLive: isLive, clock: clock) { [weak self] reading in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.show(reading) } }
@@ -118,6 +123,7 @@ public final class QuestionsModel: ObservableObject {
             if let question = questions[id] { form.update(question) } else if closing[id] == nil, !deck.contains(id) { forms[id] = nil }
         }
         set(\.trees, reading.state.trees.trees)
+        set(\.parts, reading.parts)
         set(\.unchangedSince, reading.state.trees.unchangedSince)
         set(\.sessions, reading.facts)
         set(\.home, closing.isEmpty ? reading.home : reading.home.without(Set(closing.keys)))
@@ -151,10 +157,10 @@ public final class QuestionsModel: ObservableObject {
     }
 
     /// What a card in Projects says.
-    var questionsBySession: [String: SessionQuestions] {
+    var questionsBySession: [String: SessionQuestionCount] {
         let counts = Dictionary(grouping: open.compactMap(\.session)) { $0 }.mapValues(\.count)
         return Dictionary(uniqueKeysWithValues: counts.map { id, count in
-            (id, SessionQuestions(count: count, holdsUp: home.standing.contains { $0.id == id }))
+            (id, SessionQuestionCount(count: count, holdsUp: home.standing.contains { $0.id == id }))
         })
     }
 
@@ -191,6 +197,9 @@ public final class QuestionsModel: ObservableObject {
         }
         moveOn(to: id.flatMap(question)?.groupID)
     }
+
+    /// Questions the user has dealt with and the last reading still calls open.
+    var onTheirWay: Set<String> { Set(closing.keys) }
 
     private func isOpen(_ id: String) -> Bool { questions[id]?.state == .open && closing[id] == nil }
 

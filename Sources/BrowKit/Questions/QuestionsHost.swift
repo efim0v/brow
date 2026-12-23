@@ -84,13 +84,7 @@ public final class QuestionsHost {
         lookedInto = dirs
         Task { [weak self] in
             let mayAsk = await Task.detached(priority: .utility) {
-                let installer = McpInstaller(command: "")
-                return McpSwitches().isOn(.questions) && dirs.contains {
-                    switch installer.state(configDir: $0) {
-                    case .installed, .otherVersion: return true
-                    case .missing, .someoneElses, .unreadable: return false
-                    }
-                }
+                McpSwitches().isOn(.questions) && dirs.contains(where: ClaudePlugin.isOn)
             }.value
             self?.model.surroundings.mayAsk = mayAsk
         }
@@ -116,7 +110,8 @@ public final class QuestionsHost {
         var seen = Set<String>()
         around.configDirs = (accounts.flatMap { [$0.account.configDir] + $0.account.aliasDirs } + (state?.config.accounts.flatMap(\.allConfigDirs) ?? []))
             .filter { seen.insert(NotchBadges.key($0)).inserted }
-        for row in accounts {
+        for (index, row) in accounts.enumerated() {
+            for dir in [row.account.configDir] + row.account.aliasDirs { around.colors[NotchBadges.key(dir)] = index }
             let full = [row.snapshot?.fiveHour, row.snapshot?.sevenDay].compactMap { window -> Date? in
                 guard let window, window.usedPercentage >= 100, let reset = RateLimitModel.resetInstant(window.resetsAt), reset > now else { return nil }
                 return reset

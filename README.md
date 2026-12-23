@@ -50,7 +50,7 @@ A message from another session is never your permission. Brow keeps the agreemen
 
 ### Move a session to another account
 
-**Move to** in a session's menu takes it to another of your accounts, in the same place in cmux, Terminal or iTerm2. The conversation goes along with its subagents, goal, tasks and scheduled jobs, and Claude is told to take up again what was stopped. The original stays where it was.
+**Move to** in a session's menu, under **Projects**, takes it to another of your accounts, in the same place in cmux, Terminal or iTerm2. The conversation goes along with its subagents, goal, tasks and scheduled jobs, and Claude is told to take up again what was stopped. The original stays where it was.
 
 A session can have its own list of accounts, in your order. When one is nearly full, Brow tells you, and one click takes the session to the next. Nothing moves until you click. A closed session opens the same way: **Resume** picks the account with room and names it first.
 
@@ -97,7 +97,7 @@ Brow says two days ahead when an account's sign-in ends. The key next to the acc
 
 ### One branch across every repository
 
-For a product in several repositories, Workspaces gives each feature its own folder: a git worktree of each repository, all on one branch. Claude Code starts there and sees the whole product, and no session can change another's branch.
+For a product in several repositories, Workspaces (Settings → Workspaces turns it on) gives each feature its own folder: a git worktree of each repository, all on one branch. Claude Code starts there and sees the whole product, and no session can change another's branch.
 
 **Projects** in the panel lists every session with your last question and Claude's last answer, what needs you first. Click one for its last messages, its tokens and its subagents. Each project also has its commit graph and its lines of code over time. [More on Workspaces](docs/workspaces.md).
 

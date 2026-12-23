@@ -115,7 +115,7 @@ public struct PetCanvas: View {
         if let edge = frame.denEdge {
             // Going behind the camera: the side of the pet next to the notch falls into its shadow.
             var shade = ctx
-            shade.clip(to: g.outline(inflate: 1.5 * g.s, samples: 28))
+            shade.clip(to: g.outline(inflate: 1.5 * g.s, sampling: .coarse))
             let x0 = Double(edge) - 6 * g.s
             shade.fill(Path(CGRect(x: x0, y: g.base.y - 40 * g.s, width: 6 * g.s, height: 48 * g.s)),
                        with: .linearGradient(Gradient(colors: [.black.opacity(0), .black.opacity(0.6)]),

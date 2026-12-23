@@ -196,12 +196,12 @@ final class SessionPageReader: SessionPageReading, @unchecked Sendable {
     /// The prompt a closed session is resumed with, so that the user's answers come along; nil
     /// when none wait any more. Whoever has Brow's tools fetches them itself. They wait until
     /// `started` is called, so that a start that fails loses none.
-    static func answers(for id: String, account: AccountConfig, folder: HarnessFolder) async -> StartWords? {
+    static func answers(for id: String, openingOn account: AccountConfig, folder: HarnessFolder) async -> StartWords? {
         guard let prompt = await prompt(for: id, account: account, folder: folder) else { return nil }
         return StartWords(text: prompt.text) {
             await away(.userInitiated) {
                 do {
-                    try HarnessStore(folder: folder).started(Asker(id: id, configDir: expandTilde(account.configDir)), with: prompt)
+                    try HarnessStore(folder: folder).started(with: prompt)
                 } catch {
                     GroveLog.workspaces.error("the answers a session was started with are not marked as read: \(String(describing: type(of: error)), privacy: .public)")
                 }
@@ -214,7 +214,7 @@ final class SessionPageReader: SessionPageReading, @unchecked Sendable {
             guard FileManager.default.fileExists(atPath: folder.database.path) else { return nil }
             let configDir = expandTilde(account.configDir)
             let hasTools = McpSwitches().isOn(.questions) && ClaudePlugin.isOn(configDir: configDir)
-            do { return try HarnessStore(folder: folder).startPrompt(for: Asker(id: id, configDir: configDir), hasTools: hasTools) } catch {
+            do { return try HarnessStore(folder: folder).startPrompt(for: Asker(id: id), hasTools: hasTools) } catch {
                 GroveLog.workspaces.error("the answers for a session could not be read: \(String(describing: type(of: error)), privacy: .public)")
                 return nil
             }

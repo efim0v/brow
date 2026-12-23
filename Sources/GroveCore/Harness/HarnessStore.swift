@@ -765,12 +765,9 @@ public final class HarnessStore: @unchecked Sendable {
     }
 
     /// `given`, and no answer that came since, has reached the session.
-    func handedOver(_ given: [DeliveredAnswer], to asker: Asker, now: Date = Date()) throws {
+    func handedOver(_ given: [DeliveredAnswer], now: Date = Date()) throws {
         guard !given.isEmpty else { return }
-        try db.write { _ in
-            try seen(asker, now)
-            try markRead(given, now)
-        }
+        try db.write { _ in try markRead(given, now) }
     }
 
     private func released(to session: String, again: Bool, _ now: Date) throws -> [DeliveredAnswer] {

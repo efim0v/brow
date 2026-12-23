@@ -70,8 +70,12 @@ final class SessionCommandsTests: XCTestCase {
         XCTAssertTrue(unknown.error.contains("no account called fig. There are: "), unknown.error)
         let still = try brow("move", first, "--to", "plum")
         XCTAssertEqual(still.code, 1)
-        XCTAssertEqual(still.error, "no running session \(first)\n")
-        XCTAssertEqual(try brow("move", first).code, 2)
+        XCTAssertEqual(still.error, "There is no transcript of this session that can be opened.\n", "it names no folder")
+        XCTAssertEqual(try brow("move", first).code, 1)
+        let none = try brow("move", "cccccccc", "--to", "plum")
+        XCTAssertEqual(none.code, 1)
+        XCTAssertEqual(none.error, "no session cccccccc, or more than one that starts so\n")
+        XCTAssertEqual(try brow("move").code, 2)
         XCTAssertEqual(try brow("run").code, 2)
     }
 }

@@ -9,11 +9,13 @@ import SwiftUI
 
 /// The canvas on the screen: takes the pointer, the trackpad and the keys, and draws a frame for
 /// each refresh of the display as long as something moves. When nothing does, nothing runs.
-final class TreeCanvasView: NSView, TreeCanvas {
+final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLinkDelegate {
     private let model: TreeCanvasModel
     private(set) var motion: TreeMotion
     private let sheet = CAMetalLayer()
-    private var link: CADisplayLink?
+    /// It brings a free drawable with each refresh. Asking the layer for one waits for it on the main
+    /// thread, and after one late frame every following one does: 8 ms in each, for nothing.
+    private var link: CAMetalDisplayLink?
     private var places: MTLBuffer?
     private var placesAreOld = true
     var reducesMotion = false { didSet { motion.reducesMotion = reducesMotion } }
@@ -78,7 +80,9 @@ final class TreeCanvasView: NSView, TreeCanvas {
         link?.invalidate()
         link = nil
         guard window != nil else { model.rememberNow(); return }
-        let link = displayLink(target: self, selector: #selector(tick(_:)))
+        guard sheet.device != nil else { return }
+        let link = CAMetalDisplayLink(metalLayer: sheet)
+        link.delegate = self
         link.isPaused = true
         link.add(to: .main, forMode: .common)
         self.link = link
@@ -112,7 +116,7 @@ final class TreeCanvasView: NSView, TreeCanvas {
             hasPlace = true
         }
         // At once, not a refresh later: this is the picture the page opens with.
-        if first { draw(at: now) }
+        if first, let drawable = sheet.nextDrawable() { draw(at: now, on: drawable, since: now) }
         // Not from inside the layout that gave it its size.
         DispatchQueue.main.async { [weak self] in self.map { $0.onZoom($0.motion.camera.zoom) } }
         letters(soon: false)
@@ -190,10 +194,11 @@ final class TreeCanvasView: NSView, TreeCanvas {
         model.rememberNow()
     }
 
-    @objc private func tick(_ link: CADisplayLink) {
+    func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
+        let start = now, time = update.targetPresentationTimestamp
         let zoom = motion.camera.zoom
-        let moves = motion.advance(to: link.targetTimestamp)
-        draw(at: link.targetTimestamp)
+        let moves = motion.advance(to: time)
+        draw(at: time, on: update.drawable, since: start)
         if motion.camera.zoom != zoom { zoomed() }
         guard !moves else { return }
         link.isPaused = true
@@ -209,14 +214,13 @@ final class TreeCanvasView: NSView, TreeCanvas {
         if ratio > 1.7 || ratio < 0.4 { letters(soon: false) }
     }
 
-    private func draw(at time: TimeInterval) {
+    private func draw(at time: TimeInterval, on drawable: CAMetalDrawable, since start: TimeInterval) {
         guard bounds.width > 0, let renderer = TreeRenderer.shared else { return }
-        let start = now
         if placesAreOld {
             places = renderer.places(motion.nodes)
             placesAreOld = false
         }
-        guard let drawable = sheet.nextDrawable(), let commands = renderer.commands() else { return }
+        guard let commands = renderer.commands() else { return }
         renderer.draw(drawn, places: places, frame: frame(at: time), into: drawable.texture, commands: commands)
         commands.present(drawable)
         commands.commit()

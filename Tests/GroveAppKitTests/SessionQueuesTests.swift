@@ -28,6 +28,7 @@ final class SessionQueuesTests: XCTestCase {
         let news: [MoveNews]
         let end: MoveEnd
         private(set) var asked: [(session: String, account: String, newTab: Bool)] = []
+        private(set) var prompts: [String?] = []
         init(_ news: [MoveNews] = [], end: MoveEnd) { (self.news, self.end) = (news, end) }
 
         func move(_ session: String, to account: AccountConfig, accounts: [AccountConfig], newTab: Bool,
@@ -36,6 +37,11 @@ final class SessionQueuesTests: XCTestCase {
             for item in news { tell(item) }
             await withCheckedContinuation { done in DispatchQueue.global().async { self.gate.wait(); done.resume() } }
             return end
+        }
+        func resume(_ session: String, cwd: String, on account: AccountConfig, accounts: [AccountConfig], options: ResumeOptions,
+                    opening: @escaping SessionMover.Opening, news: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd {
+            prompts.append(options.prompt)
+            return await move(session, to: account, accounts: accounts, newTab: false, news: news)
         }
         func recover() async -> [(session: String, from: String, to: String, cwd: String, end: MoveEnd)] { [] }
     }
@@ -215,6 +221,112 @@ final class SessionQueuesTests: XCTestCase {
         state.queues.mover = Engine(end: .kept(""))
         XCTAssertTrue(ids(ref(state)).contains("move-to"))
         XCTAssertFalse(ids(SessionRef(row: row("old", "work", .closed))).contains("move-to"))
+    }
+
+    // MARK: - A closed session
+
+    private var closed: SessionRef { SessionRef(row: row("old", "work", .closed)) }
+
+    private func closedState(_ engine: Engine, _ used: [String: Double]) -> (AppState, Limits) {
+        let state = state(.closed)
+        state.liveSessions = []
+        state.allLiveProcessesOverride = []
+        state.fileExists = { _ in true }
+        state.queues.readiness = { _, _, _, _ in nil }
+        state.queues.mover = engine
+        let limits = Limits(used.mapValues { AccountLimits(fiveHour: nil, weekly: $0, stale: false, weeklyResetsAt: Date().addingTimeInterval(7_200)) })
+        state.limitsProvider = limits
+        return (state, limits)
+    }
+
+    func testTheButtonNamesTheAccountBeforeTheClick() async {
+        let engine = Engine(end: .kept(""))
+        let (state, limits) = closedState(engine, ["work": 97, "personal": 30, "team": 12])
+        XCTAssertEqual(state.queues.offer(for: closed), ResumeOffer(account: "team", title: "Resume on team", used: 12))
+        XCTAssertEqual(SessionMenu.items(for: closed, state: state, onAskDelete: {}).first?.title, "Resume on team")
+        // ⌘↩: the form, with the same account chosen.
+        state.beginResume(closed)
+        XCTAssertEqual(state.launchRequest?.account, "team")
+        XCTAssertEqual(state.launchRequest?.originAccount, "work")
+        state.cancelLaunch()
+
+        state.queues.save(QueueOrder(["work", "personal", "team"]), for: "old")
+        XCTAssertEqual(state.queues.offer(for: closed).account, "personal", "the next of its queue")
+        state.beginResume(closed)
+        XCTAssertEqual(state.launchRequest?.account, "personal")
+        XCTAssertEqual(state.launchRequest?.nextAccounts, ["team", "work"])
+        state.cancelLaunch()
+
+        state.queues.readiness = { dir, _, _, _ in dir.hasSuffix("personal") ? .neverOpened : nil }
+        await state.queues.lookForObstacles(in: "/ws", skipsPermissions: false)
+        XCTAssertEqual(state.queues.offer(for: closed).account, "team")
+        withExtendedLifetime(limits) {}
+    }
+
+    func testAClosedSessionWithRoomSaysResumeAndNothingMore() {
+        let (state, limits) = closedState(Engine(end: .kept("")), ["work": 60, "personal": 0])
+        XCTAssertEqual(state.queues.offer(for: closed), ResumeOffer(account: "work", title: "Resume"))
+        withExtendedLifetime(limits) {}
+    }
+
+    func testOneClickOpensItWhereTheButtonSaysAndItsCardFollows() async {
+        let engine = Engine([.step(.checking), .session("new"), .step(.starting)], end: .moved(session: "new", pause: nil, note: nil))
+        let (state, limits) = closedState(engine, ["work": 97, "personal": 30])
+        await state.resume(closed)
+        await wait("asked") { state.queues.moves["old"]?.phase == .running(.starting) }
+        XCTAssertEqual(engine.asked.map(\.account), ["personal"])
+        XCTAssertEqual(state.queues.moves["old"]?.steps, [.checking, .starting, .going], "nothing is ended")
+        await state.resume(closed)
+        XCTAssertEqual(engine.asked.count, 1, "a second click does nothing")
+        engine.gate.signal()
+        await wait("done") { state.queues.moves["old"]?.isMoved == true }
+        XCTAssertEqual(rows(state).map(\.sessionId), ["new"])
+        withExtendedLifetime(limits) {}
+    }
+
+    /// The user's answers go to the account it opens on, and only with a start that takes them.
+    func testItsAnswersGoAlongToTheAccountItOpensOn() async {
+        let engine = Engine([.step(.starting)], end: .moved(session: "new", pause: nil, note: nil))
+        let (state, limits) = closedState(engine, ["work": 97, "personal": 30])
+        let answers = Answers()
+        let saying: @Sendable (AccountConfig) async -> StartWords? = { await answers.words(for: $0.name) }
+        await state.resume(closed, saying: saying)
+        await wait("asked") { state.queues.moves["old"]?.phase == .running(.starting) }
+        await state.resume(closed, saying: saying)
+        XCTAssertEqual(engine.prompts, ["Green."])
+        let takenFor = await answers.takenFor
+        XCTAssertEqual(takenFor, ["personal"])
+        let early = await answers.read
+        XCTAssertEqual(early, 0, "it is not open yet")
+        engine.gate.signal()
+        await wait("done") { state.queues.moves["old"]?.isMoved == true }
+        let read = await answers.read
+        XCTAssertEqual(read, 1)
+        withExtendedLifetime(limits) {}
+    }
+
+    /// It did not open on the other account: the answers wait for the next try.
+    func testItsAnswersWaitWhenItDoesNotOpen() async {
+        let engine = Engine(end: .kept("There was no terminal."))
+        let (state, limits) = closedState(engine, ["work": 97, "personal": 30])
+        let answers = Answers()
+        await state.resume(closed, saying: { await answers.words(for: $0.name) })
+        engine.gate.signal()
+        await wait("done") { if case .failed = state.queues.moves["old"]?.phase { true } else { false } }
+        XCTAssertEqual(engine.prompts, ["Green."])
+        let read = await answers.read
+        XCTAssertEqual(read, 0)
+        withExtendedLifetime(limits) {}
+    }
+
+    private actor Answers {
+        private(set) var takenFor: [String] = []
+        private(set) var read = 0
+        func words(for account: String) -> StartWords {
+            takenFor.append(account)
+            return StartWords(text: "Green.") { await self.wereRead() }
+        }
+        private func wereRead() { read += 1 }
     }
 
     // MARK: - The launch form

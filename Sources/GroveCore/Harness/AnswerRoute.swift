@@ -112,8 +112,8 @@ extension HarnessStore {
     }
 
     /// The session was started with `prompt`: the answers in it are read.
-    public func started(_ asker: Asker, with prompt: StartPrompt, now: Date = Date()) throws {
-        try handedOver(prompt.answers, to: asker, now: now)
+    public func started(with prompt: StartPrompt, now: Date = Date()) throws {
+        try handedOver(prompt.answers, now: now)
     }
 }
 

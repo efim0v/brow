@@ -27,8 +27,10 @@ public struct BusWaiter {
         public static let command = #"[ "$CLAUDE_CODE_ENTRYPOINT" = cli ] || exit 0; b="$HOME/Library/Application Support/Brow/bin/brow"; "#
             + #"[ -x "$b" ] || exit 0; exec "$b" bus wait"#
         /// What stands before the line for the model, in place of Claude Code's own "Stop hook
-        /// blocking error"; and what the user sees.
-        public static let message = "From the user's Brow app:"
+        /// blocking error". It says who Brow is and how to get at its tools: a session that was
+        /// just cleared has been told neither when it is woken, and would do nothing.
+        public static let message = "From Brow, the Mac app the user has set up for their Claude sessions. If you do not see its tools, load them with ToolSearch:"
+        /// What the user sees.
         public static let summary = "Brow has something for this session"
 
         /// As it stands in a `hooks.json`.

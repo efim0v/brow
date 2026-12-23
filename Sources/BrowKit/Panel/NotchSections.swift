@@ -61,6 +61,9 @@ public protocol NotchSection: AnyObject {
     /// The page in front takes the stage: nearly the whole screen (`NotchGeometry.stage`), pinned
     /// while it has it. `preferredContentWidth` then says nothing.
     var wantsStage: Bool { get }
+    /// The page in front as a place, when it is one: opened again it is already there. nil for the
+    /// pages only this section leads to.
+    var place: PanelPlace? { get }
     /// Shows a page of this section, asked for from anywhere; false when there is no such page
     /// now. Only the page: the panel turns to the section and takes its size.
     func show(_ place: PanelPlace) -> Bool
@@ -99,6 +102,7 @@ public protocol NotchSection: AnyObject {
 public extension NotchSection {
     var preferredContentWidth: CGFloat { NotchGeometry.contentWidth }
     var wantsStage: Bool { false }
+    var place: PanelPlace? { nil }
     func show(_ place: PanelPlace) -> Bool { false }
     func wayBack() -> @MainActor () -> Void { {} }
     func switchAccessory() -> AnyView { AnyView(EmptyView()) }

@@ -102,6 +102,7 @@ struct NotchShellView: View {
             if let section = sections.section(tab) {
                 CardHoverScope(hover: model.cardHover, content: section.content(layout: layout))
                     .environment(\.groveHost, .notch(width: layout.contentSize.width))
+                    .environment(\.pageScrolls, model.scrolls)
                     .frame(width: layout.contentSize.width, height: layout.contentSize.height, alignment: .top)
                     .id(tab)
                     .transition(reduceMotion ? .opacity

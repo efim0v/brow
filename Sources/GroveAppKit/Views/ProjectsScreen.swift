@@ -29,7 +29,7 @@ struct ProjectsTab: View {
         if state.config.projects.isEmpty {
             ProjectsEmptyState(state: state)
         } else {
-            FadingScrollView {
+            FadingScrollView(remembersPlace: true) {
                 list
             }
         }

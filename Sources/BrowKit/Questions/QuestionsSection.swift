@@ -53,6 +53,8 @@ final class QuestionsSection: ObservableObject, NotchSection {
     weak var notch: NotchPresenting?
     @Published private(set) var page = QuestionsPage.home
     private(set) var forward = true
+    /// What the page in front was opened as, when others have followed it since (`follow(with:)`).
+    private var openedAs: PanelPlace?
     /// The page in front takes a key before the section does (`takesKeys`).
     private var pageKeys: ((NotchKey) -> Bool)?
     /// The page in front closes something of its own first on Esc: a side panel, a search.
@@ -70,23 +72,42 @@ final class QuestionsSection: ObservableObject, NotchSection {
 
     /// Back, by a button or Esc: to where the page was asked for, else home.
     func goBack() {
-        if let place = page.place, notch?.goBack(from: place) == true { return }
+        if let place = openedAs ?? page.place, notch?.goBack(from: place) == true { return }
         turn(to: .home)
     }
 
     func turn(to next: QuestionsPage) {
         guard next != page else { return }
         forward = next.depth >= page.depth
-        pageKeys = nil
-        pageEscape = nil
+        // The canvas that only moves keeps them: it is the same page, and its view is not made again.
+        if next.view != page.view {
+            pageKeys = nil
+            pageEscape = nil
+            openedAs = nil
+        }
         page = next
         notch?.sections.pageChanged()
+    }
+
+    /// The next page in place of this one, as the next question after an answer: Back from it leads
+    /// where Back from this one did.
+    func follow(with next: QuestionsPage) {
+        guard next != page else { return }
+        let opened = openedAs ?? page.place
+        turn(to: next)
+        openedAs = opened
+    }
+
+    /// The canvas has moved to what it was opened at, and is the user's from now on: coming back to it
+    /// does not move it again, and the same place can be asked for once more.
+    func arrived() {
+        if case .tree(at: .some) = page { page = .tree(at: nil) }
     }
 
     /// A page says what it does with the keys and with Esc while it is in front; the next page
     /// starts with none.
     func takesKeys(on page: QuestionsPage, _ keys: @escaping (NotchKey) -> Bool, escape: @escaping () -> Bool = { false }) {
-        guard page == self.page else { return }
+        guard page.view == self.page.view else { return }
         pageKeys = keys
         pageEscape = escape
     }
@@ -100,6 +121,8 @@ final class QuestionsSection: ObservableObject, NotchSection {
         return false
     }
 
+    var place: PanelPlace? { page.place }
+
     func show(_ place: PanelPlace) -> Bool {
         guard let next = QuestionsPage(place: place) else { return false }
         turn(to: next)
@@ -107,8 +130,11 @@ final class QuestionsSection: ObservableObject, NotchSection {
     }
 
     func wayBack() -> @MainActor () -> Void {
-        let page = page
-        return { [weak self] in self?.turn(to: page) }
+        let page = page, opened = openedAs
+        return { [weak self] in
+            self?.turn(to: page)
+            self?.openedAs = opened
+        }
     }
 
     func content(layout: NotchShellLayout) -> AnyView {

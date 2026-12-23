@@ -11,7 +11,7 @@ struct QuestionsHomeView: View {
     @ObservedObject var model: QuestionsModel
 
     var body: some View {
-        FadingScrollView {
+        FadingScrollView(remembersPlace: true) {
             VStack(alignment: .leading, spacing: 6) {
                 if model.open.isEmpty {
                     Text("Nothing waits for you.").font(.system(size: 13)).foregroundStyle(NotchTheme.secondary())

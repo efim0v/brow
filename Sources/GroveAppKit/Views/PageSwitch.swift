@@ -17,6 +17,7 @@ public struct PageSwitch<Page: Hashable, Content: View>: View {
     let height: CGFloat?
     @ViewBuilder let content: () -> Content
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.pageScrolls) private var scrolls
 
     public init(page: Page, forward: Bool, width: CGFloat, height: CGFloat? = nil,
                 @ViewBuilder content: @escaping () -> Content) {
@@ -30,6 +31,7 @@ public struct PageSwitch<Page: Hashable, Content: View>: View {
     public var body: some View {
         ZStack(alignment: .top) {
             content()
+                .environment(\.pageScroll, scrolls.map { PageScroll(scrolls: $0, page: AnyHashable(page)) })
                 .frame(width: width, height: height, alignment: .top)
                 .frame(maxWidth: .infinity, maxHeight: height == nil ? .infinity : nil, alignment: .top)
                 .id(page)
@@ -37,6 +39,9 @@ public struct PageSwitch<Page: Hashable, Content: View>: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .animation(.easeOut(duration: reduceMotion ? 0.15 : 0.22), value: page)
+        .onChange(of: page) { left, _ in
+            if !forward { scrolls?.forget(left) }
+        }
     }
 
     private var transition: AnyTransition {

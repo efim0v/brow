@@ -146,7 +146,7 @@ final class PanelPlacesTests: XCTestCase {
         let (world, panel) = try open()
         world.state.go(to: .tree(at: "q-video"))
         XCTAssertEqual(panel.model.tab, .questions)
-        XCTAssertEqual(try questions(panel).page, .tree(at: "q-video"))
+        XCTAssertEqual(try questions(panel).page.view, .tree(at: nil))
         XCTAssertTrue(panel.model.onStage)
         escape(panel)
         XCTAssertEqual(panel.model.tab, .projects)

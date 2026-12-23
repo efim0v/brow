@@ -113,7 +113,9 @@ These hold the halves together; change one side and the other breaks silently, s
 
 A session goes to another account as a copy that Claude Code makes itself (`claude -p --resume … --fork-session` under the target account), running or closed: `SessionMover`, and `SessionResume` for a closed one, which has no process to end. The copy's folders, tasks and memory notes are copied beside it and nothing of the target's is replaced. Transcripts are never hardlinked across accounts, but for the moment of the copy: Claude Code keeps scheduled jobs and the goal only for a session of its own account, so the original is lent a second name there and loses it at once.
 
-Whether a session runs is read from Claude Code's own records at the click, under every account, also for a plain **Resume**: two processes must never write one conversation.
+Two processes must never write one conversation, so whatever opens a closed session goes through `SessionMover`, a plain **Resume** under its own account too, in the app as in `brow move`. It takes the conversation's lock (`MoveJournals.lock`), reads Claude Code's own records under every account, and lets go once the session's own record is there. A copy takes seconds and a terminal takes its time, so the records are read again after the copy and right before the start: when the old session has been opened by hand meanwhile, the copy goes. With it go the tasks and notes that came along, which the journal lists.
+
+A closed session comes up in a new terminal in front of its user, so a question Claude Code has first (trust, MCP servers, the warning about permissions) is answered there, and the wait is ten minutes instead of half of one. While it asks, Claude Code has written no record of the session.
 
 ## Moving a running session to another account
 

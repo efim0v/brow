@@ -328,7 +328,7 @@ private struct TreeHintView: View {
             if let name = hint.name { Text(name).font(.system(size: 12.5, weight: .medium)).foregroundStyle(NotchTheme.primary()) }
             if let session = hint.session {
                 HStack(spacing: 6) {
-                    Circle().fill(session.color.map(NotchTheme.account) ?? NotchTheme.tertiary()).frame(width: 7, height: 7)
+                    AccountDot(session.color.map(NotchTheme.account))
                     Text([session.name, session.word()].compactMap { $0 }.joined(separator: ", ")).foregroundStyle(NotchTheme.primary())
                 }
                 .font(.system(size: 12))

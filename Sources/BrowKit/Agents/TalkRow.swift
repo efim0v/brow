@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Artem Efimov
 
+import GroveAppKit
 import SwiftUI
 
 /// Two sessions, the thread between them and the last thing said; unfolded, all of it.

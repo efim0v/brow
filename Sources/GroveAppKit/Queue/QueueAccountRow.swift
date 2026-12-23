@@ -36,7 +36,7 @@ struct QueueAccountRow<Grip: View>: View {
                     if isCredits {
                         Image(systemName: "creditcard").font(.system(size: 10)).foregroundStyle(PanelWhite.secondary(increased)).frame(width: 7)
                     } else {
-                        Circle().fill(dot ?? .white.opacity(0.5)).frame(width: 7, height: 7)
+                        AccountDot(dot)
                     }
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 6) {

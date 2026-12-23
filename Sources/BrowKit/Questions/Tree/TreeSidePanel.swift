@@ -405,7 +405,7 @@ struct TreeSessionRow: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 7) {
-                Circle().fill(session.color.map(NotchTheme.account) ?? NotchTheme.tertiary()).frame(width: 7, height: 7)
+                AccountDot(session.color.map(NotchTheme.account))
                 Text(session.name).font(.system(size: 12, weight: .medium)).foregroundStyle(NotchTheme.primary()).lineLimit(1)
                 if let word = session.word() { Text(word).font(.system(size: 12)).foregroundStyle(NotchTheme.secondary()).lineLimit(1) }
                 Image(systemName: "chevron.right").font(.system(size: 8.5, weight: .bold)).foregroundStyle(NotchTheme.tertiary())

@@ -166,7 +166,7 @@ struct OldReadingNotice: View {
             Text("Brow cannot read this right now." + (model.readAt.map { " What you see is from \(AgentsWords.moment($0, at: model.now))." } ?? ""))
                 .font(.system(size: 12)).foregroundStyle(AgentMotion.warn).lineLimit(1).help(problem)
             Spacer(minLength: 0)
-            Button("Try again", action: retry).buttonStyle(AgentButtonStyle(isFocused: isFocused)).id(AgentsSpot.retry)
+            Button("Try again", action: retry).buttonStyle(QuestionButtonStyle(isFocused: isFocused)).id(AgentsSpot.retry)
         }
         .padding(.leading, 2).padding(.top, 2).padding(.bottom, 4)
         .transition(.opacity)
@@ -211,9 +211,9 @@ private struct HeldMessageCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Button("Deliver") { section.press(.deliver(message.id)) }
-                    .buttonStyle(AgentButtonStyle(main: true, isFocused: section.focus == .deliver(message.id)))
+                    .buttonStyle(QuestionButtonStyle(main: true, isFocused: section.focus == .deliver(message.id)))
                 Button("Drop") { section.press(.drop(message.id)) }
-                    .buttonStyle(AgentButtonStyle(isFocused: section.focus == .drop(message.id)))
+                    .buttonStyle(QuestionButtonStyle(isFocused: section.focus == .drop(message.id)))
                     .help("\(message.to.name) never sees it")
                 if let refusal { RefusalText(text: refusal).padding(.leading, 4) }
             }

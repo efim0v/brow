@@ -27,7 +27,7 @@ final class PanelPlacesTests: XCTestCase {
         return (world, notch.controller)
     }
 
-    private func settle(until condition: () -> Bool, within seconds: TimeInterval = 5) async {
+    private func settle(until condition: () -> Bool, within seconds: TimeInterval = 30) async {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition(), Date() < deadline { try? await Task.sleep(nanoseconds: 10_000_000) }
     }

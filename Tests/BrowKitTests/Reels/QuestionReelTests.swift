@@ -81,7 +81,7 @@ final class QuestionReelTests: XCTestCase {
         let aside = try XCTUnwrap(section.canvas.camera)
         for index in 0..<sliding {
             let part = CGFloat(index + 1) / CGFloat(sliding), eased = part * part * (3 - 2 * part)
-            world.look(section.canvas, zoom: aside.zoom, at: CGPoint(x: whole.offset.x + (aside.offset.x - whole.offset.x) * eased, y: whole.offset.y))
+            world.look(section.canvas, zoom: whole.zoom + (aside.zoom - whole.zoom) * eased, at: CGPoint(x: whole.offset.x + (aside.offset.x - whole.offset.x) * eased, y: whole.offset.y + (aside.offset.y - whole.offset.y) * eased))
             try write(String(format: "slide-%02d", index))
         }
         section.canvas.go(to: DemoWorld.first)

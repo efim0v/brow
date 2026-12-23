@@ -34,10 +34,12 @@ struct TreePage<Answer: View, Strip: View>: View {
                 ZStack(alignment: .topLeading) {
                     TreeCanvasSurface(model: model, zoom: zoom, hint: $hint)
                     if let hint { TreeHintView(hint: hint, room: CGSize(width: room.size.width - covered, height: room.size.height)).transition(.opacity) }
-                    if model.tree.isEmpty { TreeEmpty(isReady: model.isReady, problem: problem).frame(maxWidth: .infinity, maxHeight: .infinity) } else {
+                    if model.tree.isEmpty { TreeEmpty(isReady: model.isReady, problem: problem ?? model.tree.problems.first).frame(maxWidth: .infinity, maxHeight: .infinity) } else {
                         TreeButtons(model: model, percent: isSnapshotRender ? TreeZoom.percent(TreeCanvasView.zoom(of: model, size: room.size)) : zoom.percent)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                             .padding(.trailing, covered + 6).padding(.bottom, 8)
+                            // The tree goes out before it reaches the buttons.
+                            .background(alignment: .bottomTrailing) { TreeButtonShade().padding(.trailing, covered) }
                         strip().frame(maxWidth: 460)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                             .padding(.trailing, covered).padding(.bottom, 46)
@@ -51,7 +53,7 @@ struct TreePage<Answer: View, Strip: View>: View {
                         }
                     }
                     if let selected {
-                        TreeSidePanel(model: model, index: selected, answer: answer)
+                        TreeSidePanel(model: model, tree: model.tree, index: selected, answer: answer)
                             // One node's words go as the next one's come; the panel itself stays.
                             .id(model.selected)
                             .transition(.opacity)
@@ -66,11 +68,17 @@ struct TreePage<Answer: View, Strip: View>: View {
                             .frame(maxWidth: .infinity, alignment: .trailing)
                             .transition(reduceMotion ? .opacity : .move(edge: .trailing))
                     }
+                    if model.showsProblems {
+                        TreeProblems(problems: model.tree.problems, isPartlyOld: model.tree.isPartlyOld)
+                            .frame(maxWidth: .infinity, alignment: .trailing).padding(8)
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.97, anchor: .topTrailing)))
+                    }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .animation(slide, value: selected == nil)
                 .animation(.easeOut(duration: 0.15), value: model.selected)
                 .animation(.easeOut(duration: 0.12), value: hint)
+                .animation(.easeOut(duration: 0.15), value: model.showsProblems)
             }
         }
         .accessibilityElement(children: .contain)
@@ -137,6 +145,7 @@ private struct TreeFilterRow: View {
         HStack(spacing: 8) {
             chips
             Spacer(minLength: 0)
+            if !model.tree.problems.isEmpty { problems.transition(.opacity) }
             if model.isSearching { search.transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .trailing))) } else {
                 Button { model.beginSearch() } label: { NotchIconLabel(symbol: "magnifyingglass") }
                     .buttonStyle(.plain).help("Search (⌘F)").accessibilityLabel("Search")
@@ -152,7 +161,26 @@ private struct TreeFilterRow: View {
         }
         .frame(height: 28)
         .animation(.easeOut(duration: 0.15), value: model.isSearching)
+        .animation(.easeOut(duration: 0.15), value: model.tree.problems.isEmpty)
         .onChange(of: model.isSearching) { _, now in isTyping = now }
+        .onChange(of: model.searchRequest) { _, _ in
+            guard isTyping else { return }
+            // It has the keys already: the words in it are selected, to be written over.
+            NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil)
+        }
+    }
+
+    private var problems: some View {
+        Button { model.showsProblems.toggle() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle").font(.system(size: 11))
+                Text("Not all could be read")
+            }
+            .foregroundStyle(NotchTheme.needsYou)
+        }
+        .buttonStyle(QuestionButtonStyle()).fixedSize()
+        .help(model.tree.problems.joined(separator: "\n"))
+        .accessibilityHint("Shows which files")
     }
 
     @ViewBuilder
@@ -314,6 +342,40 @@ private struct TreeButtons: View {
         }
         .buttonStyle(.plain)
         .help(help)
+    }
+}
+
+private struct TreeButtonShade: View {
+    var body: some View {
+        LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.45)], startPoint: .top, endPoint: .bottom)
+            .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.12)], startPoint: .leading, endPoint: .trailing))
+            .frame(width: 430, height: 56)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The files of the connected trees Brow could not read, or not all of, and what that means for the tree.
+private struct TreeProblems: View {
+    let problems: [String]
+    let isPartlyOld: Bool
+    private static let most = 6
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(problems.prefix(Self.most).indices, id: \.self) { index in
+                Text(problems[index]).font(.system(size: 12.5)).foregroundStyle(NotchTheme.primary()).lineLimit(3).help(problems[index]).textSelection(.enabled)
+            }
+            if problems.count > Self.most { Text("and \(problems.count - Self.most) more").font(.system(size: 12.5)).foregroundStyle(NotchTheme.secondary()) }
+            Text(isPartlyOld ? "The tree shows what these files said before. Answers to them wait until they can be read again." : "What they say is missing on the tree until they can be read.")
+                .font(.system(size: 12)).foregroundStyle(NotchTheme.secondary())
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: 340, alignment: .leading)
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(white: 0.11)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
+        .accessibilityElement(children: .contain)
     }
 }
 

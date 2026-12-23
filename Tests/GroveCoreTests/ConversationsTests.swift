@@ -99,4 +99,14 @@ final class ConversationsTests: XCTestCase {
         for day in [500, 502] { try store.settle(now: at(60 * 24 * Double(day))) }
         XCTAssertEqual(try store.conversations(), Conversations())
     }
+
+    func testWhatAConversationWasBeforeIsFoundBackToWhereItWentOnByItself() {
+        func move(_ to: String, _ minute: Double) -> RecordedMove { RecordedMove(to: to, at: at(minute)) }
+        let moved = Conversations(moves: ["A": move("B", 10), "B": move("C", 20)])
+        XCTAssertEqual(moved.earlier(of: "C") { _ in at(5) }, ["B", "A"])
+        XCTAssertEqual(moved.earlier(of: "C") { $0 == "B" ? nil : at(5) }, ["B", "A"], "one that is gone hides nothing")
+        XCTAssertEqual(moved.earlier(of: "C") { $0 == "A" ? at(11) : at(5) }, ["B"])
+        XCTAssertEqual(moved.earlier(of: "C") { $0 == "B" ? at(21) : at(5) }, [])
+        XCTAssertEqual(moved.earlier(of: "A") { _ in at(5) }, [])
+    }
 }

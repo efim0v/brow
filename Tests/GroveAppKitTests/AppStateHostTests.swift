@@ -224,6 +224,51 @@ final class AppStateHostTests: XCTestCase {
         XCTAssertEqual(state.actionError, "This session is running — close it, then delete its transcript.")
     }
 
+    /// A conversation that has changed accounts goes as a whole: its older parts would take its
+    /// place in the list.
+    func testDeletingAMovedSessionDeletesTheConversation() throws {
+        let fm = FileManager.default, cwd = dir("acme-shop")
+        func world() throws -> (AppState, (String, String) -> String, (String) -> Bool) {
+            for name in ["work", "personal"] { try? fm.removeItem(atPath: dir(name)) }
+            let state = try makeState(accounts: ["work", "personal"].map { AccountConfig(name: $0, configDir: dir($0)) })
+            func transcript(_ id: String, _ account: String) -> String { "\(dir(account))/projects/\(ClaudeService.mangle(cwd))/\(id).jsonl" }
+            for (id, account, day) in [("first", "work", "01"), ("second", "personal", "02")] {
+                try fm.createDirectory(atPath: (transcript(id, account) as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+                try Data((#"{"type":"user","entrypoint":"cli","cwd":"\#(cwd)","timestamp":"2026-10-\#(day)T00:00:00.000Z","message":{"role":"user","content":"Paint"}}"# + "\n").utf8)
+                    .write(to: URL(fileURLWithPath: transcript(id, account)))
+                try fm.createDirectory(atPath: "\(dir(account))/tasks/\(id)", withIntermediateDirectories: true)
+                try Data("{}".utf8).write(to: URL(fileURLWithPath: "\(dir(account))/tasks/\(id)/1.json"))
+            }
+            return (state, transcript, { self.fm(has: $0) })
+        }
+        func at(_ day: String) -> Date { ISO8601DateFormatter().date(from: "2026-10-\(day)T00:00:00Z")! }
+
+        var (state, transcript, isThere) = try world()
+        let moved = Conversations(moves: ["first": RecordedMove(to: "second", at: at("02"))])
+        state.claude.conversations = { moved }
+        state.purgeTranscript(id: "second")
+        XCTAssertNil(state.actionError)
+        for account in ["work", "personal"] {
+            for id in ["first", "second"] { XCTAssertFalse(isThere(transcript(id, account)) || isThere("\(dir(account))/tasks/\(id)"), id) }
+        }
+
+        // Somebody has gone on with the old one since: it is a conversation of its own.
+        for (deleted, left) in [("second", "first"), ("first", "second")] {
+            (state, transcript, isThere) = try world()
+            let moved = Conversations(moves: ["first": RecordedMove(to: "second", at: at("01").addingTimeInterval(-60))])
+            state.claude.conversations = { moved }
+            state.purgeTranscript(id: deleted)
+            func parts(_ id: String) -> [Bool] {
+                let account = id == "first" ? "work" : "personal"
+                return [isThere(transcript(id, account)), isThere("\(dir(account))/tasks/\(id)")]
+            }
+            XCTAssertEqual(parts(deleted), [false, false])
+            XCTAssertEqual(parts(left), [true, true])
+        }
+    }
+
+    private func fm(has path: String) -> Bool { FileManager.default.fileExists(atPath: path) }
+
     // MARK: - The Projects list and the keyboard
 
     private func listState() throws -> (AppState, ProjectConfig, ProjectConfig) {

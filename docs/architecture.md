@@ -106,11 +106,12 @@ Brow has a folder of its own; Workspaces keeps Grove's.
 | How the question tree was left: what is folded, the place and the zoom, the side panel's width | `…/Brow/tree-view.json` | Brow |
 | Per-account browser profiles | `…/Brow/browser-profiles/<accountKey>/` | the browser router |
 | Whether Claude may use Brow, in which accounts and for what | `…/Brow/mcp.json` | Brow |
-| The two paths accounts know: the tool and the plugin, links into Brow.app (`ClaudePluginLinks`) | `…/Brow/bin/brow`, `…/Brow/claude-plugin` | Brow, at every launch |
+| What sessions and you leave for each other: questions and answers, progress, whose turn it is, and which session a moved one goes on as | `…/Brow/harness.db` with its `-wal` and `-shm` (600); `harness.changed`, empty, is touched after every change | Brow, `brow`, and the tool server of each session (`HarnessStore`) |
+| The two paths accounts know: links to the copy of the tool sessions run under, and to the plugin in Brow.app (`ClaudePluginLinks`) | `…/Brow/bin/brow`, `…/Brow/claude-plugin` | Brow, at every launch |
 | Account queues, by the session each conversation goes on as | `…/Brow/sessions/queues.json` (600) | `AccountQueueStore`, in the app and in `brow queue` |
 | Moves between accounts: one journal each, kept a week, and a lock per conversation | `…/Brow/sessions/moves/` (600) | `SessionMover` |
 | What running `brow run`s say and are told | `…/Brow/sessions/runs/` (600, gone with the session) | `SessionSupervisor`, `SessionMover` |
-| Copies of the `brow` tool that sessions run under | `…/Brow/sessions/bin/brow-<hash>` | `SupervisorTool` |
+| Copies of the `brow` tool that sessions and the accounts' hooks run | `…/Brow/sessions/bin/brow-<hash>` | `SupervisorTool` |
 | Request pacing | `…/Grove/oauth-usage-ledger.json` | Brow (under Grove's folder for historical reasons) |
 | Projects, accounts, safety-net settings | `…/Grove/config.json` (+ `.bak`) | Workspaces; Grove 0.2.2 can still read and write it |
 | One engine at a time | `…/Grove/workspaces.lock` (empty; locked while an engine runs) | Workspaces |
@@ -133,9 +134,11 @@ These hold the halves together; change one side and the other breaks silently, s
 
 ## One conversation, one writer
 
-A session goes to another account as a copy that Claude Code makes itself (`claude -p --resume … --fork-session` under the target account), running or closed: `SessionMover`, and `SessionResume` for a closed one, which has no process to end. The copy's folders, tasks and memory notes are copied beside it and nothing of the target's is replaced. Transcripts are never hardlinked across accounts, but for the moment of the copy: Claude Code keeps scheduled jobs and the goal only for a session of its own account, so the original is lent a second name there and loses it at once.
+A session goes to another account as a copy that Claude Code makes itself (`claude -p --resume … --fork-session` under the target account), running or closed: `SessionMover`, and `SessionResume` for a closed one, which has no process to end. The folders beside the transcript and the tasks are copied too and nothing of the target's is replaced. Transcripts are never hardlinked across accounts, but for the moment of the copy: Claude Code keeps scheduled jobs and the goal only for a session of its own account, so the original is lent a second name there and loses it at once.
 
-Whether a session runs is read from Claude Code's own records at the click, under every account, also for a plain **Resume**: two processes must never write one conversation.
+Two processes must never write one conversation, so whatever opens a closed session goes through `SessionMover`, a plain **Resume** under its own account too, in the app as in `brow move`. It takes the conversation's lock (`MoveJournals.lock`), reads Claude Code's own records under every account, and lets go once the session's own record is there. A copy takes seconds and a terminal takes its time, so the records are read again after the copy and right before the start: when the old session has been opened by hand meanwhile, the copy goes. With it go the tasks that came along, which the journal lists.
+
+A closed session comes up in a new terminal in front of its user, so a question Claude Code has first (trust, MCP servers, the warning about permissions) is answered there, and the wait is ten minutes instead of half of one. While it asks, Claude Code has written no record of the session.
 
 ## Moving a running session to another account
 

@@ -148,9 +148,9 @@ public enum SessionMenu {
                                         state: .working, cmuxWorkspaceId: ref.cmuxWorkspaceId)
             Task { await state.openSession(row) }
         } else {
-            let id = ref.sessionId, folder = state.harness
-            let answers: @Sendable (AccountConfig) async -> StartWords? = { await SessionPageReader.answers(for: id, openingOn: $0, folder: folder) }
-            Task { await state.resume(ref, saying: sending ? answers : nil) }
+            // What the button says now is what the click was for.
+            let offer = state.queues.offer(for: ref)
+            Task { await state.resume(ref, offered: offer, sending: sending) }
         }
     }
 }

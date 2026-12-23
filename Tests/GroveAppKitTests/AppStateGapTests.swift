@@ -240,6 +240,31 @@ final class AppStateGapTests: XCTestCase {
         XCTAssertEqual(s.config.accounts[0].aliasDirs, [again.path])
     }
 
+    /// Every launch asks, on the main thread and before the list: without a new folder no
+    /// account's `.claude.json` is read. The file system knows when that was last done.
+    func testDiscoverAccountDirsReadsNoFileOfAKnownAccount() throws {
+        let s = state()
+        let known = root.appendingPathComponent("accounts-root/account-1")
+        s.folders.accountsRoot = known.deletingLastPathComponent().path
+        try FileManager.default.createDirectory(at: known, withIntermediateDirectories: true)
+        let file = known.appendingPathComponent(".claude.json").path
+        try #"{"oauthAccount":{"emailAddress":"one@example.com","organizationUuid":"org-1"}}"#
+            .write(toFile: file, atomically: true, encoding: .utf8)
+        s.config.accounts = [AccountConfig(name: "one@example.com", configDir: known.path)]
+        func lastRead() -> Int {
+            var info = stat()
+            return stat(file, &info) == 0 ? info.st_atimespec.tv_sec : -1
+        }
+        let longAgo = 978_307_200
+        XCTAssertEqual(utimes(file, [timeval(tv_sec: longAgo, tv_usec: 0), timeval(tv_sec: time(nil), tv_usec: 0)]), 0)
+
+        XCTAssertFalse(s.discoverAccountDirs())
+        XCTAssertEqual(lastRead(), longAgo)
+
+        XCTAssertNotNil(ClaudeService.identity(claudeJSONPath: file))
+        try XCTSkipIf(lastRead() == longAgo, "this volume does not note when a file is read")
+    }
+
     /// Once identities are read, folder names give way to emails — the project
     /// default follows — and the captures are re-keyed by the new names.
     func testReconcileAccountNamesRenamesToEmailsAfterIdentitiesAreRead() async throws {

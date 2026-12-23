@@ -95,7 +95,7 @@ func cmdMove(_ rest: [String]) async -> Int32 {
         switch journal.step {
         case .moved: print("moved to \(line.to)\(gap): \(journal.newSession)")
         case .returned: print("back under \(line.from)\(gap): \(journal.oldSession)")
-        case .kept: print("not moved: \(journal.oldSession) \(journal.old == .none ? "is closed, as before" : "still runs as \(line.from)")")
+        case .kept: print("not moved: \(journal.oldSession) \(journal.wasClosed ? "is closed, as before" : "still runs as \(line.from)")")
         default: print("not running: \(journal.oldSession)")
         }
         for line in [journal.problem].compactMap({ $0 }) + (journal.notes ?? []) { print("  \(line)") }
@@ -220,9 +220,12 @@ private func accountToResume(_ session: ClosedSession, accounts: [AccountConfig]
         $0[$1.configDir] = AccountQueue.Reading.last(configDir: $1.configDir) ?? AccountQueue.Reading(isSignedIn: false, windows: [])
     }
     let models = Set([TranscriptTail.preview(path: session.transcript)?.model.flatMap(ModelFamily.init)].compactMap { $0 })
-    let blocked = accounts.map(\.configDir).filter { !AccountReadiness.of(configDir: $0, folder: session.cwd, skipsPermissions: false).obstacles.isEmpty }
+    func dirs(where isMeant: (AccountReadiness.Obstacle) -> Bool) -> Set<String> {
+        Set(accounts.map(\.configDir).filter { AccountReadiness.of(configDir: $0, folder: session.cwd, skipsPermissions: false).obstacles.contains(where: isMeant) })
+    }
     let dir = AccountQueue.toResume(own: session.configDir, queue: AccountQueueStore(folders: folders).queue(for: session.id),
-                                    offered: accounts.map(\.configDir), readings: readings, models: models, blocked: Set(blocked), now: Date())
+                                    offered: accounts.map(\.configDir), readings: readings, models: models, blocked: dirs { !$0.isAsked },
+                                    asking: dirs(where: \.isAsked), now: Date())
     return account(dir, in: accounts) ?? AccountConfig(name: (dir as NSString).lastPathComponent, configDir: dir)
 }
 

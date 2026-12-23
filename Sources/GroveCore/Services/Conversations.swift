@@ -54,6 +54,16 @@ public struct Conversations: Sendable, Equatable {
         return false
     }
 
+    /// The sessions `id` was before it changed accounts, the newest first, as far back as nobody
+    /// has gone on with one of them since. `lastActivity` nil: it is not there any more.
+    public func earlier(of id: String, lastActivity: (String) -> Date?) -> [String] {
+        var found: [String] = []
+        var seen: Set<String> = [id]
+        while let earlier = origins[found.last ?? id], let move = moves[earlier], seen.insert(earlier).inserted,
+              lastActivity(earlier).map({ $0 <= move.at }) ?? true { found.append(earlier) }
+        return found
+    }
+
     // MARK: - From Brow's own record
 
     /// Reads the moves anew each time it is called: other processes move sessions too. Without a

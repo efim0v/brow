@@ -199,7 +199,7 @@ struct SessionPreviewCard: View {
                     .background(Capsule().fill(ref.isLive ? AnyShapeStyle(accent) : AnyShapeStyle(Color.white.opacity(0.12))))
             }
             .buttonStyle(.plain)
-            .help(ref.isLive ? "Go to this running session (↩)" : "Resume this session (↩), or choose how first (⌘↩)")
+            .help(ref.isLive ? "Go to this running session (↩)" : state.queues.offer(for: ref).help(sending: false))
             SessionActionsMenu(state: state, ref: ref, onAskDelete: askDelete)
                 .frame(height: 18)
         }

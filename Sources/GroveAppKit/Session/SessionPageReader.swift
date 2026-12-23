@@ -55,13 +55,6 @@ public struct SessionQuestions: Sendable, Equatable {
     }
 }
 
-/// What a session is started with, in place of the user's first words.
-public struct StartWords: Sendable {
-    let text: String
-    /// To be called once the session is on its way with them, and not when the start failed.
-    let started: @Sendable () async -> Void
-}
-
 /// The page's reader in the app: the transcripts (`TranscriptMessages`, `SessionUsageCounter`)
 /// and the questions (`HarnessStore`, `WorkTrees`).
 final class SessionPageReader: SessionPageReading, @unchecked Sendable {

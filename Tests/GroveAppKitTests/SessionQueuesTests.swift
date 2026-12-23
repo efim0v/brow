@@ -49,11 +49,13 @@ final class SessionQueuesTests: XCTestCase {
             await withCheckedContinuation { done in DispatchQueue.global().async { self.gate.wait(); done.resume() } }
             return end
         }
-        func resume(_ session: String, cwd: String, on account: AccountConfig, accounts: [AccountConfig], options: ResumeOptions,
+        func resume(_ session: String, cwd: String, on account: AccountConfig, accounts: [AccountConfig], options: ResumeOptions, saying: SessionMover.Saying?,
                     opening: @escaping SessionMover.Opening, news: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd {
-            prompts.append(options.prompt)
+            prompts.append(await saying?(session, account)?.text)
             return await move(session, to: account, accounts: accounts, newTab: false, news: news)
         }
+        var works = true
+        func isReady() async -> Bool { works }
         func recover() async -> [(session: String, from: String, to: String, cwd: String, end: MoveEnd)] { [] }
     }
 
@@ -69,7 +71,7 @@ final class SessionQueuesTests: XCTestCase {
         state.queues.readLists = { _ in }
         state.queues.work = { _, _, _, _ in StoppedWork() }
         state.queues.announce = { [unowned self] in said.append($0) }
-        state.queues.obstacles = ["/ws": [:]]
+        state.queues.obstacles = [ws: [:]]
         state.config.accounts = ["work", "personal", "team"].map { AccountConfig(name: $0, configDir: "/made-up/" + $0) }
         state.recentSessionsByProject = [state.config.projects[0].id: [row("old", "work", sessionState)]]
         state.liveSessions = [LiveProcess(pid: 1, sessionId: "old", cwd: "/ws", status: "idle", accountName: "work"),
@@ -78,6 +80,7 @@ final class SessionQueuesTests: XCTestCase {
     }
 
     private var said: [String] = []
+    private let ws = SessionQueues.Place(folder: "/ws", skipsPermissions: false)
 
     private func row(_ id: String, _ account: String, _ state: SessionState = .yourTurn) -> ProjectSessionRow {
         ProjectSessionRow(sessionId: id, title: "Address step", cwd: "/ws", location: "checkout-redesign", accountName: account,
@@ -363,7 +366,7 @@ final class SessionQueuesTests: XCTestCase {
         state.limitsProvider = limits
         let engine = Engine(end: .kept(""))
         state.queues.mover = engine
-        state.queues.obstacles["/ws"] = ["personal": .untrusted(folder: "/ws")]
+        state.queues.obstacles[ws] = ["personal": .untrusted(folder: "/ws")]
         let move = SessionMenu.items(for: ref(state), state: state, onAskDelete: {}).first { $0.id == "move-to" }
         guard case .submenu(let accounts)? = move?.kind else { return XCTFail("no menu") }
         XCTAssertEqual(accounts.map(\.enabled), [false, true])
@@ -373,10 +376,10 @@ final class SessionQueuesTests: XCTestCase {
         state.queues.move(ref(state), to: "team")
         guard case .asking(let question)? = state.queues.moves["old"]?.phase else { return XCTFail("not asked") }
         XCTAssertTrue(question.hasPrefix("team is full until") && question.hasSuffix("Move it all the same?"), question)
-        state.queues.obstacles["/ws"] = nil
+        state.queues.obstacles[ws] = nil
         state.queues.readiness = { _, _, _, _ in nil }
         XCTAssertEqual(state.queues.advice(for: ref(state)), .none, "not offered before the folder has been looked at")
-        await wait("looked at") { state.queues.obstacles["/ws"] != nil }
+        await wait("looked at") { state.queues.obstacles[ws] != nil }
         XCTAssertEqual(state.queues.advice(for: ref(state)), .move(to: "personal"))
         withExtendedLifetime(limits) {}
     }
@@ -473,49 +476,135 @@ final class SessionQueuesTests: XCTestCase {
         withExtendedLifetime(limits) {}
     }
 
-    /// The user's answers go to the account it opens on, and only with a start that takes them.
-    func testItsAnswersGoAlongToTheAccountItOpensOn() async {
-        let engine = Engine([.step(.starting)], end: .moved(session: "new", pause: nil, note: nil))
-        let (state, limits) = closedState(engine, ["work": 97, "personal": 30])
-        let answers = Answers()
-        let saying: @Sendable (AccountConfig) async -> StartWords? = { await answers.words(for: $0.name) }
-        await state.resume(closed, saying: saying)
-        await wait("asked") { state.queues.moves["old"]?.phase == .running(.starting) }
-        await state.resume(closed, saying: saying)
-        XCTAssertEqual(engine.prompts, ["Green."])
-        let takenFor = await answers.takenFor
-        XCTAssertEqual(takenFor, ["personal"])
-        let early = await answers.read
-        XCTAssertEqual(early, 0, "it is not open yet")
-        engine.gate.signal()
-        await wait("done") { state.queues.moves["old"]?.isMoved == true }
-        let read = await answers.read
-        XCTAssertEqual(read, 1)
-        withExtendedLifetime(limits) {}
-    }
-
-    /// It did not open on the other account: the answers wait for the next try.
-    func testItsAnswersWaitWhenItDoesNotOpen() async {
-        let engine = Engine(end: .kept("There was no terminal."))
-        let (state, limits) = closedState(engine, ["work": 97, "personal": 30])
-        let answers = Answers()
-        await state.resume(closed, saying: { await answers.words(for: $0.name) })
-        engine.gate.signal()
-        await wait("done") { if case .failed = state.queues.moves["old"]?.phase { true } else { false } }
-        XCTAssertEqual(engine.prompts, ["Green."])
-        let read = await answers.read
-        XCTAssertEqual(read, 0)
-        withExtendedLifetime(limits) {}
-    }
-
-    private actor Answers {
-        private(set) var takenFor: [String] = []
-        private(set) var read = 0
-        func words(for account: String) -> StartWords {
-            takenFor.append(account)
-            return StartWords(text: "Green.") { await self.wereRead() }
+    /// The queue is what the user made it: a click on Resume is no change of it, or somebody
+    /// else would pay with usage credits.
+    func testAResumeLeavesTheQueueAsItIs() async {
+        let files = Files(["old": AccountQueue(["/made-up/personal", "/made-up/work", "/made-up/team"], endsOnCredits: true)])
+        let before = files.all()
+        for (used, account) in [(20.0, "work"), (97, "team")] {
+            let engine = Engine(end: .moved(session: "old", pause: nil, note: nil))
+            let (state, limits) = closedState(engine, ["work": used, "personal": 30, "team": 30])
+            state.queues.store = files
+            await wait("read") { !state.queues.queues.isEmpty }
+            engine.gate.signal()
+            await state.resume(closed)
+            await wait("asked") { engine.asked.map(\.account) == [account] }
+            await state.queues.pendingSave?.value
+            XCTAssertEqual(files.all(), before)
+            withExtendedLifetime(limits) {}
         }
-        private func wereRead() { read += 1 }
+        // The form shows it from the account it opens on. Started as it is, nothing changes.
+        let (state, limits) = closedState(Engine(end: .kept("")), ["work": 20, "personal": 30, "team": 30])
+        state.queues.store = files
+        await wait("read") { !state.queues.queues.isEmpty }
+        state.beginResume(closed)
+        let request = state.launchRequest!
+        XCTAssertEqual([request.account] + request.nextAccounts, ["work", "team", "personal"])
+        _ = state.queueLaunch(request)
+        await state.queues.pendingSave?.value
+        XCTAssertEqual(files.all(), before)
+        withExtendedLifetime(limits) {}
+    }
+
+    /// Under its own account it is the same engine, which sees to it that it opens once.
+    func testItsOwnAccountIsOpenedByTheEngineOnce() async {
+        let engine = Engine(end: .kept("There was no terminal to start the session in."))
+        let (state, limits) = closedState(engine, ["work": 20, "personal": 30])
+        async let first: Void = state.resume(closed)
+        await wait("asked") { engine.asked.count == 1 }
+        await state.resume(closed)
+        await state.resume(closed, on: state.config.accounts[1])
+        XCTAssertEqual(engine.asked.map(\.account), ["work"], "neither again nor elsewhere before it is up")
+        XCTAssertNil(state.queues.moves["old"], "it does not go anywhere")
+        engine.gate.signal()
+        await first
+        XCTAssertEqual(state.actionError, "There was no terminal to start the session in.")
+
+        // The other way round: on its way to another account.
+        await state.resume(closed, on: state.config.accounts[1])
+        await wait("asked") { engine.asked.count == 2 }
+        await state.resume(closed, on: state.config.accounts[0])
+        XCTAssertEqual(engine.asked.map(\.account), ["work", "personal"])
+        engine.gate.signal()
+        await wait("over") { state.queues.moves["old"]?.isUnderWay == false }
+        withExtendedLifetime(limits) {}
+    }
+
+    /// The engine needs a tool of its own in place. A session opens as itself without it.
+    func testWithoutItsEngineASessionStillOpensAsItself() async {
+        let engine = Engine(end: .kept(""))
+        engine.works = false
+        let (state, limits) = closedState(engine, ["work": 20])
+        let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
+        state.cmuxOverride = stubbedCmux(runner)
+        await state.resume(closed)
+        XCTAssertEqual(runner.calls(startingWith: "new-workspace").count, 1)
+        XCTAssertTrue(engine.asked.isEmpty)
+        withExtendedLifetime(limits) {}
+    }
+
+    /// The click is for what the button said. What is found out after it changes the button.
+    func testAClickNeverOpensItElsewhereThanTheButtonSaid() async {
+        let engine = Engine(end: .kept(""))
+        let (state, limits) = closedState(engine, ["work": 97, "personal": 30])
+        let offer = state.queues.offer(for: closed)
+        XCTAssertEqual(offer.account, "personal")
+        state.queues.readiness = { dir, _, _, _ in dir.hasSuffix("personal") ? .neverOpened : nil }
+        await state.resume(closed, offered: offer)
+        XCTAssertTrue(engine.asked.isEmpty)
+        XCTAssertEqual(state.queues.offer(for: closed).title, "Resume")
+        withExtendedLifetime(limits) {}
+    }
+
+    /// The form can ask for other permissions than the project has: its questions are not the button's.
+    func testWhatStandsInTheWayIsKnownForEachPermission() async {
+        let (state, limits) = closedState(Engine(end: .kept("")), ["work": 97, "personal": 30])
+        state.queues.readiness = { _, _, skips, _ in skips ? .bypassNotAccepted : nil }
+        await state.queues.lookForObstacles(in: "/ws", skipsPermissions: false)
+        await state.queues.lookForObstacles(in: "/ws", skipsPermissions: true)
+        XCTAssertNil(state.queues.offer(for: closed).question)
+        let personal = state.workspacesAccount(named: "personal")!
+        func standing(_ skips: Bool, _ opens: Bool) -> AccountStanding {
+            state.queues.standing(of: personal, for: "old", runningAs: nil, folder: "/ws", models: [], skipsPermissions: skips, opensTerminal: opens)
+        }
+        XCTAssertEqual(standing(true, true).asks, .bypassNotAccepted)
+        XCTAssertEqual(standing(true, true).place, .ready, "the user is there to answer")
+        XCTAssertEqual(standing(true, false).place, .blocked(.bypassNotAccepted))
+        XCTAssertNil(standing(false, true).asks)
+        withExtendedLifetime(limits) {}
+    }
+
+    func testTheButtonSaysWhatClaudeCodeAsksThere() async {
+        let (state, limits) = closedState(Engine(end: .kept("")), ["work": 97, "personal": 30, "team": 60])
+        state.queues.readiness = { dir, _, _, _ in dir.hasSuffix("personal") ? .untrusted(folder: "/ws") : nil }
+        await state.queues.lookForObstacles(in: "/ws", skipsPermissions: false)
+        XCTAssertEqual(state.queues.offer(for: closed).account, "team", "one that asks nothing comes first")
+        state.queues.readiness = { _, _, _, _ in .untrusted(folder: "/ws") }
+        await state.queues.lookForObstacles(in: "/ws", skipsPermissions: false)
+        let offer = state.queues.offer(for: closed)
+        XCTAssertEqual(offer.title(sending: true), "Resume on personal and send")
+        XCTAssertTrue(offer.help(sending: false).hasSuffix("Claude Code asks first if you trust this folder."), offer.help(sending: false))
+        withExtendedLifetime(limits) {}
+    }
+
+    /// The user's answers go to the account it opens on, and stay unread for the engine to say so.
+    func testItsAnswersGoAlongToTheAccountItOpensOn() async throws {
+        let engine = Engine([.step(.starting)], end: .kept("There was no terminal."))
+        let (state, limits) = closedState(engine, ["work": 97, "personal": 30])
+        state.folders.home = try FixtureLite.tempDir("answers").path
+        let store = try HarnessStore(folder: state.harness), long = Date().addingTimeInterval(-600)
+        let asked = try store.ask([NewQuestion(title: "Which colour?", why: "Both fit.", parts: [.init(options: [.init(key: "1", text: "Blue"), .init(key: "2", text: "Green")])])],
+                                  from: Asker(id: "old"), now: long)
+        try store.answer(asked[0].id, with: Reply(.picks([.option("2")])), now: long)
+        for count in 1...2 {
+            await state.resume(closed, sending: true)
+            await wait("asked") { engine.prompts.count == count }
+            await state.resume(closed, sending: true)
+            engine.gate.signal()
+            await wait("done") { if case .failed = state.queues.moves["old"]?.phase { true } else { false } }
+        }
+        XCTAssertEqual(engine.prompts.map { $0?.contains("Green") }, [true, true], "a second click takes nothing along, a second try does")
+        withExtendedLifetime(limits) {}
     }
 
     // MARK: - The launch form

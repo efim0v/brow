@@ -19,6 +19,17 @@ public struct AccountReadiness: Sendable, Equatable {
         /// "New MCP server found in this project": servers of its `.mcp.json` that have neither
         /// been let in nor turned away.
         case unansweredServers([String])
+        /// The account's folder for the project's sessions is a link to nothing: Claude Code
+        /// finds none there and keeps none, without a word.
+        case brokenLink
+
+        /// Claude Code puts this to whoever sits at the terminal, and goes on once it has its answer.
+        public var isAsked: Bool {
+            switch self {
+            case .untrusted, .bypassNotAccepted, .unansweredServers: return true
+            case .neverOpened, .brokenLink: return false
+            }
+        }
     }
 
     /// What Claude Code asks before a session without anything an account's files say for
@@ -58,6 +69,7 @@ public struct AccountReadiness: Sendable, Equatable {
             return AccountReadiness(obstacles: [.neverOpened], asksAboutChrome: true)
         }
         var obstacles: [Obstacle] = []
+        if SharedSessionStore.isBroken("\(dir)/projects/\(ClaudeService.mangle(folder))") { obstacles.append(.brokenLink) }
         let projects = own["projects"] as? [String: Any] ?? [:]
         for folder in [folder] + addedFolders.map({ $0.hasPrefix("/") ? $0 : folder + "/" + $0 }) {
             let asked = trustFolder(for: folder)

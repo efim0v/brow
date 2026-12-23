@@ -176,6 +176,11 @@ enum QueueClock {
         return DateFormats.text(date, days == 0 ? "HH:mm" : days < 7 ? "EEE HH:mm" : "d MMM", timeZone: timeZone)
     }
 
+    /// The same behind a verb: "at 07:00", "on Thu 07:00", "on 3 Jan".
+    static func when(_ date: Date, now: Date, timeZone: TimeZone = .current) -> String {
+        (days(from: now, to: date, timeZone: timeZone) == 0 ? "at " : "on ") + time(date, now: now, timeZone: timeZone)
+    }
+
     private static func days(from now: Date, to date: Date, timeZone: TimeZone) -> Int {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone

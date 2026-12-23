@@ -156,26 +156,61 @@ final class BusProcessesTests: XCTestCase {
 
     /// Killed between the start of the command and the word that it may run: no half-started
     /// process stays behind, which nobody would ever see or end.
+    ///
+    /// In a session of its own, like everything Claude Code runs: elsewhere macOS itself ends a
+    /// suspended process whose parent dies.
     func testACommandNobodyLetsGoEnds() throws {
-        for round in 0..<30 {
-            let (process, _) = try fixture.launch(with("staging", "/bin/sleep", "7\(round)3"))
-            var child: pid_t?
-            // As soon as there is a child, whatever it has come to.
-            for _ in 0..<4000 where child == nil {
-                child = ProcessTable.userProcesses().first { $0.ppid == process.processIdentifier }?.pid
-                usleep(200)
-            }
-            guard let command = ProcessIdentity(pid: try XCTUnwrap(child)) else { continue }
-            kill(process.processIdentifier, SIGKILL)
-            process.waitUntilExit()
-            // It has ended, or is the command by now, and is written down as such.
-            try eventually("round \(round)") {
-                guard command.isRunning else { return true }
-                return try ProcessTable.executablePath(of: command.pid) == "/bin/sleep" && board().holds["staging"]?.run?.command == command
-            }
-            if command.isRunning { kill(command.pid, SIGKILL) }
-            try eventually("free again") { try board().holds.isEmpty }
+        XCTAssertEqual(try fixture.run(with("staging", "/usr/bin/true")).status, 0)
+        var store: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(fixture.folder.database.path, &store), SQLITE_OK)
+        defer { sqlite3_close(store) }
+        /// The store is ours, and `brow` has its turn but has not written down its command.
+        func isBetween() -> Bool {
+            guard sqlite3_exec(store, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { return false }
+            var row: OpaquePointer?
+            sqlite3_prepare_v2(store, "SELECT 1 FROM hold WHERE state='held' AND command_pid IS NULL", -1, &row, nil)
+            defer { sqlite3_finalize(row) }
+            return sqlite3_step(row) == SQLITE_ROW
         }
+        var ended = 0
+        for _ in 0..<40 where ended < 3 {
+            let brow = try launchAlone(with("staging", "/bin/sleep", "600"))
+            var isCaught = isBetween(), command: ProcessIdentity?
+            // Too late now and then: by then the command runs, and is ended below.
+            let end = Date().addingTimeInterval(4)
+            while !isCaught, Date() < end {
+                sqlite3_exec(store, "ROLLBACK", nil, nil, nil)
+                isCaught = isBetween()
+            }
+            for _ in 0..<200 where command == nil {
+                command = ProcessTable.userProcesses().first { $0.ppid == brow }.flatMap { ProcessIdentity(pid: $0.pid) }
+                usleep(5000)
+            }
+            kill(brow, SIGKILL)
+            sqlite3_exec(store, "ROLLBACK", nil, nil, nil)
+            waitpid(brow, nil, 0)
+            guard let command else { continue }
+            defer { if command.isRunning { kill(command.pid, SIGKILL) } }
+            guard isCaught else { continue }
+            try eventually("it has ended") { !command.isRunning }
+            try eventually("free again") { try board().holds.isEmpty }
+            ended += 1
+        }
+        XCTAssertEqual(ended, 3, "caught in between")
+    }
+
+    private func launchAlone(_ arguments: [String]) throws -> pid_t {
+        var attributes: posix_spawnattr_t?, files: posix_spawn_file_actions_t?, pid: pid_t = 0
+        posix_spawnattr_init(&attributes)
+        posix_spawn_file_actions_init(&files)
+        defer { posix_spawnattr_destroy(&attributes); posix_spawn_file_actions_destroy(&files) }
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
+        for end in 0..<3 { posix_spawn_file_actions_addopen(&files, Int32(end), "/dev/null", O_RDWR, 0) }
+        let environment = ["BROW_STATE_DIR": fixture.folder.root.path, "HOME": fixture.root.path, "CFFIXED_USER_HOME": fixture.root.path, "PATH": "/usr/bin:/bin"]
+        let argv = ([try HarnessFixture.tool().path] + arguments).map { strdup($0) } + [nil], envp = environment.map { strdup("\($0)=\($1)") } + [nil]
+        defer { (argv + envp).forEach { free($0) } }
+        XCTAssertEqual(posix_spawn(&pid, argv[0]!, &files, &attributes, argv, envp), 0)
+        return pid
     }
 
     func testAWaitingCommandGivesUpAfterAnHour() throws {

@@ -78,6 +78,19 @@ final class WorkTreesTests: XCTestCase {
         try trees.refresh(now: fixture.at(0))
     }
 
+    /// Whoever writes a connected folder writes into the user's terminal, too.
+    func testATreeWritesNoEscapeIntoTheTerminal() throws {
+        var app = Self.app
+        app["leaves"] = [["id": "app-check", "path": "app", "title": "The panel\u{1B}]52;c;cm0=\u{07} opens", "kind": "phone", "state": "ask",
+                          "steps": ["Open\u{1B}[2J a chat"], "expect": "No\u{202E} delay."]]
+        try publish(app)
+        for arguments in [["questions"], ["questions", "show", "app-check"]] {
+            let shown = try fixture.run(arguments).output
+            XCTAssertTrue(shown.contains("The panel]52;c;cm0= opens"), shown)
+            XCTAssertEqual(shown, shown.withoutHidden)
+        }
+    }
+
     override func tearDown() {
         trees = nil
         store = nil

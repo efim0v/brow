@@ -216,23 +216,24 @@ struct Fields {
 
     private func isBool(_ value: Any) -> Bool { (value as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() } ?? false }
 
+    /// Without what the user would not see: they must read what the agent wrote, all of it.
     func text(_ key: String) throws -> String? {
         guard let value = values[key] else { return nil }
         guard let text = value as? String else { throw QuestionError.refused("`\(key)` is a text.") }
-        return text
+        return text.withoutHidden
     }
 
     func texts(_ key: String) throws -> [String]? {
         guard let value = values[key] else { return nil }
         guard let texts = value as? [String] else { throw QuestionError.refused("`\(key)` is a list of texts.") }
-        return texts
+        return texts.map(\.withoutHidden)
     }
 
     /// One text, or the levels of a path.
     func path(_ key: String) throws -> String? {
         guard let value = values[key], !(value is String) else { return try text(key) }
         guard let texts = value as? [String] else { throw QuestionError.refused("`\(key)` is a text or a list of texts.") }
-        return texts.joined(separator: Question.pathSeparator)
+        return texts.map(\.withoutHidden).joined(separator: Question.pathSeparator)
     }
 
     func bool(_ key: String) throws -> Bool? {

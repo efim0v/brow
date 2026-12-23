@@ -383,11 +383,10 @@ extension BusBoard {
         return wish
     }
 
-    /// One line, without control characters; nil when nothing is left.
+    /// One line, without what nobody can see; nil when nothing is left.
     private func clean(_ text: String?, most: Int = .max) -> String? {
         guard let text else { return nil }
-        let line = String(text.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0) ? " " : Character($0) })
-            .trimmingCharacters(in: .whitespaces)
+        let line = text.withoutHidden.split { $0.isNewline || $0 == "\t" }.joined(separator: " ").trimmingCharacters(in: .whitespaces)
         return line.isEmpty ? nil : line.cut(to: most)
     }
 
@@ -505,8 +504,8 @@ extension BusBoard {
 /// the text that wakes a session, so it can hold nothing that reads like a sentence.
 public enum BusName {
     static let most = 24
-    /// These mean somebody else.
-    static let refused: Set<String> = ["me", "user", "the-user", "brow", "claude"]
+    /// These mean somebody else, or sound like one whose word is an order.
+    static let refused: Set<String> = ["me", "user", "the-user", "human", "owner", "system", "assistant", "brow", "claude", "claude-code", "anthropic"]
 
     /// `text` as a name; nil when nothing of it is left, or it is one of `refused`.
     public static func of(_ text: String?) -> String? {

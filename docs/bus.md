@@ -55,7 +55,7 @@ An agent that needs the server for more than one command calls `reserve`. It get
 
 A session says how it is set with each call of one of Brow's tools and at the end of each turn, and what counts is what it is when the message is handed out. **Settings › Claude** has a switch that lets all of them through. Turns with shared things are never held.
 
-While the panel is closed, a notice of macOS shows you the message, with **Deliver** and **Don't deliver**. There is one at a time for two sessions, and it goes when the message is settled anywhere else. When Brow only does not know yet how a session is set, it waits two minutes with the notice: as a rule the message goes on by itself by then. **Settings › General** has a switch for the notices.
+While the panel is closed, a notice of macOS shows you the message, with **Deliver** and **Don't deliver**; a long one it shows the beginning of, and a click opens all of it. There is one at a time for two sessions, and it goes when the message is settled anywhere else. When Brow only does not know yet how a session is set, it waits two minutes with the notice: as a rule the message goes on by itself by then. **Settings › General** has a switch for the notices.
 
 If you have set `crossSessionInbound` in Claude Code, it counts here too: with `hold` every message to that session waits for you, with `refuse` nothing is sent to it.
 

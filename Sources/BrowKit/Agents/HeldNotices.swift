@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Artem Efimov
 
 import Foundation
+import GroveCore
 
 /// A message that waits for the user's word, as Notification Center shows it. With its words, in
 /// quotes: he is asked to let them through, and a session may have written what sounds like Brow.
@@ -20,11 +21,28 @@ struct HeldNotice: Equatable, Sendable {
 
     var id: String { Self.prefix + message }
     var title: String { "\(from) writes to \(to)" }
-    var body: String { "“\(text)”" }
+    var body: String {
+        let words = text.replacing(/[“”]/, with: "\"").split(whereSeparator: \.isNewline).joined(separator: " ")
+        return "“\(words.cut(to: Self.most))”" + (answers.isEmpty ? " Click to read all of it." : "")
+    }
+    /// The buttons it has. macOS shows the beginning of a long text and no more, and nobody lets
+    /// through what he could not read: that is done in the tab.
+    var answers: [HeldAnswer] { text.count <= Self.most ? [.deliver, .drop] : [] }
+    private static let most = 120
 }
 
 /// What the user did with a notice: a click on it, or on one of its two buttons.
-enum HeldAnswer: String { case open, deliver, drop }
+enum HeldAnswer: String {
+    case open, deliver, drop
+
+    var title: String {
+        switch self {
+        case .open: "Open"
+        case .deliver: "Deliver"
+        case .drop: "Don’t deliver"
+        }
+    }
+}
 
 @MainActor
 protocol HeldNoticePosting: AnyObject {

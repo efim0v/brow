@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Artem Efimov
 
 import XCTest
-import GroveCore
+@testable import GroveCore
 
 final class PathsTests: XCTestCase {
     func testExpandTildeAlone() {
@@ -37,6 +37,34 @@ final class PathsTests: XCTestCase {
         let tricky = "it's a \"test\" with $HOME, spaces & 'quotes'"
         let out = try Fixture.sh("printf '%s' \(shellQuote(tricky))")
         XCTAssertEqual(out, tricky)
+    }
+
+    /// A name with ^C and Return in it, typed into a shell as every line of Brow's is: quotes do not
+    /// hold those two, and what follows them would run.
+    func testAFolderNameCannotRunACommandInTheTerminal() throws {
+        let root = AccountReadiness.realPath(try Fixture.tempDir("typed").path)
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let name = "shop\u{03}\rtouch pwned\r\u{1B}[200~\t it's \\n\n $(touch pwned) \u{7F}ü"
+        let folder = root + "/" + name
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        XCTAssertFalse(shellQuote(folder).unicodeScalars.contains { $0.properties.generalCategory == .control })
+        for shell in ["/bin/zsh", "/bin/bash", "/bin/sh"] {
+            XCTAssertEqual(try Fixture.sh("\(shell) -c \(shellQuote("printf %s " + shellQuote(folder)))"), folder, shell)
+        }
+        let terminal = try PtySession("/bin/zsh", ["-f", "-i"], environment: ["PATH": "/usr/bin:/bin", "TERM": "xterm", "HOME": root], cwd: root)
+        terminal.wait(for: "% ")
+        terminal.send("cd \(shellQuote(folder)) && touch here && echo do''ne\r")
+        terminal.wait(for: "done")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root), [name])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder), ["here"])
+    }
+
+    func testWhatNobodySeesGoesAndTheRestStays() {
+        XCTAssertEqual("Publish \u{202E}ton od\u{202C} it?\u{1B}]52;c;cm0=\u{07}\r".withoutHidden, "Publish ton od it?]52;c;cm0=")
+        XCTAssertEqual("a\u{200B}\u{00AD}\u{3164}b\u{FE0F}\u{E0101}\u{E0102}\u{E0041}c\u{85}d".withoutHidden, "ab\u{FE0F}cd", "an emoji may need the one selector")
+        for text in ["plain", "two\nlines\tand a tab", "Größe, выложить, 重要, سلام", "می\u{200C}خواهم", "❤️‍🔥 👨‍👩‍👧 1️⃣ 🇪🇺 👍🏽"] {
+            XCTAssertEqual(text.withoutHidden, text)
+        }
     }
 
     func testAccountKeyIsEightHexAndTrailingSlashInsensitive() {

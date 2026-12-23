@@ -69,6 +69,26 @@ final class AgentToolsTests: XCTestCase {
         XCTAssertEqual((try call(.answers, #"{"all":true}"#)["answers"] as? [Any])?.count, 1)
     }
 
+    /// The user must read what the agent wrote, and their terminal must not obey it.
+    func testNothingHiddenGetsIntoAQuestion() throws {
+        _ = try call(.ask, #"""
+            {"questions":[{"title":"Keep \u202Eton od\u202C the draft?\u001b]52;c;cm0=\u0007","why":"a\u200bb","topic":["Shop\u001b[2J","Up\u202eload"],
+              "options":["Yes\u0008\u0008No","No"],"advice":"N\u200bo"},
+             {"title":"Try it","why":"c","kind":"check","steps":["Open\u001b[31m it"],"expect":"O\u2066K"}]}
+            """#)
+        _ = try call(.progress, #"{"items":[{"key":"port","title":"Port\u001b[2J","percent":40}]}"#)
+        XCTAssertEqual(try store.progress(of: "media-upload").map(\.title), ["Port[2J"])
+        for question in try store.open() {
+            let texts = [question.title, question.why, question.topic, question.expect].compactMap { $0 } + question.steps
+                + question.parts.flatMap { [$0.adviceText].compactMap { $0 } + $0.options.map(\.text) }
+            for text in texts { XCTAssertEqual(text, text.withoutHidden, "in \(text.debugDescription)") }
+        }
+        XCTAssertEqual(try store.open().map(\.title), ["Keep ton od the draft?]52;c;cm0=", "Try it"])
+        XCTAssertEqual(try store.open().first?.parts.first?.advice, .option("2"), "the option it repeats")
+        let shown = try fixture.run(["questions"]).output
+        XCTAssertTrue(shown.contains("Keep ton od the draft?"), shown)
+    }
+
     func testNobodyAnswered() throws {
         _ = try call(.ask, video)
         clock.now.addTimeInterval(8 * 3600)

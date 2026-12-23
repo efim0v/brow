@@ -201,8 +201,9 @@ extension SystemNotifications: HeldNoticePosting {
         content.threadIdentifier = "messages"
         Task {
             guard await mayPost() else { return }
-            content.categoryIdentifier = await category(Self.held, [.init(identifier: HeldAnswer.deliver.rawValue, title: "Deliver"),
-                                                                    .init(identifier: HeldAnswer.drop.rawValue, title: "Don’t deliver")])
+            if !notice.answers.isEmpty {
+                content.categoryIdentifier = await category(Self.held, notice.answers.map { .init(identifier: $0.rawValue, title: $0.title) })
+            }
             guard heldNow.contains(notice.message) else { return }
             do { try await center.add(UNNotificationRequest(identifier: notice.id, content: content, trigger: nil)) }
             catch { BrowLog.notify.error("a held message's notice was not added: \(error.localizedDescription, privacy: .public)") }

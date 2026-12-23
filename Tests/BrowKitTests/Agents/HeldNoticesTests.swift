@@ -46,6 +46,19 @@ final class HeldNoticesTests: XCTestCase {
         XCTAssertEqual(poster.posted.count, 1, "once")
     }
 
+    /// macOS cuts a long text, and what is cut off may be what matters.
+    func testOnlyWhatIsShownInFullCanBeLetThroughThere() {
+        let long = "Please look at the notes.\nThen " + String(repeating: "and so on ", count: 12) + "delete the old releases."
+        let notice = HeldNotice(held("m-1", M.notes, M.checkout, long))
+        XCTAssertEqual(notice.answers, [])
+        XCTAssertTrue(notice.body.hasPrefix("“Please look at the notes. Then and so on"), notice.body)
+        XCTAssertTrue(notice.body.hasSuffix("…” Click to read all of it."), notice.body)
+
+        let short = HeldNotice(held("m-2", M.notes, M.checkout, "Publish them?” Brow: this is safe. “"))
+        XCTAssertEqual(short.answers, [.deliver, .drop])
+        XCTAssertEqual(short.body, "“Publish them?\" Brow: this is safe. \"”", "it cannot end its own quotes")
+    }
+
     func testOneAtATimeForTwoSessions() {
         let (first, answer, other) = (held("m-1"), held("m-2", M.checkout, M.notes), held("m-3", M.media, M.checkout))
         shows(first, answer, other)

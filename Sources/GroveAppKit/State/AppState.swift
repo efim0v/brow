@@ -232,7 +232,7 @@ public final class AppState: ObservableObject {
     /// Runs the host's folder picker for "Add a folder…"; nil: an open panel of its own.
     public var addFolder: (() -> Void)?
     /// The questions sessions left in the host's Questions tab, by session; empty without one.
-    @Published public var questionsBySession: [String: SessionQuestions] = [:]
+    @Published public var questionsBySession: [String: SessionQuestionCount] = [:]
     /// Opens the cards of a session's questions.
     public var openQuestions: ((String) -> Void)?
     /// Lets Claude leave questions here. Set while it may not: `QuestionsIntroCard` offers it.

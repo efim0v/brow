@@ -66,7 +66,9 @@ private func callingSession() -> Asker? {
 
 /// The session this runs in, when it uses the user's own questions: it sees and does what is its
 /// own and no more. nil: a person, or a store of a test's own.
-private func agent(_ store: HarnessStore) -> Asker? { store.db.folder.isStandard ? callingSession() : nil }
+func agent(_ folder: HarnessFolder = .live()) -> Asker? { folder.isStandard ? callingSession() : nil }
+
+private func agent(_ store: HarnessStore) -> Asker? { agent(store.db.folder) }
 
 private func currentAsker(_ parsed: ParsedArgs, _ store: HarnessStore) throws -> Asker {
     guard let id = parsed.options["--session"] else {
@@ -349,16 +351,19 @@ private func listQuestions(_ store: HarnessStore, _ trees: WorkTrees, json: Bool
                       questions: $0.questions.map(QuestionJSON.init))
         })
     }
+    // What sessions wrote goes into the user's own terminal, which obeys some characters. A
+    // connected folder is written by a tool Brow does not know.
+    func say(_ line: String) { print(line.withoutHidden) }
     guard !groups.isEmpty else { return print("Nothing waits for you.") }
     let still = QuestionOrder.standingStill(groups)
     let count = groups.reduce(0) { $0 + $1.questions.count }
     print("\(still) \(still == 1 ? "session stands" : "sessions stand") still · \(count) question\(count == 1 ? "" : "s")")
     let names = SessionNames(running, folders: try store.folders())
     for group in groups {
-        print("● \(names.name(of: group.session.id)) — \(word(group.standing)), \(group.questions.count), \(group.minutes) min")
-        for question in group.questions { print("    \(question.id)\(question.holds ? " !" : "")  \(question.title)") }
+        say("● \(names.name(of: group.session.id)) — \(word(group.standing)), \(group.questions.count), \(group.minutes) min")
+        for question in group.questions { say("    \(question.id)\(question.holds ? " !" : "")  \(question.title)") }
     }
-    for problem in state.trees.flatMap(\.problems) { eprint("⚠ \(problem)") }
+    for problem in state.trees.flatMap(\.problems) { eprint("⚠ \(problem.withoutHidden)") }
 }
 
 /// How a session is shown to a person: its folder, its account, and the beginning of its id to
@@ -396,7 +401,7 @@ private func describe(_ q: Question) -> String {
     if let advice = q.advice ?? q.adviceBeside { lines.append("  advice: \(advice)") }
     if let action = q.defaultDo ?? q.silent { lines.append("without an answer: \(action)") }
     for link in q.links { lines.append("\(link.name): \(link.url)") }
-    return lines.joined(separator: "\n")
+    return lines.joined(separator: "\n").withoutHidden
 }
 
 private struct TreeJSON: Encodable {
@@ -425,7 +430,7 @@ private func listTrees(_ trees: WorkTrees, json: Bool) throws {
     if json { return printJSON(out) }
     for tree in out {
         print(tree.folder)
-        for source in tree.sources { print("  \(source.source)  \(source.open) open, \(source.answered) answered, \(source.items) other") }
-        for problem in tree.problems { print("  ⚠ \(problem)") }
+        for source in tree.sources { print("  \(source.source)  \(source.open) open, \(source.answered) answered, \(source.items) other".withoutHidden) }
+        for problem in tree.problems { print("  ⚠ \(problem)".withoutHidden) }
     }
 }

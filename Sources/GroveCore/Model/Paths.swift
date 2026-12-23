@@ -22,8 +22,45 @@ public func accountKey(_ configDir: String) -> String {
 
 /// POSIX single-quote shell quoting: wraps in single quotes; an embedded
 /// single quote becomes the '\'' sequence (close quote, escaped quote, reopen).
+///
+/// A text with control characters is written out as `$'…'` instead, which zsh and bash read:
+/// the line may be typed into a terminal, and that obeys such a character before the shell sees a
+/// quote. ^C and Return in the name of a folder would end the line there and run what follows.
 public func shellQuote(_ s: String) -> String {
-    "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    guard s.utf8.contains(where: isControl) else { return "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+    var quoted: [UInt8] = []
+    for byte in s.utf8 {
+        switch byte {
+        case UInt8(ascii: "'"), UInt8(ascii: "\\"): quoted += [UInt8(ascii: "\\"), byte]
+        case _ where isControl(byte): quoted += Array(String(format: "\\%03o", byte).utf8)
+        default: quoted.append(byte)
+        }
+    }
+    return "$'" + String(decoding: quoted, as: UTF8.self) + "'"
+}
+
+private func isControl(_ byte: UInt8) -> Bool { byte < 0x20 || byte == 0x7F }
+
+extension String {
+    /// Without what nobody sees: the characters a terminal obeys, the ones that turn the direction
+    /// of writing round, and the ones that only hide something between the letters. For words that
+    /// come from an agent and are read by the user, or by another agent. A line break and a tab
+    /// stay, and so do a joiner and a variation selector where they make an emoji.
+    public var withoutHidden: String {
+        guard unicodeScalars.contains(where: { $0.value > 0x7E || $0.value < 0x20 }) else { return self }
+        var seen = UnicodeScalarView()
+        // Whether a letter stands before it, or a letter and its selector.
+        var (followsLetter, followsSelector) = (false, false)
+        for scalar in unicodeScalars {
+            let isSelector = scalar.properties.isVariationSelector && followsLetter
+            let isJoiner = (scalar == "\u{200D}" || scalar == "\u{200C}") && (followsLetter || followsSelector)
+            let isHidden = scalar.properties.isDefaultIgnorableCodePoint
+                || scalar.properties.generalCategory == .control && scalar != "\n" && scalar != "\t"
+            if !isHidden || isSelector || isJoiner { seen.append(scalar) }
+            (followsLetter, followsSelector) = (!isHidden, isSelector)
+        }
+        return String(seen)
+    }
 }
 
 /// Foundation-canonical form of a path so comparisons survive macOS

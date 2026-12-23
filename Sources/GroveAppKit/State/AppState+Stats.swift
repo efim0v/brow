@@ -154,7 +154,8 @@ extension AppState {
             let repos = (repoStats[projectID] ?? []).map { repo in
                 (RepoInfo(path: repo.repoPath, dirName: repo.repoName), statsWork.cache(for: repo.repoPath, in: statsStore))
             }
-            let work = Task.detached(priority: .background) {
+            // Not `.background`: on a Mac full of agents that would never have its turn.
+            let work = Task.detached(priority: .utility) {
                 for (repo, cache) in repos where !Task.isCancelled { await service.prepareAllBranches(of: repo, cache: cache) }
             }
             statsWork.preparing = work

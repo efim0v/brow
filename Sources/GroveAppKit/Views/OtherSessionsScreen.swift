@@ -23,7 +23,7 @@ struct OtherSessionsScreen: View {
             if folders.isEmpty && suggestions.isEmpty {
                 emptyState
             } else {
-                FadingScrollView {
+                FadingScrollView(remembersPlace: true) {
                     VStack(alignment: .leading, spacing: 16) {
                         if !suggestions.isEmpty {
                             VStack(alignment: .leading, spacing: 6) {

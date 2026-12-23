@@ -28,8 +28,12 @@ final class FirstMouseHostingView<V: View>: NSHostingView<V> {
 /// coordinates: nothing is laid out again for the window, and a page on its way out, which
 /// SwiftUI leaves at the coordinates it had, stays where it was on the screen.
 final class NotchStage: NSView {
-    /// Wider than any page's window.
-    static let hostWidth: CGFloat = 2_000
+    /// Wider than any page's window; a screen wider than this sets its own (`NotchPanelController`),
+    /// for the page that takes nearly all of it.
+    static let leastHostWidth: CGFloat = 2_000
+    var hostWidth = NotchStage.leastHostWidth {
+        didSet { if hostWidth != oldValue { placeHost() } }
+    }
     private let host: NSView
 
     init(host: NSView) {
@@ -41,8 +45,10 @@ final class NotchStage: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    override func resizeSubviews(withOldSize oldSize: NSSize) {
-        host.frame = CGRect(x: (bounds.width - Self.hostWidth) / 2, y: 0, width: Self.hostWidth, height: bounds.height)
+    override func resizeSubviews(withOldSize oldSize: NSSize) { placeHost() }
+
+    private func placeHost() {
+        host.frame = CGRect(x: (bounds.width - hostWidth) / 2, y: 0, width: hostWidth, height: bounds.height)
     }
 }
 
@@ -57,10 +63,15 @@ final class NotchPanelModel: ObservableObject {
     @Published var expanded = false
     /// `expanded` is the open panel's outline at the width of the page in front.
     @Published var frames: NotchFrames
-    /// Counts the times the open panel turned to a page of another width: what the outline and
+    /// The page in front has the stage: `frames.expanded` is nearly the whole screen.
+    @Published var onStage = false
+    /// Under Reduce Motion, while a page has the stage or gives it back: the stage's black fades
+    /// over the panel's instead of the one outline growing. nil otherwise.
+    @Published var stageFade: StageFade?
+    /// Counts the times the open panel turned to a page of another size: what the outline and
     /// the chrome spring on. A value and not a `withAnimation` around `frames`: the shell reads
     /// more than this model, and a publish of the sections in the same turn would lay it out at
-    /// the new width with no animation, while the outline is still on its way.
+    /// the new size with no animation, while the outline is still on its way.
     @Published var pageTurns = 0
     /// The pet's layer covers the panel at `NotchGeometry.expandedWidth`, on the same axis,
     /// whatever the page's width: its zones are in those coordinates, so a wider page moves
@@ -91,12 +102,20 @@ final class NotchPanelModel: ObservableObject {
     let badges = NotchBadges()
     /// The session card under the pointer, from the controller's mouse monitors.
     let cardHover = NotchCardHover()
+    /// Where the pages' lists were left.
+    let scrolls = PageScrolls()
 
     init(frames: NotchFrames, pet: PetLayer? = nil) {
         self.frames = frames
         self.petSize = frames.expanded.size
         self.pet = pet
     }
+}
+
+/// The two panels the black fades between under Reduce Motion: the one there was, and the stage.
+struct StageFade: Equatable {
+    var rest: NotchFrames
+    var stage: NotchFrames
 }
 
 /// What the hosting view shows, hung from the top edge of a window that is never animated:
@@ -106,8 +125,8 @@ final class NotchPanelModel: ObservableObject {
 /// as it grows. Opening and closing never touch the window's frame, so the black can never be
 /// seen detaching from the notch, dropping down, or sliding sideways, which is exactly
 /// what animating the window from the strip's rect to the panel's rect used to do. A page
-/// that wants another width springs the outline in a window that is as wide as the wider of
-/// the two: everything here is laid out from the host's top centre, which is the notch.
+/// that wants another size, up to nearly the whole screen, springs the outline in a window that
+/// is as large as the larger of the two: everything here is laid out from the host's top centre, which is the notch.
 struct NotchRootView: View {
     @ObservedObject var model: NotchPanelModel
     /// Offscreen renders only: the outline caught part-way through its spring, 0 the strip and 1 the
@@ -166,10 +185,34 @@ struct NotchRootView: View {
                                                style: .continuous))
     }
 
-    var body: some View {
-        ZStack(alignment: .top) {
+    /// The one black outline. Under Reduce Motion a page takes the stage by a fade: the panel's
+    /// outline stays where it is, and the stage's comes and goes over it.
+    @ViewBuilder
+    private var black: some View {
+        if let fade = model.stageFade, outlineProgress == nil {
+            let rest = Self.outlineSize(frames: fade.rest, expanded: model.expanded, showEars: model.showEars)
+            let stage = fade.stage.expanded.size
+            let shown = model.expanded && model.onStage
+            ZStack(alignment: .top) {
+                outline.fill(Color.black).frame(width: rest.width, height: rest.height)
+                Self.outline(frames: fade.stage, progress: 1).fill(Color.black)
+                    .frame(width: stage.width, height: stage.height)
+                    .opacity(shown ? 1 : 0)
+                    .animation(.easeInOut(duration: Self.stageFadeTime), value: shown)
+            }
+            .transition(.identity)
+        } else {
             outline.fill(Color.black)
                 .frame(width: shapeSize.width, height: shapeSize.height)
+                .transition(.identity)
+        }
+    }
+
+    static let stageFadeTime: TimeInterval = 0.25
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            black
             ZStack(alignment: .top) {
                 if let p = outlineProgress {
                     if model.showEars { model.ears.opacity(Double(1 - min(max(p, 0), 1))) }
@@ -199,8 +242,11 @@ struct NotchRootView: View {
         }
         // The closing spring, both ways: past its end there is no window to draw in.
         .animation(NotchPanelController.closeAnimation, value: model.pageTurns)
-        .frame(minWidth: frames.expanded.width, maxWidth: .infinity,
-               minHeight: frames.expanded.height, maxHeight: .infinity, alignment: .top)
+        // It takes the host's size, whatever that is: a root larger than its host, for the moment the
+        // window is not as large as the stage yet, is centred in it, and the outline would spring
+        // down from there and not from the screen's edge.
+        .frame(minWidth: 0, idealWidth: frames.expanded.width, maxWidth: .infinity,
+               minHeight: 0, idealHeight: frames.expanded.height, maxHeight: .infinity, alignment: .top)
         .coordinateSpace(.named(SessionCardFrames.hostSpace))
     }
 }
@@ -228,6 +274,14 @@ public protocol NotchPresenting: AnyObject {
     /// Opens the panel pinned on `tab` — with "Show Brow in the notch" off too, at the top
     /// centre of the screen.
     func openPinned(on tab: NotchTab)
+    /// Opens a page, whichever section draws it: the open panel turns to it and Back returns to
+    /// where it was; a closed one opens on it, pinned. False when there is no such page now.
+    @discardableResult
+    func open(_ place: PanelPlace) -> Bool
+    /// The way back from `place`, for its Back button and its Esc: to where `open(_:)` was asked
+    /// for, in another section too. False when the page was reached another way: its section
+    /// then goes back by its own map.
+    func goBack(from place: PanelPlace) -> Bool
     /// Whether the panel is open on `tab`.
     func isShowing(_ tab: NotchTab) -> Bool
     /// Closes the open panel, the pointer latched out of reopening it.
@@ -251,10 +305,17 @@ public protocol NotchPresenting: AnyObject {
 /// becomes key (without activating Brow), ignores the pointer leaving, and closes on Esc, a
 /// click outside, the pin again or a hand-off. Every close latches the hover
 /// (`NotchHoverLatch`), so the panel cannot open again under a pointer that has not left.
+///
+/// A page that takes the stage (`NotchSection.wantsStage`) grows the same outline to nearly the
+/// whole screen and is pinned while it has it: there is hardly anywhere for the pointer to leave
+/// to. Closed, the window is the small one again, whatever page it opens on.
 @MainActor
 public final class NotchPanelController: NotchPresenting {
     public static let collapseDelay: TimeInterval = 0.5
     public static let animation: TimeInterval = 0.18
+    /// How long the pointer rests on the strip before the panel opens on a page that takes the
+    /// stage: a pointer on its way to the menu bar must not cover the screen.
+    public static let stageDelay: TimeInterval = 0.3
     /// A section closed less than this long ago is the one the panel opens on again.
     public static let tabMemory: TimeInterval = 15 * 60
     /// Opening springs a little; closing is quicker and settles without a bounce —
@@ -277,6 +338,7 @@ public final class NotchPanelController: NotchPresenting {
     /// Holds the notch shut after a close until the pointer has left the panel's area.
     private var latch = NotchHoverLatch()
     private let panel: BrowPanel
+    private let stageView: NotchStage
     /// What the panel shows, in its `NotchStage`. Not private, for the tests.
     let host: FirstMouseHostingView<NotchRootView>
     let model: NotchPanelModel
@@ -293,6 +355,13 @@ public final class NotchPanelController: NotchPresenting {
     /// Pending while the pointer is on the pet in the strip (`PetController.keepsPanelShut`): a look at
     /// whether the hover opens the panel after all.
     private var petWork: DispatchWorkItem?
+    /// Pending while the pointer rests on the strip of a panel that would open on the stage.
+    private var stageWork: DispatchWorkItem?
+    /// How the pages opened with `open(_:)` were reached.
+    private(set) var trail = NotchTrail()
+    /// Pages to put back in sections that are out of view, before they come into it again: done
+    /// at once, the page would change under its own fade.
+    private var owed: [NotchTab: @MainActor () -> Void] = [:]
     private var mouseMonitor: Any?
     private var localMonitor: Any?
     private var clickMonitor: Any?
@@ -365,7 +434,8 @@ public final class NotchPanelController: NotchPresenting {
         // window at every display cycle, laying the whole panel out again each time to learn what
         // it already knew.
         host.sizingOptions = []
-        panel.contentView = NotchStage(host: host)
+        stageView = NotchStage(host: host)
+        panel.contentView = stageView
         // The pet's frames come from this view's display, at the pet's own rate.
         pet?.layer.clock.attach(to: host)
         space = SkyLightSpace()
@@ -386,6 +456,7 @@ public final class NotchPanelController: NotchPresenting {
         store.objectWillChange.sink { [weak self] _ in
             MainActor.assumeIsolated { self?.storeChanged() }
         }.store(in: &cancellables)
+        model.sections.onPageChange = { [weak self] in self?.pageChanged() }
         // A section registered or gone changes the switch row, and with it the height.
         model.sections.objectWillChange.sink { [weak self] _ in
             Task { @MainActor in self?.sectionsChanged() }
@@ -429,6 +500,7 @@ public final class NotchPanelController: NotchPresenting {
         unpin()
         collapseWork?.cancel(); collapseWork = nil
         petWork?.cancel(); petWork = nil
+        stageWork?.cancel(); stageWork = nil
         removePointerMonitors()
         if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver); self.occlusionObserver = nil }
         orderOut()
@@ -459,6 +531,8 @@ public final class NotchPanelController: NotchPresenting {
     /// Limits section is laid out again for the new screen.
     public func relayout() {
         measured = nil
+        // An open panel only grows (`appliedHeight`), but a lower display has less room for it.
+        appliedHeight = 0
         narrowWork?.cancel(); narrowWork = nil
         formerOutline = nil
         render()
@@ -491,7 +565,7 @@ public final class NotchPanelController: NotchPresenting {
     }
 
     /// What the pointer at `point` opens and closes.
-    private func hover(at point: NSPoint) {
+    private func hover(at point: NSPoint, rested: Bool = false) {
         petWork?.cancel(); petWork = nil
         defer { syncClickThrough() }
         // After a close the notch stays shut until the pointer has left its area once.
@@ -512,8 +586,10 @@ public final class NotchPanelController: NotchPresenting {
             collapseWork?.cancel(); collapseWork = nil
             // With the notch off there is no strip to hover open: only the item, the menu
             // and a reopen open the panel.
-            if !expanded, isShown { hoverOpens() }
-        } else if expanded, collapseWork == nil {
+            if !expanded, isShown { hoverOpens(rested: rested) }
+        } else if !expanded {
+            stageWork?.cancel(); stageWork = nil
+        } else if collapseWork == nil {
             // Unpinned — the pin pressed again — the panel closes when the pointer leaves it,
             // with the notch off too, where nothing else would close it any more.
             let work = DispatchWorkItem { [weak self] in Task { @MainActor in self?.setExpanded(false) } }
@@ -522,30 +598,52 @@ public final class NotchPanelController: NotchPresenting {
         }
     }
 
-    /// A hover on the strip opens the panel at once, but on the pet: there the hand is given the time to
-    /// stroke it, and the panel opens when the pointer rests or moves on along the strip.
-    private func hoverOpens() {
-        guard let wait = pet?.keepsPanelShut() else { return open(on: remembered) }
-        let work = DispatchWorkItem { [weak self] in Task { @MainActor in self?.petWaitOver() } }
-        petWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+    /// The pointer is on the strip: the panel opens where it was. On the stage only once the pointer has
+    /// rested there; and not while the hand strokes the pet, there it opens when the pointer rests or moves
+    /// on along the strip.
+    private func hoverOpens(rested: Bool) {
+        if let wait = pet?.keepsPanelShut() {
+            stageWork?.cancel(); stageWork = nil
+            let work = DispatchWorkItem { [weak self] in Task { @MainActor in self?.petWaitOver() } }
+            petWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+            return
+        }
+        let tab = remembered
+        guard !rested, sections.section(tab)?.wantsStage == true else { return open(on: tab) }
+        guard stageWork == nil else { return }
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.stageWork = nil
+                if !self.expanded, self.isShown { self.open(on: self.remembered) }
+            }
+        }
+        stageWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.stageDelay, execute: work)
     }
 
     /// Whether the panel waits for the hand on the pet.
     var waitsForThePet: Bool { petWork != nil }
 
-    /// The wait is over: opens under a pointer that is still there, or waits on. Not private, for tests.
+    /// The wait is over: opens under a pointer that is still there, on the stage too, for it has rested; or
+    /// waits on. Not private, for tests.
     func petWaitOver() {
         guard petWork != nil, let pointer else { return }
-        hover(at: pointer)
+        hover(at: pointer, rested: true)
     }
 
     /// The section a hover opens on: the one the panel closed on, if that was less than
     /// `tabMemory` ago and it is still there; Limits otherwise.
     var remembered: NotchTab {
-        guard let lastClosed, now().timeIntervalSince(lastClosed.at) < Self.tabMemory,
+        guard let lastClosed, !isForgotten,
               sections.section(lastClosed.tab) != nil else { return .limits }
         return lastClosed.tab
+    }
+
+    /// Closed so long ago that the panel starts anew.
+    private var isForgotten: Bool {
+        lastClosed.map { now().timeIntervalSince($0.at) >= Self.tabMemory } ?? false
     }
 
     /// A screen point in the host's space (`SessionCardFrames.hostSpace`), where the cards and the
@@ -570,6 +668,8 @@ public final class NotchPanelController: NotchPresenting {
     /// Opens on `tab` (Limits when it is not registered).
     private func open(on tab: NotchTab) {
         let target = sections.section(tab) == nil ? NotchTab.limits : tab
+        settleOwed(target)
+        if !expanded, isForgotten { model.scrolls.clear() }
         if model.tab != target { model.tab = target }
         setExpanded(true)
     }
@@ -579,6 +679,7 @@ public final class NotchPanelController: NotchPresenting {
         expanded = value
         collapseWork?.cancel(); collapseWork = nil
         petWork?.cancel(); petWork = nil
+        stageWork?.cancel(); stageWork = nil
         settleWork?.cancel(); settleWork = nil
         if !value {
             hover.update(pointer: nil)
@@ -627,6 +728,7 @@ public final class NotchPanelController: NotchPresenting {
                     self.panel.orderFrontRegardless()
                     self.space?.add(self.panel)
                 }
+                self.collapsedAt = nil
                 self.render()
             }
         }
@@ -634,10 +736,19 @@ public final class NotchPanelController: NotchPresenting {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.closeSettle, execute: work)
     }
 
-    /// The switch moved to `tab`.
+    /// The user moved the switch to `tab`: Back means nothing across that.
     func select(_ tab: NotchTab) {
         guard sections.section(tab) != nil, tab != model.tab else { return }
+        trail.clear()
+        turn(to: tab)
+    }
+
+    private func turn(to tab: NotchTab) {
+        guard sections.section(tab) != nil else { return }
+        settleOwed(tab)
         let old = model.tab
+        // The same section on another page: only its size.
+        guard tab != old else { return render() }
         model.tab = tab
         guard expanded else { return }
         // Between the header row and the ledge, with today's hop.
@@ -655,7 +766,39 @@ public final class NotchPanelController: NotchPresenting {
         select(tabs[next])
     }
 
+    // MARK: - Pages opened from anywhere
+
+    @discardableResult
+    public func open(_ place: PanelPlace) -> Bool {
+        let tab = place.tab
+        guard let section = sections.section(tab) else { return false }
+        settleOwed(tab)
+        // Asked for again while it is in front: one way back, not two.
+        let isInFront = model.tab == tab && section.place?.page == place.page
+        let restore = section.wayBack()
+        guard section.show(place) else { return false }
+        guard expanded else {
+            // From nowhere: Back goes by the section's own map.
+            openPinned(on: tab)
+            return true
+        }
+        if !isInFront { trail.add(NotchTrail.Step(tab: model.tab, place: place, restore: restore)) }
+        turn(to: tab)
+        pin()
+        return true
+    }
+
+    public func goBack(from place: PanelPlace) -> Bool {
+        guard let step = trail.leave(place), sections.section(step.tab) != nil else { return false }
+        if step.tab == place.tab { step.restore() } else { owed[place.tab] = step.restore }
+        turn(to: step.tab)
+        return true
+    }
+
+    private func settleOwed(_ tab: NotchTab) { owed.removeValue(forKey: tab)?() }
+
     public func openPinned(on tab: NotchTab) {
+        trail.clear()
         if !isShown {
             // No strip and no hover: the panel alone, at the top centre, for as long as it is open.
             presentedWithoutNotch = true
@@ -665,7 +808,7 @@ public final class NotchPanelController: NotchPresenting {
         }
         settleWork?.cancel(); settleWork = nil
         if expanded {
-            select(sections.section(tab) == nil ? .limits : tab)
+            turn(to: sections.section(tab) == nil ? .limits : tab)
         } else {
             open(on: tab)
         }
@@ -727,9 +870,10 @@ public final class NotchPanelController: NotchPresenting {
     }
 
     /// The pin in the footer. The click that pressed it already pinned the panel; pressed
-    /// on a pinned panel it unpins, and the panel closes when the pointer leaves.
+    /// on a pinned panel it unpins, and the panel closes when the pointer leaves. On the stage
+    /// it says that the panel is pinned, and does nothing.
     private func pinButton() {
-        if pinnedAtMouseDown { unpin() } else { pin() }
+        if pinnedAtMouseDown, !model.onStage { unpin() } else { pin() }
     }
 
     /// Clicks in the panel: the pet's boop, and the pin that every click inside sets.
@@ -863,12 +1007,19 @@ public final class NotchPanelController: NotchPresenting {
     private var earsDrawn: (aggregate: LimitsAggregate, frames: NotchFrames)?
 
     private func sectionsChanged() {
+        for tab in owed.keys where sections.section(tab) == nil { owed[tab] = nil }
         // A section that went away cannot stay in front.
         if sections.section(model.tab) == nil {
             model.tab = .limits
             if expanded { pet?.dockChanged(expanded: true) }
         }
         render()
+    }
+
+    /// The page in front changed: its size, in the same turn as the page itself. Closed, the
+    /// panel asks when it opens.
+    private func pageChanged() {
+        if expanded { render() }
     }
 
     func render() {
@@ -885,15 +1036,28 @@ public final class NotchPanelController: NotchPresenting {
         let narrow = NotchGeometry.frames(for: metrics, expandedHeight: height, placement: placement)
         let final = NotchShellLayout(frames: narrow, showsSwitch: sections.showsSwitch, showEars: showEars)
         let page = sections.section(model.tab)?.preferredContentWidth ?? NotchGeometry.contentWidth
-        frames = NotchGeometry.frames(for: metrics, expandedHeight: height, placement: placement,
-                                      expandedWidth: NotchGeometry.panelWidth(content: page, screen: metrics))
-        applyFrame()
+        // Held through the closing spring, and small again once it has settled: a closed panel's
+        // window never covers the screen.
+        let onStage = sections.section(model.tab)?.wantsStage == true && !isSettled
+        let stage = NotchGeometry.stage(on: metrics)
+        frames = NotchGeometry.frames(for: metrics, expandedHeight: onStage ? stage.height : height, placement: placement,
+                                      expandedWidth: onStage ? stage.width : NotchGeometry.panelWidth(content: page, screen: metrics))
+        stageView.hostWidth = max(NotchStage.leastHostWidth, metrics.frame.width)
+        let drawn = model.frames.expanded
+        let fade = stageFade(onStage: onStage, narrow: narrow)
+        if model.stageFade != fade { model.stageFade = fade }
         if model.petSize != narrow.expanded.size { model.petSize = narrow.expanded.size }
         if model.frames != frames {
-            let turned = model.expanded && model.frames.expanded.width != frames.expanded.width
+            let turned = model.expanded && (model.onStage != onStage || model.frames.expanded.width != frames.expanded.width)
             if turned, !reduceMotion() { model.pageTurns += 1 }
             model.frames = frames
         }
+        if model.onStage != onStage { model.onStage = onStage }
+        // After the model: a window that changes its size draws its views at once, and a page would
+        // be laid out at the size it is leaving.
+        applyFrame(from: drawn)
+        // Pinned while it has the stage, however it got there.
+        if onStage, expanded, !model.pinned { pin() }
         if model.showEars != showEars { model.showEars = showEars }
         // The strip draws NO background of its own: `NotchRootView` owns the one animated
         // outline it lives in. The panel is the shell, installed once in `init`. A new strip only
@@ -909,6 +1073,22 @@ public final class NotchPanelController: NotchPresenting {
         // front (`NotchPanelModel.petSize`).
         pet?.layout(frames: narrow, aggregate: store.aggregate, showEars: showEars,
                     panelStage: CGPoint(x: final.contentInsetX, y: final.contentTop))
+    }
+
+    /// What the black fades between under Reduce Motion: from the panel there was when a page took
+    /// the stage, until the panel has closed.
+    private func stageFade(onStage: Bool, narrow: NotchFrames) -> StageFade? {
+        guard reduceMotion(), !isSettled else { return nil }
+        if onStage {
+            if let fade = model.stageFade { return StageFade(rest: fade.rest, stage: frames) }
+            return StageFade(rest: model.onStage || !model.expanded ? narrow : model.frames, stage: frames)
+        }
+        return model.stageFade.map { StageFade(rest: frames, stage: $0.stage) }
+    }
+
+    /// Closed, and the closing spring over.
+    private var isSettled: Bool {
+        !expanded && (collapsedAt.map { now().timeIntervalSince($0) >= Self.closeSettle } ?? true)
     }
 
     /// The height the open panel was last given. While it is open, or still closing, the
@@ -929,8 +1109,7 @@ public final class NotchPanelController: NotchPresenting {
         let target = NotchGeometry.panelHeight(natural: natural,
                                                floor: layout.showsSwitch ? NotchGeometry.sectionsFloor : nil,
                                                screen: screen)
-        let settled = !expanded && collapsedAt.map { now().timeIntervalSince($0) >= Self.closeSettle } ?? !expanded
-        appliedHeight = settled ? target : max(appliedHeight, target)
+        appliedHeight = isSettled ? target : max(appliedHeight, target)
         return appliedHeight
     }
 
@@ -1000,13 +1179,14 @@ public final class NotchPanelController: NotchPresenting {
     }
 
     /// The window frame is the expanded frame, and it is never animated: a change here is a
-    /// screen, a content-height or a page's width change, not a hover. For a wider page it
-    /// grows at once, before the outline does; for a narrower one it stays until the outline
+    /// screen, a content-height or a page's size change, not a hover. For a larger page it
+    /// grows at once, before the outline does; for a smaller one it stays until the outline
     /// has settled, or the spring would be cut off by the window's edge.
-    private func applyFrame() {
+    /// `drawn`: the outline there was.
+    private func applyFrame(from drawn: CGRect) {
         let outline = frames.expanded
-        let drawn = model.frames.expanded
-        if outline.width < drawn.width, outline.midX == drawn.midX {
+        let hangsTheSame = outline.midX == drawn.midX && outline.maxY == drawn.maxY
+        if outline.width < drawn.width || outline.height < drawn.height, hangsTheSame, !isSettled {
             if let pointer, expanded, !outline.contains(pointer), (formerOutline ?? drawn).contains(pointer) {
                 formerOutline = formerOutline ?? drawn
             }
@@ -1015,14 +1195,13 @@ public final class NotchPanelController: NotchPresenting {
                 MainActor.assumeIsolated {
                     guard let self else { return }
                     self.narrowWork = nil
-                    self.applyFrame()
+                    self.applyFrame(from: self.model.frames.expanded)
                 }
             }
             narrowWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.closeSettle, execute: work)
         }
-        let spare = narrowWork == nil ? 0 : max(0, panel.frame.width - outline.width)
-        let target = outline.insetBy(dx: -spare / 2, dy: 0)
+        let target = narrowWork == nil || !hangsTheSame ? outline : outline.union(panel.frame)
         if panel.frame != target { panel.setFrame(target, display: true) }
         syncClickThrough()
     }
@@ -1083,8 +1262,8 @@ struct NotchKeyPress: Equatable {
             command = .escape
         case (48, [.control]), (48, [.control, .shift]):
             command = .cycle(backwards: flags.contains(.shift))
-        case (_, [.command]) where ["1", "2"].contains(key):
-            command = .tab(NotchTab.allCases.first { String($0.shortcut) == key } ?? .limits)
+        case (_, [.command]) where Self.tab(for: key) != nil:
+            command = Self.tab(for: key).map { .tab($0) }
         case (_, [.command]) where key == "r":
             command = .refresh
         case (_, [.command]) where key == ",":
@@ -1095,6 +1274,12 @@ struct NotchKeyPress: Equatable {
             command = .close
         case (_, [.command]) where key == "f":
             command = .section(.find)
+        case (_, [.command]) where key == "=" || key == "+", (_, [.command, .shift]) where key == "+" || key == "=":
+            command = .section(.zoomIn)
+        case (_, [.command]) where key == "-":
+            command = .section(.zoomOut)
+        case (_, [.command]) where key == "0":
+            command = .section(.zoomToFit)
         case (36, [.command]), (76, [.command]):
             command = .section(.openWithOptions)
         case (36, []), (76, []):
@@ -1103,6 +1288,12 @@ struct NotchKeyPress: Equatable {
             command = editingText ? nil : .section(.up)
         case (125, []):
             command = editingText ? nil : .section(.down)
+        case (123, []):
+            command = editingText ? nil : .section(.left)
+        case (124, []):
+            command = editingText ? nil : .section(.right)
+        case (_, []) where !editingText && Self.digit(key) != nil:
+            command = Self.digit(key).map { .section(.digit($0)) }
         case (51, []), (117, []):
             command = editingText ? nil : .section(.delete)
         case (48, []):
@@ -1110,6 +1301,14 @@ struct NotchKeyPress: Equatable {
         default:
             command = nil
         }
+    }
+
+    private static func tab(for key: String) -> NotchTab? {
+        NotchTab.allCases.first { String($0.shortcut) == key }
+    }
+
+    private static func digit(_ key: String) -> Int? {
+        Int(key).flatMap { (1...9).contains($0) ? $0 : nil }
     }
 
     init(event: NSEvent, editingText: Bool) {
@@ -1129,6 +1328,6 @@ struct NotchKeyPress: Equatable {
 
     /// The keys the panel's shortcuts use, by their place (`kVK_ANSI_*`).
     private static let usPlaces: [UInt16: String] = [
-        18: "1", 19: "2", 3: "f", 15: "r", 12: "q", 13: "w", 43: ",",
+        18: "1", 19: "2", 20: "3", 21: "4", 24: "=", 27: "-", 29: "0", 3: "f", 15: "r", 12: "q", 13: "w", 43: ",",
     ]
 }

@@ -6,6 +6,9 @@
 |---|---|
 | `limits` | The limits of the account this session runs as: percent used, reset time, and how old the reading is. With an account queue, the next account too. |
 | `wait` | Waits for a reset or for a time and then wakes the session. No tokens are spent meanwhile. |
+| `ask` | Leaves questions for you in Brow: a choice, a check by hand, or an approval. The session goes on with other work. |
+| `answers` | Your answers to them, each one once. Also takes questions back that no longer matter. |
+| `progress` | Shows in Brow how far the parts of its work are. |
 
 You can ask for them in your own words: "check the limits before you start the agents", "when the weekly limit has reset, go on", "go on at 07:00".
 
@@ -25,6 +28,16 @@ This runs Claude Code's own `claude mcp add --scope user` as that account; Brow 
 Waiting wakes an idle session in Claude Code 2.1.304 or later. In an older version, in a subagent and in `claude -p` the call stays open until the wait is over.
 
 `wait` for a reset takes the full limit; when both are full, the one that resets later; when none is, the next to reset. It ends at once when the full limit has reset since the last reading, and early when the limit is reset early or the folder is signed in to another account. It goes on after `claude --resume` of the same session. It does not go along when the session goes on as a copy (`--fork-session`), and that is what Brow's move to another account makes: Claude Code follows no task there, so the copy has to call `limits` or `wait` again.
+
+## Questions
+
+`ask` puts a question on a list in Brow, with what it depends on, the options and the agent's recommendation. No tool can give an answer: only you do, in Brow. An answer can be undone for ten seconds before it leaves.
+
+An agent may say what it will do when nobody answers by a time (`without_answer`). It has to state that you can take it back afterwards (`can_be_undone`), and a question that names publishing, paying or deleting anywhere in its text is refused with such a default. While you have begun to answer, the clock stands still. What was decided without you is listed for a week.
+
+An answer that does not reach the session, because the call was cancelled or the session ended, waits again. A session gets only the answers to its own questions; when Brow moves it to another account, the questions go along.
+
+The topic of a question or of a piece of work can be a path, from the project down: `["acme-shop", "Upload"]`.
 
 ## What a session can see
 
@@ -56,6 +69,7 @@ extension McpTool {
 ```
 
 - `.answer` is what the model gets: keep it short. `.problem` is one sentence that says what to do.
+- `.delivery(_, lost:)` is an answer that is handed out once. `lost` runs when it did not arrive.
 - `.wait(payload:)` answers later. The server asks the tool's `follow` about the payload, which has to say everything about the wait, in 80 characters: a resumed session has a new server that remembers nothing.
 - `caller().session` is nil when the process could not be proven to be that session. A tool that acts for the session has to refuse then.
 - Every session pays for the list and the instructions before it has done anything. `McpServerTests` keeps both small.

@@ -92,7 +92,7 @@ struct WorkspacesScreen: View {
         let allRows = buildWorkspaceTree(snapshot, now: now)
         let rows = filterTree(allRows, query: state.searchQuery)
         let visible = flatList ? flattenByRecency(rows) : rows
-        return FadingScrollView {
+        return FadingScrollView(remembersPlace: true) {
             cardsColumn(snapshot: snapshot, visible: visible, now: now)
         }
     }

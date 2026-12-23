@@ -94,6 +94,10 @@ final class BusToolsTests: XCTestCase {
         let answer = try call(.send, ["to": "media-upload", "text": "Yes.", "answers": "m-1"], by: sync)
         XCTAssertEqual(try json(answer), #"{"read":"now","sent":true}"#)
         XCTAssertEqual(try json(call(.around, by: media)["messages"]!), #"[{"answers":"m-1","at":"14:13","from":"offline-sync","id":"m-2","text":"Yes."}]"#)
+        _ = try call(.send, ["to": "media-upload", "text": "May I drop the old table?", "asks": true], by: sync)
+        _ = try call(.around, by: media)
+        XCTAssertEqual(try json(call(.send, ["to": "offline-sync", "text": "Yes, drop it."], by: media)), #"{"answers":"m-3","read":"now","sent":true}"#,
+                       "said without `answers`, and it is told how that was taken")
         assertRefused("`asks` is true or false", .send, ["to": "docs", "text": "x", "asks": "yes"], by: media)
         assertRefused("No session is called “docs”", .send, ["to": "docs", "text": "x"], by: media)
     }

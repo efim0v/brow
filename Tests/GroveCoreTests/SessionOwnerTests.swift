@@ -35,8 +35,8 @@ final class SessionOwnerTests: XCTestCase {
 
     /// `work`'s workspace is a link into `home`'s, as the shared store makes it.
     private func share() throws {
-        try SharedSessionStore().ensureWorkspaceLinked(accountDir: work.configDir, canonicalDir: home.configDir,
-                                                       mangledCwd: ClaudeService.mangle(cwd))
+        try fm.createDirectory(atPath: folder(home), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(atPath: folder(work), withDestinationPath: folder(home))
     }
 
     private func write(_ id: String, owners: [String], in account: AccountConfig,

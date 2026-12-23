@@ -171,15 +171,6 @@ public struct TranscriptMirror: Sendable {
         return (parent as NSString).appendingPathComponent((target as NSString).lastPathComponent)
     }
 
-    /// The folders among `configDirs` whose `projects/<encodedCwd>` is the same folder as
-    /// `configDir`'s, in `configDirs`' order: `configDir` itself, and every account that
-    /// shares that workspace with it, or shares it into.
-    public static func foldersSharing(encodedCwd: String, with configDir: String, among configDirs: [String]) -> [String] {
-        let folder = sharedFolder(configDir: configDir, encodedCwd: encodedCwd)
-        let sharing = configDirs.filter { sharedFolder(configDir: $0, encodedCwd: encodedCwd) == folder }
-        return sharing.contains(configDir) ? sharing : [configDir] + sharing
-    }
-
     /// One period for a transcript several accounts can reach: the shortest any of them
     /// keeps it for, and restorable only if every one of them is certain of its own.
     static func strictest(_ group: [MirrorAccount]) -> (retentionDays: Int?, mayRestore: Bool) {

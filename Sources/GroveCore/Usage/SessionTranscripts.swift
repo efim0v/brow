@@ -9,6 +9,10 @@ import Foundation
 ///     projects/<folder>/<session>.jsonl
 ///     projects/<folder>/<session>/subagents/agent-<id>.jsonl, .meta.json
 ///     projects/<folder>/<session>/subagents/workflows/<run>/agent-<id>.jsonl, .meta.json, journal.jsonl
+///
+/// A session can have them in several places. Claude Code links the transcript into another
+/// project folder when the session goes to work there and leaves the subagents' where they
+/// are; a move under the same id copies everything to another account.
 struct SessionTranscripts {
     struct Stat: Equatable {
         let size: Int
@@ -32,34 +36,72 @@ struct SessionTranscripts {
         var modifiedAt: Date { Date(timeIntervalSince1970: Double(modified) / 1_000_000_000) }
     }
 
+    /// A file in one of the places.
+    struct Copy {
+        let path: String
+        let stat: Stat
+    }
+
+    struct Session {
+        /// Its transcript, the copy written last first, and the others that hold something of
+        /// their own.
+        let transcripts: [Copy]
+        /// The `<session>` folder of every place.
+        let folders: [String]
+        /// When its first copy was made.
+        let born: Date
+    }
+
     struct Subagent {
         let id: String
         /// Its files, without `.jsonl` and `.meta.json`.
         let stem: String
-        /// nil for one that has a sidecar and no transcript yet.
-        let transcript: Stat?
+        /// As `Session.transcripts`. Empty for one that has a sidecar and no transcript yet.
+        let transcripts: [Copy]
         /// The folder of the workflow run that started it.
         let workflow: String?
 
-        var path: String { stem + ".jsonl" }
+        var transcript: Stat? { transcripts.first?.stat }
         var sidecar: String { stem + ".meta.json" }
     }
 
     /// The accounts' folders: a session moved to another account may have begun in any of them.
     let configDirs: [String]
 
-    /// The transcript of `id`: the one written last, when two accounts hold a copy.
-    func path(of id: String) -> (path: String, stat: Stat)? {
+    /// Everything `id` has under any account; nil when no transcript of it is left.
+    func session(_ id: String) -> Session? {
         guard Self.isSessionId(id) else { return nil }
-        var found: (path: String, stat: Stat)?
+        var found: [Copy] = []
+        var folders: Set<String> = []
         for dir in configDirs {
             let projects = expandTilde(dir) + "/projects"
-            for folder in (try? FileManager.default.contentsOfDirectory(atPath: projects)) ?? [] {
-                let path = projects + "/" + folder + "/" + id + ".jsonl"
-                if let stat = Stat(path: path), stat.modified > found?.stat.modified ?? Int.min { found = (path, stat) }
+            for project in (try? FileManager.default.contentsOfDirectory(atPath: projects)) ?? [] {
+                let stem = projects + "/" + project + "/" + id
+                if let stat = Stat(path: stem + ".jsonl") { found.append(Copy(path: stem + ".jsonl", stat: stat)) }
+                // Project folders and whole accounts can be links to one another.
+                if let folder = realpath(stem, nil) {
+                    folders.insert(String(cString: folder))
+                    free(folder)
+                }
             }
         }
-        return found
+        guard let born = found.map(\.stat.born).min() else { return nil }
+        return Session(transcripts: Self.withoutRepeats(found), folders: folders.sorted(), born: born)
+    }
+
+    /// The copies of one file, the one written last first (of two written at once the longer),
+    /// without those another one holds from their first byte to their last: a second name of
+    /// the same file, or what a move left behind.
+    private static func withoutRepeats(_ copies: [Copy]) -> [Copy] {
+        guard copies.count > 1 else { return copies }
+        var kept: [Copy] = []
+        for copy in copies.sorted(by: {
+            ($0.stat.modified, $0.stat.size, $1.path) > ($1.stat.modified, $1.stat.size, $0.path)
+        }) where !kept.contains(where: {
+            $0.stat.size >= copy.stat.size
+                && TranscriptPieces.mark($0.path, before: copy.stat.size) == TranscriptPieces.mark(copy.path, before: copy.stat.size)
+        }) { kept.append(copy) }
+        return kept
     }
 
     /// An id becomes a file's name here: only what Claude Code's ids are made of.
@@ -75,34 +117,49 @@ struct SessionTranscripts {
         return word.isEmpty || (word.last == 0x2D && (2...64).contains(word.count))
     }
 
-    /// Every subagent of the session whose transcript is at `path`, those of its workflows too.
-    static func subagents(ofTranscript path: String) -> [Subagent] {
-        let root = String(path.dropLast(".jsonl".count)) + "/subagents"
-        guard let rootName = strdup(root) else { return [] }
+    /// Every subagent of the session with these folders, each once, those of its workflows too.
+    static func subagents(in folders: [String]) -> [Subagent] {
+        var found: [String: [Place]] = [:]
+        for folder in folders { look(through: folder + "/subagents", into: &found) }
+        return found.map { id, places in
+            let transcripts = withoutRepeats(places.compactMap { place in
+                place.transcript.map { Copy(path: place.stem + ".jsonl", stat: $0) }
+            })
+            let stem = transcripts.first.map { String($0.path.dropLast(".jsonl".count)) } ?? places[0].stem
+            return Subagent(id: id, stem: stem, transcripts: transcripts,
+                            workflow: places.first { $0.stem == stem }?.workflow)
+        }
+    }
+
+    /// What one folder has of a subagent.
+    private struct Place {
+        let stem: String
+        let workflow: String?
+        var transcript: Stat?
+    }
+
+    private static func look(through root: String, into found: inout [String: [Place]]) {
+        guard let rootName = strdup(root) else { return }
         defer { free(rootName) }
         var roots: [UnsafeMutablePointer<CChar>?] = [rootName, nil]
-        guard let walk = fts_open(&roots, FTS_PHYSICAL | FTS_COMFOLLOW | FTS_NOCHDIR, nil) else { return [] }
+        guard let walk = fts_open(&roots, FTS_PHYSICAL | FTS_COMFOLLOW | FTS_NOCHDIR, nil) else { return }
         defer { fts_close(walk) }
-        var transcripts: [String: Stat] = [:]
-        var stems: Set<String> = []
+        var places: [String: Place] = [:]
         while let entry = fts_read(walk) {
             guard entry.pointee.fts_info == FTS_F, let info = entry.pointee.fts_statp else { continue }
             let path = String(cString: entry.pointee.fts_path)
-            let name = path[(path.lastIndex(of: "/").map(path.index(after:)) ?? path.startIndex)...]
-            guard name.hasPrefix("agent-") else { continue }
-            if name.hasSuffix(".meta.json") {
-                stems.insert(String(path.dropLast(".meta.json".count)))
-            } else if name.hasSuffix(".jsonl") {
-                let stem = String(path.dropLast(".jsonl".count))
-                stems.insert(stem)
-                transcripts[stem] = Stat(info.pointee)
-            }
+            guard let slash = path.lastIndex(of: "/") else { continue }
+            let name = path[path.index(after: slash)...]
+            let isTranscript = name.hasSuffix(".jsonl")
+            guard name.hasPrefix("agent-"), isTranscript || name.hasSuffix(".meta.json") else { continue }
+            let stem = String(path.dropLast(isTranscript ? ".jsonl".count : ".meta.json".count))
+            let folder = String(path[..<slash])
+            var place = places[stem] ?? Place(stem: stem, workflow: folder.hasPrefix(root + "/workflows/") ? folder : nil)
+            if isTranscript { place.transcript = Stat(info.pointee) }
+            places[stem] = place
         }
-        return stems.map { stem in
-            let folder = (stem as NSString).deletingLastPathComponent
-            return Subagent(id: String((stem as NSString).lastPathComponent.dropFirst("agent-".count)), stem: stem,
-                            transcript: transcripts[stem],
-                            workflow: folder.hasPrefix(root + "/workflows/") ? folder : nil)
+        for (stem, place) in places {
+            found[String((stem as NSString).lastPathComponent.dropFirst("agent-".count)), default: []].append(place)
         }
     }
 
@@ -113,6 +170,8 @@ struct SessionTranscripts {
         let parent: String?
         /// It has finished, or was stopped.
         let isOver: Bool
+        /// It started with all its parent knew.
+        let isFork: Bool
         let writtenAt: Date
 
         init?(path: String) {
@@ -121,6 +180,7 @@ struct SessionTranscripts {
             description = (object["description"] as? String).flatMap(TranscriptTail.oneLine)
             model = object["model"] as? String
             parent = object["parentAgentId"] as? String
+            isFork = object["isFork"] as? Bool == true
             isOver = object["finished"] as? Bool == true || object["stoppedByUser"] as? Bool == true
             writtenAt = stat.modifiedAt
         }
@@ -214,6 +274,13 @@ final class TranscriptPieces {
         buffer.deallocate()
         buffer = larger
         capacity *= 4
+    }
+
+    static func mark(_ path: String, before offset: Int) -> UInt64? {
+        let descriptor = open(path, O_RDONLY | O_CLOEXEC)
+        guard descriptor >= 0 else { return nil }
+        defer { close(descriptor) }
+        return mark(descriptor, before: offset)
     }
 
     /// The bytes before `offset`, hashed.

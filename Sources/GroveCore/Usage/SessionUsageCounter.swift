@@ -4,16 +4,31 @@
 import Darwin
 import Foundation
 
-/// Counts what one conversation has used. A page keeps one while it is open and asks it again
-/// when the session has gone on:
+/// Counts what one conversation has used. The session page keeps one while it is open and asks
+/// it again when the session has gone on:
 ///
 ///     let counter = SessionUsageCounter(sessionId: id, configDirs: dirs)
 ///     let usage = try await counter.count(runningSince: record.startedAt) { progress in … }
 ///
 /// The first count of a conversation reads all of its files, which can be gigabytes; every
-/// later one, also after a restart, what they gained (`UsageLedger`). Reading is done on the
-/// counter's own queue, in pieces, by a few threads for the subagents; cancelling the task
-/// stops it, and what was read stays counted.
+/// later one, also after a restart, what they gained (`UsageLedger`).
+///
+/// - Queue: call it from anywhere, the main actor too. Nothing is read on the caller's thread:
+///   counting has a serial queue of its own at `qos`, and a few threads for the subagents.
+///   `.utility` is right for a page; at `.background` a large first count takes minutes.
+/// - How often: when the page opens, then when a transcript has grown, a subagent works or the
+///   session started or stopped; one count at a time, and five seconds of rest after each: every
+///   count looks at every file of every subagent, tenths of a second for thousands of them.
+/// - Progress: comes on a background thread, first after a tenth of a second, so a count that
+///   says nothing is a short one. Say "counting" when there are no numbers yet; keep the last
+///   ones when there are.
+/// - Cancelling: cancel the task that awaits `count`. It throws `CancellationError`, and what was
+///   read stays counted, here and on disk. When the page closes, `save()` after that.
+/// - Do not trust: with `isTrustworthy` false show no number that comes from usage: no tokens, no
+///   models, no context, also none beside a working subagent. Say that this version cannot count
+///   the session, not "0", and go on asking. How many subagents were started and which ones work
+///   is known without usage.
+/// - No transcript yet: `GroveError.io`. A session has none before its first message.
 public final class SessionUsageCounter: @unchecked Sendable {
     /// A subagent that wrote nothing for this long is not taken for working, whatever its
     /// files say: Claude Code can go without marking the ones that went with it.
@@ -96,8 +111,7 @@ public final class SessionUsageCounter: @unchecked Sendable {
     /// A session of the conversation: this one, or one it was copied from.
     private struct Member {
         let id: String
-        let path: String
-        let stat: SessionTranscripts.Stat
+        let files: SessionTranscripts.Session
         /// What an earlier session did after the copy was made is another conversation's.
         var until: Double?
         let isOwn: Bool
@@ -108,16 +122,29 @@ public final class SessionUsageCounter: @unchecked Sendable {
         let key: UInt64
         let path: String
         let stat: SessionTranscripts.Stat
+        /// When its session was made, and when this conversation left it.
+        let born: Double
         let until: Double?
         let isSubagent: Bool
-        /// The session's own transcript, not that of one it was copied from.
+        /// The session's own transcript: not that of one it was copied from, nor one it has
+        /// left behind in another folder.
         let isOwn: Bool
+
+        init(_ copy: SessionTranscripts.Copy, number: Int, of id: String, member: Member, isSubagent: Bool) {
+            key = SessionUsageCounter.key(id, copy: number)
+            path = copy.path
+            stat = copy.stat
+            born = member.files.born.timeIntervalSince1970
+            until = member.until
+            self.isSubagent = isSubagent
+            isOwn = member.isOwn && !isSubagent && number == 0
+        }
     }
 
     private func run(runningSince: Date?, now: Date, calendar: Calendar, stop: StopFlag,
                      progress: (@Sendable (SessionUsageProgress) -> Void)?) throws -> SessionUsage {
         if stop.isSet { throw CancellationError() }
-        guard let own = transcripts.path(of: sessionId) else {
+        guard let own = transcripts.session(sessionId) else {
             throw GroveError.io("no transcript of session \(sessionId)")
         }
         let today = calendar.startOfDay(for: now)
@@ -136,12 +163,15 @@ public final class SessionUsageCounter: @unchecked Sendable {
             let ancestors = ledger?.ancestors ?? []
             members = self.members(own: own, ancestors: ancestors)
             subagents = self.subagents(of: members)
-            let mains = members.map {
-                Source(key: Self.key($0.id), path: $0.path, stat: $0.stat, until: $0.until, isSubagent: false, isOwn: $0.isOwn)
+            // The copy that goes on comes last: its context is the conversation's.
+            let mains = members.flatMap { member in
+                member.files.transcripts.enumerated().reversed().map {
+                    Source($0.element, number: $0.offset, of: member.id, member: member, isSubagent: false)
+                }
             }
-            let others = subagents.compactMap { agent, member in
-                agent.transcript.map {
-                    Source(key: Self.key(agent.id), path: agent.path, stat: $0, until: member.until, isSubagent: true, isOwn: false)
+            let others = subagents.flatMap { agent, member in
+                agent.transcripts.enumerated().map {
+                    Source($0.element, number: $0.offset, of: agent.id, member: member, isSubagent: true)
                 }
             }.filter(isDue).sorted { $0.stat.size > $1.stat.size }
             read(mains.filter(isDue), then: others, meter: meter, stop: stop)
@@ -160,21 +190,23 @@ public final class SessionUsageCounter: @unchecked Sendable {
                      runningSince: runningSince, now: now)
     }
 
-    private static func key(_ id: String) -> UInt64 {
-        var id = id
+    /// `copy`: 0 for the one written last (`SessionTranscripts.Session`). When another one goes
+    /// on, both are read from their start, and add only what is new.
+    private static func key(_ id: String, copy: Int = 0) -> UInt64 {
+        var id = copy == 0 ? id : "\(id)/\(copy)"
         return id.withUTF8 { $0.hashed }
     }
 
     /// The count to go on from: the one on disk; for a session just copied from another, that
     /// one's, so that a move to another account does not mean reading gigabytes again.
-    private func start(own: (path: String, stat: SessionTranscripts.Stat)) -> UsageLedger {
+    private func start(own: SessionTranscripts.Session) -> UsageLedger {
         if let saved = load(sessionId) { return saved }
         return fresh(own: own)
     }
 
-    private func fresh(own: (path: String, stat: SessionTranscripts.Stat)) -> UsageLedger {
-        let ancestors = ancestors(nearTheTopOf: own.path, of: sessionId)
-        var born = own.stat.born
+    private func fresh(own: SessionTranscripts.Session) -> UsageLedger {
+        let ancestors = ancestors(nearTheTopOf: own, of: sessionId)
+        var born = own.born
         for ancestor in ancestors.reversed() {
             let id = ancestor.uuidString.lowercased()
             // Only when all it counted was before the copy was made: else its count holds what
@@ -185,22 +217,22 @@ public final class SessionUsageCounter: @unchecked Sendable {
                 saved.contextIsOwn = false
                 return saved
             }
-            guard let file = transcripts.path(of: id) else { continue }
-            born = min(born, file.stat.born)
+            guard let files = transcripts.session(id) else { continue }
+            born = min(born, files.born)
         }
         var ledger = UsageLedger()
         ledger.ancestors = ancestors
         return ledger
     }
 
-    private func members(own: (path: String, stat: SessionTranscripts.Stat), ancestors: [UUID]) -> [Member] {
-        var members = [Member(id: sessionId, path: own.path, stat: own.stat, until: nil, isOwn: true)]
-        var born = own.stat.born
+    private func members(own: SessionTranscripts.Session, ancestors: [UUID]) -> [Member] {
+        var members = [Member(id: sessionId, files: own, until: nil, isOwn: true)]
+        var born = own.born
         for ancestor in ancestors.reversed() {
             let id = ancestor.uuidString.lowercased()
-            guard id != sessionId, let file = transcripts.path(of: id) else { continue }
-            members.append(Member(id: id, path: file.path, stat: file.stat, until: born.timeIntervalSince1970, isOwn: false))
-            born = min(born, file.stat.born)
+            guard id != sessionId, let files = transcripts.session(id) else { continue }
+            members.append(Member(id: id, files: files, until: born.timeIntervalSince1970, isOwn: false))
+            born = min(born, files.born)
         }
         return members.reversed()
     }
@@ -210,7 +242,7 @@ public final class SessionUsageCounter: @unchecked Sendable {
     private func subagents(of members: [Member]) -> [(agent: SessionTranscripts.Subagent, member: Member)] {
         var byId: [String: (agent: SessionTranscripts.Subagent, member: Member)] = [:]
         for member in members {
-            for agent in SessionTranscripts.subagents(ofTranscript: member.path) { byId[agent.id] = (agent, member) }
+            for agent in SessionTranscripts.subagents(in: member.files.folders) { byId[agent.id] = (agent, member) }
         }
         return Array(byId.values)
     }
@@ -259,7 +291,6 @@ public final class SessionUsageCounter: @unchecked Sendable {
         var modelText: [UInt8] = [], model: UInt8 = 0
         var context: Int?, ancestors: [UUID]?
         var noted: UInt64 = 0, replies = 0, unread = 0, newest = UsageLedger.Newest()
-        let born = source.stat.born.timeIntervalSince1970
         let from = file.offset
         file.offset = pieces.read(descriptor, from: file.offset, to: source.stat.size) { bytes in
             meter.add(bytes)
@@ -274,8 +305,11 @@ public final class SessionUsageCounter: @unchecked Sendable {
                 // A compaction of a session that is nobody's copy names only the session.
                 if source.isOwn, isWhole, let named = Self.ancestors(in: bytes, of: sessionId), !named.isEmpty { ancestors = named }
             case .compaction:
+                guard !source.isSubagent else { return }
+                if let until = source.until, (line.time ?? .infinity) > until { return }
+                if let time = line.time { file.newest = max(file.newest, Int(time)) }
                 // The marks a copy took over come with their old times.
-                if !source.isSubagent, (line.time ?? .infinity) > born || ledger?.ancestors.isEmpty != false { context = 0 }
+                if (line.time ?? .infinity) > source.born || ledger?.ancestors.isEmpty != false { context = 0 }
             case .reply:
                 let id = line.message != 0 ? line.message : source.key ^ UInt64(at + 1)
                 // The next block of the same message, which says the same.
@@ -338,8 +372,8 @@ public final class SessionUsageCounter: @unchecked Sendable {
     /// when the file is read.
     static let top = 8 << 20
 
-    private func ancestors(nearTheTopOf path: String, of id: String, depth: Int = 0) -> [UUID] {
-        let descriptor = open(path, O_RDONLY | O_CLOEXEC)
+    private func ancestors(nearTheTopOf session: SessionTranscripts.Session, of id: String, depth: Int = 0) -> [UUID] {
+        let descriptor = open(session.transcripts[0].path, O_RDONLY | O_CLOEXEC)
         guard descriptor >= 0 else { return [] }
         defer { close(descriptor) }
         var info = stat()
@@ -361,8 +395,8 @@ public final class SessionUsageCounter: @unchecked Sendable {
         if let found { return found }
         // The messages name the last session only; that one's own top says where it came from.
         guard let parent, depth < 50 else { return [] }
-        let before = transcripts.path(of: parent.uuidString.lowercased()).map {
-            ancestors(nearTheTopOf: $0.path, of: parent.uuidString.lowercased(), depth: depth + 1)
+        let before = transcripts.session(parent.uuidString.lowercased()).map {
+            ancestors(nearTheTopOf: $0, of: parent.uuidString.lowercased(), depth: depth + 1)
         } ?? []
         return before.filter { $0 != parent && $0.uuidString.lowercased() != id } + [parent]
     }
@@ -385,14 +419,16 @@ public final class SessionUsageCounter: @unchecked Sendable {
         var usage = SessionUsage(today: ledger.span(since: today), sevenDays: ledger.span(since: week),
                                  all: ledger.span(since: nil))
         usage.contextTokens = ledger.context > 0 ? ledger.context : nil
-        usage.startedAt = members.compactMap { ledger.files[Self.key($0.id)]?.first }.filter { $0 > 0 }.min()
+        usage.startedAt = members.flatMap { member in
+            member.files.transcripts.indices.compactMap { ledger.files[Self.key(member.id, copy: $0)]?.first }
+        }.filter { $0 > 0 }.min()
             .map { Date(timeIntervalSince1970: Double($0)) }
         usage.isTrustworthy = ledger.isTrustworthy
 
         var workflows: Set<String> = []
         for (agent, member) in subagents where SessionTranscripts.isAgentId(agent.id) {
             // One an earlier session started after this conversation had left it.
-            if let until = member.until, let first = ledger.files[Self.key(agent.id)]?.first, Double(first) > until { continue }
+            if let until = member.until, let began = began(agent, after: until, ledger: ledger), began > until { continue }
             if let run = agent.workflow {
                 usage.subagents.startedByWorkflows += 1
                 workflows.insert((run as NSString).lastPathComponent)
@@ -406,6 +442,18 @@ public final class SessionUsageCounter: @unchecked Sendable {
                                               now: now, ledger: ledger)
         }
         return usage
+    }
+
+    /// When a subagent started: the first time in its transcript. One forked with the whole
+    /// conversation may begin with a copy of it, old times and all; that one started when its
+    /// file was made. For the others the file says nothing: a move makes it anew. The sidecar
+    /// that tells them apart is read only for a file younger than `after`.
+    private func began(_ agent: SessionTranscripts.Subagent, after: Double = 0, sidecar: SessionTranscripts.Sidecar? = nil,
+                       ledger: UsageLedger) -> Double? {
+        guard let first = ledger.files[Self.key(agent.id)]?.first, first > 0 else { return nil }
+        guard let born = agent.transcript?.born.timeIntervalSince1970, born > max(after, Double(first)),
+              (sidecar ?? SessionTranscripts.Sidecar(path: agent.sidecar))?.isFork == true else { return Double(first) }
+        return born
     }
 
     /// The subagents at work: written to since the session's process started and lately, and
@@ -429,7 +477,7 @@ public final class SessionUsageCounter: @unchecked Sendable {
             let model = file.flatMap { $0.model > 0 ? ledger.models[Int($0.model) - 1] : nil } ?? sidecar?.model
             found[agent.id] = WorkingSubagent(
                 id: agent.id, description: sidecar?.description, model: model,
-                startedAt: file.flatMap { $0.first > 0 ? Date(timeIntervalSince1970: Double($0.first)) : nil },
+                startedAt: began(agent, sidecar: sidecar, ledger: ledger).map(Date.init(timeIntervalSince1970:)),
                 tokens: file?.tokens ?? TokenCount(), startedByWorkflow: agent.workflow != nil)
             if let parent = sidecar?.parent { parents.append(parent) }
         }

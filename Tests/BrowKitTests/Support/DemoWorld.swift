@@ -86,9 +86,9 @@ struct DemoWorld {
     func lookAtAll(_ canvas: TreeCanvasModel, room: CGSize, panel: CGFloat = 0) {
         canvas.unfoldAll()
         if panel > 0 { canvas.setPanelWidth(panel, room: room.width) }
-        let tree = canvas.layout.size, free = CGSize(width: room.width - panel, height: room.height - 24)
-        let zoom = min(1, max(0.6, min((free.width - 48) / tree.width, free.height / tree.height)))
-        look(canvas, zoom: zoom, at: CGPoint(x: min((free.width - tree.width * zoom) / 2, free.width - 25 - tree.width * zoom), y: max(8, (free.height - tree.height * zoom) / 2)))
+        let tree = canvas.layout.size, free = CGSize(width: room.width - panel, height: room.height - 44)
+        let zoom = min(1, max(0.6, min((free.width - 52) / tree.width, (free.height - 52) / tree.height)))
+        look(canvas, zoom: zoom, at: CGPoint(x: min((free.width - tree.width * zoom) / 2, free.width - 25 - tree.width * zoom), y: max(26, (free.height - tree.height * zoom) / 2)))
     }
 
     func look(_ canvas: TreeCanvasModel, zoom: CGFloat, at offset: CGPoint) {

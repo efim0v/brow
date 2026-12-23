@@ -1108,6 +1108,7 @@ struct GlimReel {
                 .frame(width: frames.collapsed.width, height: frames.collapsed.height))
             let view = ZStack(alignment: .topLeading) {
                 NotchRootView(model: model, outlineProgress: 0)
+                    .frame(width: frames.expanded.width, height: frames.expanded.height)
                     .offset(x: -half - Self.crop.minX, y: -Self.crop.minY)
             }
             .frame(width: Self.crop.width, height: Self.crop.height, alignment: .topLeading)

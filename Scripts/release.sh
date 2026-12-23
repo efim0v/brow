@@ -104,7 +104,7 @@ Nothing was uploaded. To publish, by hand and in one sitting:
      (the README's download links serve the latest release, so this makes them $VERSION)
   4. efim0v/homebrew-tap:
      - Casks/brow.rb: version "$VERSION", sha256 "$SUM"
-     - Formula/brow-cli.rb (new; the README already tells people to install it):
+     - Formula/brow-cli.rb:
        url .../releases/download/$VERSION/brow-cli.zip, sha256 "$CLISUM",
        bin.install "brow", "grove" (the zip's grove is a symlink to brow),
        and conflicts_with "grove-cli" (or formula_renames.json: "grove-cli": "brow-cli")

@@ -29,6 +29,20 @@ final class ProjectsSection: NotchSection {
         return state.route.preferredContentWidth(tab: state.selectedTab, graph: state.graphNodes)
     }
 
+    var place: PanelPlace? { host.state?.route.place }
+
+    func show(_ place: PanelPlace) -> Bool {
+        guard let route = Route(place: place), let state = host.state, host.activation == .on else { return false }
+        state.open(route)
+        return true
+    }
+
+    func wayBack() -> @MainActor () -> Void {
+        guard let state = host.state else { return {} }
+        let route = state.route
+        return { [weak state] in state?.open(route) }
+    }
+
     func content(layout: NotchShellLayout) -> AnyView {
         AnyView(ProjectsSectionView(host: host, width: layout.contentWidth))
     }
@@ -48,7 +62,7 @@ final class ProjectsSection: NotchSection {
         guard let state = host.state else { return false }
         switch state.route {
         case .createWorkspace, .launch, .projectSettings, .statsSettings: return true
-        case .projects, .project, .otherSessions: return false
+        case .projects, .project, .otherSessions, .session, .queue: return false
         }
     }
 
@@ -59,7 +73,7 @@ final class ProjectsSection: NotchSection {
 
     func escape() -> Bool {
         guard let state = host.state else { return false }
-        if search.isOpen || !state.searchQuery.isEmpty {
+        if state.route.isSearched, search.isOpen || !state.searchQuery.isEmpty {
             search.close()
             state.searchQuery = ""
             return true
@@ -71,6 +85,7 @@ final class ProjectsSection: NotchSection {
         guard let state = host.state, host.activation == .on else { return false }
         switch key {
         case .find:
+            guard state.route.isSearched else { return false }
             search.open()
             return true
         case .up, .down:
@@ -91,13 +106,17 @@ final class ProjectsSection: NotchSection {
             guard state.route == .projects, let row = state.focusedSessionRow, row.state == .closed else { return false }
             state.beginResume(row)
             return true
+        case .right:
+            guard state.route == .projects, let row = state.focusedSessionRow else { return false }
+            state.openPage(of: SessionRef(row: row))
+            return true
         case .delete:
             // ⌫ turns a focused suggestion down.
             guard state.route == .projects, let suggestion = state.focusedSuggestion else { return false }
             state.dismissSuggestion(suggestion)
             state.moveKeyboardFocus(by: 0)
             return true
-        case .tab:
+        case .tab, .left, .digit, .zoomIn, .zoomOut, .zoomToFit:
             return false
         }
     }
@@ -147,6 +166,12 @@ final class ProjectsSearch: ObservableObject {
     func close() { isOpen = false }
 }
 
+private extension Route {
+    /// A page opened from anywhere has nothing to look through. The search it was opened from
+    /// waits for the way back, and leaves it the keys and Esc.
+    var isSearched: Bool { place == nil }
+}
+
 /// What the section shows: Workspaces' screens, or why they wait.
 struct ProjectsSectionView: View {
     @ObservedObject var host: WorkspacesHost
@@ -193,16 +218,22 @@ private struct ProjectsAccessoryControls: View {
     @ObservedObject var search: ProjectsSearch
     var focused: FocusState<Bool>.Binding
     let isSnapshotRender: Bool
+    @Environment(\.switchIsCrowded) private var isCrowded
 
     var body: some View {
-        if let name = state.accountFilter {
+        if !state.route.isSearched {
+            EmptyView()
+        } else if let name = state.accountFilter {
             AccountFilterChip(state: state, accountName: name)
         } else {
             SearchControl(state: state, search: search, focused: focused, isSnapshotRender: isSnapshotRender)
-            Button { host.addFolder() } label: { NotchIconLabel(symbol: "plus") }
-                .buttonStyle(.plain)
-                .help("Add a folder as a project")
-                .accessibilityLabel("Add a folder as a project")
+            // Four sections and an open search leave no room for it.
+            if !(isCrowded && (search.isOpen || !state.searchQuery.isEmpty)) {
+                Button { host.addFolder() } label: { NotchIconLabel(symbol: "plus") }
+                    .buttonStyle(.plain)
+                    .help("Add a folder as a project")
+                    .accessibilityLabel("Add a folder as a project")
+            }
         }
     }
 }
@@ -240,7 +271,7 @@ private struct SearchControl: View {
     var focused: FocusState<Bool>.Binding
     let isSnapshotRender: Bool
     static let width: CGFloat = 168
-    static let minWidth: CGFloat = 96
+    static let minWidth: CGFloat = 88
 
     var body: some View {
         if search.isOpen || !state.searchQuery.isEmpty {
@@ -294,7 +325,7 @@ struct ProjectsFooterStatus: View {
         switch state.route {
         case .launch: return "↩ start · esc back"
         case .createWorkspace: return "tab next · ↩ create · esc back"
-        case .projectSettings, .statsSettings: return "esc back"
+        case .projectSettings, .statsSettings, .session, .queue: return "esc back"
         default: break
         }
         if !state.searchQuery.isEmpty {
@@ -341,7 +372,7 @@ private struct ProjectsFooterLine: View {
     @Environment(\.groveIsShowing) private var isShowing
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 5, paused: !isShowing)) { context in
+        TimelineView(WhileShowing(every: 5, isShowing)) { context in
             ProjectsFooterStatus.label(ProjectsFooterStatus.line(host: host, state: state, now: context.date))
         }
     }

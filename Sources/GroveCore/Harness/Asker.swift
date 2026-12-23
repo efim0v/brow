@@ -28,27 +28,27 @@ public struct Asker: Sendable, Equatable {
                   name: record.isNamedByUser ? record.name : nil)
     }
 
-    /// The Claude Code session this process works for: the first of its parents that has a
-    /// record in an account's `sessions` folder. Look again on every call: `/clear` and
-    /// `/resume` change the id inside one process, and the record follows.
+    /// The Claude Code session this process works for: the nearest of its parents that is Claude
+    /// Code, by its record in an account's `sessions` folder. Look again on every call:
+    /// `/clear` and `/resume` change the id inside one process, and the record follows.
     ///
     /// Without a record (`claude -p` writes none) the id Claude Code put into the environment
-    /// counts, which was right when this process started.
+    /// counts, which was right when this process started. Nobody further up does: one session
+    /// can start another in its shell, and the two are not one.
     public static func current(of pid: Int32 = getpid(), configDirs: [String] = [],
                                environment: [String: String] = ProcessInfo.processInfo.environment,
                                home: String = NSHomeDirectory(),
                                isLive: (RegisteredSession) -> Bool = SessionRegistry.isLive,
+                               isClaudeCode: (Int32) -> Bool = Asker.isClaudeCode,
                                parent: (Int32) -> Int32? = Asker.parent(of:)) -> Asker? {
         let own = environment["CLAUDE_CONFIG_DIR"].flatMap { $0.isEmpty ? nil : $0 }
         let dirs = Self.configDirs(also: configDirs, environment: environment, home: home)
         var next = parent(pid)
         for _ in 0..<16 {
             guard let candidate = next, candidate > 1 else { break }
-            for dir in dirs {
-                guard let data = FileManager.default.contents(atPath: expandTilde(dir) + "/sessions/\(candidate).json"),
-                      let record = SessionRegistry.parse(data, configDir: dir), record.pid == candidate, isLive(record) else { continue }
-                return Asker(record)
+            if let record = SessionRegistry.session(of: candidate, in: dirs, isLive: isLive) { return Asker(record)
             }
+            if isClaudeCode(candidate) { break }
             next = parent(candidate)
         }
         guard let id = environment["CLAUDE_CODE_SESSION_ID"], !id.isEmpty else { return nil }
@@ -67,11 +67,30 @@ public struct Asker: Sendable, Equatable {
         return dirs
     }
 
+    public static func isClaudeCode(_ pid: Int32) -> Bool {
+        guard let path = ProcessTable.executablePath(of: pid) ?? ProcessTable.kin(of: pid)?.name, ClaudeCodeMatcher.mayBeClaudeCode(executable: path),
+              let arguments = ProcessTable.arguments(of: pid) else { return false }
+        return ClaudeCodeMatcher.isClaudeCode(executable: path, arguments: arguments)
+    }
+
     public static func parent(of pid: Int32) -> Int32? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
         return Int32(bitPattern: info.pbi_ppid)
+    }
+}
+
+extension SessionRegistry {
+    /// The session `pid` has open now, by its record in one of the accounts' folders `dirs`: the
+    /// one way from a process to its session.
+    static func session(of pid: Int32, in dirs: [String], isLive: (RegisteredSession) -> Bool = SessionRegistry.isLive) -> RegisteredSession? {
+        for dir in dirs {
+            guard let data = FileManager.default.contents(atPath: expandTilde(dir) + "/sessions/\(pid).json"),
+                  let record = parse(data, configDir: dir), record.pid == pid, isLive(record) else { continue }
+            return record
+        }
+        return nil
     }
 }
 

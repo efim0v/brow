@@ -29,7 +29,7 @@ struct ProjectsTab: View {
         if state.config.projects.isEmpty {
             ProjectsEmptyState(state: state)
         } else {
-            FadingScrollView {
+            FadingScrollView(remembersPlace: true) {
                 list
             }
         }
@@ -584,13 +584,6 @@ struct SessionStatusGlyph: View {
     @Environment(\.isSnapshotRender) private var isSnapshotRender
     @Environment(\.groveIsShowing) private var isShowing
 
-    /// How often the working arc is drawn as it turns: 30 times a second, not the display's
-    /// 120 — a 12 pt arc looks no smoother for it — and never while the screens are not on
-    /// the screen (`groveIsShowing`): the notch keeps them, invisible, while it is closed.
-    static func spin(showing: Bool) -> (minimumInterval: Double, paused: Bool) {
-        (1.0 / 30, !showing)
-    }
-
     var body: some View {
         ZStack {
             switch status {
@@ -599,11 +592,8 @@ struct SessionStatusGlyph: View {
                 if reduceMotion || isSnapshotRender {
                     arc
                 } else {
-                    let spin = Self.spin(showing: isShowing)
-                    TimelineView(.animation(minimumInterval: spin.minimumInterval, paused: spin.paused)) { context in
-                        let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
-                        arc.rotationEffect(.degrees(turn * 360))
-                    }
+                    // The notch keeps its screens, invisible, while it is closed.
+                    TurningArc(color: accent, isTurning: isShowing).allowsHitTesting(false)
                 }
             case .needsPermission, .asksYou:
                 Circle().fill(SessionColors.needsYou)

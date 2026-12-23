@@ -7,7 +7,7 @@ import GroveCore
 /// Workspaces' root: a state machine of full screens switched over `AppState.route` (one
 /// scope per screen, never an overlay), under a notice line for what went wrong. In the
 /// notch (`groveHost`) the screens fill the section's room and push and pop with a short
-/// slide; in a window of their own (the offscreen renders) each route has its own size.
+/// slide (`PageSwitch`); in a window of their own (the offscreen renders) each route has its own size.
 ///
 /// A refresh loop runs while the screens are visible (`AppState.isPanelOpen`): one pass on
 /// opening — unless one finished less than 10 s ago — then one every 15 s.
@@ -16,7 +16,6 @@ public struct RootView: View {
     @Environment(\.isSnapshotRender) private var isSnapshotRender
     @Environment(\.groveHost) private var host
     @Environment(\.groveAccent) private var accent
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(state: AppState) {
         _state = ObservedObject(wrappedValue: state)
@@ -49,30 +48,11 @@ public struct RootView: View {
 
     @ViewBuilder private var routedScreen: some View {
         if case .notch(let width) = host {
-            ZStack(alignment: .top) {
-                screen
-                    // Its own width, not the room's: the screen that leaves keeps the width it
-                    // had while the panel takes the next one's. The panel's black clips both.
-                    .frame(width: width)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .id(state.route)
-                    .transition(transition)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .animation(.easeOut(duration: reduceMotion ? 0.15 : 0.22), value: state.route)
+            PageSwitch(page: state.route, forward: state.routeIsForward, width: width) { screen }
         } else {
             screen
                 .modifier(RouteFrame(size: Self.panelSize(for: state.route)))
         }
-    }
-
-    /// Push and pop: the new screen slides 16 pt in from its side with a fade. A fade only
-    /// under Reduce Motion.
-    private var transition: AnyTransition {
-        guard !reduceMotion else { return .opacity }
-        let edge: CGFloat = state.routeIsForward ? 16 : -16
-        return .asymmetric(insertion: .opacity.combined(with: .offset(x: edge)),
-                           removal: .opacity.combined(with: .offset(x: -edge)))
     }
 
     /// The route's screen, bare. Not private, for the tests.
@@ -94,6 +74,10 @@ public struct RootView: View {
             OtherSessionsScreen(state: state)
         case .launch:
             LaunchFormScreen(state: state)
+        case .session(let id):
+            SessionScreen(state: state, sessionID: id)
+        case .queue(let id):
+            AccountQueueScreen(state: state, sessionID: id)
         }
     }
 
@@ -107,7 +91,8 @@ public struct RootView: View {
         case .projectSettings: return (560, 560)
         case .statsSettings: return (560, 560)
         case .otherSessions: return (600, 540)
-        case .launch: return (460, 520)
+        case .launch, .queue: return (460, 520)
+        case .session: return (600, 540)
         }
     }
 

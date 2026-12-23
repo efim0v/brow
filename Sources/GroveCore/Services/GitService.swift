@@ -491,7 +491,7 @@ func fastISO8601(_ s: String) -> Date? {
     return s.withUTF8 { fastISO8601(bytes: $0) }
 }
 
-private func fastISO8601(bytes b: UnsafeBufferPointer<UInt8>) -> Date? {
+func fastISO8601(bytes b: UnsafeBufferPointer<UInt8>) -> Date? {
     let n = b.count
     guard n >= 19 else { return nil }                       // "YYYY-MM-DDTHH:MM:SS"
     @inline(__always) func num(_ i: Int, _ len: Int) -> Int? {

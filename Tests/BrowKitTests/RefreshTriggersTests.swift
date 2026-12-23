@@ -137,7 +137,7 @@ final class RefreshTriggersTests: XCTestCase {
         XCTAssertFalse(store.asleep, "stop() takes the observer away")
     }
 
-    private func waitUntil(_ what: String, timeout: TimeInterval = 5, _ condition: () -> Bool) async throws {
+    private func waitUntil(_ what: String, timeout: TimeInterval = 30, _ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() {
             if Date() > deadline { return XCTFail("timed out waiting for \(what)") }

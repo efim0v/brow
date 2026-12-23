@@ -210,6 +210,7 @@ final class FakeNotch: NotchPresenting {
     private(set) var opened: [NotchTab] = []
     private(set) var dismissals: [NotchDismissal] = []
     private(set) var outside: [NotchTab] = []
+    private(set) var places: [PanelPlace] = []
     private var showing: NotchTab?
 
     func openPinned(on tab: NotchTab) {
@@ -217,6 +218,8 @@ final class FakeNotch: NotchPresenting {
         showing = tab
     }
 
+    func open(_ place: PanelPlace) -> Bool { places.append(place); return false }
+    func goBack(from place: PanelPlace) -> Bool { false }
     func isShowing(_ tab: NotchTab) -> Bool { showing == tab }
 
     func dismiss(_ reason: NotchDismissal) {

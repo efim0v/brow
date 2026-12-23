@@ -13,13 +13,17 @@ import SwiftUI
 /// around it, as a strip kept free for a bar would in either case.
 public struct FadingScrollView<Content: View>: View {
     var renderOffset: CGFloat
+    /// The page's main list: Back finds it where it was (`PageScrolls`). One in a page.
+    var remembersPlace: Bool
     @ViewBuilder let content: () -> Content
+    @Environment(\.pageScroll) private var place
     @Environment(\.isSnapshotRender) private var isSnapshotRender
     @Environment(\.renderScrollOffset) private var environmentOffset
     @State private var scroll = ScrollState()
 
-    public init(renderOffset: CGFloat = 0, @ViewBuilder content: @escaping () -> Content) {
+    public init(renderOffset: CGFloat = 0, remembersPlace: Bool = false, @ViewBuilder content: @escaping () -> Content) {
         self.renderOffset = renderOffset
+        self.remembersPlace = remembersPlace
         self.content = content
     }
 
@@ -34,21 +38,28 @@ public struct FadingScrollView<Content: View>: View {
     public var body: some View {
         if isSnapshotRender {
             rendered
+        } else if remembersPlace, let place {
+            scrolling(place).modifier(StartsScrolled(to: place.scrolls[place.page]))
         } else {
-            ScrollView(.vertical) {
-                content()
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-            }
-            // `.hidden` still shows it to a mouse.
-            .scrollIndicators(.never)
-            .onScrollGeometryChange(for: ScrollState.self) { geometry in
-                ScrollState(offset: geometry.contentOffset.y, content: geometry.contentSize.height,
-                            container: geometry.containerSize.height)
-            } action: { _, new in
-                if new != scroll { scroll = new }
-            }
-            .mask(Self.fades(above: scroll.above, below: scroll.below))
+            scrolling(nil)
         }
+    }
+
+    private func scrolling(_ place: PageScroll?) -> some View {
+        ScrollView(.vertical) {
+            content()
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        // `.hidden` still shows it to a mouse.
+        .scrollIndicators(.never)
+        .onScrollGeometryChange(for: ScrollState.self) { geometry in
+            ScrollState(offset: geometry.contentOffset.y, content: geometry.contentSize.height,
+                        container: geometry.containerSize.height)
+        } action: { _, new in
+            if new != scroll { scroll = new }
+            if let place { place.scrolls[place.page] = new.offset }
+        }
+        .mask(Self.fades(above: scroll.above, below: scroll.below))
     }
 
     private var rendered: some View {
@@ -64,6 +75,15 @@ public struct FadingScrollView<Content: View>: View {
                 .frame(height: 22)
         }
     }
+}
+
+/// A `ScrollView` that begins at an offset, in its first frame.
+private struct StartsScrolled: ViewModifier {
+    @State private var position: ScrollPosition
+
+    init(to offset: CGFloat) { _position = State(initialValue: ScrollPosition(y: offset)) }
+
+    func body(content: Content) -> some View { content.scrollPosition($position) }
 }
 
 /// The offscreen stand-in for a scrolled `ScrollView`: the content at its own height, moved up

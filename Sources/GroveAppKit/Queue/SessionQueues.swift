@@ -34,7 +34,7 @@ public final class SessionQueues: ObservableObject {
     /// Has the lists read again once a move is over; a test has no sessions on disk.
     var readLists: (AppState) async -> Void = { await $0.refreshSessionIndex() }
 
-    private weak var state: AppState?
+    private(set) weak var state: AppState?
     /// The card a session made by a move is shown on.
     private var cards: [String: String] = [:]
     /// Changes on their way to the disk; a reading taken meanwhile is older than what is shown.
@@ -64,17 +64,19 @@ public final class SessionQueues: ObservableObject {
 
     /// Looks whether each account could start in the folder at once.
     func readObstacles(in folder: String, skipsPermissions: Bool) {
+        Task { await lookForObstacles(in: folder, skipsPermissions: skipsPermissions) }
+    }
+
+    func lookForObstacles(in folder: String, skipsPermissions: Bool) async {
         guard let state else { return }
         let accounts = state.config.accounts
         let home = state.folders.home, readiness = readiness
-        Task {
-            let read = await Task.detached(priority: .userInitiated) {
-                accounts.reduce(into: [String: AccountReadiness.Obstacle]()) { found, account in
-                    found[account.name] = readiness(account.configDir, folder, skipsPermissions, home)
-                }
-            }.value
-            if obstacles[folder] != read { obstacles[folder] = read }
-        }
+        let read = await Task.detached(priority: .userInitiated) {
+            accounts.reduce(into: [String: AccountReadiness.Obstacle]()) { found, account in
+                found[account.name] = readiness(account.configDir, folder, skipsPermissions, home)
+            }
+        }.value
+        if obstacles[folder] != read { obstacles[folder] = read }
     }
 
     // MARK: - A session's queue
@@ -181,8 +183,9 @@ public final class SessionQueues: ObservableObject {
         guard let state else { return [:] }
         return state.accounts.reduce(into: [:]) { readings, account in
             let isSignedOut = state.isSignedOut(account.config)
-            guard let limits = limits[account.config.name] ?? state.limits(for: account.config) else { return }
-            let reading = limits.reading(isSignedOut: isSignedOut, credits: state.credits(for: account.config))
+            guard let reading = (limits[account.config.name] ?? state.limits(for: account.config))?
+                .reading(isSignedOut: isSignedOut, credits: state.credits(for: account.config))
+                ?? (isSignedOut ? AccountQueue.Reading(isSignedIn: false, windows: []) : nil) else { return }
             for dir in account.config.allConfigDirs { readings[AccountQueue.key(dir)] = reading }
         }
     }
@@ -254,13 +257,20 @@ public final class SessionQueues: ObservableObject {
     private(set) var running: [String: Task<Void, Never>] = [:]
 
     private func carryOut(_ move: SessionMove, newTab: Bool) {
+        carryOut(move) { await $0.move(move.session, to: $1, accounts: $2, newTab: newTab, news: $3) }
+    }
+
+    /// Has the engine do `work`, and shows on the move's card how it goes.
+    func carryOut(_ move: SessionMove, _ work: @escaping @Sendable (_ mover: any SessionMoving, _ target: AccountConfig, _ accounts: [AccountConfig],
+                                                                    _ news: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd) {
         guard let mover, let state, let target = state.config.accounts.first(where: { $0.name == move.to }) else { return }
+        moves[move.card] = move
         hiddenNotes.remove(move.card)
         let accounts = state.config.accounts
         let (news, sink) = AsyncStream.makeStream(of: MoveNews.self)
         running[move.card] = Task { [weak self] in
             async let end: MoveEnd = {
-                let end = await mover.move(move.session, to: target, accounts: accounts, newTab: newTab) { sink.yield($0) }
+                let end = await work(mover, target, accounts) { sink.yield($0) }
                 sink.finish()
                 return end
             }()

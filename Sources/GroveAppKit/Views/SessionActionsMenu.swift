@@ -39,12 +39,6 @@ public struct SessionRef: Equatable, Sendable {
                   title: title, isLive: isLive,
                   cmuxWorkspaceId: cmuxWorkspaceId, lastActivity: session.lastActivity)
     }
-
-    /// The session as the engine's resume and go actions take it.
-    var session: ClaudeSession {
-        ClaudeSession(id: sessionId, cwd: cwd, title: title, lastActivity: lastActivity,
-                      accountName: accountName, gitBranch: nil)
-    }
 }
 
 /// One item of a session's menu, as data: the live menu and an offscreen render of it draw
@@ -91,16 +85,17 @@ public struct SessionMenuItem: Identifiable {
 public enum SessionMenu {
     public static func items(for ref: SessionRef, state: AppState,
                              onAskDelete: @escaping @MainActor () -> Void) -> [SessionMenuItem] {
-        let owner = state.config.accounts.first { $0.name == ref.accountName }
         let others = state.accounts.filter { $0.config.name != ref.accountName }
         var items: [SessionMenuItem] = []
-        items.append(SessionMenuItem(id: "primary", title: ref.isLive ? "Go" : "Resume", shortcut: "↩") {
-            primary(ref, state: state)
-        })
-        items.append(SessionMenuItem(id: "options", title: "Resume with options…", shortcut: "⌘↩",
-                                     enabled: !ref.isLive) {
-            state.beginConfigure(session: ref.session)
-        })
+        if ref.isLive {
+            items.append(SessionMenuItem(id: "primary", title: "Go", shortcut: "↩") { primary(ref, state: state) })
+        } else {
+            let offer = state.queues.offer(for: ref)
+            items.append(SessionMenuItem(id: "primary", title: offer.title, shortcut: "↩", detail: offer.used.map { "\($0)%" }) {
+                primary(ref, state: state)
+            })
+            items.append(SessionMenuItem(id: "options", title: "Resume with options…", shortcut: "⌘↩") { state.beginResume(ref) })
+        }
         if ref.isLive, state.queues.mover != nil, !others.isEmpty {
             items.append(SessionMenuItem(id: "move-to", title: "Move to", kind: .submenu(others.map { account in
                 SessionMenuItem(id: "move-to-" + account.id, title: account.name,
@@ -112,45 +107,25 @@ public enum SessionMenu {
         if !others.isEmpty {
             items.append(SessionMenuItem(id: "queue", title: "Accounts for this session…") { state.openQueue(of: ref) })
         }
-        if !ref.isLive, !others.isEmpty {
-            items.append(SessionMenuItem(id: "resume-as", title: "Resume as", kind: .submenu(others.map { account in
-                SessionMenuItem(id: "resume-as-" + account.id, title: account.name,
-                                detail: state.limits(for: account.config)?.label, dot: account.dot) {
-                    Task { await state.resumeSession(ref.session, as: account.config) }
-                }
-            })))
-        }
-        if let owner, AppState.canShareAcrossAccounts(account: owner, canonicalDir: state.canonicalDir) {
-            items.append(SessionMenuItem(id: "share", title: "Share with all accounts") {
-                Task { await state.adoptSession(cwd: ref.cwd, sessionId: ref.sessionId, account: owner) }
-            })
-        }
-        if let owner, !others.isEmpty {
-            items.append(SessionMenuItem(id: "copy-to", title: "Copy to account", kind: .submenu(others.map { account in
-                SessionMenuItem(id: "copy-to-" + account.id, title: account.name,
-                                detail: state.limits(for: account.config)?.label, dot: account.dot) {
-                    Task { await state.migrateSession(cwd: ref.cwd, sessionId: ref.sessionId, from: owner, to: account.config) }
-                }
-            })))
-        }
         items.append(SessionMenuItem(id: "copy-id", title: "Copy session ID") { state.copySessionID(ref.sessionId) })
         items.append(SessionMenuItem(id: "reveal", title: "Show transcript in Finder") {
             state.revealTranscript(sessionId: ref.sessionId, cwd: ref.cwd, accountName: ref.accountName)
         })
-        items.append(.separator("before-delete"))
         // Not under a running session: its process still writes the file.
-        items.append(SessionMenuItem(id: "delete", title: "Delete transcript…", destructive: true,
-                                     enabled: !ref.isLive) { onAskDelete() })
+        if !ref.isLive {
+            items.append(.separator("before-delete"))
+            items.append(SessionMenuItem(id: "delete", title: "Delete transcript…", destructive: true) { onAskDelete() })
+        }
         return items
     }
 
     /// Delete transcript…, once the row has asked: the transcript is gone for good, from the
-    /// account's folders and the safety net alike.
+    /// account's folders and the safety net alike, and its agents and tasks with it.
     public static func delete(_ ref: SessionRef, state: AppState) {
         state.purgeTranscript(id: ref.sessionId)
     }
 
-    /// ↩ on a session: Go to it while it runs, Resume it as its own account when it does not.
+    /// ↩ on a session: Go to it while it runs, Resume it where its button says when it does not.
     public static func primary(_ ref: SessionRef, state: AppState) {
         if ref.isLive {
             let row = ProjectSessionRow(sessionId: ref.sessionId, title: ref.title, cwd: ref.cwd,
@@ -159,10 +134,7 @@ public enum SessionMenu {
                                         state: .working, cmuxWorkspaceId: ref.cmuxWorkspaceId)
             Task { await state.openSession(row) }
         } else {
-            let account = state.config.accounts.first { $0.name == ref.accountName }
-                ?? state.defaultLaunchAccount
-                ?? AccountConfig(name: "default", configDir: "~/.claude")
-            Task { await state.resumeSession(ref.session, as: account) }
+            Task { await state.resume(ref) }
         }
     }
 }
@@ -237,7 +209,7 @@ struct DeleteTranscriptConfirm: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text("Delete this transcript?")
+            Text("Delete it with its agents and tasks?")
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(.white.opacity(0.9))
                 .lineLimit(1)
@@ -256,6 +228,6 @@ struct DeleteTranscriptConfirm: View {
             .buttonStyle(.plain)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Delete this transcript? It cannot be undone.")
+        .accessibilityLabel("Delete this transcript with its agents and tasks? It cannot be undone.")
     }
 }

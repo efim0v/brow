@@ -96,7 +96,7 @@ In the notch:
 In Workspaces, the **Projects** side of the same panel (the switch at its top; with Workspaces off the panel is the limits alone):
 
 - **A workspace per feature.** One folder holding a git worktree of each repository you pick, all on one branch from your template. Shared files such as `CLAUDE.md` are seeded, each repository can run a post-create hook, and a workspace can fork from another one.
-- **Sessions across accounts.** Every session has a menu: **Resume as** continues it under another account without copying, **Copy to account** copies it in full, even into an account that is in use, and **Share with all accounts** makes it visible to every linked account. The accounts are the notch's own, in its order and under the names you gave them in Settings → Accounts, each with its limits.
+- **Sessions across accounts.** When one account runs out, the session goes on under another. **Resume** on a closed session picks the account with room by itself and names it before you click; **Move to** takes a running one over in the same place in its terminal. The agents, tasks, goal and scheduled jobs come along. The accounts are the notch's own, in its order and under the names you gave them in Settings → Accounts, each with its limits.
 - **What each session said last.** Projects shows every session by its state and its last exchange, what needs you first, and suggests the folders where Claude Code runs.
 - **Graph and statistics.** The commit graph of each repository, and lines of code across the project over time.
 - **The `brow` command-line tool**, with `scan`, `workspaces`, `sessions`, `create`, `graph` and `doctor`, each with `--json`.
@@ -258,7 +258,7 @@ The app is signed ad hoc by default. macOS then forgets the Keychain and Automat
 
 | Path | What it is |
 |---|---|
-| `Sources/GroveCore` | Accounts, credentials, usage and token refresh; git, worktrees, cmux, Claude Code sessions, the shared store, the transcript safety net, migration, code statistics |
+| `Sources/GroveCore` | Accounts, credentials, usage and token refresh; git, worktrees, cmux, Claude Code sessions, the shared store, the transcript safety net, moving sessions, code statistics |
 | `Sources/GroveAppKit` | Workspaces' screens and their state |
 | `Sources/BrowKit` | The notch, the limits, the pet, Settings, and Brow's side of Workspaces |
 | `Sources/BrowApp` | Entry point |

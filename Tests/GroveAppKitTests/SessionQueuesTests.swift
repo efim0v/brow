@@ -37,6 +37,10 @@ final class SessionQueuesTests: XCTestCase {
             await withCheckedContinuation { done in DispatchQueue.global().async { self.gate.wait(); done.resume() } }
             return end
         }
+        func resume(_ session: String, cwd: String, on account: AccountConfig, accounts: [AccountConfig], options: ResumeOptions,
+                    opening: @escaping SessionMover.Opening, news: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd {
+            await move(session, to: account, accounts: accounts, newTab: false, news: news)
+        }
         func recover() async -> [(session: String, from: String, to: String, cwd: String, end: MoveEnd)] { [] }
     }
 
@@ -215,6 +219,67 @@ final class SessionQueuesTests: XCTestCase {
         state.queues.mover = Engine(end: .kept(""))
         XCTAssertTrue(ids(ref(state)).contains("move-to"))
         XCTAssertFalse(ids(SessionRef(row: row("old", "work", .closed))).contains("move-to"))
+    }
+
+    // MARK: - A closed session
+
+    private var closed: SessionRef { SessionRef(row: row("old", "work", .closed)) }
+
+    private func closedState(_ engine: Engine, _ used: [String: Double]) -> (AppState, Limits) {
+        let state = state(.closed)
+        state.liveSessions = []
+        state.allLiveProcessesOverride = []
+        state.fileExists = { _ in true }
+        state.queues.readiness = { _, _, _, _ in nil }
+        state.queues.mover = engine
+        let limits = Limits(used.mapValues { AccountLimits(fiveHour: nil, weekly: $0, stale: false, weeklyResetsAt: Date().addingTimeInterval(7_200)) })
+        state.limitsProvider = limits
+        return (state, limits)
+    }
+
+    func testTheButtonNamesTheAccountBeforeTheClick() async {
+        let engine = Engine(end: .kept(""))
+        let (state, limits) = closedState(engine, ["work": 97, "personal": 30, "team": 12])
+        XCTAssertEqual(state.queues.offer(for: closed), ResumeOffer(account: "team", title: "Resume on team", used: 12))
+        XCTAssertEqual(SessionMenu.items(for: closed, state: state, onAskDelete: {}).first?.title, "Resume on team")
+        // ⌘↩: the form, with the same account chosen.
+        state.beginResume(closed)
+        XCTAssertEqual(state.launchRequest?.account, "team")
+        XCTAssertEqual(state.launchRequest?.originAccount, "work")
+        state.cancelLaunch()
+
+        state.queues.save(QueueOrder(["work", "personal", "team"]), for: "old")
+        XCTAssertEqual(state.queues.offer(for: closed).account, "personal", "the next of its queue")
+        state.beginResume(closed)
+        XCTAssertEqual(state.launchRequest?.account, "personal")
+        XCTAssertEqual(state.launchRequest?.nextAccounts, ["team", "work"])
+        state.cancelLaunch()
+
+        state.queues.readiness = { dir, _, _, _ in dir.hasSuffix("personal") ? .neverOpened : nil }
+        await state.queues.lookForObstacles(in: "/ws", skipsPermissions: false)
+        XCTAssertEqual(state.queues.offer(for: closed).account, "team")
+        withExtendedLifetime(limits) {}
+    }
+
+    func testAClosedSessionWithRoomSaysResumeAndNothingMore() {
+        let (state, limits) = closedState(Engine(end: .kept("")), ["work": 60, "personal": 0])
+        XCTAssertEqual(state.queues.offer(for: closed), ResumeOffer(account: "work", title: "Resume"))
+        withExtendedLifetime(limits) {}
+    }
+
+    func testOneClickOpensItWhereTheButtonSaysAndItsCardFollows() async {
+        let engine = Engine([.step(.checking), .session("new"), .step(.starting)], end: .moved(session: "new", pause: nil, note: nil))
+        let (state, limits) = closedState(engine, ["work": 97, "personal": 30])
+        await state.resume(closed)
+        await wait("asked") { state.queues.moves["old"]?.phase == .running(.starting) }
+        XCTAssertEqual(engine.asked.map(\.account), ["personal"])
+        XCTAssertEqual(state.queues.moves["old"]?.steps, [.checking, .starting, .going], "nothing is ended")
+        await state.resume(closed)
+        XCTAssertEqual(engine.asked.count, 1, "a second click does nothing")
+        engine.gate.signal()
+        await wait("done") { state.queues.moves["old"]?.isMoved == true }
+        XCTAssertEqual(rows(state).map(\.sessionId), ["new"])
+        withExtendedLifetime(limits) {}
     }
 
     // MARK: - The launch form

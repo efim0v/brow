@@ -18,13 +18,15 @@ struct SessionScreen: View {
                         onBack: { state.goBack() }) {
                 if let ref {
                     Button { SessionMenu.primary(ref, state: state) } label: {
-                        Text(ref.isLive ? "Go" : "Resume")
-                            .font(.system(size: 12, weight: .semibold))
+                        SessionPrimaryLabel(queues: state.queues, ref: ref, size: 12)
                             .foregroundStyle(SessionColors.ink)
                             .padding(.horizontal, 14).frame(height: 24)
                             .background(Capsule().fill(accent))
                     }
                     .buttonStyle(.plain)
+                    .onAppear {
+                        if !ref.isLive { state.queues.readObstacles(in: ref.cwd, skipsPermissions: state.effectiveSkipPermissions(cwd: ref.cwd)) }
+                    }
                 }
             }
             if let ref {

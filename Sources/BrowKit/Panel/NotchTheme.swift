@@ -32,15 +32,17 @@ public enum NotchTheme {
                                  cardEdge: White(0.07, increased: 0.25), track: White(0.075, increased: 0.14))
 
     /// White at one strength, and at a greater one while Increase Contrast is on.
-    private struct White {
+    struct White {
         let normal: Color, increased: Color, system: Color
 
-        init(_ opacity: Double, increased: Double) {
+        /// `isIncreased` is asked at every drawing, and AppKit draws anew when the setting changes. The appearance
+        /// does not tell: its high-contrast names are only there to be matched.
+        init(_ opacity: Double, increased: Double,
+             isIncreased: @escaping @Sendable () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast }) {
             normal = .white.opacity(opacity)
             self.increased = .white.opacity(increased)
-            system = Color(nsColor: NSColor(name: nil) { appearance in
-                let high = [NSAppearance.Name.accessibilityHighContrastDarkAqua, .accessibilityHighContrastAqua].contains(appearance.name)
-                return NSColor(white: 1, alpha: high ? increased : opacity)
+            system = Color(nsColor: NSColor(name: nil) { _ in
+                NSColor(white: 1, alpha: isIncreased() ? increased : opacity)
             })
         }
 

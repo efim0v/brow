@@ -40,7 +40,7 @@ struct SessionScreen: View {
         // The page that slides in may still be drawn with the last one's in the model.
         let page = model.page?.id == sessionID ? model.page : nil
         VStack(alignment: .leading, spacing: 0) {
-            SessionPageHeader(state: state, head: head, content: head.map(content))
+            SessionPageHeader(state: state, head: head, content: head.map(content), queues: state.queues)
             ScrollViewReader { proxy in
                 FadingScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -114,6 +114,9 @@ private struct SessionPageHeader: View {
     @ObservedObject var state: AppState
     let head: SessionPageHead?
     let content: SessionCardContent?
+    /// Its moves are the queues', and the page's name and buttons follow them.
+    @ObservedObject var queues: SessionQueues
+    private var isMoving: Bool { head.map { queues.moveUnderWay(of: $0.ref.sessionId) != nil } ?? false }
     @Environment(\.groveAccent) private var accent
     @Environment(\.groveHost) private var host
     @Environment(\.colorSchemeContrast) private var systemContrast
@@ -133,7 +136,8 @@ private struct SessionPageHeader: View {
                     if let head { status(head) }
                 }
                 Spacer(minLength: 8)
-                if let head { actions(head.ref) }
+                // Nothing can be done to a session on its way.
+                if let head { actions(head.ref).opacity(isMoving ? 0 : 1).allowsHitTesting(!isMoving).accessibilityHidden(isMoving) }
             }
             if let head {
                 Group {
@@ -144,7 +148,9 @@ private struct SessionPageHeader: View {
                             if state.actionError == nil { state.goBack() }
                         }, onCancel: { state.confirmingDelete = nil })
                     } else {
-                        SessionAccounts(state: state, ref: head.ref, models: state.models(of: head.ref.sessionId), offersQueue: true)
+                        let models = state.models(of: head.ref.sessionId)
+                        SessionAccounts(state: state, ref: head.ref, models: models, offersQueue: true,
+                                        waitIsSaid: queues.headline(for: head.ref, state: head.state, models: models) != nil)
                     }
                 }
                 .padding(.leading, 32)
@@ -157,19 +163,23 @@ private struct SessionPageHeader: View {
 
     private func status(_ head: SessionPageHead) -> some View {
         HStack(spacing: 8) {
-            SessionStatusGlyph(status: head.state, size: 12)
-            line(head).font(.system(size: 11)).lineLimit(1).truncationMode(.tail)
+            let headline = state.queues.headline(for: head.ref, state: head.state, models: state.models(of: head.ref.sessionId))
+            SessionHeadGlyph(state: head.state, headline: headline)
+            line(head, headline).font(.system(size: 11)).lineLimit(1).truncationMode(.tail)
                 .contentTransition(.opacity)
         }
+        .animation(.easeOut(duration: 0.2), value: queues.moves)
         .help(state.displayPath(head.ref.cwd))
         .accessibilityElement(children: .combine)
     }
 
     /// "Working · Bash · npm test · acme-shop".
-    private func line(_ head: SessionPageHead) -> Text {
+    private func line(_ head: SessionPageHead, _ headline: SessionHeadline?) -> Text {
         let quiet = PanelWhite.tertiary(increased)
-        var parts = [Text(head.state.word).foregroundStyle(head.state.color(accent: accent, increased: increased)).fontWeight(.semibold)]
-        if let step = content?.step { parts.append(Text(" · " + step).foregroundStyle(PanelWhite.secondary(increased))) }
+        let said = headline?.words(now: state.queues.now())
+        var parts = [Text(said?.state ?? head.state.word)
+            .foregroundStyle(headline?.color(accent) ?? head.state.color(accent: accent, increased: increased)).fontWeight(.semibold)]
+        if let step = said.map(\.detail) ?? content?.step { parts.append(Text(" · " + step).foregroundStyle(PanelWhite.secondary(increased))) }
         parts.append(Text(" · " + head.project).foregroundStyle(quiet))
         return Text.joined(parts)
     }

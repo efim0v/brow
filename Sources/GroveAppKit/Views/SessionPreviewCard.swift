@@ -27,6 +27,7 @@ struct SessionPreviewCard: View {
     }
 
     @ObservedObject var state: AppState
+    @ObservedObject var queues: SessionQueues
     let ref: SessionRef
     let sessionState: SessionState
     let preview: SessionPreview?
@@ -50,6 +51,7 @@ struct SessionPreviewCard: View {
     /// The label column of the prompt and Claude's lines.
     static let labelWidth: CGFloat = 44
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var increased: Bool { contrast == .increased }
     private var askingDelete: Bool { state.confirmingDelete == ref.sessionId }
     /// Under the pointer: SwiftUI's hover in a window of its own; in Brow's notch, which is
@@ -58,11 +60,27 @@ struct SessionPreviewCard: View {
     private var hoveredNow: Bool {
         hovered || hoveredInRender || renderHovered == ref.sessionId || hostHovered == ref.sessionId
     }
-    private var showsActions: Bool { (hoveredNow || focused) && !askingDelete }
+    /// Nothing can be done to a session on its way.
+    private var showsActions: Bool { (hoveredNow || focused) && !askingDelete && !isMoving }
+    private var isMoving: Bool { queues.moveUnderWay(of: ref.sessionId) != nil }
+
+    init(state: AppState, ref: SessionRef, sessionState: SessionState, preview: SessionPreview?, place: String?, density: Density = .card,
+         focused: Bool = false, hoveredInRender: Bool = false, highlight: String = "") {
+        _state = ObservedObject(wrappedValue: state)
+        _queues = ObservedObject(wrappedValue: state.queues)
+        self.ref = ref
+        self.sessionState = sessionState
+        self.preview = preview
+        self.place = place
+        self.density = density
+        self.focused = focused
+        self.hoveredInRender = hoveredInRender
+        self.highlight = highlight
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            SessionStatusGlyph(status: sessionState, size: 12)
+            SessionHeadGlyph(state: sessionState, headline: headline)
                 .padding(.top, 2)
             VStack(alignment: .leading, spacing: 4) {
                 firstLine
@@ -81,7 +99,8 @@ struct SessionPreviewCard: View {
                     claudeLine
                 }
                 if !askingDelete {
-                    SessionAccounts(state: state, ref: ref, models: AppState.models(of: preview), offersQueue: hoveredNow || focused) {
+                    SessionAccounts(state: state, ref: ref, models: AppState.models(of: preview), offersQueue: hoveredNow || focused,
+                                    waitIsSaid: headline != nil) {
                         if let questions = state.questionsBySession[ref.sessionId], questions.count > 0 {
                             SessionQuestionsPill(questions: questions) { state.openQuestions?(ref.sessionId) }
                         }
@@ -96,7 +115,7 @@ struct SessionPreviewCard: View {
         .background(GeometryReader { geo in
             Color.clear.preference(key: SessionCardFrames.self, value: [ref.sessionId: geo.frame(in: .named(SessionCardFrames.hostSpace))])
         })
-        .opacity(sessionState == .closed ? 0.7 : 1)
+        .opacity(sessionState == .closed && !isMoving ? 0.7 : 1)
         .contentShape(Rectangle())
         // Go, Resume and the menu are buttons on top: they keep their own clicks.
         .onTapGesture { if !askingDelete { state.openPage(of: ref) } }
@@ -107,8 +126,11 @@ struct SessionPreviewCard: View {
         .help(ref.title)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
-        .accessibilityAction(named: Text(ref.isLive ? "Go" : "Resume")) { SessionMenu.primary(ref, state: state) }
-        .accessibilityAction(named: Text("Open its page")) { state.openPage(of: ref) }
+        .accessibilityActions {
+            if !isMoving { Button(ref.isLive ? "Go" : "Resume") { SessionMenu.primary(ref, state: state) } }
+            Button("Open its page") { state.openPage(of: ref) }
+            ForEach(QueueSpeech.actions(for: ref, state: state)) { action in Button(action.title) { action.perform() } }
+        }
     }
 
     private func askDelete() { state.confirmingDelete = ref.sessionId }
@@ -126,6 +148,10 @@ struct SessionPreviewCard: View {
             meta
                 .lineLimit(1)
                 .truncationMode(.tail)
+                // The word rolls over when it becomes another.
+                .id(headline)
+                .transition(reduceMotion ? .opacity : .push(from: .bottom))
+                .clipped()
                 .layoutPriority(1)
             Spacer(minLength: 4)
             if showsActions {
@@ -141,13 +167,19 @@ struct SessionPreviewCard: View {
             }
         }
         .frame(minHeight: 18)
+        .animation(QueueStyle.motion(reduced: reduceMotion), value: headline)
     }
+
+    /// Moving to another account, or standing still until one has room: said before its state.
+    private var headline: SessionHeadline? { queues.headline(for: ref, state: sessionState, models: AppState.models(of: preview)) }
 
     /// "Working · Bash · npm test · checkout-redesign · ↔ harbor".
     private var meta: Text {
         let quiet = Color.white.opacity(increased ? 0.6 : 0.36)
-        var parts = [Text(sessionState.word).foregroundStyle(sessionState.color(accent: accent, increased: increased)).fontWeight(.medium)]
-        if let step = content.step {
+        let said = headline?.words(now: queues.now())
+        let color = headline?.color(accent) ?? sessionState.color(accent: accent, increased: increased)
+        var parts = [Text(said?.state ?? sessionState.word).foregroundStyle(color).fontWeight(.medium)]
+        if let step = said.map(\.detail) ?? content.step {
             parts.append(Text(" · " + step).foregroundStyle(Color.white.opacity(increased ? 0.8 : 0.58)))
         }
         if let place, !place.isEmpty {
@@ -262,7 +294,8 @@ struct SessionPreviewCard: View {
     }
 
     private var accessibilityText: String {
-        var parts = [sessionState.word]
+        let said = headline?.words(now: queues.now())
+        var parts = [[said?.state ?? sessionState.word, said?.detail].compactMap { $0 }.joined(separator: ", ")]
         let content = content
         if let title = content.title {
             parts.append(title)
@@ -279,7 +312,8 @@ struct SessionPreviewCard: View {
             }
         }
         if let place { parts.append(place) }
-        parts.append(state.displayName(forAccountNamed: ref.accountName))
+        parts.append(AccountQueueStrip(state: state, ref: ref, models: AppState.models(of: preview)).help)
+        if let line = QueueSpeech.line(for: ref, state: state, models: AppState.models(of: preview)) { parts.append(line) }
         return parts.joined(separator: ". ")
     }
 }

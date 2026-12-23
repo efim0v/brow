@@ -801,12 +801,8 @@ extension AppState {
         // config sheet) wins; otherwise resolve the project default by `cwd`, here in
         // the single launch chokepoint so EVERY caller honors the setting.
         ClaudeService.ensureOnboarded(configDir: account.configDir, home: folders.home)
-        let command = ClaudeService.launchCommand(account: account, resume: sessionId,
-                                                  model: model, effort: effort,
-                                                  skipPermissions: skipPermissions ?? effectiveSkipPermissions(cwd: cwd),
-                                                  browser: browserRouter, claude: claudePath?(),
-                                                  environment: launchEnvironment?(expandTilde(account.configDir)),
-                                                  arguments: arguments)
+        let command = await launchCommand(cwd: cwd, account: account, resume: sessionId, model: model, effort: effort,
+                                          skipPermissions: skipPermissions ?? effectiveSkipPermissions(cwd: cwd), arguments: arguments)
         do {
             try await service.ensureRunning()
             try await service.newWorkspace(name: title, cwd: cwd, command: command, focus: true)
@@ -989,6 +985,7 @@ extension AppState {
             effort: owner?.defaultEffort ?? acct?.defaultEffort,
             skipPermissions: effectiveSkipPermissions(cwd: cwd),
             target: .cmux)
+        launchRequest?.endsOnCredits = sessionId.flatMap { queues.queues[$0]?.endsOnCredits } ?? false
         // The form is a screen of its own, pushed over the one it was asked from.
         if route != .launch {
             launchOrigin = route
@@ -1054,12 +1051,8 @@ extension AppState {
                                skipPermissions: request.skipPermissions, arguments: queued)
         case .terminal:
             ClaudeService.ensureOnboarded(configDir: account.configDir, home: folders.home)
-            let command = ClaudeService.launchCommand(account: account, resume: request.sessionId,
-                                                      model: request.model, effort: request.effort,
-                                                      skipPermissions: request.skipPermissions,
-                                                      browser: browserRouter, claude: claudePath?(),
-                                                      environment: launchEnvironment?(expandTilde(account.configDir)),
-                                                      arguments: queued)
+            let command = await launchCommand(cwd: request.cwd, account: account, resume: request.sessionId, model: request.model,
+                                              effort: request.effort, skipPermissions: request.skipPermissions, arguments: queued)
             let cwd = request.cwd
             let ok = await Task.detached(priority: .userInitiated) {
                 TerminalFocus.launchInTerminal(command: command, cwd: cwd)

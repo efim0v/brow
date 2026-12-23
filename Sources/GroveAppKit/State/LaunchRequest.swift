@@ -20,6 +20,10 @@ public struct LaunchRequest: Identifiable, Equatable, Sendable {
     public var account: String        // CHOSEN account name (user can change in the sheet)
     /// The accounts after `account` in the session's queue; empty: it has none.
     public var nextAccounts: [String]
+    /// The queue's last step is the usage credits of its last account.
+    public var endsOnCredits = false
+    /// The user has changed the accounts or their order in the form.
+    public var hasNewOrder = false
     /// The account the session currently BELONGS to (== `account` for a new
     /// session). When a resume targets a different `account`, the cross-account
     /// store-linking runs against this origin so the transcript stays visible.

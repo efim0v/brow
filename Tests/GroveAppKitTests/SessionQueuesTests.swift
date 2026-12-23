@@ -14,12 +14,18 @@ final class SessionQueuesTests: XCTestCase {
         private var failure: Error?
         init(_ queues: [String: AccountQueue] = [:], failure: Error? = nil) { (self.queues, self.failure) = (queues, failure) }
         func all() -> [String: AccountQueue] { lock.withLock { queues } }
-        func save(_ queue: AccountQueue?, for session: String) throws {
-            try lock.withLock {
+        /// How long a change takes to be on disk.
+        var slowness: TimeInterval = 0
+        func change(_ session: String, _ body: @Sendable (AccountQueue?) -> AccountQueue?) throws -> AccountQueue? {
+            Thread.sleep(forTimeInterval: slowness)
+            return try lock.withLock {
                 if let failure { throw failure }
-                queues[session] = queue
+                queues[session] = body(queues[session])
+                return queues[session]
             }
         }
+        /// `brow queue`, while Brow runs.
+        func set(_ queue: AccountQueue, for session: String) { lock.withLock { queues[session] = queue } }
     }
 
     /// Goes through the steps it is given, one each time `go` is called.
@@ -50,12 +56,17 @@ final class SessionQueuesTests: XCTestCase {
         let state = SnapshotMode.fixtureState()
         state.mayWrite = { false }
         state.queues.readLists = { _ in }
+        state.queues.work = { _, _, _, _ in StoppedWork() }
+        state.queues.announce = { [unowned self] in said.append($0) }
+        state.queues.obstacles = ["/ws": [:]]
         state.config.accounts = ["work", "personal", "team"].map { AccountConfig(name: $0, configDir: "/made-up/" + $0) }
         state.recentSessionsByProject = [state.config.projects[0].id: [row("old", "work", sessionState)]]
         state.liveSessions = [LiveProcess(pid: 1, sessionId: "old", cwd: "/ws", status: "idle", accountName: "work"),
                               LiveProcess(pid: 2, sessionId: "other", cwd: "/ws2", status: "idle", accountName: "team")]
         return state
     }
+
+    private var said: [String] = []
 
     private func row(_ id: String, _ account: String, _ state: SessionState = .yourTurn) -> ProjectSessionRow {
         ProjectSessionRow(sessionId: id, title: "Address step", cwd: "/ws", location: "checkout-redesign", accountName: account,
@@ -103,6 +114,33 @@ final class SessionQueuesTests: XCTestCase {
         XCTAssertTrue(state.actionError?.contains("The account queue was not saved") == true, state.actionError ?? "nil")
     }
 
+    func testAChangeIsMadeOnTheQueueAsItIsOnDisk() async {
+        let state = state(), files = Files(["old": AccountQueue(["/made-up/work", "/made-up/personal"])])
+        state.queues.store = files
+        await wait("read") { state.queues.isRead }
+        files.set(AccountQueue(["/made-up/work", "/made-up/team"]), for: "old")
+        state.queues.toggle("personal", in: ref(state))
+        await state.queues.pendingSave?.value
+        XCTAssertEqual(files.all()["old"], AccountQueue(["/made-up/work", "/made-up/team", "/made-up/personal"]), "Team was put there by brow queue")
+        XCTAssertEqual(state.queues.queues, files.all())
+        files.set(AccountQueue(["/made-up/work", "/made-up/personal"]), for: "old")
+        state.queues.refresh()
+        await wait("read again") { state.queues.queues == files.all() }
+    }
+
+    func testAReadingDuringAChangeDoesNotBringTheOldQueueBack() async {
+        let state = state(), files = Files(["old": AccountQueue(["/made-up/work", "/made-up/personal"])])
+        state.queues.store = files
+        await wait("read") { state.queues.isRead }
+        files.slowness = 0.2
+        state.queues.toggle("team", in: ref(state))
+        state.queues.reload()
+        for _ in 0..<40 {
+            XCTAssertEqual(state.queues.queues["old"]?.accounts.count, 3)
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+    }
+
     func testOtherRunningSessionsAreCounted() {
         let state = state()
         state.queues.save(QueueOrder(["team", "personal"]), for: "other")
@@ -143,6 +181,7 @@ final class SessionQueuesTests: XCTestCase {
         let card = rows(state)[0].id
         state.queues.move(ref(state), to: "personal")
         await wait("the last step") { state.queues.moves["old"]?.phase == .running(.starting) }
+        XCTAssertEqual(said, ["Moving to personal", "End on work", "Start on personal"], "the steps are said aloud")
         // The index finds the copy while the old session is still in the list.
         XCTAssertEqual(state.queues.followed([row("new", "personal"), row("old", "work", .closed)]).map(\.sessionId), ["old"], "one card")
         engine.gate.signal()
@@ -155,6 +194,68 @@ final class SessionQueuesTests: XCTestCase {
         let later = state.queues.followed([row("new", "personal"), row("old", "work", .closed)])
         XCTAssertEqual(later.map(\.sessionId), ["new"])
         XCTAssertEqual(later.map(\.id), [card])
+    }
+
+    /// What really happens: the old process ends, and then the index knows only the copy.
+    func testTheCardStandsStillWhileTheOldProcessIsGoneAndTheListHasOnlyTheCopy() async {
+        let state = state(.working)
+        let engine = Engine([.session("new"), .step(.ending), .step(.starting)], end: .moved(session: "new", pause: 3, note: nil))
+        state.queues.mover = engine
+        let project = state.config.projects[0].id
+        state.recentSessionsByProject[project]!.insert(row("above", "team"), at: 0)
+        state.recentSessionsByProject[project]!.append(row("below", "team"))
+        let before = rows(state)
+        state.queues.move(SessionRef(row: before[1]), to: "personal")
+        state.queues.confirm("old")
+        await wait("the last step") { state.queues.moves["old"]?.phase == .running(.starting) }
+        state.applyLive([])
+        XCTAssertEqual(rows(state).map(\.id), before.map(\.id))
+        XCTAssertEqual(rows(state)[1].state, .working, "neither closed nor anything else")
+        func index(_ list: [ProjectSessionRow]) -> SessionIndex {
+            SessionIndex(rows: [project: list], counts: [:], byProject: [:], other: [], otherFolders: [], live: [])
+        }
+        state.apply(index([row("above", "team"), row("new", "personal", .closed), row("below", "team")]))
+        XCTAssertEqual(rows(state).map(\.id), before.map(\.id), "one card, in its place")
+        XCTAssertEqual(rows(state)[1], before[1])
+        state.apply(index([row("above", "team"), row("below", "team")]))
+        XCTAssertEqual(rows(state).map(\.id), before.map(\.id), "also when the list has neither")
+        XCTAssertEqual(SessionMenu.items(for: SessionRef(row: rows(state)[1]), state: state, onAskDelete: {}).map(\.id), ["copy-id", "reveal"])
+        XCTAssertEqual(state.queues.card(of: "new", isLive: false, among: ["new"]), "old", "a list that is not the index's shows the copy on it")
+        XCTAssertNotNil(state.pageHead(of: "old")?.ref)
+        engine.gate.signal()
+        await wait("done") { state.queues.moves["old"]?.isMoved == true }
+        XCTAssertEqual(rows(state).map(\.sessionId), ["above", "new", "below"])
+        XCTAssertEqual(rows(state).map(\.id), before.map(\.id))
+    }
+
+    /// The page was opened on the first id, and stays with the conversation through the next move.
+    func testASecondMoveFromTheSamePageKeepsThePage() async {
+        for end in [MoveEnd.moved(session: "third", pause: 1, note: nil), .returned("It did not start.")] {
+            let state = state(.working)
+            let first = Engine([.session("new")], end: .moved(session: "new", pause: 3, note: nil))
+            first.gate.signal()
+            state.queues.mover = first
+            state.queues.move(ref(state), to: "personal")
+            state.queues.confirm("old")
+            await wait("moved") { state.queues.current(of: "old") == "new" }
+            let second = Engine([.session("third")], end: end)
+            state.queues.mover = second
+            state.queues.move(ref(state), to: "team")
+            XCTAssertEqual(state.queues.current(of: "old"), "new", "while it asks")
+            XCTAssertEqual(state.pageHead(of: "old")?.ref.sessionId, "new")
+            state.queues.dismiss("old")
+            XCTAssertEqual(state.queues.current(of: "old"), "new", "after Cancel")
+            XCTAssertEqual(state.queues.followed([row("new", "personal"), row("old", "work", .closed)]).map(\.sessionId), ["new"], "one card still")
+            state.queues.move(ref(state), to: "team")
+            state.queues.confirm("old")
+            await wait("under way") { state.queues.moves["old"]?.newSession == "third" }
+            XCTAssertEqual(state.pageHead(of: "old")?.ref.sessionId, "new")
+            second.gate.signal()
+            await wait("over") { state.queues.moves["old"]?.isUnderWay == false }
+            let isMoved = state.queues.moves["old"]?.isMoved == true
+            XCTAssertEqual(state.queues.current(of: "old"), isMoved ? "third" : "new")
+            XCTAssertEqual(rows(state).map(\.id), ["/ws\u{0}old"])
+        }
     }
 
     func testAnOldSessionOpenedByHandHasItsOwnCard() async {
@@ -184,6 +285,80 @@ final class SessionQueuesTests: XCTestCase {
         XCTAssertEqual(engine.asked[0].account, "team")
         engine.gate.signal()
         await wait("done") { state.queues.moves["old"]?.isMoved == true }
+    }
+
+    /// Its turn is over, and its agents would stop without a word.
+    func testWhatRunsBehindATurnIsAskedAbout() async {
+        let state = state()
+        let engine = Engine(end: .moved(session: "new", pause: nil, note: nil))
+        state.queues.mover = engine
+        state.queues.work = { _, _, _, _ in StoppedWork(agents: 2, commands: ["npm test"]) }
+        state.queues.move(ref(state), to: "personal")
+        await wait("asked") { if case .asking? = state.queues.moves["old"]?.phase { true } else { false } }
+        XCTAssertEqual(state.queues.moves["old"]?.phase,
+                       .asking("Its turn is over, but this stops 2 agents and “npm test”. Claude takes this up again as personal."))
+        XCTAssertTrue(engine.asked.isEmpty)
+        state.route = .session("old")
+        XCTAssertTrue(state.answerMove(false), "Esc")
+        XCTAssertNil(state.queues.moves["old"])
+        XCTAssertFalse(state.answerMove(false), "the next Esc goes back")
+    }
+
+    /// A card is one element for VoiceOver, and the keys go to the one with the focus: what is
+    /// drawn as buttons under the accounts has to be reachable both ways.
+    func testTheKeysAndVoiceOverReachWhatTheCardOffers() async {
+        let state = state(.working)
+        let limits = Limits(["work": AccountLimits(fiveHour: nil, weekly: 97, stale: false, weeklyResetsAt: Date().addingTimeInterval(7_200)),
+                             "personal": AccountLimits(fiveHour: nil, weekly: 20, stale: false)])
+        state.limitsProvider = limits
+        let engine = Engine([.session("new"), .step(.ending)], end: .kept("It did not end."))
+        state.queues.mover = engine
+        state.route = .session("old")
+        let ref = ref(state)
+        func actions() -> [String] { QueueSpeech.actions(for: ref, state: state).map(\.title) }
+        XCTAssertEqual(actions(), ["Move to personal", "Accounts for this session"])
+        XCTAssertEqual(QueueSpeech.line(for: ref, state: state, models: []), "Nearly full, and personal has room")
+        XCTAssertFalse(state.answerMove(true), "↩ is not the button's: it goes to the session")
+        XCTAssertTrue(state.moveKey())
+        XCTAssertEqual(actions(), ["Move to personal", "Cancel", "Accounts for this session"])
+        XCTAssertTrue(state.answerMove(true))
+        await wait("under way") { state.queues.moves["old"]?.phase == .running(.ending) }
+        XCTAssertEqual(actions(), [])
+        XCTAssertEqual(state.queues.headline(for: ref, state: .closed, models: []), .moving(to: "personal"))
+        XCTAssertFalse(state.answerMove(false), "nothing to answer")
+        XCTAssertTrue(state.moveKey(), "the key is the card's, and does nothing")
+        XCTAssertEqual(engine.asked.count, 1)
+        engine.gate.signal()
+        await wait("over") { state.queues.moves["old"]?.isUnderWay == false }
+        XCTAssertEqual(QueueSpeech.line(for: ref, state: state, models: []), "It did not end. Nothing was changed.")
+        XCTAssertEqual(actions().first, "Dismiss")
+        withExtendedLifetime(limits) {}
+    }
+
+    func testAFullAccountIsAskedAboutAndASignedOutOneIsNotOffered() async {
+        let state = state()
+        let reset = Date().addingTimeInterval(7_200)
+        func used(_ week: Double) -> AccountLimits { AccountLimits(fiveHour: nil, weekly: week, stale: false, weeklyResetsAt: reset) }
+        let limits = Limits(["work": used(97), "personal": used(30), "team": used(100)])
+        state.limitsProvider = limits
+        let engine = Engine(end: .kept(""))
+        state.queues.mover = engine
+        state.queues.obstacles["/ws"] = ["personal": .untrusted(folder: "/ws")]
+        let move = SessionMenu.items(for: ref(state), state: state, onAskDelete: {}).first { $0.id == "move-to" }
+        guard case .submenu(let accounts)? = move?.kind else { return XCTFail("no menu") }
+        XCTAssertEqual(accounts.map(\.enabled), [false, true])
+        XCTAssertEqual(accounts[0].detail, "open this folder once as personal")
+        XCTAssertTrue(accounts[1].detail?.hasPrefix("full until") == true)
+        XCTAssertNotEqual(state.queues.advice(for: ref(state)), .move(to: "personal"), "the card follows the same rule")
+        state.queues.move(ref(state), to: "team")
+        guard case .asking(let question)? = state.queues.moves["old"]?.phase else { return XCTFail("not asked") }
+        XCTAssertTrue(question.hasPrefix("team is full until") && question.hasSuffix("Move it all the same?"), question)
+        state.queues.obstacles["/ws"] = nil
+        state.queues.readiness = { _, _, _, _ in nil }
+        XCTAssertEqual(state.queues.advice(for: ref(state)), .none, "not offered before the folder has been looked at")
+        await wait("looked at") { state.queues.obstacles["/ws"] != nil }
+        XCTAssertEqual(state.queues.advice(for: ref(state)), .move(to: "personal"))
+        withExtendedLifetime(limits) {}
     }
 
     func testAFailureSaysWhatHappenedAndThatNothingIsLost() async {
@@ -228,10 +403,45 @@ final class SessionQueuesTests: XCTestCase {
         let id = try XCTUnwrap(arguments.dropFirst().first)
         XCTAssertNotNil(UUID(uuidString: id))
         XCTAssertEqual(state.queues.queues[id]?.accounts, ["/made-up/work", "/made-up/team"])
-        XCTAssertTrue(arguments.contains("--settings"), "a question nobody answers must not hold it up")
         let resumed = state.queueLaunch(LaunchRequest(sessionId: "old", cwd: "/ws", title: "t", account: "work", nextAccounts: ["team"]))
         XCTAssertFalse(resumed.contains("--session-id"))
         XCTAssertNotNil(state.queues.queues["old"])
+    }
+
+    func testAResumeThatChangesNothingLeavesTheQueueAlone() throws {
+        let state = state()
+        let stored = QueueOrder(["work", "personal", "team"], endsOnCredits: true)
+        state.queues.save(stored, for: "s1")
+        let queue = state.queues.queues["s1"]
+        state.beginConfigure(session: ClaudeSession(id: "s1", cwd: "/ws", title: "t", lastActivity: Date(), accountName: "personal", gitBranch: nil))
+        var request = try XCTUnwrap(state.launchRequest)
+        XCTAssertEqual([request.account] + request.nextAccounts, ["personal", "team", "work"])
+        XCTAssertTrue(request.endsOnCredits)
+        XCTAssertEqual(state.queueLaunch(request), [])
+        XCTAssertEqual(state.queues.queues["s1"], queue, "Team keeps the last place, and its credits")
+        request.nextAccounts = ["work"]
+        request.hasNewOrder = true
+        _ = state.queueLaunch(request)
+        XCTAssertEqual(state.queues.queues["s1"], AccountQueue(["/made-up/personal", "/made-up/work"], endsOnCredits: true))
+    }
+
+    func testASessionWithAQueueStartsUnderTheSupervisorHoweverItIsStarted() async throws {
+        let state = state(), account = state.config.accounts[0]
+        func command(resume: String?, _ arguments: [String] = []) async -> String {
+            await state.launchCommand(cwd: "/ws", account: account, resume: resume, model: nil, effort: nil, skipPermissions: false, arguments: arguments)
+        }
+        state.queues.supervise = { "supervised " + $0 }
+        let plain = await command(resume: "s1")
+        XCTAssertFalse(plain.contains("supervised") || plain.contains("--settings"))
+        state.queues.save(QueueOrder(["work", "team"]), for: "s1")
+        let resumed = await command(resume: "s1")
+        XCTAssertTrue(resumed.hasPrefix("supervised ") && resumed.contains("askUserQuestionTimeout"), resumed)
+        let new = await command(resume: nil, state.queueLaunch(LaunchRequest(sessionId: nil, cwd: "/ws", title: "t", account: "work", nextAccounts: ["team"])))
+        XCTAssertTrue(new.hasPrefix("supervised ") && new.contains("--session-id") && new.contains("askUserQuestionTimeout"), new)
+        struct NoTool: Error {}
+        state.queues.supervise = { _ in throw NoTool() }
+        let unsupervised = await command(resume: "s1")
+        XCTAssertEqual("supervised " + unsupervised, resumed, "it starts all the same")
     }
 
     func testAdviceIsInTheAccountsNames() {

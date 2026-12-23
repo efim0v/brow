@@ -25,7 +25,10 @@ extension AppState {
     /// has moved it to another account. nil when none of them has it.
     func pageHead(of id: String) -> SessionPageHead? {
         let current = queues.current(of: id)
+        let moving = queues.moveUnderWay(of: current)
         return (current == id ? nil : listed(current)) ?? listed(id)
+            // While it moves, the lists may have only its copy.
+            ?? moving?.newSession.flatMap(listed)
     }
 
     private func listed(_ id: String) -> SessionPageHead? {
@@ -53,7 +56,8 @@ extension AppState {
         }
         guard let opened = openedSession, opened.sessionId == id else { return nil }
         // Its card may have seen it run; nothing does any more.
-        return SessionPageHead(ref: SessionRef(session: opened.session, isLive: false), state: .closed, project: (opened.cwd as NSString).lastPathComponent)
+        let held = queues.moveUnderWay(of: id)?.state ?? .closed
+        return SessionPageHead(ref: SessionRef(session: opened.session, isLive: held.isLive), state: held, project: (opened.cwd as NSString).lastPathComponent)
     }
 
     /// The reader of a session's page.

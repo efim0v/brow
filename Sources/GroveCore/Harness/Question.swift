@@ -179,7 +179,7 @@ public struct ReplyDraft: Sendable, Equatable, Codable {
 
     /// What is left when the question has changed: the choice was about something else, the
     /// user's own words are still theirs.
-    var wordsOnly: ReplyDraft {
+    public var wordsOnly: ReplyDraft {
         let own = picks.sorted { $0.key < $1.key }.compactMap { _, pick -> String? in
             if case .text(let text) = pick { return text }
             return nil

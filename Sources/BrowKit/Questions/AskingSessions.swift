@@ -44,7 +44,7 @@ public struct SessionFacts: Sendable, Equatable, Identifiable {
 /// called, which account is full.
 public struct QuestionSurroundings: Sendable, Equatable {
     public var configDirs: [String] = []
-    /// Project names by folder.
+    /// Project names by folder, as the user wrote it.
     public var projects: [String: String] = [:]
     /// Until when an account has nothing left, by its config folder.
     public var fullUntil: [String: Date] = [:]
@@ -69,6 +69,8 @@ final class AskingSessions {
     private let isLive: (RegisteredSession) -> Bool
     /// Where a transcript was found.
     private var paths: [String: String] = [:]
+    /// The records of the sessions that run, as last read, by the session's id.
+    private var records: [String: RegisteredSession] = [:]
 
     init(isLive: @escaping (RegisteredSession) -> Bool = SessionRegistry.isLive) { self.isLive = isLive }
 
@@ -84,12 +86,8 @@ final class AskingSessions {
     }
 
     func read(_ ids: Set<String>, places: [String: Asker], around: QuestionSurroundings, withLive: Bool = false, withWork: Bool = false) -> Found {
-        var dirs = Self.unique(around.configDirs + places.values.compactMap(\.configDir))
-        if dirs.isEmpty { dirs = [NSHomeDirectory() + "/.claude"] }
-        var records: [String: RegisteredSession] = [:]
-        for record in dirs.flatMap({ SessionRegistry.sessions(configDir: $0, isLive: isLive) }) where records[record.sessionId] == nil {
-            records[record.sessionId] = record
-        }
+        let dirs = Self.dirs(places: places, around: around)
+        records = running(in: dirs)
         let full = Dictionary(around.fullUntil.map { (NotchBadges.key($0.key), $0.value) }) { max($0, $1) }
         func facts(_ id: String) -> SessionFacts {
             let (record, place) = (records[id], places[id])
@@ -125,9 +123,30 @@ final class AskingSessions {
         return found
     }
 
-    /// The folders whose files say what sessions do: one record each.
-    static func folders(places: [String: Asker], around: QuestionSurroundings) -> [String] {
-        unique(around.configDirs + places.values.compactMap(\.configDir)).map { expandTilde($0) + "/sessions" }
+    private static func dirs(places: [String: Asker], around: QuestionSurroundings) -> [String] {
+        let dirs = unique(around.configDirs + places.values.compactMap(\.configDir))
+        return dirs.isEmpty ? [NSHomeDirectory() + "/.claude"] : dirs
+    }
+
+    private func running(in dirs: [String]) -> [String: RegisteredSession] {
+        Dictionary(dirs.flatMap { SessionRegistry.sessions(configDir: $0, isLive: isLive) }.map { ($0.sessionId, $0) }) { first, _ in first }
+    }
+
+    /// Whether these sessions, nil: any, have done something since they were last read. It costs a
+    /// look at their records, a few hundred bytes each, and nothing else.
+    func haveMoved(_ ids: Set<String>?, places: [String: Asker], around: QuestionSurroundings) -> Bool {
+        func own(_ records: [String: RegisteredSession]) -> [String: RegisteredSession] { ids.map { ids in records.filter { ids.contains($0.key) } } ?? records }
+        return own(running(in: Self.dirs(places: places, around: around))) != own(records)
+    }
+
+    /// What to watch to hear of that. Claude Code writes a new state into the record in place, which
+    /// its folder does not say, so it is the files; and the folders for a session without a record, which
+    /// may start again, or for all of them.
+    func watched(_ ids: Set<String>?, places: [String: Asker], around: QuestionSurroundings) -> [String] {
+        let own = ids.map { ids in records.filter { ids.contains($0.key) } } ?? records
+        let files = own.values.map { expandTilde($0.configDir) + "/sessions/\($0.pid).json" }.sorted()
+        guard ids.map({ $0.contains { records[$0] == nil } }) ?? true else { return files }
+        return Self.dirs(places: places, around: around).map { expandTilde($0) + "/sessions" } + files
     }
 
     private static func unique(_ dirs: [String]) -> [String] {

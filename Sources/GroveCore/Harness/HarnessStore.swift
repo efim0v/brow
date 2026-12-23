@@ -392,10 +392,7 @@ public final class HarnessStore: @unchecked Sendable {
                     question.askedAt = old.askedAt
                     if !changed { question.defaultAt = old.defaultAt }
                     try save(question, isNewRevision: changed, now: now)
-                    // What the user had begun to choose was about the old options. Their words stay.
-                    if changed, let draft = try draft(old.id)?.wordsOnly {
-                        try setDraft(draft.isEmpty ? nil : draft, for: old.id, now: now)
-                    }
+                    if changed { try rewritten(old.id, now: now) }
                 } else {
                     question = new.question(id: try freshID(), session: asker.id, now: now)
                     try save(question, isNewRevision: true, now: now)
@@ -561,14 +558,33 @@ public final class HarnessStore: @unchecked Sendable {
 
     /// Keeps an answer that is only begun. nil forgets it. While there is one, the question
     /// waits for the user, whatever its agent said it would do without an answer.
-    public func setDraft(_ draft: ReplyDraft?, for ref: String, now: Date = Date()) throws {
+    /// `revision`: of the question it answers.
+    public func setDraft(_ draft: ReplyDraft?, for ref: String, revision: String? = nil, now: Date = Date()) throws {
         try db.write { db in
             try db.run("""
-                INSERT INTO draft(ref, value, at) VALUES(?,?,?) ON CONFLICT(ref) DO UPDATE SET value=excluded.value, at=excluded.at
-                """, [.text(ref), SQLValue(draft?.isEmpty == false ? draft?.jsonText() : nil), SQLValue(now)])
+                INSERT INTO draft(ref, value, revision, at) VALUES(?,?,?,?)
+                ON CONFLICT(ref) DO UPDATE SET value=excluded.value, revision=excluded.revision, at=excluded.at
+                """, [.text(ref), SQLValue(draft?.isEmpty == false ? draft?.jsonText() : nil), SQLValue(revision), SQLValue(now)])
             try forgetEmptyDraft(ref)
             try giveTime(ref, now)
         }
+    }
+
+    /// The question is another one than the draft was begun for, and the user should hear of it.
+    /// What they had begun to choose was about the old options; their words stay.
+    func rewritten(_ ref: String, now: Date) throws {
+        try db.write { db in
+            guard let draft = try draft(ref) else { return }
+            // An answer that did not leave says more.
+            if try cameBack()[ref] == nil { try cameBack(ref, .rewritten, now) }
+            try setDraft(draft.wordsOnly, for: ref, now: now)
+        }
+    }
+
+    /// Of which revisions the drafts are, by the question's id.
+    func draftRevisions() throws -> [String: String] {
+        Dictionary(uniqueKeysWithValues: try db.rows("SELECT ref, revision FROM draft WHERE value IS NOT NULL AND revision IS NOT NULL")
+            .compactMap { row in row.text("ref").flatMap { ref in row.text("revision").map { (ref, $0) } } })
     }
 
     private func forgetEmptyDraft(_ ref: String) throws {

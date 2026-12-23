@@ -72,7 +72,8 @@ public struct QuestionsHome: Sendable, Equatable {
         var home = QuestionsHome()
         home.working = working
         let asking = state.open.filter { $0.state == .open && ($0.laterUntil ?? .distantPast) <= now }
-        let isOnItsOwn: (Question) -> Bool = { $0.kind == .check }
+        // One that holds its session up is a question of that session like any other.
+        let isOnItsOwn: (Question) -> Bool = { $0.kind == .check && !$0.holds }
         let groups = QuestionOrder.groups(asking.filter { !isOnItsOwn($0) }, sessions: facts.values.map(\.standing), now: now)
         let titles = Dictionary(state.trees.trees.flatMap { tree in tree.sources.map { (Question.group(folder: tree.folder, source: $0.name), $0.title) } }) { first, _ in first }
         func name(_ id: String) -> String { facts[id]?.name ?? titles[id] ?? "A session" }
@@ -130,7 +131,12 @@ struct QuestionsReading: Sendable, Equatable {
     var home = QuestionsHome()
     /// How many of the user's actions it has in it (`QuestionsModel.actions`).
     var actions = 0
+    /// Why there is nothing newer than this.
     var problem: String?
+    /// Why the action it follows was not done. Said once: the next reading does not know it.
+    var failed: String?
+    /// The same by question, where the action was about questions.
+    var refused: [String: String] = [:]
 
     var byID: [String: Question] = [:]
     /// What the tree is made of (`TreeCanvasModel.load`).

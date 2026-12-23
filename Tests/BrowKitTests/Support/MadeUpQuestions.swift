@@ -61,7 +61,7 @@ enum MadeUpQuestions {
         let suggestions = [("Map", "Show heights in metres or feet?", "Metres, feet in Settings"), ("Map", "Colour of a saved route?", "Blue, 4 pt wide"),
                            ("Map", "Show paths that are closed in winter?", "Yes, dashed"), ("Map", "How far can you zoom out?", "One country"),
                            ("Map", "Turn the map with the phone?", "Off, a button turns it on"), ("Offline", "How many maps can be kept offline?", "Ten, then ask"),
-                           ("Offline", "Download over mobile data?", "Only on Wi-Fi"), ("Offline", "Delete old maps by itself?", "After 90 days without use"),
+                           ("Offline", "Download over mobile data?", "Only on Wi-Fi"), ("Offline", "How long is an old map kept?", "After 90 days without use"),
                            ("Offline", "Show the size before a download?", "Yes, in MB")]
         for (index, suggestion) in suggestions.enumerated() {
             state.asked.append(question("t-\(index)", suggestion.1, session: "s-trail", topic: suggestion.0, options: [suggestion.2, "Something other"]) {

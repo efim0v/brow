@@ -169,9 +169,10 @@ enum NeedsAYes {
     ]
 
     /// Words that do such a thing to something, and are harmless names otherwise: "Reset the
-    /// database" and "the reset button", "Post it" and "Post layout".
+    /// database" and "the reset button", "Post it" and "Post layout". After an article it is a
+    /// thing: "an upload that breaks off".
     private static let verbs = try! NSRegularExpression(pattern: #"""
-        (?<![\p{L}-])(?:
+        (?<![\p{L}-])(?<!(?<!\p{L})(?: a|an|the|this|that|each|every|one|first|last )\s)(?:
           (?: push|upload|reset|clear|drop|post|e-?mail|mail|order|upgrade|ship|transfer|clean\ up|clean\ out|empty )(?:e?s|p?ed|p?ing)?
             \s+(?: the|a|an|all|it|its|them|this|that|these|those|my|our|your|their|his|her|every\w*|each|any|both|old|new|unused|\d+
                  | customers?|users?|people|commits?|tags?|backups?|images?|data|files? )(?!\p{L})

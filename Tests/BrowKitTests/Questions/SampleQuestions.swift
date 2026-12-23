@@ -37,9 +37,9 @@ enum SampleQuestions {
 
     /// As a connected tree has it: the recommendation in words, beside options with numbers.
     static let inWords = make("tree/map-licence", "Which map licence do we ship with?", session: "route",
-                              options: ["The free one, with the credit", "The paid one", "Ask a lawyer first"],
+                              options: ["The free one, with the credit", "The full one", "Ask a lawyer first"],
                               advice: .text("The free one until the first thousand users, then option 2. The credit fits under the map, in the corner that is empty today.")) {
-        $0.why = "The free one needs a visible credit on every map. The paid one costs $40 a month. " + String(repeating: "Both draw the same roads, and moving from one to the other later takes a day. ", count: 6)
+        $0.why = "The free one needs a visible credit on every map. The full one costs $40 a month. " + String(repeating: "Both draw the same roads, and moving from one to the other later takes a day. ", count: 6)
         $0.silent = "the free one goes into the next build."
         $0.known = "Nobody has asked for satellite pictures so far."
         $0.links = [.init(name: "Licence text", url: "https://example.com/licence")]

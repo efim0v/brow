@@ -254,7 +254,7 @@ final class HarnessStoreTests: XCTestCase {
         reason.why = "Step 3 deletes the old backups."
         assertRefused("publishing, paying or deleting") { _ = try ask(reason) }
 
-        for title in ["Raise the upload limit for video?", "Where does the reset button go?", "Which order for the tabs?", "Post layout in the feed?",
+        for title in ["Raise the upload limit for video?", "What happens to an upload that breaks off?", "Where does the reset button go?", "Which order for the tabs?", "Post layout in the feed?",
                       "Clear or frosted glass?", "Drop shadow on cards?", "Порядок вкладок?", "Как назвать папку?"] {
             _ = try ask(HarnessFixture.choice(title, options: ["A", "B"], default: mild))
         }

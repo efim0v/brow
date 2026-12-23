@@ -192,6 +192,7 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
         // Off until the user turns it on; even then it reads only what the store has.
         notifier = LimitNotifier(poster: poster)
         notifier.start(store: store)
+        questions.openClaudeSettings = { [weak self] in self?.showSettings(pane: .claude) }
         questions.start(store: store, workspaces: workspaces, poster: poster) { [weak store] in store?.settings.notifyStandstill ?? false }
         // Once the change is made: who may ask, and write to others, is read from the accounts and the switches.
         claude.objectWillChange.debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)

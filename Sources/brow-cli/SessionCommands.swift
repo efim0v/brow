@@ -235,7 +235,7 @@ private func resumeClosed(_ id: String, as target: AccountConfig?, accounts: [Ac
 }
 
 /// The account Brow's own Resume button would open the session as (`AccountQueue.toResume`), by the
-/// limits Brow read last.
+/// limits Brow read last. One the user has hidden in Brow counts too: only the app knows of it.
 private func accountToResume(_ session: ClosedSession, accounts: [AccountConfig], folders: SessionFolders) -> AccountConfig {
     let readings = accounts.reduce(into: [String: AccountQueue.Reading]()) {
         // No login there: nothing to open it as.

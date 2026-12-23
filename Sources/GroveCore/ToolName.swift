@@ -22,10 +22,10 @@ public enum ToolName {
     /// The tool's help text, for the name it was run as. Grove's scripts and their readers
     /// know Grove's subcommands: what `brow` has learned since is told under its own name.
     public static func usage(_ name: String) -> String {
-        name == primary ? [groveUsage(name), sessionsUsage(name), mcpUsage(name)].joined(separator: "\n\n") : groveUsage(name)
+        name == primary ? [groveUsage(name), sessionUsage(name), moveUsage(name), mcpUsage(name)].joined(separator: "\n\n") : groveUsage(name)
     }
 
-    private static func sessionsUsage(_ name: String) -> String {
+    private static func moveUsage(_ name: String) -> String {
         """
         moving a running Claude Code session to another account:
           \(name) move <session> --to <account> [--new-tab] [--continue if-working|always|never] [--dry-run] [--json]
@@ -33,6 +33,13 @@ public enum ToolName {
           \(name) queue [<session>] [--set <account>,<account> | --clear] [--json]
           \(name) queue <session> --next --readings <file.json>|- [--json]
           \(name) run -- <command>            Run a session so that it can be moved without typing into its terminal.
+        """
+    }
+
+    private static func sessionUsage(_ name: String) -> String {
+        """
+        one Claude Code session:
+          \(name) session <id> [--json]                   Its tokens (today, 7 days, all), models, context and subagents.
         """
     }
 

@@ -335,6 +335,7 @@ switch command {
 case "scan":       status = await cmdScan(rest)
 case "workspaces": status = await cmdWorkspaces(rest)
 case "sessions":   status = await cmdSessions(rest)
+case "session":    status = await cmdSession(rest)
 case "create":     status = await cmdCreate(rest)
 case "graph":      status = await cmdGraph(rest)
 case "doctor":     status = await cmdDoctor(rest)

@@ -151,12 +151,12 @@ final class SessionPageReader: SessionPageReading, @unchecked Sendable {
     /// The prompt a closed session is resumed with, so that the user's answers come along; nil
     /// when none wait any more. Whoever has Brow's tools fetches them itself, and still can when
     /// this start fails.
-    static func answers(for id: String, account: AccountConfig, folder: HarnessFolder) async -> String? {
+    static func answers(for id: String, openingOn account: AccountConfig, folder: HarnessFolder) async -> String? {
         await away(.userInitiated) {
             guard FileManager.default.fileExists(atPath: folder.database.path) else { return nil }
             let configDir = expandTilde(account.configDir)
             let hasTools = McpSwitches().isOn(.questions) && ClaudePlugin.isOn(configDir: configDir)
-            do { return try HarnessStore(folder: folder).startPrompt(for: Asker(id: id, configDir: configDir), hasTools: hasTools) } catch {
+            do { return try HarnessStore(folder: folder).startPrompt(for: Asker(id: id), hasTools: hasTools) } catch {
                 GroveLog.workspaces.error("the answers for a session could not be read: \(String(describing: type(of: error)), privacy: .public)")
                 return nil
             }

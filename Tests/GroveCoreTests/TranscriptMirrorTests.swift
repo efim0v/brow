@@ -247,6 +247,21 @@ final class TranscriptMirrorTests: XCTestCase {
         XCTAssertEqual(report.restored.count, 0)
     }
 
+    /// What only the session had goes with it, and nobody else's.
+    func testPurgeTakesTheSessionsAgentsTasksAndFileVersionsAlong() throws {
+        let cwd = "-Users-x-proj", id = "ffff"
+        try writeTranscript(configDir: canonical, cwd: cwd, id: id, "x\n")
+        let own = ["projects/\(cwd)/ffff/subagents", "tasks/ffff", "file-history/ffff", "session-env/ffff"]
+        let others = ["projects/\(cwd)/eeee/subagents", "projects/\(cwd)/memory", "tasks/eeee"]
+        for folder in own + others { try fm.createDirectory(atPath: canonical.path + "/" + folder, withIntermediateDirectories: true) }
+        try mirror.purge(sessionId: id, accounts: [acct(canonical)], canonicalDir: canonical.path, keepsTasks: true)
+        XCTAssertTrue(fm.fileExists(atPath: canonical.path + "/tasks/ffff"), "a copy of it goes on with them")
+        try mirror.purge(sessionId: id, accounts: [acct(canonical)], canonicalDir: canonical.path)
+        try mirror.purge(sessionId: "", accounts: [acct(canonical)], canonicalDir: canonical.path)
+        for folder in own { XCTAssertFalse(fm.fileExists(atPath: canonical.path + "/" + folder.replacingOccurrences(of: "/subagents", with: "")), folder) }
+        for folder in others { XCTAssertTrue(fm.fileExists(atPath: canonical.path + "/" + folder), folder) }
+    }
+
     func testCrossVolumeFallsBackToCopyWithIssue() throws {
         let failingLink = FileOps(hardlink: { _, _ in throw NSError(domain: "EXDEV", code: 18) },
                                   copyFallback: { try FileManager.default.copyItem(atPath: $0, toPath: $1) })

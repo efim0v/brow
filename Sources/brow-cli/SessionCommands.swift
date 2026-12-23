@@ -95,7 +95,7 @@ func cmdMove(_ rest: [String]) async -> Int32 {
         switch journal.step {
         case .moved: print("moved to \(line.to)\(gap): \(journal.newSession)")
         case .returned: print("back under \(line.from)\(gap): \(journal.oldSession)")
-        case .kept: print("not moved: \(journal.oldSession) still runs as \(line.from)")
+        case .kept: print("not moved: \(journal.oldSession) \(journal.old == .none ? "is closed, as before" : "still runs as \(line.from)")")
         default: print("not running: \(journal.oldSession)")
         }
         for line in [journal.problem].compactMap({ $0 }) + (journal.notes ?? []) { print("  \(line)") }
@@ -121,20 +121,35 @@ func cmdMove(_ rest: [String]) async -> Int32 {
     }
 
     let ways: [String: SessionMover.Continuing] = ["if-working": .ifWorking, "always": .always, "never": .never]
-    guard parsed.positionals.count == 1, let to = parsed.options["--to"],
-          let continuing = ways[parsed.options["--continue"] ?? "if-working"] else {
-        eprint("usage: \(toolName) move <session> --to <account> [--new-tab] [--continue if-working|always|never] [--dry-run] [--json]")
+    let way = parsed.options["--continue"]
+    guard parsed.positionals.count == 1, case let name = parsed.positionals[0], way == nil || ways[way!] != nil else {
+        eprint("usage: \(toolName) move <session> [--to <account>] [--new-tab] [--continue if-working|always|never] [--dry-run] [--json]")
         eprint("       \(toolName) move --recover [--json]")
         return 2
     }
-    guard let target = account(to, in: accounts) else {
+    let to = parsed.options["--to"]
+    let target = to.flatMap { account($0, in: accounts) }
+    if let to, target == nil {
         eprint("no account called \(to). There are: \(accounts.map(\.name).joined(separator: ", "))")
         return 2
     }
-    let sessions = liveSessions(parsed.positionals[0], in: accounts)
+    let sessions = liveSessions(name, in: accounts)
+    if sessions.isEmpty, let closed = transcript(name, in: accounts) {
+        do {
+            return try await resumeClosed(id(of: closed), as: target, accounts: accounts, mover: mover, folders: folders,
+                                          continuing: way.flatMap { ways[$0] } ?? .never, flags: parsed.flags, report: { report($0) })
+        } catch {
+            eprint("\(error)")
+            return 1
+        }
+    }
     guard let session = sessions.first, Set(sessions.map(\.sessionId)).count == 1 else {
-        eprint(sessions.isEmpty ? "no running session \(parsed.positionals[0])" : "more than one session starts with \(parsed.positionals[0])")
+        eprint(sessions.isEmpty ? "no session \(name), or more than one that starts so" : "more than one session starts with \(name)")
         return 1
+    }
+    guard let target else {
+        eprint("\(name) is running: say where it is to go, with --to <account>")
+        return 2
     }
     do {
         let plan = try await mover.plan(session, to: target, accounts: accounts, newTab: parsed.flags.contains("--new-tab"))
@@ -142,7 +157,7 @@ func cmdMove(_ rest: [String]) async -> Int32 {
             print("can be moved to \(target.name)\(plan.staysInPlace ? "" : ", in a new tab")")
             return 0
         }
-        let journal = try await mover.move(plan, continuing: continuing) { step in
+        let journal = try await mover.move(plan, continuing: way.flatMap { ways[$0] } ?? .ifWorking) { step in
             if !asJSON { eprint("  \(step.rawValue)") }
         }
         report(journal)
@@ -151,6 +166,62 @@ func cmdMove(_ rest: [String]) async -> Int32 {
         eprint("\(error)")
         return 1
     }
+}
+
+/// Opens a closed session: as `target`, or, when nobody says, where Brow's own Resume would.
+/// In this terminal when there is one; the exit code is then the session's.
+private func resumeClosed(_ id: String, as target: AccountConfig?, accounts: [AccountConfig], mover: SessionMover, folders: SessionFolders,
+                          continuing: SessionMover.Continuing, flags: Set<String>, report: (MoveJournal) -> Void) async throws -> Int32 {
+    guard let session = try mover.closedSession(id, accounts: accounts) else { throw MoveProblem.nothingToOpen }
+    let target = target ?? accountToResume(session, accounts: accounts, folders: folders)
+    let plan = try await mover.plan(resuming: session, as: target, accounts: accounts)
+    if flags.contains("--dry-run") {
+        print("opens as \(target.name)\(plan.isOwn ? "" : ", in a copy of the conversation")")
+        return 0
+    }
+    let isHere = !flags.contains("--new-tab") && !flags.contains("--json") && isatty(STDIN_FILENO) == 1 && isatty(STDOUT_FILENO) == 1
+    let ended = AsyncStream.makeStream(of: Int32.self)
+    let opening: SessionMover.Opening = { line, title, cwd in
+        guard isHere else {
+            let app: TerminalPlace.App = ProcessInfo.processInfo.environment["CMUX_SURFACE_ID"] == nil ? .terminal : .cmux
+            return try await TerminalApps().openTab(running: line, title: title, cwd: cwd, app: app)
+        }
+        // This process stays between the shell and the session, as `brow run` does.
+        let run = String(line.split(separator: " ").last ?? "")
+        Thread.detachNewThread { ended.continuation.yield(SessionSupervisor(runs: SupervisorRuns(folders: folders), id: run).run(nil)) }
+    }
+    func waitForTheEnd() async -> Int32 {
+        for await code in ended.stream { return code }
+        return 1
+    }
+    if plan.isOwn {
+        if let problem = await mover.reopen(plan, opening: opening) {
+            eprint(problem)
+            return 1
+        }
+        return isHere ? await waitForTheEnd() : 0
+    }
+    let journal = try await mover.resume(plan, continuing: continuing, opening: opening) { step in
+        // The screen is the session's once it starts.
+        if !flags.contains("--json"), !step.isOver { eprint("  \(step.rawValue)") }
+    }
+    let code = journal.step == .moved && isHere ? await waitForTheEnd() : journal.step == .moved ? 0 : 1
+    report(journal)
+    return code
+}
+
+/// The account Brow's own Resume button would open the session as (`AccountQueue.toResume`), by the
+/// limits Brow read last.
+private func accountToResume(_ session: ClosedSession, accounts: [AccountConfig], folders: SessionFolders) -> AccountConfig {
+    let readings = accounts.reduce(into: [String: AccountQueue.Reading]()) {
+        // No login there: nothing to open it as.
+        $0[$1.configDir] = AccountQueue.Reading.last(configDir: $1.configDir) ?? AccountQueue.Reading(isSignedIn: false, windows: [])
+    }
+    let models = Set([TranscriptTail.preview(path: session.transcript)?.model.flatMap(ModelFamily.init)].compactMap { $0 })
+    let blocked = accounts.map(\.configDir).filter { !AccountReadiness.of(configDir: $0, folder: session.cwd, skipsPermissions: false).obstacles.isEmpty }
+    let dir = AccountQueue.toResume(own: session.configDir, queue: AccountQueueStore(folders: folders).queue(for: session.id),
+                                    offered: accounts.map(\.configDir), readings: readings, models: models, blocked: Set(blocked), now: Date())
+    return account(dir, in: accounts) ?? AccountConfig(name: (dir as NSString).lastPathComponent, configDir: dir)
 }
 
 // MARK: - queue

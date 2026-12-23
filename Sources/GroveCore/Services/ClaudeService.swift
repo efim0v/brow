@@ -128,8 +128,8 @@ public extension Array where Element == LiveProcess {
 }
 
 public extension ClaudeService {
-    /// Whether a session runs now, under any account: the safety guard of everything that
-    /// moves or links a transcript (Share, Resume as). By its id only — a process is
+    /// Whether a session runs now, under any account: the safety guard of deleting its
+    /// transcript. By its id only — a process is
     /// joined to the one session it runs (`allLiveProcesses`). An empty id runs nothing.
     static func isSessionLive(among live: [LiveProcess], sessionId: String) -> Bool {
         !sessionId.isEmpty && live.contains { $0.sessionId == sessionId }

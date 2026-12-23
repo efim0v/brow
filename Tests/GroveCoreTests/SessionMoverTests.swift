@@ -43,7 +43,7 @@ final class SessionMoverTests: XCTestCase {
 
     /// `claude`, as far as a move sees it: the login's status, a copy that says where it came
     /// from, and a session that writes its record before it has looked for its conversation.
-    private static let standIn = ##"""
+    static let standIn = ##"""
     #!/usr/bin/perl
     use strict; use Time::HiRes qw(sleep time); $| = 1;
     my $dir = $ENV{CLAUDE_CONFIG_DIR}; my %is = map { $_ => 1 } @ARGV;

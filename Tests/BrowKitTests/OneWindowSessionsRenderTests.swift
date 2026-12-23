@@ -230,20 +230,14 @@ final class OneWindowSessionsRenderTests: XCTestCase {
                                 to: file("r-04-long-names-projects.png"))
         }
 
-        // What the project's Claude tab did, on the cards: a closed session's menu with Resume as
-        // and each account's limits, and Delete transcript… asking in the card itself.
+        // On the cards: a closed session's menu, and Delete transcript… asking in the card itself.
         do {
             let menu = try makeWorld()
             menu.state.route = .project(menu.shopID)
             menu.state.selectedTab = .workspaces
             let closed = try XCTUnwrap(menu.state.externalSessionsByProject[menu.shopID]?.first { $0.id == "s-sdk" })
             let items = SessionMenu.items(for: SessionRef(session: closed, isLive: false), state: menu.state, onAskDelete: {})
-            let look = HStack(alignment: .top, spacing: -6) {
-                MenuLook(lines: MenuLook.lines(items, open: "resume-as"))
-                if case .submenu(let accounts)? = items.first(where: { $0.id == "resume-as" })?.kind {
-                    MenuLook(lines: MenuLook.lines(accounts, open: nil), width: 290).padding(.top, 52)
-                }
-            }
+            let look = MenuLook(lines: MenuLook.lines(items, open: nil))
             let withMenu = AnyView(panel(try makeNotch(menu, tab: .projects, pinned: true))
                 .environment(\.renderHoveredSession, "s-sdk")
                 .overlay(alignment: .topLeading) { look.offset(x: 424, y: 252) }
@@ -255,7 +249,7 @@ final class OneWindowSessionsRenderTests: XCTestCase {
             try RenderKit.write(RenderKit.scene([RenderKit.labelled("a closed session's ••• menu", withMenu),
                                                  RenderKit.labelled("Delete transcript…, asked in the card",
                                                                     panel(try makeNotch(confirm, tab: .projects, pinned: true)))],
-                                                caption: "The Claude tab's actions, on every session: Resume as with each account's limits, Copy to account, Delete in the card"),
+                                                caption: "A closed session's menu, and Delete asked in the card"),
                                 to: file("r-06-menu-and-delete.png"))
         }
 

@@ -178,8 +178,7 @@ private struct SessionPageHeader: View {
         let sends = state.answersWaiting(for: ref)
         return HStack(spacing: 6) {
             Button { state.goOrResume(ref) } label: {
-                Text(ref.isLive ? "Go" : sends ? "Resume and send" : "Resume")
-                    .font(.system(size: 11.5, weight: .semibold))
+                SessionPrimaryLabel(queues: state.queues, ref: ref, size: 11.5, sends: sends)
                     .foregroundStyle(SessionColors.ink)
                     .padding(.horizontal, 11).frame(height: 26)
                     .background(Capsule().fill(accent))
@@ -187,9 +186,13 @@ private struct SessionPageHeader: View {
             }
             .buttonStyle(.plain)
             .help(ref.isLive ? "Go to this running session (↩)"
-                  : sends ? "Resume with your answers to its questions (↩)" : "Resume: a new Claude process with --resume (↩)")
+                  : sends ? "Resume it with your answers to its questions (↩)" : "Resume this session (↩), or choose how first (⌘↩)")
             SessionActionsMenu(state: state, ref: ref) { state.confirmingDelete = ref.sessionId }
         }
         .fixedSize()
+        // The button names the account that could start here.
+        .task(id: ref.isLive) {
+            if !ref.isLive { state.queues.readObstacles(in: ref.cwd, skipsPermissions: state.effectiveSkipPermissions(cwd: ref.cwd)) }
+        }
     }
 }

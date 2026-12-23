@@ -7,6 +7,9 @@ import Foundation
 /// Which part of the canvas is in sight: a point of the tree is drawn at `point * zoom + offset`.
 struct TreeCamera: Equatable, Sendable, Codable {
     static let zooms: ClosedRange<CGFloat> = 0.08...1.6
+    /// Smaller than this names cannot be read: a tree that would have to be is opened at `readable`.
+    static let small: CGFloat = 0.5
+    static let readable: CGFloat = 0.8
     /// So much of the tree stays in sight, however far it is pushed.
     static let keeps: CGFloat = 80
 
@@ -22,9 +25,10 @@ struct TreeCamera: Equatable, Sendable, Codable {
         CGRect(origin: inTree(rect.origin), size: CGSize(width: rect.width / zoom, height: rect.height / zoom))
     }
 
-    /// The point under `anchor` stays under it.
-    func zoomed(to value: CGFloat, about anchor: CGPoint) -> TreeCamera {
-        let zoom = min(max(value, Self.zooms.lowerBound), Self.zooms.upperBound)
+    /// The point under `anchor` stays under it. `least`: the smallest zoom, where a tree needs one of
+    /// its own to be seen whole.
+    func zoomed(to value: CGFloat, about anchor: CGPoint, least: CGFloat = TreeCamera.zooms.lowerBound) -> TreeCamera {
+        let zoom = min(max(value, least), Self.zooms.upperBound)
         let point = inTree(anchor)
         return TreeCamera(zoom: zoom, offset: CGPoint(x: anchor.x - point.x * zoom, y: anchor.y - point.y * zoom))
     }
@@ -46,13 +50,29 @@ struct TreeCamera: Equatable, Sendable, Codable {
     }
 
     /// All of the tree in the middle of `room`, at most at its own size (a little more than that
-    /// when it is small). A tree too tall for the smallest zoom shows its top.
+    /// when it is small), and as small as it takes: whole is whole.
     static func whole(_ tree: CGSize, in room: CGRect, margin: CGFloat = 28) -> TreeCamera {
         guard tree.width > 0, tree.height > 0, room.width > 2 * margin, room.height > 2 * margin else { return TreeCamera() }
         let inner = room.insetBy(dx: margin, dy: margin)
-        let zoom = min(max(min(inner.width / tree.width, inner.height / tree.height), zooms.lowerBound), 1.15)
-        return TreeCamera(zoom: zoom, offset: CGPoint(x: inner.midX - tree.width * zoom / 2,
-                                                      y: max(inner.minY, inner.midY - tree.height * zoom / 2)))
+        let zoom = min(inner.width / tree.width, inner.height / tree.height, 1.15)
+        return TreeCamera(zoom: zoom, offset: CGPoint(x: inner.midX - tree.width * zoom / 2, y: inner.midY - tree.height * zoom / 2))
+    }
+
+    /// Where a page of the tree begins: all of it while its names can be read then, else its top at a
+    /// size one can read, or further down when `first` is not in sight there. `nodes`: those this
+    /// is about.
+    static func opening(_ tree: CGSize, nodes: [CGRect], first: CGRect, in room: CGRect, margin: CGFloat = 28) -> TreeCamera {
+        let whole = TreeCamera.whole(tree, in: room, margin: margin)
+        guard whole.zoom < small, tree.width > 0 else { return whole }
+        let zoom = readable, inner = room.insetBy(dx: margin, dy: margin)
+        // A little of what is above it, and no empty room under the tree.
+        let isAtTheTop = first.maxY * zoom <= inner.height
+        let top = isAtTheTop ? inner.minY : max(inner.minY + 60 - first.minY * zoom, inner.maxY - tree.height * zoom)
+        // What is at this height, in the middle or from its left edge; but never without the whole of `first`.
+        let seen = nodes.filter { $0.maxY * zoom + top > room.minY && $0.minY * zoom + top < room.maxY }.reduce(first.isEmpty ? .null : first) { $0.union($1) }
+        guard !seen.isNull else { return whole }
+        let left = seen.width * zoom <= inner.width ? inner.midX - seen.midX * zoom : inner.minX - seen.minX * zoom
+        return TreeCamera(zoom: zoom, offset: CGPoint(x: min(left, inner.maxX - first.maxX * zoom), y: top))
     }
 
     /// `frame` of the tree in sight in `room`, moving no more than it takes: not at all when it is

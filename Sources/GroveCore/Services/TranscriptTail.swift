@@ -334,6 +334,19 @@ public enum TranscriptTail {
         #""type":"session-owner""#,
     ].map { Array($0.utf8) }
 
+    /// The record's `type`, by the first one in its line, without parsing it: Claude Code writes it
+    /// among the first fields, or behind an answer, whose own type is "message". Of a record in
+    /// another order it may be wrong. nil: there is none near the start.
+    static func type(of line: UnsafeBufferPointer<UInt8>) -> String? {
+        let head = UnsafeBufferPointer(rebasing: line.prefix(1_024)), name = #""type":""# as StaticString
+        guard let base = head.baseAddress,
+              let found = memmem(base, head.count, name.utf8Start, name.utf8CodeUnitCount) else { return nil }
+        let rest = head[(UnsafeRawPointer(found) - UnsafeRawPointer(base) + name.utf8CodeUnitCount)...]
+        guard let end = rest.firstIndex(of: UInt8(ascii: "\"")) else { return nil }
+        let type = String(decoding: rest[..<end], as: UTF8.self)
+        return type == "message" ? "assistant" : type
+    }
+
     /// Whether the line can be an entry a preview reads: it has one of their `"type":"…"`
     /// spelled the compact way Claude Code writes them. A string can't fake one (its
     /// quotes are escaped); a nested object can (a progress entry embeds a message), so

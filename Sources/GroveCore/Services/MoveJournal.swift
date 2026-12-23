@@ -70,6 +70,15 @@ public struct MoveJournal: Codable, Sendable, Equatable, Identifiable {
     /// Where the original has a second name while it is copied; to be taken away again.
     var lent: String?
 
+    /// The version of the Claude Code that made the copy; nil when its program's file does not say.
+    public var claude: String?
+    /// What the conversation has that Brow has no word for, and how often (`KnownRecords`): names of
+    /// Claude Code's own.
+    public var unknown: [String: Int]?
+
+    /// The names in `unknown`, in a sentence for whoever looks after Brow.
+    public var news: String? { unknown.map { "Brow has no word yet for: \(KnownRecords.words(for: $0))." } }
+
     /// Settled by a later start of Brow, so the time of the last step says nothing.
     public var isRecovered: Bool?
 
@@ -80,6 +89,22 @@ public struct MoveJournal: Codable, Sendable, Equatable, Identifiable {
     public var gap: TimeInterval? {
         guard step == .moved || step == .returned, isRecovered != true, let ending = times[Step.ending.rawValue] else { return nil }
         return at - ending
+    }
+}
+
+/// What the moves on file say together, for `brow doctor`: the newest first, as they are read.
+public extension [MoveJournal] {
+    /// How many of the last ones went wrong, one after another, and the Claude Code the first of
+    /// them ran with. nil: the last one went through.
+    var failing: (moves: Int, since: String?)? {
+        let failed = filter(\.step.isOver).prefix { $0.step != .moved }
+        return failed.isEmpty ? nil : (failed.count, failed.last?.claude)
+    }
+
+    /// What their conversations had that Brow has no word for: "record tide-table (3)".
+    var news: String? {
+        let all = compactMap(\.unknown).reduce(into: [:]) { $0.merge($1, uniquingKeysWith: Swift.max) }
+        return all.isEmpty ? nil : KnownRecords.words(for: all)
     }
 }
 

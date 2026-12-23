@@ -21,7 +21,9 @@ public struct AccountQueue: Codable, Sendable, Equatable {
     /// One spelling for one folder: `~` expanded, no slash at the end.
     public static func key(_ configDir: String) -> String {
         var dir = expandTilde(configDir.trimmingCharacters(in: .whitespacesAndNewlines))
-        while dir.count > 1, dir.hasSuffix("/") { dir.removeLast() }
+        // In bytes: the characters of a path take longer to count than all the rest, and one
+        // drawing of the Projects list asks for thousands of these.
+        while dir.utf8.count > 1, dir.utf8.last == UInt8(ascii: "/") { dir.removeLast() }
         return dir
     }
 

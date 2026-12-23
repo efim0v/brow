@@ -214,7 +214,7 @@ public struct ProcessIdentity: Codable, Sendable, Equatable, Hashable {
     }
 
     /// No process at all: what stands for a session that is not running. It never runs.
-    static let none = ProcessIdentity(pid: 0, startedAt: 0)
+    static let nobody = ProcessIdentity(pid: 0, startedAt: 0)
 
     /// Still there. One that has exited and was not collected by its parent yet is not.
     public var isRunning: Bool {

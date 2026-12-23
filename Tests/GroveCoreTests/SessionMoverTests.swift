@@ -57,6 +57,8 @@ final class SessionMoverTests: XCTestCase {
         my $text = slurp(after("--resume")) // do { print STDERR "No conversation found\n"; exit 1 };
         exit 0 if $is{"--no-session-persistence"};
         if (-e "$dir/no-copy") { print STDERR "Warning: something else\nDisk is full\n"; exit 1 }
+        exit 0 if -e "$dir/says-it-copied";
+        if (-e "$dir/slow-copy") { note("copying"); sleep 0.02 while -e "$dir/slow-copy" }
         my $id = after("--session-id"); (my $old = after("--resume")) =~ s/.*\/|\.jsonl$//g;
         my $from = "{\"type\":\"derived-from\",\"v\":1,\"sessionId\":\"$id\",\"sessions\":[{\"id\":\"$old\",\"via\":\"fork\"}]}\n";
         $from .= "{\"type\":\"mode\",\"remoteSourced\":true}\n" if -e "$dir/from-outside";
@@ -73,9 +75,11 @@ final class SessionMoverTests: XCTestCase {
     };
     note("start", $id); spill("$dir/started-with", $ENV{CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING} // "nothing");
     note("list", $ENV{CLAUDE_CODE_TASK_LIST_ID}) if $ENV{CLAUDE_CODE_TASK_LIST_ID};
+    if (-e "$dir/asks") { print "Do you trust this folder?\n"; my $yes = <STDIN> =~ /yes/; unlink "$dir/asks"; if (!$yes) { note("end", $id); exit 1 } }
     record(); sleep 0.15;
     if (-e "$dir/broken" or !-e "$dir/projects/$name/$id.jsonl") { unlink $record; print "No conversation found\n"; note("end", $id); exit 1 }
     my ($account) = $dir =~ /([^\/]+)$/;
+    print "on a key\n" if $ENV{ANTHROPIC_API_KEY};
     print "open $account ", join("|", @ARGV), "\n"; record(slurp("$dir/status") // "idle");
     while (my $line = <STDIN>) { chomp $line; last if $line eq "/exit"; print "heard $line\n" }
     unlink $record; note("end", $id); exit 5;
@@ -333,6 +337,23 @@ final class SessionMoverTests: XCTestCase {
         XCTAssertEqual(journal.cwd, tree)
     }
 
+    /// A list the user has named is the same one in every account: only what was added goes again.
+    func testAFailedMoveTakesItsTasksOutOfANamedList() async throws {
+        let fm = FileManager.default
+        for (account, task) in [(first, "1"), (second, "2")] {
+            try fm.createDirectory(atPath: "\(account.configDir)/tasks/harbor", withIntermediateDirectories: true)
+            try Data(account.name.utf8).write(to: URL(fileURLWithPath: "\(account.configDir)/tasks/harbor/\(task).json"))
+        }
+        try mark("broken", second)
+        let terminal = try PtySession(browTool().path, ["run", "--", claude.path, "--resume", session],
+                                      environment: environment.merging(["CLAUDE_CODE_TASK_LIST_ID": "harbor"]) { $1 }, cwd: work)
+        terminal.wait(for: "open pear")
+        let journal = try await move(mover(terminal))
+        XCTAssertEqual(journal.step, .returned)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: "\(second.configDir)/tasks/harbor"), ["2.json"])
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: "\(first.configDir)/tasks/harbor"), ["1.json"])
+    }
+
     func testAFailedMoveLeavesNoTaskListBehind() async throws {
         let list = "\(first.configDir)/tasks/\(session)"
         try FileManager.default.createDirectory(atPath: list, withIntermediateDirectories: true)
@@ -352,14 +373,16 @@ final class SessionMoverTests: XCTestCase {
                 for file in [name, "deep/" + name] { try Data(folder.lastPathComponent.utf8).write(to: folder.appendingPathComponent(file)) }
             }
         }
-        XCTAssertEqual(SessionMover.fill(theirs.path, from: mine.path, but: ["left"]), 0)
+        var added: [MoveJournal.Added] = []
+        XCTAssertEqual(SessionMover.fill(theirs.path, from: mine.path, but: ["left"], &added), 0)
+        XCTAssertEqual(Set(added.map(\.path)), Set(["a", "deep/a", "deep/left"].map { theirs.path + "/" + $0 }), "what was there is not its own")
         func text(_ name: String) -> String? { try? String(contentsOf: theirs.appendingPathComponent(name), encoding: .utf8) }
         XCTAssertEqual(["a", "b", "left", "deep/a", "deep/b", "deep/left"].map(text), ["mine", "theirs", nil, "mine", "theirs", "mine"])
-        XCTAssertEqual(SessionMover.fill(theirs.path, from: "/nowhere"), 0)
+        XCTAssertEqual(SessionMover.fill(theirs.path, from: "/nowhere", &added), 0)
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: theirs.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: theirs.path) }
         try Data("new".utf8).write(to: mine.appendingPathComponent("c"))
-        XCTAssertEqual(SessionMover.fill(theirs.path, from: mine.path, but: ["left"]), 1, "counted, and said")
+        XCTAssertEqual(SessionMover.fill(theirs.path, from: mine.path, but: ["left"], &added), 1, "counted, and said")
     }
 
     /// Among thousands of long outputs one may be unreadable. The others go along, and it is one
@@ -369,7 +392,8 @@ final class SessionMoverTests: XCTestCase {
         try FileManager.default.createDirectory(at: mine, withIntermediateDirectories: true)
         for name in ["a", "b", "c"] { try Data("x".utf8).write(to: mine.appendingPathComponent(name)) }
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: mine.path + "/b")
-        XCTAssertEqual(SessionMover.fill(theirs.path, from: root.path + "/mine"), 1)
+        var added: [MoveJournal.Added] = []
+        XCTAssertEqual(SessionMover.fill(theirs.path, from: root.path + "/mine", &added), 1)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: theirs.path + "/deep").sorted(), ["a", "c"])
     }
 
@@ -632,7 +656,7 @@ final class SessionMoverTests: XCTestCase {
         let terminal = try start()
         let (mover, session) = (try mover(terminal), try current())
         let problem = await problem { _ = try await mover.plan(session, to: second, accounts: [first, second]) }
-        XCTAssertEqual(problem, .brokenLink("Plum", project(second)))
+        XCTAssertEqual(problem, .notReady("Plum", .brokenLink))
     }
 
     func testASessionThatWentToTheBackgroundIsLeftAlone() async throws {

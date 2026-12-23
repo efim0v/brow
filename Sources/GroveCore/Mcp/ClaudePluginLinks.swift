@@ -4,9 +4,13 @@
 import Foundation
 
 /// The two paths in Brow's folder that accounts know: `bin/brow`, the tool their hooks and
-/// their tool server run, and `claude-plugin`, the plugin. Both are links into Brow.app. So an
-/// account needs no change when the app is updated or moved, and new sessions have the new
-/// texts at once. Claude Code minds a link that leads nowhere as little as no plugin.
+/// their tool server run, and `claude-plugin`, the plugin. So an account needs no change when
+/// the app is updated or moved, and new sessions have the new texts at once.
+///
+/// The plugin is a link into Brow.app: without the app it leads nowhere, and Claude Code minds
+/// that as little as no plugin. The tool is a link to the copy that sessions run under
+/// (`SupervisorTool`). In an app just updated macOS stops every program until the user has let
+/// it through, and sessions start hooks all the time: each would put up a warning.
 public struct ClaudePluginLinks: Sendable {
     public let folder: String
 
@@ -30,14 +34,15 @@ public struct ClaudePluginLinks: Sendable {
     /// download to run it (`AppTranslocation`).
     public func point(to app: URL) throws {
         let contents = app.appendingPathComponent("Contents")
-        let targets = [(tool, contents.appendingPathComponent("Helpers/brow").path),
-                       (plugin, contents.appendingPathComponent("Resources/claude-plugin").path)]
+        let (shipped, texts) = (contents.appendingPathComponent("Helpers/brow"), contents.appendingPathComponent("Resources/claude-plugin"))
         let files = FileManager.default
-        guard targets.allSatisfy({ files.fileExists(atPath: $0.1) }) else { return }
+        guard files.fileExists(atPath: shipped.path), files.fileExists(atPath: texts.path) else { return }
         let isPassing = app.path.hasPrefix("/Volumes/") || app.path.contains("/AppTranslocation/")
-        if isPassing, targets.allSatisfy({ files.fileExists(atPath: $0.0) }) { return }
+        if isPassing, files.fileExists(atPath: tool), files.fileExists(atPath: plugin) { return }
         try files.createDirectory(atPath: folder + "/bin", withIntermediateDirectories: true)
-        for (link, target) in targets { try Self.link(link, to: target) }
+        let sessions = SessionFolders(root: URL(fileURLWithPath: folder + "/sessions", isDirectory: true))
+        try Self.link(tool, to: SupervisorTool.install(shipped, in: sessions).path)
+        try Self.link(plugin, to: texts.path)
     }
 
     private static func link(_ path: String, to target: String) throws {

@@ -26,8 +26,9 @@ public func accountKey(_ configDir: String) -> String {
 /// A text with control characters is written out as `$'…'` instead, which zsh and bash read:
 /// the line may be typed into a terminal, and that obeys such a character before the shell sees a
 /// quote. ^C and Return in the name of a folder would end the line there and run what follows.
+/// Line breaks alone only go on with the open quote, in every shell, and fish has no `$'…'`.
 public func shellQuote(_ s: String) -> String {
-    guard s.utf8.contains(where: isControl) else { return "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+    guard s.utf8.contains(where: { isControl($0) && $0 != UInt8(ascii: "\n") }) else { return "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
     var quoted: [UInt8] = []
     for byte in s.utf8 {
         switch byte {

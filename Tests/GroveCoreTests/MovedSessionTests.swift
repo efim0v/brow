@@ -192,8 +192,9 @@ final class MovedSessionTests: XCTestCase {
             + " agent a1). Resume each of yours with SendMessage to its id, from where it stopped; do not start new ones. An agent does not"
             + " know that the agents it started were stopped: tell it in your message which of its own were, with their ids, and that it has"
             + " to resume them with SendMessage and wait for them. Relaunch a workflow that was running with resumeFromRunId. Background"
-            + " commands and monitors that were stopped: `npm run dev`. Start again the ones that are still needed. Processes you had started"
-            + " that run still: `python3 -m http.server` (pid 42). Do not start them a second time." + Self.end)
+            + " commands and monitors that were stopped: `npm run dev`. Nothing starts them again by itself: start each of them again now, as"
+            + " you had started it, unless what it was for is done. Processes you had started that run"
+            + " still: `python3 -m http.server` (pid 42). Do not start them a second time." + Self.end)
     }
 
     func testThePromptNamesWhatTheSessionWaitedFor() {

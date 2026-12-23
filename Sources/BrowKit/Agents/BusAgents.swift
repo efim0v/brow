@@ -138,7 +138,7 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
         }
         return SharedThing.Past(who: names.party(past.session), purpose: past.purpose, from: past.from, to: past.to, how: how,
                                 // Of a command it is known; of what a session started it is not.
-                                mayStillRun: past.wasNeverGivenBack && (past.command?.isRunning ?? true))
+                                mayStillRun: past.wasNeverGivenBack && (past.command?.isRunning ?? true), note: past.note)
     }
 
     private static func state(_ state: BusTalk.Line.State) -> AgentTalk.Message.State {
@@ -177,6 +177,8 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
     func keepForUser(_ thing: String, from hold: SharedThing.Hold?) throws {
         try hear(try ask { try $0.keepForUser(thing, seen: Self.seen(hold)) })
     }
+
+    func forget(_ thing: String) throws { try hear(try ask { try $0.forget(thing) }) }
 
     private static func seen(_ hold: SharedThing.Hold?) -> Seen {
         guard let hold else { return .free }

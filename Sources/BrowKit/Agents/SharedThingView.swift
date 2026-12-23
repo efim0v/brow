@@ -37,6 +37,7 @@ struct SharedThingRows: Equatable {
     func spots(isGiving: Bool) -> [AgentsSpot] {
         var spots: [AgentsSpot] = thing.hold?.who.session.map { [.holder($0)] } ?? []
         if canFree { spots.append(.free) }
+        if thing.canForget { spots.append(.forget) }
         spots.append(.give)
         if isGiving {
             spots += receivers.map { .receiver($0) }
@@ -111,6 +112,11 @@ struct SharedThingView: View {
                     if let hold = thing.hold, rows.canFree {
                         Button(hold.who == .you ? "Give it back" : hold.state == .offered ? "Skip it" : "Free it") { section.press(.free) }
                             .buttonStyle(AgentButtonStyle(isFocused: section.focus == .free)).fixedSize().id(AgentsSpot.free)
+                    }
+                    if thing.canForget {
+                        Button("Forget it") { section.press(.forget) }
+                            .buttonStyle(AgentButtonStyle(isFocused: section.focus == .forget)).fixedSize().id(AgentsSpot.forget)
+                            .help("Whoever wants it next says anew what it is")
                     }
                     Button("Give it to…") { section.press(.give) }
                         .buttonStyle(AgentButtonStyle(isFocused: section.focus == .give)).fixedSize().id(AgentsSpot.give)
@@ -307,18 +313,28 @@ private struct PastRow: View {
     var body: some View {
         let detail = past.purpose.isEmpty ? "" : " · \(past.purpose)"
         Button(action: perform) {
-            HStack(spacing: 9) {
-                Text(AgentsWords.range(past.from, past.to, at: now)).monospacedDigit().foregroundStyle(NotchTheme.secondary()).frame(minWidth: 86, alignment: .leading).layoutPriority(2)
-                (Text(past.who.name == "you" ? "You" : past.who.name).fontWeight(.semibold).foregroundStyle(NotchTheme.primary())
-                    + Text(detail).foregroundStyle(NotchTheme.secondary())).help(past.who.name + detail)
-                Spacer(minLength: 8)
-                Text(AgentsWords.how(past)).font(.system(size: 11.5)).foregroundStyle(NotchTheme.secondary()).layoutPriority(1)
+            VStack(alignment: .leading, spacing: 0) {
+                turn(detail)
+                if let note = past.note {
+                    Text("Left a note: \(note)").font(.system(size: 11.5)).foregroundStyle(NotchTheme.secondary()).lineLimit(4)
+                        .fixedSize(horizontal: false, vertical: true).help(note).padding(.horizontal, 11).padding(.bottom, 7)
+                }
             }
-            .font(.system(size: 12.5)).lineLimit(1).padding(.horizontal, 11).frame(height: 29)
             .agentRow("agents \(past.block)", isFocused: isFocused)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
+    }
+
+    private func turn(_ detail: String) -> some View {
+        HStack(spacing: 9) {
+            Text(AgentsWords.range(past.from, past.to, at: now)).monospacedDigit().foregroundStyle(NotchTheme.secondary()).frame(minWidth: 86, alignment: .leading).layoutPriority(2)
+            (Text(past.who.name == "you" ? "You" : past.who.name).fontWeight(.semibold).foregroundStyle(NotchTheme.primary())
+                + Text(detail).foregroundStyle(NotchTheme.secondary())).help(past.who.name + detail)
+            Spacer(minLength: 8)
+            Text(AgentsWords.how(past)).font(.system(size: 11.5)).foregroundStyle(NotchTheme.secondary()).layoutPriority(1)
+        }
+        .font(.system(size: 12.5)).lineLimit(1).padding(.horizontal, 11).frame(height: 29)
     }
 }
 

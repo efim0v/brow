@@ -23,6 +23,8 @@ public struct BusBoard: Sendable, Equatable {
         var cwd: String?
         /// How it asks for permission, in Claude Code's words. nil: not known yet.
         public var mode: String?
+        /// Since when that is known. A prompt typed later says it anew.
+        var modeAt: Date?
     }
 
     /// `brow bus with` and the command it runs. The thing is in use while either lives.
@@ -62,8 +64,8 @@ public struct BusBoard: Sendable, Equatable {
         public internal(set) var closedSince: Int?
         /// It got more time while others waited, which happens once.
         public internal(set) var isExtended = false
-        /// The session was told: of the offer, or that the end is near.
-        var isTold = false
+        /// How often the session was told: of the offer, twice at most, or that the end is near.
+        var told = 0
     }
 
     /// A place in line.
@@ -155,10 +157,17 @@ public struct BusBoard: Sendable, Equatable {
     /// The turn before the one that is on now.
     public func last(of thing: String) -> Past? { past.last { $0.thing == thing && $0.how != .missed } }
 
-    /// The same in the words for whoever has the thing next.
-    func before(_ thing: String) -> Grant.Before? {
-        last(of: thing).map { .init(name: name(of: $0.session), how: $0.how, note: $0.note, wasNeverGivenBack: $0.wasNeverGivenBack) }
+    /// The same in the words for the session `id`, or for whoever is at the terminal. A note is
+    /// a message, and one that would wait for the user is not handed on.
+    func before(_ thing: String, for id: String?, _ facts: BusFacts) -> Grant.Before? {
+        last(of: thing).map { past in
+            let isHeld = past.note != nil && !reaches(id, from: past.session, facts)
+            return .init(name: name(of: past.session), how: past.how, note: isHeld ? nil : past.note, isNoteHeld: isHeld, wasNeverGivenBack: past.wasNeverGivenBack)
+        }
     }
+
+    /// What it is held for. Not said when its session belongs to an account the user has left out.
+    func purpose(_ hold: Hold, _ facts: BusFacts) -> String? { hold.purpose.isEmpty || !letsIn(hold.session, facts) ? nil : hold.purpose }
 
     /// The announced time is over, and the command still runs.
     public func isOverdue(_ hold: Hold, at now: AwakeTime) -> Bool {
@@ -181,8 +190,12 @@ public struct BusFacts {
     let crossesModes: Bool
     /// Whether a session takes messages.
     let inbound: (BusBoard.Member) -> Inbound
-    /// How a session whose first turn has not ended yet asks for permission.
-    let firstMode: (BusBoard.Member) -> String?
+    /// How the session asked for permission when the user last typed something.
+    let prompted: (BusBoard.Member) -> HarnessContext.Prompted?
+    /// The user has let Brow into the session's account.
+    let letsIn: (BusBoard.Member) -> Bool
+    /// The session's account has nothing left: a turn would fail.
+    let isFull: (BusBoard.Member) -> Bool
 
     /// The wall clock's time at that second, if the Mac does not sleep until then. A whole second,
     /// so that it is the same at the next look.
@@ -271,6 +284,8 @@ public struct Grant: Sendable, Equatable {
         public let name: String
         public let how: BusBoard.Past.How
         public let note: String?
+        /// It left a note that only the user may pass on.
+        public var isNoteHeld = false
         /// Its work may still be going on there: say so to whoever comes next.
         public let wasNeverGivenBack: Bool
     }

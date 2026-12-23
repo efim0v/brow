@@ -39,6 +39,8 @@ func cmdHook(_ rest: [String]) -> Int32 {
     let input = FileHandle.standardInput.readDataToEndOfFile()
     if let output = rest == ["state"] ? HookState.output(for: input) : HookState.approval(for: input) {
         FileHandle.standardOutput.write(output)
+        // After the answer: a store that is busy for longer than there is time keeps nobody's tool.
+        if rest == ["approve"] { HookState.noteMode(from: input) }
     }
     return 0
 }

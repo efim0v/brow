@@ -14,6 +14,7 @@ enum AgentsChange: Equatable {
     case free(String, SharedThing.Hold)
     case give(String, SharedThing.Hold?, to: AgentSession)
     case keep(String, SharedThing.Hold?)
+    case forget(String)
 
     /// How long the bus keeps a free thing for the next in line.
     static let offer = TimeInterval(BusRules.offer)
@@ -51,6 +52,8 @@ enum AgentsChange: Equatable {
             Self.change(name, from: hold, in: &reading, at: now) { thing in
                 thing.hold = .init(who: .you, purpose: "", from: now, until: nil, isGuess: true)
             }
+        case .forget(let name):
+            reading.things.removeAll { $0.name == name && $0.canForget }
         }
     }
 
@@ -83,7 +86,7 @@ enum AgentsChange: Equatable {
     var place: AgentsRefusal.Place {
         switch self {
         case .deliver(let message), .drop(let message): return .message(message.id)
-        case .free(let name, _), .give(let name, _, _), .keep(let name, _): return .thing(name)
+        case .free(let name, _), .give(let name, _, _), .keep(let name, _), .forget(let name): return .thing(name)
         }
     }
 
@@ -98,6 +101,7 @@ enum AgentsChange: Equatable {
             return "\(next.who.name) is next."
         case .give(let name, _, let session): return "\(name) is kept for \(session.name)."
         case .keep(let name, _): return "\(name) is yours until you give it back."
+        case .forget(let name): return "\(name) is forgotten."
         }
     }
 }

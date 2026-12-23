@@ -484,7 +484,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
           <p>Если вход истёк или закончится в&nbsp;ближайшие два дня, Brow об&nbsp;этом скажет. Один клик рядом с&nbsp;аккаунтом, и&nbsp;запустится <code>claude auth login</code>, а&nbsp;страница входа откроется в&nbsp;его собственном профиле браузера. Из&nbsp;остальных аккаунтов вас не&nbsp;выкинет.</p>
         </div>
         <figure>
-          <img src="../media/signin-still-060.webp" data-loop="../media/signin-060.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Истекла авторизация в Claude Code: один клик запускает claude auth login для этого аккаунта и открывает его собственный профиль браузера, где вход в claude.ai уже выполнен">
+          <img src="../media/signin-still-060.webp" data-loop="../media/signin-060.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Вход в Claude Code истёк: один клик запускает claude auth login для этого аккаунта и открывает его собственный профиль браузера, где вход в claude.ai уже выполнен">
         </figure>
       </div>
       <div class="tour-row">
@@ -580,7 +580,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
         <p>Глим живёт в&nbsp;чёрном рядом с&nbsp;чёлкой. Число растёт, из&nbsp;него выскакивает бусинка света, и&nbsp;Глим её&nbsp;съедает. Кончился лимит, и&nbsp;он&nbsp;спит до&nbsp;сброса. Если долго тереть его курсором, разозлится. Цифры он&nbsp;не&nbsp;закрывает и&nbsp;не&nbsp;шумит, а&nbsp;в&nbsp;настройках его можно выключить.</p>
       </div>
       <figure class="wide">
-        <img src="../media/glim-still-060.webp" data-loop="../media/glim-060.webp" width="1280" height="305" loading="lazy" decoding="async" alt="Глим у чёлки MacBook дважды ест, пока растёт число 5-часового лимита, засыпает, когда лимит доходит до 100 %, просыпается после сброса, прячется за камерой, когда недельный лимит доходит до 100 %, и выходит после недельного сброса">
+        <img src="../media/glim-still-060.webp" data-loop="../media/glim-060.webp" width="1280" height="305" loading="lazy" decoding="async" alt="Глим у чёлки MacBook дважды ест, пока растёт число 5-часового лимита, засыпает, когда лимит доходит до 100%, просыпается после сброса, прячется за камерой, когда недельный лимит доходит до 100%, и выходит после недельного сброса">
       </figure>
     </div>
   </section>
@@ -672,7 +672,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <div class="wrap">
       <h2 id="privacy-title">Что Brow делает на&nbsp;вашем Mac</h2>
       <dl class="facts">
-        <div><dt>Читает токен входа</dt><dd>Из&nbsp;связки ключей macOS и&nbsp;только затем, чтобы спросить у&nbsp;Anthropic, сколько израсходовано. На&nbsp;диск он&nbsp;не&nbsp;пишется. Два адреса на <code class="nowrap">api.anthropic.com</code>, куда идут запросы, не&nbsp;описаны как публичный API и&nbsp;могут измениться.</dd></div>
+        <div><dt>Читает токен входа</dt><dd>Из&nbsp;Связки ключей macOS и&nbsp;только затем, чтобы спросить у&nbsp;Anthropic, сколько израсходовано. На&nbsp;диск он&nbsp;не&nbsp;пишется. Два адреса на <code class="nowrap">api.anthropic.com</code>, куда идут запросы, не&nbsp;описаны как публичный API и&nbsp;могут измениться.</dd></div>
         <div><dt>Больше ничего с&nbsp;Mac не&nbsp;уходит</dt><dd>Ни&nbsp;аналитики, ни&nbsp;проверки обновлений.</dd></div>
         <div><dt>Иногда тратит чуть-чуть лимита</dt><dd>Если токен не&nbsp;продлился обычным путём, Brow отправляет один крошечный запрос <code class="nowrap">claude -p</code>. Отключается в <span class="nowrap">Settings → Accounts</span>.</dd></div>
         <div><dt>Хранит несколько файлов</dt><dd>Настройки, последние цифры, вопросы, ответы и&nbsp;сообщения между сессиями лежат на&nbsp;вашем Mac в <code>~/Library/Application Support/Brow</code>.</dd></div>

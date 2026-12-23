@@ -508,6 +508,21 @@ final class WorkTreesTests: XCTestCase {
         XCTAssertEqual(try store.db.rows("SELECT * FROM tree_answer").count, 0)
     }
 
+    /// The page saves its first answer in the moment somebody looks.
+    func testAnAnswersFileThatIsJustBeingMadeIsRead() throws {
+        unlink(file)
+        XCTAssertEqual(try AnswersFile.read(file).count, 0)
+        var looks = 0
+        let read = try AnswersFile.read(file) { path in
+            looks += 1
+            guard looks == 1 else { return FileManager.default.contents(atPath: path) }
+            try? Data(#"{"lease-go": {"opt": "yes"}}"#.utf8).write(to: URL(fileURLWithPath: path))
+            return nil
+        }
+        XCTAssertEqual(Array(read.keys), ["lease-go"])
+        XCTAssertThrowsError(try AnswersFile.read(file) { _ in nil }, "it is there and cannot be read")
+    }
+
     func testADamagedAnswersFileIsLeftAlone() throws {
         let bytes = Data(#"{"lease-go": {"opt""#.utf8)
         try bytes.write(to: URL(fileURLWithPath: file))

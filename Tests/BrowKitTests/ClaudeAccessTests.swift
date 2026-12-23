@@ -18,7 +18,6 @@ private final class MadeUpPlugin: ClaudePluginInstalling, @unchecked Sendable {
     init(_ states: [String: ClaudePlugin.State] = [:], refuses: Set<String> = []) { (self.states, self.refuses) = (states, refuses) }
 
     var calls: [String] { lock.withLock { let calls = log; log = []; return calls } }
-    func now(_ dir: String, is state: ClaudePlugin.State) { lock.withLock { states[dir] = state } }
 
     private func turn(_ verb: String, _ dir: String, _ change: (ClaudePlugin.State) -> ClaudePlugin.State) async throws -> ClaudePlugin.State {
         XCTAssertFalse(Thread.isMainThread)
@@ -87,6 +86,17 @@ final class ClaudeAccessTests: XCTestCase {
         await access.settle()
         XCTAssertEqual(plugin.calls, ["install /gone", "uninstall /a"])
         XCTAssertEqual([switches.account("/gone"), switches.account("/a")], [true, false])
+    }
+
+    func testALaunchRepairsWhatNoLongerWorks() async throws {
+        try switches.letClaudeIn(true)
+        for dir in ["/broken", "/old", "/off"] { try switches.set(account: dir, true) }
+        let plugin = MadeUpPlugin(["/broken": .broken("cache-miss"), "/old": .otherVersion("0.6.0"), "/off": .switchedOff])
+        let access = access(plugin)
+        access.keep(["/broken", "/old", "/off"])
+        await access.settle()
+        XCTAssertEqual(plugin.calls, ["state /broken", "install /broken", "state /old", "install /old", "state /off"])
+        XCTAssertEqual(access.statuses, ["/broken": .known(.inStep), "/old": .known(.inStep), "/off": .known(.switchedOff)])
     }
 
     /// It could not be taken out while the account's disk was full; the next launch does it.

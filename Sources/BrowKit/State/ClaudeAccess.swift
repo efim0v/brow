@@ -133,8 +133,12 @@ public final class ClaudeAccess: ObservableObject {
     private func check(_ folder: String) {
         run(folder) { [switches] plugin in
             let state = try await plugin.state(configDir: folder)
+            switch state {
             // Taken out in Claude Code: the same as the tick here, and not put in again.
-            if state == .missing { try switches.set(account: folder, false) }
+            case .missing: try switches.set(account: folder, false)
+            case .broken, .otherVersion: return try await plugin.install(configDir: folder)
+            case .inStep, .switchedOff: break
+            }
             return state
         }
     }

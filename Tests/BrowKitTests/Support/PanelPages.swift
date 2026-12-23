@@ -134,7 +134,7 @@ enum PanelPages {
         case .question: notch.controller.open(.question(MadeUpQuestions.first))
         case .review:
             notch.controller.openPinned(on: .questions)
-            (notch.controller.sections.section(.questions) as? QuestionsSection)?.openReview()
+            (notch.controller.sections.section(.questions) as? QuestionsSection)?.openReview("s-trail")
         case .tree: notch.controller.open(.tree(at: nil))
         case .agents: notch.controller.openPinned(on: .agents)
         case .shared: notch.controller.open(.shared(MadeUpAgents.first))
@@ -157,9 +157,12 @@ enum PanelPages {
         case .questions, .question, .review, .tree:
             let section = try XCTUnwrap(notch.sections.section(.questions) as? QuestionsSection)
             switch section.page {
-            case .home: return AnyView(QuestionsHomeView(section: section, model: section.model))
+            case .home: return AnyView(QuestionsHomeView(section: section, model: section.model, search: section.search))
             case .question(let id): return AnyView(QuestionCardView(section: section, model: section.model, id: id))
-            case .review: return AnyView(QuestionsReviewView(section: section, model: section.model))
+            case .review(let id): return AnyView(QuestionsReviewView(section: section, model: section.model, id: id))
+            case .decided: return AnyView(QuestionsDecidedView(section: section, model: section.model))
+            case .closed: return AnyView(QuestionsClosedView(section: section, model: section.model))
+            case .done: return AnyView(QuestionsDoneView(section: section, model: section.model))
             case .tree(let at): return AnyView(QuestionTreeView(section: section, model: section.model, at: at))
             }
         case .agents, .shared:

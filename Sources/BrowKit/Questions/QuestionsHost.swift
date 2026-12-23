@@ -6,32 +6,18 @@ import Foundation
 import GroveAppKit
 import GroveCore
 
-/// What the Questions section shows, in the store's own words (`HarnessStore`, `WorkTrees`).
-/// Whoever reads the store fills it; the views only look.
-@MainActor
-public final class QuestionsModel: ObservableObject {
-    /// Whether there is anything to show at all: agents may ask, or a folder of theirs is
-    /// connected. The section is in the switch exactly while this is true.
-    @Published public var isOn = false
-    /// The open questions of every session, in the order to answer them.
-    @Published public var open: [Question] = []
-    /// How many sessions stand still until a question is answered.
-    @Published public var standing = 0
-    /// The trees the canvas draws.
-    @Published public var trees: [WorkTree] = []
-
-    public init() {}
-
-    var mark: NotchMark { NotchMark(needsYou: standing, quiet: open.count) }
-}
-
 /// Keeps the Questions section in the notch while there is something in it, and its number in
-/// the switch.
+/// the switch; tells the model what the rest of Brow knows, and the user that a session stands
+/// still.
 @MainActor
 public final class QuestionsHost {
     public let model: QuestionsModel
     private(set) lazy var section = QuestionsSection(model: model)
+    private(set) var notices: StandstillNotices?
     private var watch: AnyCancellable?
+    private var tellCards: (() -> Void)?
+    private var lookedInto: [String] = []
+    private var sources: Set<AnyCancellable> = []
 
     public init(model: QuestionsModel? = nil) { self.model = model ?? QuestionsModel() }
 
@@ -50,6 +36,104 @@ public final class QuestionsHost {
         guard let notch else { return }
         let mark = model.isOn ? model.mark : NotchMark()
         if notch.badges.questions != mark { notch.badges.questions = mark }
+        tellCards?()
         if model.isOn { notch.sections.register(.questions, section) } else { notch.sections.unregister(.questions) }
+    }
+
+    // MARK: - In the app
+
+    /// Starts reading, with Brow's accounts and Workspaces' projects to go by.
+    func start(store: LimitsStore, workspaces: WorkspacesHost, poster: QuestionNoticePosting, isAllowed: @escaping () -> Bool) {
+        let look = { [weak self, weak store, weak workspaces] in
+            guard let self, let store else { return }
+            var around = Self.surroundings(accounts: store.rows, state: workspaces?.state, mayAsk: self.model.surroundings.mayAsk, now: Date())
+            around.showsMessages = store.settings.workspaces.showMessagePreviews
+            self.model.surroundings = around
+            self.tellCards?()
+            self.lookIntoAccounts(store.rows.map(\.account.configDir))
+        }
+        look()
+        // Published before the values change, and in bursts.
+        store.objectWillChange.debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
+            .sink { _ in MainActor.assumeIsolated { look() } }.store(in: &sources)
+        // Workspaces can start later than Brow: its cards are told on every change of either.
+        tellCards = { [weak self, weak workspaces] in
+            guard let self, let state = workspaces?.state else { return }
+            let bySession = self.model.questionsBySession
+            if state.questionsBySession != bySession { state.questionsBySession = bySession }
+            if state.openQuestions == nil { state.openQuestions = { [weak self] in self?.openCards(of: $0) } }
+        }
+        section.onGo = { [weak self, weak workspaces] facts in
+            guard let state = workspaces?.state, let cwd = facts.cwd else { self?.section.open(.session(facts.id)); return }
+            let account = state.config.accounts.first { $0.allConfigDirs.map(NotchBadges.key).contains(facts.configDir.map(NotchBadges.key) ?? "") }
+            let row = state.recentSessionsByProject.values.joined().first { $0.sessionId == facts.id }
+                ?? ProjectSessionRow(sessionId: facts.id, title: facts.name, cwd: cwd, location: (cwd as NSString).lastPathComponent,
+                                     accountName: account?.name ?? "", lastActivity: facts.since ?? Date(), state: facts.state ?? .yourTurn, cmuxWorkspaceId: nil)
+            Task { await state.openSession(row) }
+        }
+        let notices = StandstillNotices(model: model, poster: poster, isAllowed: isAllowed)
+        poster.onOpen = { [weak self] id in self?.notch?.open(.question(id)) }
+        self.notices = notices
+        model.start()
+    }
+
+    /// Whether some account has Brow's tools and may use them for questions: a look into each
+    /// account's own file, away from the main thread, when there are other accounts than before.
+    private func lookIntoAccounts(_ dirs: [String]) {
+        guard dirs != lookedInto else { return }
+        lookedInto = dirs
+        Task { [weak self] in
+            let mayAsk = await Task.detached(priority: .utility) {
+                let installer = McpInstaller(command: "")
+                return McpSwitches().isOn(.questions) && dirs.contains {
+                    switch installer.state(configDir: $0) {
+                    case .installed, .otherVersion: return true
+                    case .missing, .someoneElses, .unreadable: return false
+                    }
+                }
+            }.value
+            self?.model.surroundings.mayAsk = mayAsk
+        }
+    }
+
+    /// After somebody switched the tools on or off.
+    func mayAskChanged() {
+        let dirs = lookedInto
+        lookedInto = []
+        lookIntoAccounts(dirs)
+    }
+
+    /// The cards of one session's questions.
+    func openCards(of session: String) {
+        let ids = model.questions(of: session)
+        guard let first = model.begin(ids) else { return }
+        notch?.open(.question(first))
+    }
+
+    static func surroundings(accounts: [AccountRow], state: AppState?, mayAsk: Bool, now: Date) -> QuestionSurroundings {
+        var around = QuestionSurroundings()
+        around.mayAsk = mayAsk
+        var seen = Set<String>()
+        around.configDirs = (accounts.flatMap { [$0.account.configDir] + $0.account.aliasDirs } + (state?.config.accounts.flatMap(\.allConfigDirs) ?? []))
+            .filter { seen.insert(NotchBadges.key($0)).inserted }
+        for row in accounts {
+            let full = [row.snapshot?.fiveHour, row.snapshot?.sevenDay].compactMap { window -> Date? in
+                guard let window, window.usedPercentage >= 100, let reset = RateLimitModel.resetInstant(window.resetsAt), reset > now else { return nil }
+                return reset
+            }.max()
+            for dir in [row.account.configDir] + row.account.aliasDirs { around.fullUntil[dir] = full }
+        }
+        for project in state?.config.projects ?? [] {
+            around.projects[canonicalPath(project.path)] = project.name
+            if let root = project.workspacesRoot, !root.isEmpty { around.projects[canonicalPath(root)] = project.name }
+        }
+        return around
+    }
+
+    /// Brow quits: the answers go out first.
+    func stop() {
+        sources = []
+        notices?.stop()
+        model.finish()
     }
 }

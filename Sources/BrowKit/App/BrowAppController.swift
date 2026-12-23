@@ -63,7 +63,7 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var workspaces: WorkspacesHost?
     /// The questions agents leave, and what happens between sessions: each a section of the panel
     /// while there is something in it.
-    private let questions = QuestionsHost()
+    private let questions = QuestionsHost(model: QuestionsModel(folder: .live()))
     private let agents = AgentsHost()
     private var pet: PetController!
     private let clock = PanelClock()
@@ -175,8 +175,10 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
         questions.notch = panel
         agents.notch = panel
         // Off until the user turns it on; even then it reads only what the store has.
-        notifier = LimitNotifier(poster: SystemNotifications.isSupported ? SystemNotifications() : UnavailableNotifications())
+        let poster: any NotificationPosting & QuestionNoticePosting = SystemNotifications.isSupported ? SystemNotifications() : UnavailableNotifications()
+        notifier = LimitNotifier(poster: poster)
         notifier.start(store: store)
+        questions.start(store: store, workspaces: workspaces, poster: poster) { [weak store] in store?.settings.notifyStandstill ?? false }
         // Before detection and before `bootstrap()` (spec, The cycle §8): both of
         // those can sit for minutes behind a login shell or a Keychain prompt, and a
         // hover, a wake or the network returning in that window has to be live. The
@@ -232,6 +234,7 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
         if let store { drafts.flush(into: store) }
         triggers?.stop()
         notifier?.stop()
+        questions.stop()
         workspaces?.stop()
         panel?.hide()
         // After the panel, whose collapse and leaving the screen are the last the pet hears: `pet.json`

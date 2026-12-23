@@ -73,10 +73,40 @@ final class SystemNotifications: NSObject, NotificationPosting, UNUserNotificati
         completionHandler([.banner, .list, .sound])
     }
 
-    /// A click does nothing special: opening the panel would need its private `setExpanded`.
+    /// A click on a question's notice opens its card; on a limit's it does nothing special.
+    var onOpen: ((String) -> Void)?
+
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
+        let request = response.notification.request
+        if request.identifier.hasPrefix(StandstillNotice.prefix), response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+           let question = request.content.userInfo["question"] as? String {
+            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.onOpen?(question) } }
+        }
         completionHandler()
+    }
+}
+
+/// The questions' notices, through the same center: it has one delegate.
+extension SystemNotifications: QuestionNoticePosting {
+    func post(_ notice: StandstillNotice) {
+        let content = UNMutableNotificationContent()
+        content.title = notice.title
+        content.body = notice.body
+        content.userInfo = ["question": notice.first]
+        content.threadIdentifier = "questions"
+        Task {
+            // Asked the first time there is something to say, not before.
+            var status = await authorization()
+            if status == .notDetermined { status = await requestAuthorization() }
+            guard status == .allowed else { return }
+            do { try await center.add(UNNotificationRequest(identifier: notice.id, content: content, trigger: nil)) }
+            catch { BrowLog.notify.error("a question's notice was not added: \(error.localizedDescription, privacy: .public)") }
+        }
+    }
+
+    func withdraw(_ sessions: [String]) {
+        center.removeDeliveredNotifications(withIdentifiers: sessions.map { StandstillNotice.prefix + $0 })
     }
 }
 
@@ -84,8 +114,8 @@ final class SystemNotifications: NSObject, NotificationPosting, UNUserNotificati
 final class UnavailableNotifications: NotificationPosting {
     private static let report = OneShot()
 
-    private func log() {
-        if Self.report.fire() { BrowLog.notify.error("no app bundle; limit warnings cannot be posted") }
+    fileprivate func log() {
+        if Self.report.fire() { BrowLog.notify.error("no app bundle; notifications cannot be posted") }
     }
 
     func authorization() async -> NotificationAuthorization { log(); return .unavailable }
@@ -93,6 +123,13 @@ final class UnavailableNotifications: NotificationPosting {
     func post(_ notice: LimitNotice) async { log() }
     func removePending() {}
     func removePending(ids: [String]) {}
+
+    var onOpen: ((String) -> Void)?
+}
+
+extension UnavailableNotifications: QuestionNoticePosting {
+    func post(_ notice: StandstillNotice) { log() }
+    func withdraw(_ sessions: [String]) {}
 }
 
 /// Watches the store, runs `LimitWarnings` over every change and hands what it finds

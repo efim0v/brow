@@ -56,13 +56,13 @@ struct AnswerForm: View {
             AnswerFormButtons(model: model, later: later, showsHint: showsHint)
                 .padding(.top, 12)
         }
-        .animation(.spring(response: 0.32, dampingFraction: reduceMotion ? 1 : 0.86), value: model.hasChanged)
+        .animation(.spring(response: 0.32, dampingFraction: reduceMotion ? 1 : 0.86), value: model.notice)
     }
 
     private var question: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if model.hasChanged {
-                Label("This question has changed.", systemImage: "arrow.triangle.2.circlepath")
+            if let notice = model.notice {
+                Label(notice, systemImage: "arrow.triangle.2.circlepath")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(NotchTheme.cream)
                     .padding(.horizontal, 11).frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
@@ -359,5 +359,22 @@ enum QuestionTime {
     /// "at 07:00", "on Thu 07:00", "on 20 Dec".
     static func when(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         (calendar.isDate(date, inSameDayAs: now) ? "at " : "on ") + text(date, now: now, calendar: calendar)
+    }
+
+    struct Later: Identifiable, Equatable {
+        let title: String
+        let date: Date
+        var id: String { title }
+    }
+
+    /// When a question can come back: today, tomorrow morning, on a Monday morning.
+    static func later(now: Date = Date(), calendar: Calendar = .current) -> [Later] {
+        func nine(_ day: Date?) -> Date? { day.flatMap { calendar.date(bySettingHour: 9, minute: 0, second: 0, of: $0) } }
+        let tomorrow = nine(calendar.date(byAdding: .day, value: 1, to: now))
+        // On a Sunday that is the Monday after tomorrow's.
+        let monday = calendar.nextDate(after: tomorrow ?? now, matching: DateComponents(weekday: 2), matchingPolicy: .nextTime)
+        return [Later(title: "In 3 hours", date: now.addingTimeInterval(3 * 3600))]
+            + [tomorrow.map { Later(title: "Tomorrow at 09:00", date: $0) },
+               nine(monday).map { Later(title: "Next week", date: $0) }].compactMap { $0 }
     }
 }

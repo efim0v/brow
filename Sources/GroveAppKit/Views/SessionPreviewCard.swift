@@ -78,6 +78,10 @@ struct SessionPreviewCard: View {
                     promptLine
                     claudeLine
                 }
+                if !askingDelete, let questions = state.questionsBySession[ref.sessionId], questions.count > 0 {
+                    SessionQuestionsPill(questions: questions) { state.openQuestions?(ref.sessionId) }
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
             }
         }
         .padding(.horizontal, 10)

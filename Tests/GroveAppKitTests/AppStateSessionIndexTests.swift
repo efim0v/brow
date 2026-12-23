@@ -402,6 +402,11 @@ final class AppStateSessionIndexTests: XCTestCase {
         XCTAssertEqual(state.suggestions, [], "a project now")
     }
 
+    /// The caption above has said that Claude runs in these folders; a row says only what is new.
+    func testASuggestionCountsItsSessionsWhenThereAreSeveral() {
+        XCTAssertEqual([1, 2].map { SuggestionRow.sessions($0) }, ["", " · 2 sessions"])
+    }
+
     /// The switch's count is never a number the list does not explain: a session stopped on
     /// the user in a folder that is no project yet says so on its suggestion's row, one in
     /// any other folder on the Other folders row — each counted in one place only.

@@ -95,6 +95,8 @@ final class SessionPageTests: XCTestCase {
         XCTAssertEqual(page(SessionUsage(contextTokens: 412_000, startedAt: begun)).footer(now: now, calendar: calendar), "context 412K · started 14 Nov")
         XCTAssertEqual(page(SessionUsage(startedAt: begun.addingTimeInterval(-365 * 86_400))).footer(now: now, calendar: calendar), "started 14 Nov 2025")
         XCTAssertNil(page(SessionUsage()).footer(now: now, calendar: calendar))
+        XCTAssertNil(page(SessionUsage()).subagents, "a session that started none has no section that says so")
+        XCTAssertEqual(page(SessionUsage(subagents: .init(startedBySession: 3))).subagents?.started, 3)
         XCTAssertNil(SessionPage(id: "s", count: .counting(0.4)).footer(now: now, calendar: calendar))
     }
 

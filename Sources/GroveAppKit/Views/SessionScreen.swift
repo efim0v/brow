@@ -108,9 +108,9 @@ struct SessionScreen: View {
         // A session that has written nothing has used nothing anybody could show.
         if page.hasTranscript != false {
             SessionPageSection { SessionPageTokens(count: page.count, now: model.now) }
-            if let known = page.known, known.subagents.started > 0 {
+            if let subagents = page.subagents {
                 SessionPageSection {
-                    SessionPageSubagents(subagents: known.subagents, now: model.now, showsNames: state.showsMessagePreviews)
+                    SessionPageSubagents(subagents: subagents, now: model.now, showsNames: state.showsMessagePreviews)
                 }
             }
         }

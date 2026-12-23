@@ -287,9 +287,10 @@ public struct TranscriptMirror: Sendable {
             if let live = st.livePath {
                 if st.mirrorPath == nil {
                     placeMirror(src: live, dst: mp, report: &report)
-                } else if liveStat?.inode != mirrorStat?.inode {
-                    try? fm.removeItem(atPath: mp); placeMirror(src: live, dst: mp, report: &report)
+                } else if let liveStat, liveStat.inode != mirrorStat?.inode {
+                    placeMirror(src: live, dst: mp, report: &report)
                 }
+                // One that has vanished since it was listed: the mirror is the only copy now.
             } else if let existingMirror = st.mirrorPath {
                 guard let account else {
                     report.issues.append("mirror \(ref.file): account \(ref.accountKey) unknown"); continue
@@ -335,12 +336,20 @@ public struct TranscriptMirror: Sendable {
         return report
     }
 
+    /// Whatever stands at `dst` is replaced only once the new file is there: should `src` be gone
+    /// by now, the old one is the only copy.
     private func placeMirror(src: String, dst: String, report: inout ReconcileReport) {
         let fm = FileManager.default
         try? fm.createDirectory(atPath: (dst as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-        do { try ops.hardlink(src, dst); report.linked.append(dst) }
+        let fresh = dst + ".new"
+        try? fm.removeItem(atPath: fresh)
+        defer { try? fm.removeItem(atPath: fresh) }
+        func settle() throws {
+            guard rename(fresh, dst) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        }
+        do { try ops.hardlink(src, fresh); try settle(); report.linked.append(dst) }
         catch {
-            do { try ops.copyFallback(src, dst); report.issues.append("cross-volume snapshot (copy): \(dst)") }
+            do { try ops.copyFallback(src, fresh); try settle(); report.issues.append("cross-volume snapshot (copy): \(dst)") }
             catch { report.issues.append("mirror failed \(dst): \(error.localizedDescription)") }
         }
     }

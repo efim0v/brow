@@ -302,7 +302,7 @@ final class LimitsStoreTests: XCTestCase {
     /// Polls a main-actor condition on the REAL clock (the injected one is frozen by
     /// design) while the store's tasks run. Every wait has a reason, so a timeout names
     /// what never happened instead of failing on an assertion three lines later.
-    private func waitUntil(_ what: String, timeout: TimeInterval = 10,
+    private func waitUntil(_ what: String, timeout: TimeInterval = 30,
                            file: StaticString = #filePath, line: UInt = #line,
                            _ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)

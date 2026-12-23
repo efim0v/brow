@@ -49,6 +49,17 @@ final class QuestionOrderTests: XCTestCase {
         XCTAssertEqual(QuestionOrder.standingStill(groups), 3, "sessions, not questions")
     }
 
+    /// Nobody saw it close, so what is known of it has to do: when it last spoke, when it asked.
+    func testAClosedSessionNobodySawFoldsAsWell() {
+        let day: TimeInterval = 86_400
+        let questions = [question("a", "old", holds: true, askedAgo: 9 * day), question("b", "spoke", holds: true, askedAgo: 9 * day),
+                         question("c", "asked", holds: true, askedAgo: day), question("d", "lives", holds: true, askedAgo: 9 * day)]
+        let groups = QuestionOrder.groups(questions, sessions: [.init(id: "lives", state: .yourTurn)],
+                                          lastSeen: ["old": now.addingTimeInterval(-8 * day), "spoke": now.addingTimeInterval(-day)], now: now)
+        XCTAssertEqual(groups.filter { $0.standing == .fromClosed }.map(\.session.id), ["old"])
+        XCTAssertEqual(QuestionOrder.standingStill(groups), 3)
+    }
+
     func testAFullAccountCountsOnlyUntilItsReset() {
         let questions = [question("a", "one", holds: true, minutes: 1), question("b", "two", holds: true, minutes: 2)]
         let groups = QuestionOrder.groups(questions, sessions: [

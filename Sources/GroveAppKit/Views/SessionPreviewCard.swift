@@ -89,6 +89,8 @@ struct SessionPreviewCard: View {
         })
         .opacity(sessionState == .closed ? 0.7 : 1)
         .contentShape(Rectangle())
+        // Go, Resume and the menu are buttons on top: they keep their own clicks.
+        .onTapGesture { if !askingDelete { state.openPage(of: ref) } }
         .onHover { hovered = $0 }
         .contextMenu {
             SessionMenuContent(items: SessionMenu.items(for: ref, state: state, onAskDelete: askDelete))
@@ -97,6 +99,7 @@ struct SessionPreviewCard: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
         .accessibilityAction(named: Text(ref.isLive ? "Go" : "Resume")) { SessionMenu.primary(ref, state: state) }
+        .accessibilityAction(named: Text("Open its page")) { state.openPage(of: ref) }
     }
 
     private func askDelete() { state.confirmingDelete = ref.sessionId }

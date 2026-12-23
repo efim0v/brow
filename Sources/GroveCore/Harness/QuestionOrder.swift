@@ -49,9 +49,13 @@ public enum QuestionOrder {
     /// After that a closed session's questions fold into one row.
     public static let foldAfter: TimeInterval = 3 * 86_400
 
-    /// `questions` may hold those put off: they are left out until their time comes. A question
-    /// whose session is not in `sessions` belongs to one that is closed, since nobody knows when.
-    public static func groups(_ questions: [Question], sessions: [AskingSession], now: Date = Date()) -> [QuestionGroup] {
+    /// `questions` may hold those put off: they are left out until their time comes.
+    ///
+    /// `sessions`: every one that runs, idle ones too. A question of any other belongs to a
+    /// session that is closed. Since when, is taken from `lastSeen` (`HarnessStore.lastSeen`, or
+    /// for a tree `State.unchangedSince`), and from its newest question.
+    public static func groups(_ questions: [Question], sessions: [AskingSession], lastSeen: [String: Date] = [:],
+                              now: Date = Date()) -> [QuestionGroup] {
         let known = Dictionary(sessions.map { ($0.id, $0) }) { first, _ in first }
         let due = questions.filter { $0.state == .open && ($0.laterUntil ?? .distantPast) <= now }
         var order: [String] = []
@@ -67,7 +71,10 @@ public enum QuestionOrder {
                 ($0.element.holds ? 0 : 1, $0.element.askedAt ?? .distantPast, $0.offset)
                     < ($1.element.holds ? 0 : 1, $1.element.askedAt ?? .distantPast, $1.offset)
             }.map(\.element)
-            let session = known[key] ?? AskingSession(id: key, state: own[0].session == nil ? nil : .closed)
+            var session = known[key] ?? AskingSession(id: key, state: own[0].session == nil ? nil : .closed)
+            if session.state == .closed, session.closedSince == nil {
+                session.closedSince = (own.compactMap(\.askedAt) + [lastSeen[key]].compactMap { $0 }).max()
+            }
             return QuestionGroup(session: session, questions: own, standing: standing(of: session, questions: own, now: now))
         }
         return groups.enumerated().sorted { a, b in

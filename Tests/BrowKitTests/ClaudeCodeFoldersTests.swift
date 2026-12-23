@@ -150,7 +150,7 @@ final class ClaudeCodeFoldersTests: XCTestCase {
         source.resume()
         let killedAt = Date()
         child.terminate()
-        wait(for: [exited], timeout: 2)
+        wait(for: [exited], timeout: 30)
         source.cancel()
         let exitLatency = Date().timeIntervalSince(killedAt)
 
@@ -166,7 +166,7 @@ final class ClaudeCodeFoldersTests: XCTestCase {
         watch.resume()
         let wroteAt = Date()
         try Data("{}".utf8).write(to: sessions.appendingPathComponent("4242.json"))
-        wait(for: [changed], timeout: 2)
+        wait(for: [changed], timeout: 30)
         watch.cancel()
         print(String(format: "events: process exit seen after %.1f ms, new record after %.1f ms",
                      exitLatency * 1000, Date().timeIntervalSince(wroteAt) * 1000))

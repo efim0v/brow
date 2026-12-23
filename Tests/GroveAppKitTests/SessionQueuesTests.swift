@@ -428,6 +428,19 @@ final class SessionQueuesTests: XCTestCase {
         }
     }
 
+    func testWhatAMoveHasCostIsReadToVoiceOverUntilItIsDismissed() async {
+        let state = state(), ref = ref(state), note = "The scheduled jobs did not come along. Have Claude create them again."
+        let engine = Engine([.session("new")], end: .moved(session: "new", pause: 3, note: note))
+        engine.gate.signal()
+        state.queues.mover = engine
+        state.queues.move(ref, to: "personal")
+        await wait("over") { state.queues.moves["old"]?.isMoved == true }
+        XCTAssertEqual(QueueSpeech.line(for: ref, state: state, models: []), note)
+        XCTAssertEqual(QueueSpeech.actions(for: ref, state: state).first?.title, "Dismiss")
+        state.queues.dismiss("old")
+        XCTAssertNil(QueueSpeech.line(for: ref, state: state, models: []))
+    }
+
     func testTheMenuOffersTheMoveOnlyWhileTheSessionRuns() {
         let state = state()
         func ids(_ ref: SessionRef) -> [String] { SessionMenu.items(for: ref, state: state, onAskDelete: {}).map(\.id) }

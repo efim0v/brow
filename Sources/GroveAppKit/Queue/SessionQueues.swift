@@ -453,7 +453,7 @@ public final class SessionQueues: ObservableObject {
         }
         show(move, on: card)
         switch move.phase {
-        case .moved: announce("\(move.wasClosed ? "Opened on" : "Moved to") \(name(of: move.to))")
+        case .moved(_, _, let note): announce("\(move.wasClosed ? "Opened on" : "Moved to") \(name(of: move.to))" + (note.map { ". \($0)" } ?? ""))
         case .failed(let reason, _), .lost(let reason): announce(reason)
         case .asking, .running, .returning, .arrived: break
         }

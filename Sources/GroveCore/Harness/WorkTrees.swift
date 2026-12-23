@@ -13,6 +13,9 @@ import Foundation
 public final class WorkTrees: @unchecked Sendable {
     public let store: HarnessStore
     private var db: HarnessDatabase { store.db }
+    /// Runs between a look at the answers and the write that follows from it: where a test lets
+    /// the page save.
+    var afterLook: (() -> Void)?
 
     public init(store: HarnessStore) { self.store = store }
 
@@ -239,7 +242,10 @@ public final class WorkTrees: @unchecked Sendable {
             write.append((leaf, row.text("value")!, value))
         }
 
+        // What this look goes by, for the next one to compare with.
+        var looked = before
         if !write.isEmpty {
+            afterLook?()
             var after = answers
             var done: Set<String> = []
             try AnswersFile.update(file) { object in
@@ -255,12 +261,14 @@ public final class WorkTrees: @unchecked Sendable {
             }
             answers = after
             for item in write where done.contains(item.leaf) {
+                looked[item.leaf] = WorkTree.digest(item.value)
                 try db.run("UPDATE tree_answer SET written_at=COALESCE(written_at,?) WHERE folder=? AND leaf=?",
                            [SQLValue(now), .text(tree.folder), .text(item.leaf)])
             }
         }
-        let after = answers.compactMapValues { WorkTree.value($0).map(WorkTree.digest) }
-        if after != seen { try db.run("UPDATE tree_folder SET seen=? WHERE path=?", [.text(after.jsonText()), .text(tree.folder)]) }
+        // Not what the write found: a save of the page that came in between is news for the next
+        // look. Taken as seen, the answers it wiped would look cleared by the user.
+        if looked != seen { try db.run("UPDATE tree_folder SET seen=? WHERE path=?", [.text(looked.jsonText()), .text(tree.folder)]) }
         return returned
     }
 

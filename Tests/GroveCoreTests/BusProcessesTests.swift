@@ -68,7 +68,7 @@ final class BusProcessesTests: XCTestCase {
     }
 
     func testASignalReachesTheCommandAndEndsBothTheSameWay() throws {
-        let (process, output) = try fixture.launch(with("staging", "/bin/sh", "-c", "trap 'echo asked to end; exit 9' TERM; echo up; while :; do sleep 0.05; done"))
+        let (process, output) = try fixture.launch(with("staging", "/bin/sh", "-c", "trap 'echo asked to end; exit 9' TERM; echo up; for i in $(seq 100); do sleep 0.05; done; echo not asked"))
         try eventually("the command runs") { try board().holds["staging"]?.run?.command != nil }
         XCTAssertEqual(output.fileHandleForReading.availableData, Data("up\n".utf8))
         kill(process.processIdentifier, SIGTERM)
@@ -88,7 +88,7 @@ final class BusProcessesTests: XCTestCase {
     func testCtrlCIsNotPassedOnASecondTime() throws {
         let script = """
             $| = 1; my $n = 0; setpgrp(0, 0); $SIG{INT} = sub { $n++ }; $SIG{TERM} = sub { print "TERM after $n INT\\n"; exit 0 };
-            print "up\\n"; sleep 1 while 1;
+            print "up\\n"; sleep 1 for 1..5; print "no TERM\\n";
             """
         let terminal = try Terminal(with("staging", "/usr/bin/perl", "-e", script), fixture)
         terminal.wait(for: "up")
@@ -285,7 +285,12 @@ private final class Terminal {
         defer { (argv + envp).forEach { free($0) } }
         var keys: Int32 = 0
         let pid = forkpty(&keys, nil, nil, nil)
-        if pid == 0 { execve(argv[0], argv, envp); _exit(127) }
+        if pid == 0 {
+            // A shell starts its background jobs with Ctrl-C ignored, and these tests may be one.
+            signal(SIGINT, SIG_DFL)
+            execve(argv[0], argv, envp)
+            _exit(127)
+        }
         guard pid > 0 else { throw POSIXError(.EAGAIN) }
         (self.pid, self.keys) = (pid, keys)
     }

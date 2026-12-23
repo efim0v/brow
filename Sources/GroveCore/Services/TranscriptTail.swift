@@ -493,7 +493,8 @@ public enum TranscriptTail {
         return arguments.isEmpty ? name : name + " " + arguments
     }
 
-    /// `text` without its `<name …>…</name>` blocks, and what was in them.
+    /// `text` without its `<name …>…</name>` blocks, and what was in them. A paste ends with its
+    /// own number, `</pasted_content id="…">`, so that one inside it does not end it.
     static func withoutBlocks(_ name: String, in text: String) -> (kept: String, blocks: [String]) {
         var kept = ""
         var blocks: [String] = []
@@ -501,7 +502,8 @@ public enum TranscriptTail {
         while let open = rest.range(of: "<" + name),
               let after = rest[open.upperBound...].first, after == ">" || after.isWhitespace,
               let openEnd = rest[open.upperBound...].firstIndex(of: ">"),
-              let close = rest.range(of: "</" + name + ">", range: openEnd..<rest.endIndex) {
+              let close = rest.range(of: "</" + name + rest[open.upperBound...openEnd], range: openEnd..<rest.endIndex)
+                ?? rest.range(of: "</" + name + ">", range: openEnd..<rest.endIndex) {
             kept += rest[..<open.lowerBound] + " "
             blocks.append(String(rest[rest.index(after: openEnd)..<close.lowerBound]))
             rest = rest[close.upperBound...]

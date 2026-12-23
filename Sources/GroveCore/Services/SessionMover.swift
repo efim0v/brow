@@ -184,7 +184,7 @@ public struct SessionMover: Sendable {
                         place: place, run: run, carried: arguments.environment.filter { Self.goesAlong($0.key) },
                         hasCmuxHooks: hasCmuxHooks, asksAboutChrome: readiness.asksAboutChrome,
                         isQueued: queues.queue(for: session.sessionId) != nil, app: app)
-        plan.losses = losses(of: session, transcript: transcript, since: process.startDate)
+        plan.losses = Self.losses(of: process, transcript: transcript)
         let checked = plan
         async let login = signedIn(target)
         async let rehearsal = copy(checked, as: nil)
@@ -259,17 +259,20 @@ public struct SessionMover: Sendable {
         }
     }
 
-    private func losses(of session: RegisteredSession, transcript: String, since start: Date) -> [String] {
+    /// What ending the session in `process` takes from its user, each in a sentence: what nobody
+    /// can take up again but them. For the question before a move, next to what is stopped and
+    /// taken up again. Reads the transcript's end and asks the kernel: not for the main thread.
+    public static func losses(of process: ProcessIdentity, transcript: String) -> [String] {
         var losses: [String] = []
-        let work = OpenWork.read(transcript: transcript, since: start)
+        let work = OpenWork.read(transcript: transcript, since: process.startDate)
         let isInTool = TranscriptTail.preview(path: transcript)?.turn == .tool
-        let cut = CutOff.read(transcript: transcript, since: start, ending: nil, shells: Self.shells(under: session.pid),
+        let cut = CutOff.read(transcript: transcript, since: process.startDate, ending: nil, shells: shells(under: process.pid),
                               hasOthers: !work.agents.isEmpty || work.hasWorkflows || isInTool)
         for command in cut.usersCommands {
             losses.append("Your command `\(ContinuePrompt.line(command, 60))` stops. Start it again yourself.")
         }
-        if Self.mayHaveDraft(session, transcript: transcript) {
-            losses.append("Text you have typed and not sent is lost. Send it or copy it first.")
+        if mayHaveDraft(process.pid, transcript: transcript) {
+            losses.append("Anything typed and not sent is lost. Send it or copy it first.")
         }
         return losses
     }
@@ -277,8 +280,8 @@ public struct SessionMover: Sendable {
     /// Whether there may be text in the session's input box: a key was read from its terminal
     /// after the last prompt was sent. false is certain. Claude Code also reads there that its
     /// window was clicked, so true is not.
-    static func mayHaveDraft(_ session: RegisteredSession, transcript: String) -> Bool {
-        guard let key = lastKey(of: session.pid) else { return false }
+    static func mayHaveDraft(_ pid: Int32, transcript: String) -> Bool {
+        guard let key = lastKey(of: pid) else { return false }
         let prompts = TranscriptMessages().read(transcript, reach: .far)?.messages.all.filter { $0.author == .you } ?? []
         return prompts.compactMap(\.at).max().map { key.timeIntervalSince($0) > 3 } ?? true
     }
@@ -632,8 +635,7 @@ public struct SessionMover: Sendable {
         let path = copyPath(journal)
         if let said = TranscriptTail.preview(path: path)?.at, let copied = journal.times[MoveJournal.Step.copied.rawValue],
            said.timeIntervalSince1970 > copied { return }
-        try? FileManager.default.removeItem(atPath: "\(journal.to)/file-history/\(journal.newSession)")
-        // The transcript itself, and its second name in the mirror.
+        // The transcript itself, what lies beside it, and its second name in the mirror.
         try? TranscriptMirror().purge(sessionId: journal.newSession, accounts: [MirrorAccount(key: accountKey(journal.to), configDir: journal.to)],
                                       canonicalDir: setup.canonicalDir)
     }

@@ -575,11 +575,11 @@ final class SessionMoverTests: XCTestCase {
         terminal.send("ahoy\n")
         terminal.wait(for: "heard ahoy")
         XCTAssertLessThan(try XCTUnwrap(SessionMover.lastKey(of: session.pid)).distance(to: Date()), 5)
-        XCTAssertTrue(SessionMover.mayHaveDraft(session, transcript: path))
+        XCTAssertTrue(SessionMover.mayHaveDraft(session.pid, transcript: path))
         let plan = try await mover(terminal).plan(session, to: second, accounts: [first, second])
-        XCTAssertEqual(plan.losses, ["Text you have typed and not sent is lost. Send it or copy it first."])
+        XCTAssertEqual(plan.losses, ["Anything typed and not sent is lost. Send it or copy it first."])
         try add([#"{"type":"user","timestamp":"\#(now)","message":{"role":"user","content":"ahoy"}}"#], to: self.session, first)
-        XCTAssertFalse(SessionMover.mayHaveDraft(session, transcript: path), "that was the prompt")
+        XCTAssertFalse(SessionMover.mayHaveDraft(session.pid, transcript: path), "that was the prompt")
     }
 
     func testWhatWouldFailIsSaidBeforeAnythingIsTouched() async throws {

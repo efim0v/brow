@@ -70,7 +70,7 @@ Waiting wakes an idle session in Claude Code 2.1.304 or later. In an older versi
 
 ## Questions
 
-`ask` puts a question on a list in Brow, with what it depends on, the options and the agent's recommendation. No tool can give an answer: only you do, in Brow. An answer can be undone for ten seconds before it leaves.
+`ask` puts a question on a list in Brow, with what it depends on, the options and the agent's recommendation. No tool can give an answer: only you do, in Brow or with `brow questions answer` in a terminal of your own. An answer can be undone for ten seconds before it leaves, and corrected later.
 
 An agent may say what it will do when nobody answers by a time (`without_answer`). It has to state that you can take it back afterwards (`can_be_undone`), and it is refused when what it would then do needs your yes: publishing, sending, paying or deleting. The rule (`NeedsAYes`) reads what would be done and the question's title, in English, German and Russian. What the explanation only speaks of refuses nothing: "Nothing is deployed before you look" may stand there. An action that says no more than "go on" is judged by the whole question. While you have begun to answer, the clock stands still. What was decided without you is listed for a week.
 

@@ -120,7 +120,7 @@ Each project has a default account, model and effort, and every launch can pick 
 
 - **Projects**: `scan`, `workspaces`, `sessions`, `create`, `graph`, `doctor`. They use the defaults (`~/Workspaces/{project}`, `feat/{name}`) and not the app's settings.
 - **One session**: `brow session <id>` counts the tokens it used today, in seven days and in all, and shows how full its context is and which subagents are at work.
-- **Questions**: `brow ask` leaves one from a script, `brow questions` lists them.
+- **Questions**: `brow ask` leaves one from a script, `brow questions` lists them, and `brow questions answer` answers one, only in a terminal of your own.
 - **Shared things**: `brow bus with <thing> … -- <command>` waits for its turn and then runs the command ([more](bus.md)).
 - **Claude Code**: `brow plugin` does for single accounts what **Let Claude use Brow** does for all ([more](mcp.md)).
 

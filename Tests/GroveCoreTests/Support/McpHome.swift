@@ -10,7 +10,7 @@ final class McpHome {
     let home: String
     let brow: String
     let clock = TestClock(Date(timeIntervalSince1970: 1_797_955_200))     // 2026-12-22 16:00 UTC
-    var environment = ["CLAUDE_CODE_SESSION_ID": "s-1"]
+    var environment = ["CLAUDE_CODE_SESSION_ID": "s-1", "CLAUDE_CODE_ENTRYPOINT": "cli"]
     var parent = McpHome.parent
     var next: String?
 

@@ -44,6 +44,13 @@ final class McpQuestionsTests: XCTestCase {
         XCTAssertTrue(server.call("ask", ["questions": []]).text.contains("empty"))
     }
 
+    func testARunThatNobodyWakesIsNotPromisedTheAnswer() throws {
+        XCTAssertTrue((McpServer(context: home.context).call("ask", video).structured["next"] as? String)?.contains("arrives by itself") ?? false)
+        home.environment["CLAUDE_CODE_ENTRYPOINT"] = "sdk-cli"
+        let next = try XCTUnwrap(McpServer(context: home.context).call("ask", video).structured["next"] as? String)
+        XCTAssertTrue(next.contains("the answer will not reach it") && next.contains("in your report"), next)
+    }
+
     /// An answer goes back to whoever asked, so a guess is not enough.
     func testACallerNobodyCanProveIsRefused() throws {
         try FileManager.default.removeItem(atPath: "\(dir!)/sessions/\(McpHome.parent).json")

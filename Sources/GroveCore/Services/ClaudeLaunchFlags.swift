@@ -12,7 +12,7 @@ import Foundation
 /// the few flags its documentation has besides.
 public struct ClaudeLaunchFlags: Codable, Sendable, Equatable {
     /// Taken along as they were, in their order.
-    public private(set) var kept: [String] = []
+    public internal(set) var kept: [String] = []
     public private(set) var model: String?
     public private(set) var effort: String?
     public private(set) var permissionMode: String?
@@ -142,6 +142,11 @@ public struct ClaudeLaunchFlags: Codable, Sendable, Equatable {
     }
 
     static let bypass = "bypassPermissions"
+
+    /// For a claude Brow starts for itself. It is nobody's session: a hook and a tool server, those
+    /// of Brow's own plugin too, have nothing to tell it, their words would be paid for, and a hook
+    /// that waits (`BusWaiter`) would keep it from ending.
+    static let onItsOwn = ["--strict-mcp-config", "--settings", #"{"disableAllHooks":true}"#]
 
     /// Whether the session starts with permissions skipped, or can go there: by its flag, or by
     /// the mode it is in now. Claude Code asks an account once before it lets a session do that.

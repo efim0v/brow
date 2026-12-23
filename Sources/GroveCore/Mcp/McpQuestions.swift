@@ -31,7 +31,7 @@ extension McpTool {
                     "without_answer": [
                         "type": "object", "required": ["after_hours", "do", "can_be_undone"],
                         "description": "What you will do if nobody answers. Only what the user can take back afterwards.",
-                        "properties": ["after_hours": ["type": "number"], "do": ["type": ["integer", "string"]], "can_be_undone": ["type": "boolean"]] as [String: Any],
+                        "properties": ["after_hours": ["type": "number", "description": "0.25 to 168."], "do": ["type": ["integer", "string"]], "can_be_undone": ["type": "boolean"]] as [String: Any],
                     ] as [String: Any],
                 ] as [String: Any],
             ] as [String: Any],
@@ -73,7 +73,11 @@ extension McpTool {
             var taken: [DeliveredAnswer] = []
             tools.onTaken = { taken = $0 }
             let output = try JSONSerialization.jsonObject(with: tools.call(tool, JSONSerialization.data(withJSONObject: arguments)))
-            let answer = output as? [String: Any] ?? [:]
+            var answer = output as? [String: Any] ?? [:]
+            if tool == .ask, !context.canBeWoken {
+                answer["next"] = "This run ends with its turn, so the answer will not reach it. Where it can be taken back, go on with your advice; "
+                    + "leave the rest undone. Name the question in your report."
+            }
             let given = taken
             return given.isEmpty ? .answer(answer) : .delivery(answer) { try? store.giveBack(given) }
         } catch {

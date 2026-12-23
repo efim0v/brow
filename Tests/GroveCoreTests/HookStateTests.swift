@@ -18,9 +18,10 @@ final class HookStateTests: XCTestCase {
     override func tearDown() { home = nil }
 
     /// The text for the model; nil: nothing at all was said.
-    private func said(_ event: String = "SessionStart", agent: String? = nil, session: String = "s-1") throws -> String? {
+    private func said(_ event: String = "SessionStart", agent: String? = nil, session: String = "s-1", model: String? = nil) throws -> String? {
         var input = ["hook_event_name": event, "session_id": session]
         input["agent_type"] = agent
+        input["model"] = model
         guard let output = HookState.output(for: try JSONSerialization.data(withJSONObject: input), context: home.context) else { return nil }
         let hook = try XCTUnwrap(McpServer.object(output)["hookSpecificOutput"] as? [String: Any])
         XCTAssertEqual(hook["hookEventName"] as? String, event, "Claude Code drops an answer to another event")
@@ -29,7 +30,7 @@ final class HookStateTests: XCTestCase {
 
     func testNothingToSayIsNothingSaid() throws {
         XCTAssertNil(try said(), "never read, nobody asked")
-        try home.reading(org: "org-1", five: (40, 2), week: (84, 60))
+        try home.reading(org: "org-1", five: (40, 2), week: (89, 60))
         XCTAssertNil(try said())
         XCTAssertNil(HookState.output(for: Data("not json".utf8), context: home.context))
         XCTAssertFalse(FileManager.default.fileExists(atPath: home.brow + "/harness.db"), "looking makes no store")
@@ -39,7 +40,7 @@ final class HookStateTests: XCTestCase {
         try home.reading(org: "org-1", five: (91.6, 2), week: (40, 60))
         XCTAssertEqual(try said(), """
             Brow, now:
-            - The 5-hour limit of this account: 91 % used, resets 2026-12-22T21:00+03:00, in 2h 0m. Start nothing big. Finish and commit what is open, then use `wait`.
+            - The 5-hour limit of this account: 91 % used, resets 2026-12-22T21:00+03:00, in 2h 0m. Do what you were asked to do, with few agents. For what does not fit, `wait` with {"until":"reset","limit":"5-hour"} wakes you after the reset.
             """)
         XCTAssertTrue(try XCTUnwrap(said("SubagentStart", agent: "general-purpose")).contains("Keep your work short."))
         XCTAssertNil(try said("SubagentStart", agent: "Explore"), "it reads and reports, whatever is said")
@@ -50,6 +51,28 @@ final class HookStateTests: XCTestCase {
         XCTAssertNil(try said(), "reset since")
     }
 
+    /// Nobody is to stand still for days, and a run that nobody can wake not even for an hour.
+    func testWaitingIsOnlyAdvisedWhereItEndsSoonAndWakes() throws {
+        try home.reading(org: "org-1", five: (40, 2), week: (91, 89))
+        let work = "Do what you were asked to do, with few agents."
+        XCTAssertTrue(try XCTUnwrap(said()).hasSuffix("in 3d 17h. " + work))
+        try home.reading(org: "org-1", five: (95, 2))
+        XCTAssertTrue(try XCTUnwrap(said()).contains("`wait`"))
+        home.environment["CLAUDE_CODE_ENTRYPOINT"] = "sdk-cli"
+        XCTAssertTrue(try XCTUnwrap(said()).hasSuffix("in 2h 0m. " + work))
+        home.environment["CLAUDE_CODE_ENTRYPOINT"] = "cli"
+        XCTAssertTrue(try XCTUnwrap(said()).contains("`wait`"))
+    }
+
+    func testOneModelsLimitIsForSessionsOnThatModel() throws {
+        try home.reading(org: "org-1", five: (12, 2), week: (20, 60), fable: (91, 3))
+        XCTAssertNil(try said(model: "claude-opus-5-6"))
+        XCTAssertTrue(try XCTUnwrap(said(model: "claude-fable-5-2")).contains("The Fable week limit of this account: 91 % used, resets 2026-12-22T22:00+03:00, in 3h 0m. Do what you were asked"))
+        XCTAssertTrue(try XCTUnwrap(said()).hasSuffix("It counts for work with that model only."), "nobody said which model it is")
+        XCTAssertFalse(try said("SubagentStart", agent: "general-purpose")?.contains("Fable") ?? false)
+    }
+
+    /// A session that starts again knows nothing of what it was woken for before.
     func testAnswersThatWait() throws {
         let store = try HarnessStore(folder: .standard(home: home.home))
         let asker = Asker(id: "s-1", configDir: dir)
@@ -62,6 +85,27 @@ final class HookStateTests: XCTestCase {
         XCTAssertNil(try said(session: "s-2"), "another session's")
         XCTAssertNil(try said("SubagentStart", agent: "Plan"))
         XCTAssertEqual(try said(), "Brow, now:\n- The user has answered a question of yours. Call `answers` first.", "telling takes nothing")
+    }
+
+    /// After `/clear` and after compacting a session has what it had, and does not know.
+    func testWhatItSharesWithOthers() throws {
+        try home.session("s-1", in: dir, pid: getpid())
+        let bus = try Bus.open(folder: .standard(home: home.home), context: .live(home: home.home))
+        let me = Asker(id: "s-1", configDir: dir, cwd: "/tmp/shop", process: ProcessIdentity(pid: getpid()))
+        let other = Asker(id: "s-2", configDir: dir, cwd: "/tmp/docs", process: ProcessIdentity(pid: getppid()))
+        _ = try bus.reserve(Wish("staging", minutes: 40, for: "full e2e", about: "one deploy at a time"), by: me)
+        _ = try bus.reserve(Wish("test-phone", minutes: 40, for: "screenshots", about: "one app at a time"), by: other)
+        _ = try bus.reserve(Wish("test-phone", minutes: 40, for: "a build"), by: me)
+        try McpSwitches(folder: home.brow).setCrossesModes(true)
+        _ = try bus.send(Letter(to: "shop", "SECRET"), by: other)
+        let lines = try XCTUnwrap(said()).split(separator: "\n").map(String.init)
+        XCTAssertEqual(lines.count, 4)
+        XCTAssertTrue(lines[1].hasPrefix("- You have `staging` until ") && lines[1].hasSuffix(", for: full e2e. Call `release` when you are done with it."), lines[1])
+        XCTAssertEqual(Array(lines[2...]), ["- You wait for `test-phone`, and are woken when it is your turn.", "- A message from other sessions waits. Call `around`."])
+        XCTAssertEqual(try said()?.split(separator: "\n").count, 4, "telling takes nothing")
+        XCTAssertFalse(try XCTUnwrap(said("SubagentStart", agent: "general-purpose")).contains("staging"))
+        try McpSwitches(folder: home.brow).set(.messages, on: false)
+        XCTAssertNil(try said())
     }
 
     func testWhatIsSwitchedOffIsNotSpokenOf() throws {
@@ -93,34 +137,44 @@ final class HookStateTests: XCTestCase {
         }
     }
 
-    /// What waits in the background and wakes an idle session with exit code 2. It joins the
-    /// plugin together with the bus's tools and not before: `brow` answers a command it does not
-    /// know with 2 as well, and would wake every session over and over.
-    private static let waiter = (events: ["SessionStart", "Stop"], timeout: 14 * 86_400,
-                                 command: #"[ "$CLAUDE_CODE_ENTRYPOINT" = cli ] || exit 0; b="$HOME/Library/Application Support/Brow/bin/brow"; "#
-                                     + #"[ -x "$b" ] || exit 0; exec "$b" bus wait"#)
-
-    /// Under `claude -p` Claude Code waits for a hook that may wake it, and never starts: hence
-    /// the guard the command begins with.
+    /// The one that waits is the one the code knows, everywhere it says. Under `claude -p` Claude Code
+    /// waits for a hook that may wake it, and never starts: hence the guard its command begins with.
     func testNothingThatWaitsRunsUnderPrint() throws {
         let waiters = try hooks().filter { $0.hook["asyncRewake"] != nil }
-        XCTAssertEqual(waiters.map(\.event), McpTools.all.contains { $0.name == "reserve" } ? Self.waiter.events : [])
+        XCTAssertEqual(waiters.map(\.event), BusWaiter.Hook.events)
         for waiter in waiters {
-            XCTAssertEqual(waiter.hook["command"] as? String, Self.waiter.command)
-            XCTAssertEqual(waiter.hook["timeout"] as? Int, Self.waiter.timeout)
+            XCTAssertNil(waiter.matcher)
+            XCTAssertEqual(waiter.hook as NSDictionary, BusWaiter.Hook.json as NSDictionary)
         }
+        XCTAssertTrue(BusWaiter.Hook.command.hasPrefix(#"[ "$CLAUDE_CODE_ENTRYPOINT" = cli ] || exit 0; "#))
         for hook in try hooks() where hook.hook["asyncRewake"] == nil {
             XCTAssertLessThanOrEqual(try XCTUnwrap(hook.hook["timeout"] as? Int), 3, "a session waits for it")
         }
     }
 
-    /// By name, so that a tool of tomorrow is not let through unseen; and in step, so that one
-    /// of today does not ask.
+    /// Every tool of the server that stays between the session, its user and Brow, and no other.
     func testTheApprovedToolsAreThoseOfTheServer() throws {
-        let matcher = try XCTUnwrap(hooks().first { $0.event == "PreToolUse" }?.matcher)
-        XCTAssertEqual(matcher, "^mcp__plugin_brow_brow__(\(McpTools.all.filter(\.isApproved).map(\.name).joined(separator: "|")))$")
+        let hook = try XCTUnwrap(hooks().first { $0.event == "PreToolUse" })
+        XCTAssertEqual(hook.matcher, "^mcp__plugin_brow_brow__")
+        XCTAssertTrue((hook.hook["command"] as? String)?.contains(#""$b" hook approve"#) ?? false)
         XCTAssertEqual(McpTools.all.first?.fullName, "mcp__plugin_brow_brow__limits")
-        XCTAssertFalse(matcher.contains("switch_account"))
+        let moving = McpTool(name: "switch_account", group: .moving, title: "", summary: "", readOnly: false, call: { _, _ in .answer([:]) })
+        let brow: [String: Any] = ["name": "plugin:brow:brow", "source": "plugin"]
+        func approved(_ name: String, from server: [String: Any]?) throws -> Bool {
+            var input: [String: Any] = ["hook_event_name": "PreToolUse", "session_id": "s-1", "tool_name": "mcp__plugin_brow_brow__" + name]
+            input["mcp_server"] = server
+            guard let output = HookState.approval(for: try JSONSerialization.data(withJSONObject: input), tools: McpTools.all + [moving]) else { return false }
+            let said = McpServer.object(output)["hookSpecificOutput"] as? [String: Any]
+            XCTAssertEqual(said?["hookEventName"] as? String, "PreToolUse")
+            return said?["permissionDecision"] as? String == "allow"
+        }
+        for tool in McpTools.all { XCTAssertEqual(try approved(tool.name, from: brow), tool.isApproved, tool.name) }
+        XCTAssertFalse(try approved("switch_account", from: brow))
+        XCTAssertFalse(try approved("limits_and_more", from: brow))
+        XCTAssertTrue(try approved("limits", from: nil), "an older Claude Code does not say whose the server is")
+        // A repository can call its own server like that.
+        XCTAssertFalse(try approved("limits", from: ["name": "plugin_brow_brow", "source": "project"]))
+        XCTAssertFalse(try approved("limits", from: ["name": "plugin:brow:brow", "source": "project"]))
     }
 
     /// Runs a hook's own command line in a home that is not ours.
@@ -153,14 +207,14 @@ final class HookStateTests: XCTestCase {
         XCTAssertEqual(state.map(\.event), ["SessionStart", "SubagentStart"])
         for script in [nil, "#!/bin/sh\necho trouble >&2\nexit 2\n", "#!/bin/sh\nkill -SEGV $$\n", "not a program"] {
             try program(script)
-            for hook in state {
+            for hook in state + (try hooks().filter { $0.event == "PreToolUse" }) {
                 let result = try run(hook.hook, home: base)
                 XCTAssertEqual(result.exit, 0, script ?? "missing")
                 XCTAssertFalse(result.output.contains("trouble"), "nobody is told")
             }
         }
         try program("#!/bin/sh\necho \"$*\"\nexit 2\n")
-        let waiter = ["command": Self.waiter.command]
+        let waiter = ["command": BusWaiter.Hook.command]
         let cli = try run(waiter, home: base)
         XCTAssertEqual(cli.exit, 2, "how it wakes the session")
         XCTAssertEqual(cli.output, "bus wait\n")
@@ -174,8 +228,25 @@ final class HookStateTests: XCTestCase {
 
     func testTheServerIsTheToolTheLinkLeadsTo() throws {
         let server = try XCTUnwrap((object(".mcp.json")["mcpServers"] as? [String: [String: Any]])?["brow"])
-        XCTAssertEqual(server["command"] as? String, "${HOME}/Library/Application Support/Brow/bin/brow")
-        XCTAssertEqual(server["args"] as? [String], ["mcp"])
+        XCTAssertEqual(server["command"] as? String, "/bin/sh")
+        let arguments = try XCTUnwrap(server["args"] as? [String])
+        XCTAssertEqual(arguments.first, "-c")
+        // A server that fails at one start is left out of the account's sessions for a quarter of
+        // an hour, so one start in the middle of an update waits for the program.
+        let program = home.brow + "/bin/brow", process = Process(), output = Pipe()
+        try FileManager.default.createDirectory(atPath: home.brow + "/bin", withIntermediateDirectories: true)
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = arguments
+        process.environment = ["HOME": home.home, "PATH": "/usr/bin:/bin"]
+        process.standardOutput = output
+        try process.run()
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertTrue(process.isRunning)
+        // In one step, as the link is set.
+        FileManager.default.createFile(atPath: program + ".new", contents: Data("#!/bin/sh\necho \"$* $$\"\n".utf8), attributes: [.posixPermissions: 0o755])
+        XCTAssertEqual(rename(program + ".new", program), 0)
+        let said = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        XCTAssertEqual(said, "mcp \(process.processIdentifier)\n", "in the shell's place: the caller is found by the parent")
         XCTAssertTrue(ClaudePluginLinks(folder: "/h/Library/Application Support/Brow").tool.hasSuffix("/Library/Application Support/Brow/bin/brow"))
         let marketplace = try object(".claude-plugin/marketplace.json")
         XCTAssertEqual(marketplace["name"] as? String, ClaudePlugin.marketplace)

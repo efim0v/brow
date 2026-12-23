@@ -287,7 +287,8 @@ enum QuestionWords {
         let it = sent.count == 1 ? "it" : "them"
         if sent.readAt != nil { return "Claude has your answer\(sent.count == 1 ? "" : "s")" }
         guard let facts, let state = facts.state else { return "your answer\(sent.count == 1 ? " is" : "s are") in the tree" }
-        switch AnswerRoute.decide(for: Recipient(id: facts.id, state: state, fullUntil: facts.standing.fullUntil), terminal: nil, now: now) {
+        switch AnswerRoute.decide(for: Recipient(id: facts.id, state: state, hears: facts.hears, fullUntil: facts.standing.fullUntil), now: now) {
+        case .message where !facts.standing.works: return "is being woken for \(it)"
         case .waitingCall, .message, .nextCall: return "reads \(it) at its next step"
         case .wake: return "has not read \(it) yet"
         case .afterDialog: return "gets \(it) after its own question"

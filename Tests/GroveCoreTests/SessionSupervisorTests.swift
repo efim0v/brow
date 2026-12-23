@@ -139,6 +139,43 @@ final class SessionSupervisorTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(terminal.waitForEnd()) >> 8, 6)
     }
 
+    /// The mover died before it had ended the session. Its user leaves it, minutes later: that is
+    /// an end, and the session does not come back.
+    func testASessionItsUserLeavesStaysClosed() throws {
+        let terminal = try supervise("echo first; read a; exit 9")
+        terminal.wait(for: "first")
+        let run = try onlyRun()
+        try hold(run.id, fallback: "echo wrong", mover: ProcessIdentity(pid: 99_999, startedAt: 1))
+        terminal.send("\n")
+        XCTAssertEqual(try XCTUnwrap(terminal.waitForEnd()) >> 8, 9)
+        XCTAssertFalse(terminal.output.contains("wrong"))
+    }
+
+    /// The copy does not start, and nobody is there to go back: the supervisor does.
+    func testWhenTheNextOneDoesNotStartAndTheMoverIsGoneTheSessionComesBack() throws {
+        let terminal = try supervise("echo first; exec sleep 100")
+        terminal.wait(for: "first")
+        let run = try onlyRun()
+        try hold(run.id, fallback: "echo back; exit 6", mover: ProcessIdentity(pid: 99_999, startedAt: 1))
+        try runs.setNext(SupervisedCommand(executable: "/no/such/program", arguments: []), for: run.id)
+        kill(try XCTUnwrap(run.child).pid, SIGTERM)
+        terminal.wait(for: "back")
+        XCTAssertEqual(try XCTUnwrap(terminal.waitForEnd()) >> 8, 6)
+    }
+
+    /// With no room for another file the session can still be started as it was.
+    func testTheFallbackIsStartedByANameAlone() throws {
+        let terminal = try supervise("echo first; exec sleep 100")
+        terminal.wait(for: "first")
+        let run = try onlyRun()
+        try hold(run.id, fallback: "echo back; exit 6")
+        kill(try XCTUnwrap(run.child).pid, SIGTERM)
+        terminal.wait(for: "Moving…")
+        XCTAssertTrue(runs.fallBack(run.id))
+        terminal.wait(for: "back")
+        XCTAssertEqual(try XCTUnwrap(terminal.waitForEnd()) >> 8, 6)
+    }
+
     /// The mover died after its new session was up. That session's own end, hours later, is an
     /// end, and not the moment to start the old one.
     func testAHoldLeftBehindDoesNotBringTheOldSessionBackLater() throws {

@@ -298,7 +298,8 @@ final class SessionMoverTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: list + "/1.json"), "the old one stays as it was")
     }
 
-    func testAFolderAddedOnTheWayGoesAlongWhereItIsTrusted() async throws {
+    /// Its user has said yes to the folder in this conversation; the other account need not know it.
+    func testFoldersAddedOnTheWayGoAlong() async throws {
         let (notes, gulls) = (root.appendingPathComponent("field-notes").path, root.appendingPathComponent("gulls").path)
         for folder in [notes, gulls] { try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true) }
         try write(["hasCompletedOnboarding": true, "projects": [work: ["hasTrustDialogAccepted": true], notes: ["hasTrustDialogAccepted": true]]],
@@ -307,11 +308,10 @@ final class SessionMoverTests: XCTestCase {
         let terminal = try start()
         let mover = try mover(terminal)
         let plan = try await mover.plan(current(), to: second, accounts: [first, second])
-        let left = ["gulls is not open in the new session. Add it with /add-dir."]
-        XCTAssertEqual(plan.losses, left)
+        XCTAssertFalse(plan.losses.contains { $0.contains("gulls") })
         let journal = try await mover.move(plan)
-        XCTAssertEqual(journal.notes, left)
-        XCTAssertTrue(try arguments(second).contains(#"{"permissions":{"additionalDirectories":["\#(notes)"]}}"#))
+        XCTAssertNil(journal.notes)
+        XCTAssertTrue(try arguments(second).contains(#"{"permissions":{"additionalDirectories":["\#(notes)","\#(gulls)"]}}"#))
     }
 
     /// The copy is another conversation to Claude Code, and would not know that it is in one.

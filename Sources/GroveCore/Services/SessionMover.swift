@@ -111,8 +111,6 @@ public struct SessionMover: Sendable {
         /// What the session's process was started with, by the user or by an earlier move. nil for
         /// a session without a process: `flags` say all there is to know.
         var given: SessionSettings.Given?
-        /// Those of `losses` that are as true after the move, for its journal.
-        var notes: [String] = []
     }
 
     /// Checks everything a move of `session` to `target` depends on, without touching the
@@ -191,9 +189,7 @@ public struct SessionMover: Sendable {
                         hasCmuxHooks: hasCmuxHooks, asksAboutChrome: readiness.asksAboutChrome,
                         isQueued: queues.queue(for: session.sessionId) != nil, app: app,
                         given: SessionSettings.Given(arguments: own, folder: cwd))
-        plan.losses = Self.losses(of: process, transcript: transcript)
-        plan.notes = foldersLeft(plan, as: target, now: state.now)
-        plan.losses += plan.notes + readiness.questions.map { $0.words(as: target.name) }
+        plan.losses = Self.losses(of: process, transcript: transcript) + readiness.questions.map { $0.words(as: target.name) }
         let checked = plan
         async let login = signedIn(target)
         async let rehearsal = copy(checked, as: nil)
@@ -376,7 +372,7 @@ public struct SessionMover: Sendable {
             arguments.append("--no-chrome")
         }
         let isCopy = sessionId != plan.session.sessionId
-        let added = settings(plan, as: account, isCopy: isCopy, now: now)
+        let added = settings(plan, as: account, now: now)
         let settings = added.settings.merging(plan.isQueued ? LaunchSettings.whenQueued : [:]) { $1 }
         if !settings.isEmpty, let all = try? LaunchSettings.adding(settings, to: arguments, in: plan.cwd,
                                                                    file: runs.settingsFile(run, session: sessionId)) {
@@ -397,25 +393,13 @@ public struct SessionMover: Sendable {
         return command
     }
 
-    /// What the session has to be given under `account` to go on as it is. `left`: the folders
-    /// open in it that the account does not trust. Claude Code would not ask about a folder that
-    /// is named in a setting, so nobody would have agreed to it; the original has its user's yes.
-    private func settings(_ plan: Plan, as account: AccountConfig, isCopy: Bool,
-                          now: ClaudeLaunchFlags.Now) -> (settings: [String: Any], flags: [String], left: [String]) {
+    /// What the session has to be given under `account` to go on as it is. A folder added on the
+    /// way has its user's yes for this conversation, whatever the account itself trusts.
+    private func settings(_ plan: Plan, as account: AccountConfig, now: ClaudeLaunchFlags.Now) -> (settings: [String: Any], flags: [String]) {
         let own = SessionSettings.Given(arguments: plan.flags.kept, folder: plan.cwd)
         let mine = SessionSettings(configDir: AccountQueue.key(plan.session.configDir), folder: plan.cwd, given: plan.given ?? own)
         let theirs = SessionSettings(configDir: AccountQueue.key(account.configDir), folder: plan.cwd, given: own)
-        let open = mine.folders(missingFrom: theirs, now: now)
-        let trusted = isCopy ? AccountReadiness.trusted(open, configDir: account.configDir, home: setup.home) : open
-        let added = mine.added(to: theirs, now: now, folders: trusted)
-        return (added.settings, added.flags, open.filter { !trusted.contains($0) })
-    }
-
-    /// The folders open in the session that its copy under `account` does not get, each in a sentence.
-    func foldersLeft(_ plan: Plan, as account: AccountConfig, now: ClaudeLaunchFlags.Now) -> [String] {
-        settings(plan, as: account, isCopy: true, now: now).left.map {
-            "\(($0 as NSString).lastPathComponent) is not open in the new session. Add it with /add-dir."
-        }
+        return mine.added(to: theirs, now: now, folders: mine.folders(missingFrom: theirs, now: now))
     }
 
     /// How to come back to the worktree Claude Code has made for the session. The copy is a
@@ -564,8 +548,7 @@ public struct SessionMover: Sendable {
         }
         do {
             note(.copied, &journal, progress)
-            let notes = plan.notes + takeAlong(journal)
-            journal.notes = notes.isEmpty ? nil : notes
+            journal.notes = takeAlong(journal)
             // Where the conversation goes on is written down, or it does not go: its questions and
             // its queue would stay with the original.
             try record(journal)
@@ -951,8 +934,8 @@ public struct SessionMover: Sendable {
     /// conversation cannot take up its subagents and workflows again, nor read the long outputs it
     /// was only given the path of. Also its task list. (The notes of the project's memory stay
     /// where they are: `SessionSettings`.) Returns what could not be taken along, in words.
-    func takeAlong(_ journal: MoveJournal) -> [String] {
-        guard access(copyPath(journal), F_OK) == 0 else { return [] }
+    func takeAlong(_ journal: MoveJournal) -> [String]? {
+        guard access(copyPath(journal), F_OK) == 0 else { return nil }
         var notes: [String] = []
         func add(_ source: String, to target: String, but left: Set<String> = [], _ what: String) {
             let failed = Self.fill(target, from: source, but: left)
@@ -964,7 +947,7 @@ public struct SessionMover: Sendable {
         // Kept under the session's id, unless its user has named one with the variable.
         let (mine, theirs) = (journal.original?.set[Self.taskList] ?? journal.oldSession, journal.copy?.set[Self.taskList] ?? journal.newSession)
         if !mine.contains("/") { add("\(journal.from)/tasks/\(mine)", to: "\(journal.to)/tasks/\(theirs)", "tasks") }
-        return notes
+        return notes.isEmpty ? nil : notes
     }
 
     /// Copies into `target` whatever `source` has and it has not (clones, on APFS), and never

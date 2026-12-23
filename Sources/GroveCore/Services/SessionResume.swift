@@ -125,13 +125,11 @@ extension SessionMover {
         // Under its own account any question that is left is the user's to answer there.
         if !isOwn, let obstacle = readiness.obstacles.first { throw MoveProblem.notReady(target.name, obstacle) }
         let record = RegisteredSession(pid: 0, sessionId: session.id, cwd: session.cwd, status: nil, configDir: session.configDir)
-        var draft = Plan(session: record, from: isOwn ? target : from, to: target, root: moved.root(of: session.id), process: .none,
+        let plan = Plan(session: record, from: isOwn ? target : from, to: target, root: moved.root(of: session.id), process: .none,
                          transcript: session.transcript, cwd: cwd, flags: flags,
                          title: state.title ?? (cwd as NSString).lastPathComponent, place: nil, run: nil, carried: [:],
                          hasCmuxHooks: false, asksAboutChrome: readiness.asksAboutChrome,
                          isQueued: queues.queue(for: session.id) != nil, app: nil)
-        draft.notes = isOwn ? [] : foldersLeft(draft, as: target, now: now)
-        let plan = draft
         async let login = signedIn(target)
         async let rehearsal = isOwn ? nil : copy(plan, as: nil)
         guard try await login else { throw MoveProblem.signedOut(target.name) }
@@ -180,8 +178,7 @@ extension SessionMover {
         }
         do {
             try enter(.copied, &journal, progress)
-            let notes = plan.notes + takeAlong(journal)
-            journal.notes = notes.isEmpty ? nil : notes
+            journal.notes = takeAlong(journal)
             try record(journal)
             try enter(.starting, &journal, progress)
         } catch {

@@ -87,16 +87,23 @@ public enum QueueAdvice: Equatable {
             AccountQueue.next(for: queue, current: current, readings: readings, models: models, now: now)
         }
         let used = queue ?? AccountQueue(offered)
-        switch next(used) {
-        case .move(let account):
-            // The engine names a full account for one reason: the step after it.
-            guard let target = readings[account], target.isFull(for: models, now: now) else { return .move(to: account) }
-            var step = CreditsStep(account: account, areOn: target.credits == .on)
+        func credits(_ account: String) -> QueueAdvice {
+            var step = CreditsStep(account: account, areOn: readings[account]?.credits == .on)
             if case .wait(let until, let first) = next(AccountQueue(used.accounts)) { (step.firstFree, step.freeAt) = (first, until) }
             return .credits(step)
-        case .wait(let until, let account): return queue == nil ? .stuck : .waits(for: account, until: until)
+        }
+        // The rule takes no session to an account whose credits nothing is known of; its user may.
+        let mayHaveCredits = used.accounts.last.flatMap { last in
+            used.endsOnCredits && last != AccountQueue.key(current) && readings[last].map { $0.isSignedIn && $0.credits == nil } == true ? last : nil
+        }
+        switch next(used) {
+        case .move(let account):
+            // It names a full account for one reason: the step after it.
+            return readings[account]?.isFull(for: models, now: now) == true ? credits(account) : .move(to: account)
+        case .wait(let until, let account):
+            return mayHaveCredits.map(credits) ?? (queue == nil ? .stuck : .waits(for: account, until: until))
         case .spendCredits: return .spendsCredits(areOn: own.credits == .on)
-        case .nobody: return .stuck
+        case .nobody: return mayHaveCredits.map(credits) ?? .stuck
         }
     }
 

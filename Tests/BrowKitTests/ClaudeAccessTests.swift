@@ -218,6 +218,13 @@ final class ClaudeAccessTests: XCTestCase {
         XCTAssertEqual(ClaudeSettingsTab.line([nil, .known(.missing)], isTicked: false), .init())
     }
 
+    /// There are no accounts below while it is off.
+    func testTheSwitchSaysWhereThePluginGoes() {
+        XCTAssertTrue(ClaudeSettingsTab.explanation(isOn: false).contains("to your accounts"))
+        XCTAssertFalse(ClaudeSettingsTab.explanation(isOn: false).contains("below"))
+        XCTAssertTrue(ClaudeSettingsTab.explanation(isOn: true).contains("to the accounts below"))
+    }
+
     func testRenderTheTab() throws {
         guard let dir = ProcessInfo.processInfo.environment["CLAUDE_RENDERS_DIR"], !dir.isEmpty else { throw XCTSkip("set CLAUDE_RENDERS_DIR") }
         let store = try MadeUpLimits.store(now: Date(), appDir: try Fixture.tempDir("claude-render").path)

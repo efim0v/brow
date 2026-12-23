@@ -286,8 +286,8 @@ struct SuggestionRow: View {
         return Text.joined(parts)
     }
 
-    /// "~/Code/harbor-api · 2 claude sessions · 1 needs you": the path in the middle cut
-    /// short when it is long, the rest whole.
+    /// "~/Code/harbor-api · 2 sessions · 1 needs you": the path in the middle cut short when it
+    /// is long, the rest whole. That Claude runs there the caption above has said.
     private var place: some View {
         let quiet = PanelWhite.tertiary(increased)
         let count = suggestion.pids.count
@@ -295,8 +295,7 @@ struct SuggestionRow: View {
         return HStack(spacing: 0) {
             Text(state.displayPath(suggestion.path))
                 .lineLimit(1).truncationMode(.middle)
-            Text(" · " + (count == 1 ? "claude running" : "\(count) claude sessions"))
-                .lineLimit(1).fixedSize()
+            if count > 1 { Text(" · \(count) sessions").lineLimit(1).fixedSize() }
             if waiting > 0 {
                 Text(" · ").lineLimit(1).fixedSize()
                 Text("\(waiting) need\(waiting == 1 ? "s" : "") you")

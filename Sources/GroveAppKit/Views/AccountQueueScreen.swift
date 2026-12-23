@@ -119,7 +119,7 @@ struct AccountQueueScreen: View {
         let last = order.accounts.last.map { state.displayName(forAccountNamed: $0) } ?? ""
         VStack(alignment: .leading, spacing: 8) {
             Text(order.accounts.count > 1 ? QueueWords.whatHappens(endsOnCredits: order.endsOnCredits, last: last)
-                 : QueueWords.withoutQueue(on: state.displayName(forAccountNamed: ref.accountName)))
+                 : QueueWords.withoutQueue(on: state.displayName(forAccountNamed: ref.accountName), hasOthers: state.accounts.contains { !order.accounts.contains($0.config.name) }))
                 .foregroundStyle(.secondary)
                 .contentTransition(.opacity)
             if order.endsOnCredits {

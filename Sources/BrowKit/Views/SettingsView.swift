@@ -174,7 +174,7 @@ public struct SettingsView: View {
                 // The store writes config.json and publishes on every change, and the
                 // panel re-reads `earsPlacement` on every render — so the strip reshapes
                 // as the segment is clicked, with no relaunch.
-                Picker("Ears", selection: $store.settings.earsPlacement) {
+                Picker("Readouts", selection: $store.settings.earsPlacement) {
                     Text("Beside the notch").tag(EarsPlacement.beside)
                     Text("Below the notch").tag(EarsPlacement.below)
                 }
@@ -337,9 +337,6 @@ struct AccountsTab: View {
                 } label: { Label("Grant Keychain access", systemImage: "key.fill") }
                     .help("macOS asks once; choose “Always Allow”. Needed again only after a fresh `claude auth login` recreates the item.")
             }
-            Button {
-                AddAccountFlow.copyToPasteboard(AddAccountFlow.launchCommand(dir: row.account.configDir, home: addFlow.home))
-            } label: { Label("Copy launch command", systemImage: "doc.on.doc") }
             Button {
                 AddAccountFlow.login(dir: row.account.configDir, claudePath: claudePath)
             } label: { Label("Sign in again", systemImage: "person.badge.key") }

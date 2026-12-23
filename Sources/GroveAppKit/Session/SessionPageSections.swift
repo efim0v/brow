@@ -98,7 +98,7 @@ struct SessionPageMessages: View {
                         Text(SessionPreviewCard.age(age, now: model.now))
                             .font(.system(size: 10.5)).monospacedDigit().foregroundStyle(PanelWhite.tertiary(increased))
                             .fixedSize()
-                            .help(age.formatted(date: .abbreviated, time: .shortened))
+                            .help(QueueClock.time(age, now: model.now))
                     }
                 }
             }
@@ -346,7 +346,7 @@ struct SessionPageSubagents: View {
         let few = subagents.working.count <= Self.shown + 1 ? subagents.working : Array(subagents.working.prefix(Self.shown))
         SessionPageCaption(title: "SUBAGENTS", detail: SessionPageText.subagents(subagents))
         if few.isEmpty {
-            SessionPageNote(subagents.started == 0 ? "No subagents." : "None is working now.").transition(.sessionPageRow)
+            SessionPageNote("None is working now.").transition(.sessionPageRow)
         } else {
             SessionPageList {
                 ForEach(few) { agent in

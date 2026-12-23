@@ -7,7 +7,7 @@ import GroveCore
 /// New session / Resume with options, as a screen of its own pushed over the one it was
 /// asked from: which account (the host's, in its order, each with its limits), where it
 /// opens, the model, the effort, and whether permission prompts are skipped. Cancel and
-/// Esc go back; Start session launches and hands the user to it.
+/// Esc go back; the button starts or resumes it and hands the user to it.
 struct LaunchFormScreen: View {
     @ObservedObject var state: AppState
     @ObservedObject private var queues: SessionQueues
@@ -51,7 +51,7 @@ struct LaunchFormScreen: View {
     private func form(_ current: LaunchRequest) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
-                SectionCaption(title: "ACCOUNTS, IN THE ORDER YOU CLICK THEM")
+                SectionCaption(title: "ACCOUNTS, IN THE ORDER YOU CLICK THEM").padding(.leading, 2)
                 accountList(current)
                 Text(Self.hint(order(current).accounts.map(state.displayName(forAccountNamed:))))
                     .font(.system(size: 11.5)).foregroundStyle(.secondary)
@@ -69,7 +69,7 @@ struct LaunchFormScreen: View {
                 .buttonStyle(.plain)
                 Button { start() } label: {
                     HStack(spacing: 6) {
-                        Text("Start session").font(.system(size: 12.5, weight: .semibold))
+                        Text(Self.button(isResume: current.isResume)).font(.system(size: 12.5, weight: .semibold))
                         Image(systemName: "return").font(.system(size: 10, weight: .semibold))
                     }
                     .foregroundStyle(Color(red: 0x2A / 255, green: 0x22 / 255, blue: 0x18 / 255))
@@ -143,6 +143,9 @@ struct LaunchFormScreen: View {
         return order.endsOnCredits ? used + [credits] + unused : used + unused + [credits]
     }
 
+    /// The word every other button has for it.
+    static func button(isResume: Bool) -> String { isResume ? "Resume" : "Start session" }
+
     /// "Starts on Work. Next in its queue: Personal, then Team."
     static func hint(_ names: [String]) -> String {
         guard let first = names.first else { return "Click the account to start on." }
@@ -166,6 +169,7 @@ struct LaunchFormScreen: View {
                                 .background { if on { Capsule().fill(accent.opacity(0.17)) } }
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
                 .padding(2)

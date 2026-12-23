@@ -136,7 +136,7 @@ Workspaces, which is the panel's Projects side, is in
   else as "Account 2" by its place in the panel; never by its email or folder.
   Notifications are local (`UserNotifications`); macOS is asked for permission
   when the toggle is turned on.
-- **Settings → General → Ears** chooses where the two readouts sit on a built-in
+- **Settings → General → Readouts** chooses where the two readouts sit on a built-in
   display: `Beside the notch` (default — one wing each side, the notch itself left
   clear) or `Below the notch` (one centred row in a 22 pt strip under it). It takes
   effect as you click; an external display always shows the pill.

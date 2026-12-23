@@ -339,7 +339,7 @@ struct ProjectsFooterStatus: View {
     static func line(host: WorkspacesHost, state: AppState, now: Date) -> String {
         if host.activation == .paused { return "Paused while Grove runs" }
         switch state.route {
-        case .launch: return "↩ start · esc back"
+        case .launch: return state.launchRequest?.isResume == true ? "↩ resume · esc back" : "↩ start · esc back"
         case .createWorkspace: return "tab next · ↩ create · esc back"
         case .projectSettings, .statsSettings: return "esc back"
         case .session(let id): return state.sessionPage.page.flatMap { $0.id == id ? $0.footer(now: now) : nil } ?? "esc back"

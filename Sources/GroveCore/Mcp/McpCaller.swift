@@ -8,7 +8,7 @@ import Foundation
 /// part can be put in by hand, so that a test has a home of its own.
 public struct McpContext {
     public var home: String
-    /// `~/Library/Application Support/Brow`.
+    /// `~/Library/Application Support/Brow`, or what `BROW_STATE_DIR` names.
     public var browFolder: String
     public var environment: [String: String]
     /// The process that started the server, asked anew each time: 1 once it is gone.
@@ -21,7 +21,7 @@ public struct McpContext {
     /// no queue, or nowhere to go.
     public var nextInQueue: (McpCaller) -> String?
 
-    public init(home: String = NSHomeDirectory(), browFolder: String = LimitSnapshotStore.defaultDirectory,
+    public init(home: String = NSHomeDirectory(), browFolder: String = HarnessFolder.live().root.path,
                 environment: [String: String] = ProcessInfo.processInfo.environment,
                 parent: @escaping () -> pid_t = getppid,
                 isLive: @escaping (RegisteredSession) -> Bool = SessionRegistry.isLive,
@@ -37,6 +37,14 @@ public struct McpContext {
         self.timeZone = timeZone
         self.captures = captures ?? FileStatuslineCaptures(home: home)
         self.nextInQueue = nextInQueue
+    }
+
+    /// The account folder this process was started for, by its environment alone.
+    var configDir: String { namedConfigDir ?? home + "/.claude" }
+
+    /// The folder as Claude Code was given it; nil for the default account.
+    var namedConfigDir: String? {
+        environment["CLAUDE_CONFIG_DIR"].flatMap { $0.hasPrefix("/") ? $0 : nil }.map { $0.count > 1 && $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
     }
 
     /// The session that is calling. Looked up on every call: `/clear` and `/resume` change
@@ -62,7 +70,7 @@ public struct McpCaller: Sendable, Equatable {
     static func find(_ context: McpContext) -> McpCaller? {
         let parent = context.parent()
         guard parent > 1 else { return nil }
-        let named = context.environment[configDirName].flatMap { $0.hasPrefix("/") ? trimmed($0) : nil }
+        let named = context.namedConfigDir
         // Claude Code can be told to start servers with a bare environment
         // (CLAUDE_CODE_MCP_ALLOWLIST_ENV), so the other folders are looked through too.
         let known = AccountDirectory.candidateDirs(home: context.home, extraDirs: McpAccounts(context).extraDirs)
@@ -75,12 +83,6 @@ public struct McpCaller: Sendable, Equatable {
         // No folder named, and the environment is Claude Code's full one: the default account.
         guard context.environment["CLAUDE_CODE_SESSION_ID"] != nil else { return nil }
         return McpCaller(configDir: context.home + "/.claude", session: nil)
-    }
-
-    private static let configDirName = "CLAUDE_CONFIG_DIR"
-
-    private static func trimmed(_ dir: String) -> String {
-        dir.count > 1 && dir.hasSuffix("/") ? String(dir.dropLast()) : dir
     }
 
     private static func record(of pid: pid_t, in dir: String) -> RegisteredSession? {

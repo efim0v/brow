@@ -601,7 +601,7 @@ public struct WorkspaceService: Sendable {
         let account = sessions.first { $0.id == p.sessionId }?.accountName
             ?? sessions.first?.accountName ?? ""
         return LiveProcess(pid: p.pid, sessionId: p.sessionId, cwd: p.cwd,
-                           status: p.status, accountName: account, startedAt: p.startedAt)
+                           status: p.status, accountName: account, startedAt: p.startedAt, configDir: p.configDir)
     }
 
     // MARK: - Creation

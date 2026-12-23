@@ -40,13 +40,12 @@ final class TreePageTests: XCTestCase {
     private func wait(_ milliseconds: Int = 40) async throws { try await Task.sleep(for: .milliseconds(milliseconds)) }
 
     private func canvas(_ model: TreeCanvasModel) async throws -> TreeCanvasView {
-        for _ in 0..<200 where (model.canvas as? TreeCanvasView)?.camera == nil { try await wait(20) }
+        try await waitUntil("the tree to be there") { (model.canvas as? TreeCanvasView)?.camera != nil }
         return try XCTUnwrap(model.canvas as? TreeCanvasView)
     }
 
     private func atRest(_ canvas: TreeCanvasView) async throws {
-        for _ in 0..<400 where canvas.isRunning { try await wait(20) }
-        XCTAssertFalse(canvas.isRunning)
+        try await waitUntil("it to rest") { !canvas.isRunning }
     }
 
     // MARK: - A tree that gets shorter
@@ -90,8 +89,7 @@ final class TreePageTests: XCTestCase {
         var frames = 0
         canvas.onFrame = { _, _ in frames += 1 }
         model.canvas?.perform(.zoom(by: 1.1))
-        for _ in 0..<200 where frames == 0 { try await wait(20) }
-        XCTAssertGreaterThan(frames, 0)
+        try await waitUntil("a frame") { frames > 0 }
         try await atRest(canvas)
     }
 
@@ -120,7 +118,7 @@ final class TreePageTests: XCTestCase {
             let canvas = try XCTUnwrap(model.canvas as? TreeCanvasView)
             var drawn: TimeInterval?
             canvas.onFrame = { _, _ in if drawn == nil { drawn = CACurrentMediaTime() } }
-            for _ in 0..<2_000 where drawn == nil { try await wait(1) }
+            try await waitUntil("the first picture") { drawn != nil }
             all.append((try XCTUnwrap(drawn) - began) * 1000)
         }
         if ProcessInfo.processInfo.environment["TREE_TIMES"] != nil { print("page: own", own.map { Int($0) }, "until drawn", all.map { Int($0) }) }
@@ -231,8 +229,7 @@ final class TreePageTests: XCTestCase {
         let node = canvas.motion.camera.onScreen(model.layout.places[0].frame), corner = CGPoint(x: 90, y: canvas.bounds.maxY - 60)
         canvas.scrollWheel(with: try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(corner.y - node.midY), wheel2: Int32(corner.x - node.midX), wheel3: 0)
             .flatMap(NSEvent.init(cgEvent:))))
-        for _ in 0..<200 where canvas.motion.showsMap { try await wait(20) }
-        XCTAssertFalse(canvas.motion.showsMap, "nodes lie under it")
+        try await waitUntil("the map to go: nodes lie under it") { !canvas.motion.showsMap }
         try await atRest(canvas)
         canvas.mouseMoved(with: try event(.mouseMoved, at: CGPoint(x: 60, y: canvas.bounds.maxY - 40), on: canvas))
         XCTAssertTrue(canvas.motion.showsMap, "the pointer looks for it")

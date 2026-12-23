@@ -8,8 +8,9 @@ import Foundation
 /// out: which session it resumed, its name, and its opening prompt.
 ///
 /// Claude Code's flags take no value, one, an optional one, or a list that goes on to the
-/// next flag, and it reads them in any order. The tables are `claude --help` of 2.1.355.
-public struct ClaudeLaunchFlags: Sendable, Equatable {
+/// next flag, and it reads them in any order. The tables are `claude --help` of 2.1.356, and
+/// the few flags its documentation has besides.
+public struct ClaudeLaunchFlags: Codable, Sendable, Equatable {
     /// Taken along as they were, in their order.
     public private(set) var kept: [String] = []
     public private(set) var model: String?
@@ -28,17 +29,17 @@ public struct ClaudeLaunchFlags: Sendable, Equatable {
     ]
     /// Flags with one value that go along.
     static let single: Set<String> = [
-        "--agent", "--agents", "--append-system-prompt", "--append-system-prompt-file", "--autocompact", "--debug-file",
+        "--advisor", "--agent", "--agents", "--append-system-prompt", "--append-system-prompt-file", "--autocompact", "--debug-file",
         "--fallback-model", "--permission-prompts", "--permission-prompt-tool", "--plugin-dir", "--plugin-url",
         "--remote-control-session-name-prefix", "--setting-sources", "--settings", "--system-prompt",
         "--system-prompt-file", "--system-prompt-snapshot",
     ]
     /// Flags with a value or none that go along.
-    static let optional: Set<String> = ["--debug", "-d", "--prompt-suggestions", "--remote-control"]
+    static let optional: Set<String> = ["--debug", "-d", "--prompt-suggestions", "--remote-control", "--rc"]
     /// Flags with a list of values that go along.
     static let lists: Set<String> = [
         "--add-dir", "--allowedTools", "--allowed-tools", "--disallowedTools", "--disallowed-tools", "--betas",
-        "--mcp-config", "--tools",
+        "--channels", "--dangerously-load-development-channels", "--mcp-config", "--tools",
     ]
     /// What named the conversation or the place it was first opened from, and what was done
     /// once at its start: a worktree made again would be a second one.
@@ -124,17 +125,12 @@ public struct ClaudeLaunchFlags: Sendable, Equatable {
     public func arguments(resuming sessionId: String, prompt: String? = nil, now: Now = Now()) -> [String] {
         var arguments = ["--resume", sessionId]
         if let prompt, !prompt.isEmpty { arguments.append(prompt) }
-        if let model {
-            // `opus` stays `opus`, `opus[1m]` too, unless the user has gone to another family.
-            let changed = now.model.map { !Self.sameFamily($0, model) } ?? false
-            arguments += ["--model", changed ? now.model ?? model : model]
-        }
+        if let model { arguments += ["--model", now.model.map { Self.isSame($0, as: model) ? model : $0 } ?? model] }
         if let effort = now.effort ?? effort { arguments += ["--effort", effort] }
         let mode = now.permissionMode ?? permissionMode
-        let bypass = "bypassPermissions"
         if skipsPermissions {
             // Left for another mode, with Shift-Tab still leading back to it.
-            if let mode, mode != bypass {
+            if let mode, mode != Self.bypass {
                 arguments += ["--allow-dangerously-skip-permissions", "--permission-mode", mode]
             } else {
                 arguments.append("--dangerously-skip-permissions")
@@ -145,11 +141,32 @@ public struct ClaudeLaunchFlags: Sendable, Equatable {
         return arguments + kept
     }
 
-    /// "opus", "claude-opus-5-5" and "opus[1m]" are one family.
-    static func sameFamily(_ one: String, _ other: String) -> Bool {
-        if one.caseInsensitiveCompare(other) == .orderedSame { return true }
-        guard let a = ModelFamily(one), let b = ModelFamily(other) else { return false }
-        return a == b
+    static let bypass = "bypassPermissions"
+
+    /// Whether the session starts with permissions skipped, or can go there: by its flag, or by
+    /// the mode it is in now. Claude Code asks an account once before it lets a session do that.
+    func needsBypass(now: Now) -> Bool {
+        skipsPermissions || (now.permissionMode ?? permissionMode) == Self.bypass
+    }
+
+    /// The values of a flag that takes a list, wherever it was given.
+    func values(of flag: String) -> [String] {
+        var values: [String] = []
+        for (index, argument) in kept.enumerated() {
+            if argument.hasPrefix(flag + "=") { values.append(String(argument.dropFirst(flag.count + 1))) }
+            guard argument == flag else { continue }
+            values += kept[(index + 1)...].prefix { !$0.hasPrefix("-") }
+        }
+        return values
+    }
+
+    /// Whether `model`, as a transcript names it, is what the flag `asked` for. An alias
+    /// ("opus", "opus[1m]") is any model of its family; a full name is that one.
+    static func isSame(_ model: String, as asked: String) -> Bool {
+        let name = asked.lowercased().replacingOccurrences(of: "[1m]", with: "")
+        if name == model.lowercased() { return true }
+        guard !name.contains(where: \.isNumber), let one = ModelFamily(model), let other = ModelFamily(name) else { return false }
+        return one == other
     }
 }
 

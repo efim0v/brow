@@ -125,8 +125,21 @@ public final class HarnessStore: @unchecked Sendable {
         return all
     }
 
+    /// The process its row names has this session open, whether that is the one that speaks or not.
+    func isKnown(_ session: Asker, by row: SQLRow) -> Bool {
+        let process = row.process("pid", "pid_started")
+        return process == session.process || process.map { context.hasOpen($0, session.id) } ?? false
+    }
+
     /// The session says something: it lives.
+    ///
+    /// One conversation can be open in two terminals. Its row names the one that was there first,
+    /// until that has closed it: if it were the one that spoke last, whoever sits by the two would
+    /// take the session from each other for ever.
     func seen(_ session: Asker, _ now: Date) throws {
+        let row = try db.rows("SELECT pid, pid_started FROM session WHERE id=?", [.text(session.id)]).first
+        let isSecond = row.map { isKnown(session, by: $0) } ?? false && row?.process("pid", "pid_started") != session.process
+        let process = isSecond ? row?.process("pid", "pid_started") : session.process
         if let next = try moved(session.id) {
             switch try way(of: next, from: session, now) {
             // Its last words before it is stopped: they belong to both, like all it has asked.
@@ -143,14 +156,15 @@ public final class HarnessStore: @unchecked Sendable {
             for other in others.compactMap({ $0.text("id") }) {
                 try handOverTurns(family(of: other), to: session.id)
                 try db.run("""
-                    INSERT INTO session(id, name, name_given, mode, pid, pid_started) SELECT ?, name, name_given, mode, pid, pid_started FROM session WHERE id=?
+                    INSERT INTO session(id, name, name_given, mode, mode_at, pid, pid_started)
+                      SELECT ?, name, name_given, mode, mode_at, pid, pid_started FROM session WHERE id=?
                     ON CONFLICT(id) DO UPDATE SET name=COALESCE(excluded.name, name), name_given=COALESCE(excluded.name_given, name_given),
-                      mode=excluded.mode, pid=excluded.pid, pid_started=excluded.pid_started
+                      mode=excluded.mode, mode_at=excluded.mode_at, pid=excluded.pid, pid_started=excluded.pid_started
                     """, [.text(session.id), .text(other)])
                 try db.run("UPDATE session SET pid=NULL, pid_started=NULL, name=NULL, name_given=NULL WHERE id=?", [.text(other)])
             }
         }
-        let name = try name(for: session)
+        let name = try name(for: isSecond ? Asker(id: session.id, cwd: session.cwd) : session)
         try db.run("""
             INSERT INTO session(id, config_dir, cwd, seen_at, pid, pid_started, name, name_given) VALUES(?,?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET moved_to=NULL, moved_at=NULL, arrived_at=NULL, seen_at=excluded.seen_at,
@@ -158,7 +172,7 @@ public final class HarnessStore: @unchecked Sendable {
               config_dir=COALESCE(excluded.config_dir, config_dir), cwd=COALESCE(excluded.cwd, cwd),
               pid=COALESCE(excluded.pid, pid), pid_started=COALESCE(excluded.pid_started, pid_started),
               name=excluded.name, name_given=excluded.name_given
-            """, [.text(session.id), SQLValue(session.configDir), SQLValue(session.cwd), SQLValue(now)] + session.process.columns
+            """, [.text(session.id), SQLValue(session.configDir), SQLValue(session.cwd), SQLValue(now)] + process.columns
             + [.text(name.name), SQLValue(name.given)])
         // The first word of a moved session is the end of its move.
         let from = try db.rows("SELECT id FROM session WHERE moved_to=? AND arrived_at IS NULL", [.text(session.id)]).compactMap { $0.text("id") }
@@ -182,7 +196,7 @@ public final class HarnessStore: @unchecked Sendable {
         // other one runs as well, that move did not happen, and there is nothing to wait for.
         if let process = session.process,
            let left = try db.rows("SELECT pid, pid_started FROM session WHERE id=?", [.text(session.id)]).first?.process("pid", "pid_started"),
-           left != process { return context.process(move.to) == nil ? .isBack : .isAnother }
+           left != process, !context.hasOpen(left, session.id) { return context.process(move.to) == nil ? .isBack : .isAnother }
         return (move.at ?? .distantPast).addingTimeInterval(Self.longestMove) > now ? .isLeaving : .isBack
     }
 

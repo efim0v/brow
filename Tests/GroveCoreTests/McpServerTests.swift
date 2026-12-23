@@ -21,7 +21,7 @@ final class McpServerTests: XCTestCase {
         XCTAssertNotNil(extensions?["io.modelcontextprotocol/tasks"], "without it Claude Code makes no task of a wait")
 
         let list = server.result("tools/list", meta: McpServer.modern)
-        XCTAssertEqual((list["tools"] as? [[String: Any]])?.compactMap { $0["name"] as? String }, ["limits", "wait"])
+        XCTAssertEqual((list["tools"] as? [[String: Any]])?.compactMap { $0["name"] as? String }, ["limits", "wait", "ask", "answers", "progress"])
         XCTAssertEqual(list["resultType"] as? String, "complete")
         XCTAssertNotNil(list["ttlMs"])
     }
@@ -92,11 +92,12 @@ final class McpServerTests: XCTestCase {
         XCTAssertTrue(switches.isOn(.moving), "one switch leaves the others as they are")
     }
 
-    /// Every session pays for these before it has done anything.
+    /// Every session pays for the instructions before it has done anything, and for a tool's
+    /// listing when it looks at it; older versions of Claude Code pay for all of it at once.
     func testWhatEverySessionPaysStaysSmall() throws {
         let server = McpServer(context: try McpHome().context)
         let list = try JSONSerialization.data(withJSONObject: try XCTUnwrap(server.result("tools/list")["tools"]))
-        XCTAssertLessThan(list.count, 1100)
-        XCTAssertLessThan(server.instructions.utf8.count, 400)
+        XCTAssertLessThan(list.count, 3_600)
+        XCTAssertLessThan(server.instructions.utf8.count, 620)
     }
 }

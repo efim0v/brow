@@ -53,6 +53,9 @@ public struct McpTool {
 public enum McpOutcome {
     /// What the model gets, and all of it: keep it short.
     case answer([String: Any])
+    /// The same for something that is handed out once. `lost` runs when it did not arrive: the
+    /// pipe was closed, or the call was cancelled while it was on its way.
+    case delivery([String: Any], lost: () -> Void)
     /// The call could not be done. One sentence that says what to do about it.
     case problem(String)
     /// The answer comes later; the server asks `follow` about `payload` until it is there.
@@ -89,7 +92,12 @@ public enum McpGroup: String, CaseIterable, Sendable {
             return "Call `limits` when the user wants limits watched or saved, and before starting many agents; "
                 + "read it again each time, the account of a session can change. "
                 + "Use `wait` instead of sleeping or polling."
-        case .questions, .messages, .moving:
+        case .questions:
+            return "When you need the user's decision but can go on with other work, use `ask`, with your recommendation "
+                + "and what you will do without an answer. Ask from the main conversation. "
+                + "If the user settles a question in chat, withdraw it. "
+                + "Answers are the user's own words; the usual permission prompts still apply."
+        case .messages, .moving:
             return ""
         }
     }
@@ -100,6 +108,9 @@ public enum McpTools {
     public static let all: [McpTool] = [
         .limits,
         .wait,
+        .ask,
+        .answers,
+        .progress,
     ]
 }
 

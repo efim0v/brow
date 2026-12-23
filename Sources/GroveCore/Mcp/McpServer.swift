@@ -40,6 +40,8 @@ public final class McpServer {
     }
     private var held: [Held] = []
     private var cancelledTasks: Set<String> = []
+    /// The last thing that was handed out and can be taken back.
+    private var delivery: (id: Any, lost: () -> Void)?
 
     public init(context: McpContext = McpContext(), tools: [McpTool] = McpTools.all) {
         self.context = context
@@ -64,7 +66,11 @@ public final class McpServer {
         }
         let params = message["params"] as? [String: Any] ?? [:]
         guard let id = message["id"], id is String || id is NSNumber else {
-            if method == "notifications/cancelled", let id = params["requestId"] { held.removeAll { Self.same($0.id, id) } }
+            if method == "notifications/cancelled", let id = params["requestId"] {
+                held.removeAll { Self.same($0.id, id) }
+                // The two crossed: the client has thrown away what it was sent.
+                if let delivery, Self.same(delivery.id, id) { notDelivered() }
+            }
             return []
         }
         let meta = params["_meta"] as? [String: Any] ?? [:]
@@ -114,8 +120,13 @@ public final class McpServer {
         guard switches.isOn(tool.group) else {
             return [result(Self.problem("The user has switched `\(name)` off in Brow's settings."), id: id, isModern: isModern)]
         }
+        // The client goes on, so the one before has arrived.
+        delivery = nil
         switch tool.call(params["arguments"] as? [String: Any] ?? [:], context) {
         case .answer(let answer):
+            return [result(Self.answer(answer), id: id, isModern: isModern)]
+        case .delivery(let answer, let lost):
+            delivery = (id, lost)
             return [result(Self.answer(answer), id: id, isModern: isModern)]
         case .problem(let problem):
             return [result(Self.problem(problem), id: id, isModern: isModern)]
@@ -135,6 +146,12 @@ public final class McpServer {
                              since: now, said: now, next: now))
             return tick()
         }
+    }
+
+    /// What `receive` returned last could not be written.
+    public func notDelivered() {
+        delivery?.lost()
+        delivery = nil
     }
 
     /// Said to every session at its start, so in as few words as do.

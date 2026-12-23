@@ -60,6 +60,10 @@ enum PetRigGaze {
         case .eat, .fallAsleep, .wake, .rollOver, .asleep, .hibernating, .stirring, .enterDen, .leaveDen, .intro, .peek,
              .celebrate, .boop, .dozeIn, .doze, .denWait, .off:
             return true
+        case .feeling(.rubbed(.annoyed)), .feeling(.rubbed(.furious)):
+            return false                // glaring at the hand
+        case .feeling:
+            return true
         default:
             return false
         }
@@ -246,7 +250,8 @@ enum PetRigGaze {
         p.lookY = PetCurve.mix(p.lookY, eye.y, w)
         p.turn = PetCurve.mix(p.turn, head.turn, w)
         p.nod = PetCurve.mix(p.nod, head.nod, w)
-        // Watching, one brow stays up: curious, not alarmed.
+        // Watching, one brow stays up: curious, not alarmed. Glaring, neither does.
+        if case .feeling = beat.behaviour { return }
         p.browLiftL += 0.35 * w
     }
 

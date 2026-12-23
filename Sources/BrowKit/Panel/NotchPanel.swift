@@ -102,6 +102,8 @@ final class NotchPanelModel: ObservableObject {
     let badges = NotchBadges()
     /// The session card under the pointer, from the controller's mouse monitors.
     let cardHover = NotchCardHover()
+    /// Where the pages' lists were left.
+    let scrolls = PageScrolls()
 
     init(frames: NotchFrames, pet: PetLayer? = nil) {
         self.frames = frames
@@ -282,6 +284,8 @@ public protocol NotchPresenting: AnyObject {
     func goBack(from place: PanelPlace) -> Bool
     /// Whether the panel is open on `tab`.
     func isShowing(_ tab: NotchTab) -> Bool
+    /// Keeps the open panel open and gives it the keyboard, for a page that is worked in.
+    func pin()
     /// Closes the open panel, the pointer latched out of reopening it.
     func dismiss(_ reason: NotchDismissal)
     /// Gets the notch out of the way (it sits above every panel the system shows), activates
@@ -350,6 +354,9 @@ public final class NotchPanelController: NotchPresenting {
     private var frames: NotchFrames
     private var expanded = false
     private var collapseWork: DispatchWorkItem?
+    /// Pending while the pointer is on the pet in the strip (`PetController.keepsPanelShut`): a look at
+    /// whether the hover opens the panel after all.
+    private var petWork: DispatchWorkItem?
     /// Pending while the pointer rests on the strip of a panel that would open on the stage.
     private var stageWork: DispatchWorkItem?
     /// How the pages opened with `open(_:)` were reached.
@@ -494,6 +501,7 @@ public final class NotchPanelController: NotchPresenting {
         if expanded { setExpanded(false) }
         unpin()
         collapseWork?.cancel(); collapseWork = nil
+        petWork?.cancel(); petWork = nil
         stageWork?.cancel(); stageWork = nil
         removePointerMonitors()
         if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver); self.occlusionObserver = nil }
@@ -525,6 +533,8 @@ public final class NotchPanelController: NotchPresenting {
     /// Limits section is laid out again for the new screen.
     public func relayout() {
         measured = nil
+        // An open panel only grows (`appliedHeight`), but a lower display has less room for it.
+        appliedHeight = 0
         narrowWork?.cancel(); narrowWork = nil
         formerOutline = nil
         render()
@@ -550,10 +560,16 @@ public final class NotchPanelController: NotchPresenting {
     /// The pointer at `point`, in screen coordinates: `NSEvent.mouseLocation` from the monitors.
     func pointerMoved(to point: NSPoint) {
         pointer = point
-        syncClickThrough()
         // Wherever it is on the screen: the pet notices it from 160 pt and watches it.
         // Ahead of the latch, which holds the notch shut, not the pet's eyes.
         if isShown { pet?.pointerMoved(to: petPoint(hostPoint(fromScreen: point))) }
+        hover(at: point)
+    }
+
+    /// What the pointer at `point` opens and closes.
+    private func hover(at point: NSPoint, rested: Bool = false) {
+        petWork?.cancel(); petWork = nil
+        defer { syncClickThrough() }
         // After a close the notch stays shut until the pointer has left its area once.
         guard latch.allowsHover(pointerInExpandedArea: frames.expanded.contains(point)) else { return }
         // With the readouts hidden there is nothing beside the notch to hover: the
@@ -572,7 +588,7 @@ public final class NotchPanelController: NotchPresenting {
             collapseWork?.cancel(); collapseWork = nil
             // With the notch off there is no strip to hover open: only the item, the menu
             // and a reopen open the panel.
-            if !expanded, isShown { hoverOpen() }
+            if !expanded, isShown { hoverOpens(rested: rested) }
         } else if !expanded {
             stageWork?.cancel(); stageWork = nil
         } else if collapseWork == nil {
@@ -584,11 +600,19 @@ public final class NotchPanelController: NotchPresenting {
         }
     }
 
-    /// The pointer is on the strip: the panel opens where it was. On the stage only once the
-    /// pointer has rested there.
-    private func hoverOpen() {
+    /// The pointer is on the strip: the panel opens where it was. On the stage only once the pointer has
+    /// rested there; and not while the hand strokes the pet, there it opens when the pointer rests or moves
+    /// on along the strip.
+    private func hoverOpens(rested: Bool) {
+        if let wait = pet?.keepsPanelShut() {
+            stageWork?.cancel(); stageWork = nil
+            let work = DispatchWorkItem { [weak self] in Task { @MainActor in self?.petWaitOver() } }
+            petWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+            return
+        }
         let tab = remembered
-        guard sections.section(tab)?.wantsStage == true else { return open(on: tab) }
+        guard !rested, sections.section(tab)?.wantsStage == true else { return open(on: tab) }
         guard stageWork == nil else { return }
         let work = DispatchWorkItem { [weak self] in
             Task { @MainActor in
@@ -601,12 +625,27 @@ public final class NotchPanelController: NotchPresenting {
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.stageDelay, execute: work)
     }
 
+    /// Whether the panel waits for the hand on the pet.
+    var waitsForThePet: Bool { petWork != nil }
+
+    /// The wait is over: opens under a pointer that is still there, on the stage too, for it has rested; or
+    /// waits on. Not private, for tests.
+    func petWaitOver() {
+        guard petWork != nil, let pointer else { return }
+        hover(at: pointer, rested: true)
+    }
+
     /// The section a hover opens on: the one the panel closed on, if that was less than
     /// `tabMemory` ago and it is still there; Limits otherwise.
     var remembered: NotchTab {
-        guard let lastClosed, now().timeIntervalSince(lastClosed.at) < Self.tabMemory,
+        guard let lastClosed, !isForgotten,
               sections.section(lastClosed.tab) != nil else { return .limits }
         return lastClosed.tab
+    }
+
+    /// Closed so long ago that the panel starts anew.
+    private var isForgotten: Bool {
+        lastClosed.map { now().timeIntervalSince($0.at) >= Self.tabMemory } ?? false
     }
 
     /// A screen point in the host's space (`SessionCardFrames.hostSpace`), where the cards and the
@@ -632,6 +671,7 @@ public final class NotchPanelController: NotchPresenting {
     private func open(on tab: NotchTab) {
         let target = sections.section(tab) == nil ? NotchTab.limits : tab
         settleOwed(target)
+        if !expanded, isForgotten { model.scrolls.clear() }
         if model.tab != target { model.tab = target }
         setExpanded(true)
     }
@@ -640,6 +680,7 @@ public final class NotchPanelController: NotchPresenting {
         guard expanded != value else { return }
         expanded = value
         collapseWork?.cancel(); collapseWork = nil
+        petWork?.cancel(); petWork = nil
         stageWork?.cancel(); stageWork = nil
         settleWork?.cancel(); settleWork = nil
         if !value {
@@ -657,6 +698,7 @@ public final class NotchPanelController: NotchPresenting {
         // The same instant as the outline's spring: the hop is timed against it. The pet hops
         // into the header only on Limits; elsewhere it stays on its ledge beside the camera.
         pet?.dockChanged(expanded: value && model.tab == .limits)
+        pet?.panelChanged(open: value)
         for tab in sections.tabs { sections.section(tab)?.panelOpenChanged(value) }
         sections.section(model.tab)?.visibilityChanged(value)
         withAnimation(value ? Self.openAnimation : Self.closeAnimation) {
@@ -733,6 +775,8 @@ public final class NotchPanelController: NotchPresenting {
         let tab = place.tab
         guard let section = sections.section(tab) else { return false }
         settleOwed(tab)
+        // Asked for again while it is in front: one way back, not two.
+        let isInFront = model.tab == tab && section.place?.page == place.page
         let restore = section.wayBack()
         guard section.show(place) else { return false }
         guard expanded else {
@@ -740,10 +784,7 @@ public final class NotchPanelController: NotchPresenting {
             openPinned(on: tab)
             return true
         }
-        // Asked for again while it is in front: one way back, not two.
-        if model.tab != tab || trail.steps.last?.place != place {
-            trail.add(NotchTrail.Step(tab: model.tab, place: place, restore: restore))
-        }
+        if !isInFront { trail.add(NotchTrail.Step(tab: model.tab, place: place, restore: restore)) }
         turn(to: tab)
         pin()
         return true
@@ -810,7 +851,7 @@ public final class NotchPanelController: NotchPresenting {
     // MARK: - Pinning
 
     /// Keeps the panel open and gives it the keyboard.
-    func pin() {
+    public func pin() {
         guard expanded else { return }
         if !model.pinned { model.pinned = true }
         collapseWork?.cancel(); collapseWork = nil
@@ -842,7 +883,10 @@ public final class NotchPanelController: NotchPresenting {
         guard clickMonitor == nil else { return }
         clickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             MainActor.assumeIsolated {
-                guard let self, self.expanded else { return }
+                guard let self else { return }
+                // On the pet in the strip a click does not wait for the hover to open the panel.
+                if !self.expanded, self.waitsForThePet, event.window === self.panel { self.open(on: self.remembered) }
+                guard self.expanded else { return }
                 if event.window === self.panel {
                     self.pinnedAtMouseDown = self.model.pinned
                     if event.type == .leftMouseDown {
@@ -1174,7 +1218,7 @@ public final class NotchPanelController: NotchPresenting {
         let beside = pointer.map {
             panel.frame.contains($0) && !frames.expanded.contains($0) && shrinking?.contains($0) != true
         } ?? false
-        let through = !expanded || beside
+        let through = !(expanded || waitsForThePet) || beside
         if panel.ignoresMouseEvents != through { panel.ignoresMouseEvents = through }
     }
 
@@ -1211,8 +1255,9 @@ struct NotchKeyPress: Equatable {
     init(command: Command?) { self.command = command }
 
     /// `editingText`: a text field has the keyboard, so the keys that move or confirm in it
-    /// (arrows, ↩, ⌫, Tab) are its own.
-    init(keyCode: UInt16, characters: String, modifiers: NSEvent.ModifierFlags, editingText: Bool) {
+    /// (arrows, ↩, ⌫, Tab) are its own. `typed`: the text the key would write there, Shift and
+    /// Option counted.
+    init(keyCode: UInt16, characters: String, modifiers: NSEvent.ModifierFlags, editingText: Bool, typed: String? = nil) {
         let flags = modifiers.intersection([.command, .control, .option, .shift])
         let key = Self.latinKey(keyCode: keyCode, characters: characters)
         switch (keyCode, flags) {
@@ -1238,6 +1283,8 @@ struct NotchKeyPress: Equatable {
             command = .section(.zoomOut)
         case (_, [.command]) where key == "0":
             command = .section(.zoomToFit)
+        case (_, [.command]) where key == "z":
+            command = editingText ? nil : .section(.undo)
         case (36, [.command]), (76, [.command]):
             command = .section(.openWithOptions)
         case (36, []), (76, []):
@@ -1246,6 +1293,10 @@ struct NotchKeyPress: Equatable {
             command = editingText ? nil : .section(.up)
         case (125, []):
             command = editingText ? nil : .section(.down)
+        case (126, [.option]):
+            command = editingText ? nil : .section(.raise)
+        case (125, [.option]):
+            command = editingText ? nil : .section(.lower)
         case (123, []):
             command = editingText ? nil : .section(.left)
         case (124, []):
@@ -1256,9 +1307,17 @@ struct NotchKeyPress: Equatable {
             command = editingText ? nil : .section(.delete)
         case (48, []):
             command = editingText ? nil : .section(.tab)
+        case (_, let held) where !editingText && held.isDisjoint(with: [.command, .control]):
+            command = typed.flatMap { Self.isText($0) ? .section(.text($0)) : nil }
         default:
             command = nil
         }
+    }
+
+    /// Something to write: not a control character, and none of the private ones AppKit gives the
+    /// function keys.
+    private static func isText(_ typed: String) -> Bool {
+        !typed.isEmpty && typed.unicodeScalars.allSatisfy { !$0.properties.generalCategory.isUnwritable }
     }
 
     private static func tab(for key: String) -> NotchTab? {
@@ -1271,7 +1330,7 @@ struct NotchKeyPress: Equatable {
 
     init(event: NSEvent, editingText: Bool) {
         self.init(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers ?? "",
-                  modifiers: event.modifierFlags, editingText: editingText)
+                  modifiers: event.modifierFlags, editingText: editingText, typed: event.characters)
     }
 
     /// The key a shortcut is read by: the layout's own character when it is a Latin one (⌘F
@@ -1286,6 +1345,10 @@ struct NotchKeyPress: Equatable {
 
     /// The keys the panel's shortcuts use, by their place (`kVK_ANSI_*`).
     private static let usPlaces: [UInt16: String] = [
-        18: "1", 19: "2", 20: "3", 21: "4", 24: "=", 27: "-", 29: "0", 3: "f", 15: "r", 12: "q", 13: "w", 43: ",",
+        18: "1", 19: "2", 20: "3", 21: "4", 24: "=", 27: "-", 29: "0", 3: "f", 15: "r", 12: "q", 13: "w", 43: ",", 6: "z",
     ]
+}
+
+private extension Unicode.GeneralCategory {
+    var isUnwritable: Bool { self == .control || self == .privateUse || self == .unassigned || self == .surrogate }
 }

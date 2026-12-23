@@ -164,12 +164,12 @@ final class AppStateHostTests: XCTestCase {
         let closed = SessionRef(sessionId: "s1", cwd: dir("acme-shop"), accountName: "work@example.com",
                                 title: "Fix the webhook", isLive: false, lastActivity: Date())
         let items = SessionMenu.items(for: closed, state: state, onAskDelete: {})
-        XCTAssertEqual(items.map(\.title), ["Resume", "Resume with options…", "Resume as", "Share with all accounts",
+        XCTAssertEqual(items.map(\.title), ["Resume", "Resume with options…", "Accounts for this session…", "Resume as", "Share with all accounts",
                                             "Copy to account", "Copy session ID", "Show transcript in Finder", "",
                                             "Delete transcript…"])
         XCTAssertEqual(items.first?.shortcut, "↩")
         XCTAssertEqual(items[1].shortcut, "⌘↩")
-        guard case .submenu(let resumeAs) = items[2].kind else { return XCTFail("Resume as is a submenu") }
+        guard case .submenu(let resumeAs) = items[3].kind else { return XCTFail("Resume as is a submenu") }
         XCTAssertEqual(resumeAs.map(\.title), ["Personal", "Team"], "Brow's other accounts, in Brow's order")
         XCTAssertTrue(items.last?.destructive == true)
         XCTAssertTrue(items.allSatisfy(\.enabled))

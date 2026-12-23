@@ -8,12 +8,13 @@ import SwiftUI
 
 /// The tabs of Brow's one Settings window.
 public enum SettingsPane: String, CaseIterable, Sendable {
-    case general, accounts, workspaces, about
+    case general, accounts, claude, workspaces, about
 
     var title: String {
         switch self {
         case .general: return "General"
         case .accounts: return "Accounts"
+        case .claude: return "Claude"
         case .workspaces: return "Workspaces"
         case .about: return "About"
         }
@@ -47,15 +48,18 @@ public struct SettingsView: View {
     let notifier: LimitNotifier?
     /// nil where Workspaces is not hosted (tests, screenshots of the notch only).
     let workspaces: WorkspacesHost?
+    /// nil where nothing may be put into accounts (tests): the tab is left out.
+    let claude: ClaudeAccess?
 
     @MainActor
     public init(store: LimitsStore, addFlow: AddAccountFlow, drafts: SettingsDrafts, notifier: LimitNotifier? = nil,
-                workspaces: WorkspacesHost? = nil, navigation: SettingsNavigation? = nil) {
+                workspaces: WorkspacesHost? = nil, claude: ClaudeAccess? = nil, navigation: SettingsNavigation? = nil) {
         self.store = store
         self.addFlow = addFlow
         self.drafts = drafts
         self.notifier = notifier
         self.workspaces = workspaces
+        self.claude = claude
         self.navigation = navigation ?? SettingsNavigation()
     }
 
@@ -76,6 +80,10 @@ public struct SettingsView: View {
             general.tabItem { Text(SettingsPane.general.title) }.tag(SettingsPane.general)
             AccountsTab(store: store, addFlow: addFlow, drafts: drafts, workspaces: workspaces, claudePath: claudePath)
                 .tabItem { Text(SettingsPane.accounts.title) }.tag(SettingsPane.accounts)
+            if let claude {
+                ClaudeSettingsTab(access: claude, store: store)
+                    .tabItem { Text(SettingsPane.claude.title) }.tag(SettingsPane.claude)
+            }
             workspacesTab.tabItem { Text(SettingsPane.workspaces.title) }.tag(SettingsPane.workspaces)
             AboutView().tabItem { Text(SettingsPane.about.title) }.tag(SettingsPane.about)
         }
@@ -672,7 +680,9 @@ struct NotificationSettings: View {
                 .disabled(!settings.notifyLimits)
             Text("For each limit an account has, once per level until the limit resets. Levels already passed when Brow starts are not announced. Made on this Mac; nothing is sent anywhere.")
                 .font(.caption).foregroundStyle(.secondary)
-            if settings.notifyLimits, let notifier {
+            Toggle("Notify me when a session stands still", isOn: $settings.notifyStandstill)
+                .help("After two minutes, with the panel closed: the session’s name and how many questions it left, never the question")
+            if settings.notifyLimits || settings.notifyStandstill, let notifier {
                 NotificationStatusRow(notifier: notifier)
             }
         }

@@ -43,6 +43,9 @@ public final class WorkspacesHost: ObservableObject {
     /// Opens Brow's Settings window where the screens ask for it: a project's gear goes
     /// to Workspaces, an account's link to Accounts.
     public var openSettings: ((WorkspacesSettingsLink) -> Void)?
+    /// For the notices of sessions; set before `start`. nil: none are sent.
+    var poster: NotificationPosting?
+    private var queueWatch: QueueWatch?
     /// The notch panel: where the Projects section lives, and what closes on a hand-off.
     public weak var notch: NotchPresenting? {
         didSet { syncSection() }
@@ -83,6 +86,9 @@ public final class WorkspacesHost: ObservableObject {
     /// brings the panel back to show it.
     private var lastHandOff: Date?
     private var started = false
+    /// Told what runs whenever that changes, and that nothing does once Workspaces is off: the pet's.
+    public var liveChanged: (([LiveProcess]) -> Void)?
+    let sessionRecords = PetSessionRecords()
 
     /// Starts telling `onChange` about every app that launches or quits, for as long as
     /// the returned object is kept.
@@ -412,6 +418,7 @@ public final class WorkspacesHost: ObservableObject {
         state.runningClaude = runningClaude
         state.conversations = Conversations.reader(folder: HarnessFolder(root: folders.cacheFile.deletingLastPathComponent()))
         state.showsMessagePreviews = store.settings.workspaces.showMessagePreviews
+        connectQueues(state)
         self.state = state
         watchStore(state)
         watchLive(state)
@@ -444,6 +451,29 @@ public final class WorkspacesHost: ObservableObject {
         state.goBackToPlace = { [weak self] in self?.notch?.goBack(from: $0) ?? false }
     }
 
+    // MARK: - The sessions' queues of accounts
+
+    /// The queues' file and the engine that moves sessions, beside the config this host runs on,
+    /// and the notices of sessions whose account is nearly full.
+    private func connectQueues(_ state: AppState) {
+        let sessions = folders == .live() ? SessionFolders.live()
+            : SessionFolders(root: folders.cacheFile.deletingLastPathComponent().appendingPathComponent("sessions", isDirectory: true))
+        let harness = HarnessFolder(root: folders.cacheFile.deletingLastPathComponent())
+        let claude: @MainActor @Sendable () -> String? = { [weak store] in store.flatMap { $0.settings.claudePath ?? $0.claudeDetected } }
+        let browser = state.browserRouter
+        state.queues.store = QueueFiles(folders: sessions)
+        state.queues.mover = SessionEngine(folders: sessions) {
+            guard let shipped = SupervisorTool.shipped() else { throw GroveError.io("The brow tool is missing from this copy of Brow.") }
+            let path = await claude()
+            return SessionMover(.init(folders: sessions, store: try HarnessStore(folder: harness),
+                                      claude: path ?? ClaudeService.claudeExecutable(), tool: try SupervisorTool.install(shipped, in: sessions),
+                                      environment: { _ in browser.map { ["BROWSER": $0] } ?? [:] }))
+        }
+        if let poster { queueWatch = QueueWatch(state: state, poster: poster, open: { [weak self] in _ = self?.notch?.open($0) }) }
+        // What a quit in the middle of a move left behind, before anything is moved again.
+        Task { await state.queues.recover() }
+    }
+
     // MARK: - Brow's accounts in the pickers
 
     /// The notch's visible accounts, in its order, with its names, plans and colours.
@@ -463,6 +493,7 @@ public final class WorkspacesHost: ObservableObject {
             .sink { [weak self, weak state] _ in
                 MainActor.assumeIsolated {
                     guard let self, let state else { return }
+                    state.queues.refreshLimits()
                     let accounts = self.hostAccounts()
                     guard accounts != state.hostAccounts else { return }
                     state.hostAccounts = accounts
@@ -522,12 +553,26 @@ public final class WorkspacesHost: ObservableObject {
             if count > 0 { byDir[NotchBadges.key(row.account.configDir)] = count }
         }
         if badges.liveByConfigDir != byDir { badges.liveByConfigDir = byDir }
+        liveChanged?(live)
+    }
+
+    /// The pet's look at the sessions while Projects does not read them itself: it rides the presence
+    /// check that wakes Brow every 5 s anyway, comes only while the pet can be seen, and opens only the
+    /// records written since the last one.
+    public func lookAtSessions() {
+        guard activation == .on, let state, let liveChanged, !state.isPanelOpen else { return }
+        let dirs = Set(state.config.accounts.flatMap(\.allConfigDirs).map(expandTilde)).sorted()
+        Task(priority: .utility) { [weak self, sessionRecords] in
+            guard let live = await sessionRecords.look(in: dirs), let self, self.activation == .on else { return }
+            liveChanged(live)
+        }
     }
 
     private func clearBadges() {
         guard let badges = notch?.badges else { return }
         if badges.projectsNeedYou != 0 { badges.projectsNeedYou = 0 }
         if !badges.liveByConfigDir.isEmpty { badges.liveByConfigDir = [:] }
+        liveChanged?([])
     }
 
     /// An account's "N live" chip: Projects, narrowed to that account.

@@ -124,6 +124,7 @@ Worth knowing before you run it. The notch:
 - **Signing in opens Terminal** with `claude auth login`; macOS asks once for permission to control Terminal.
 - **Brow marks Claude Code's first-run setup as done** in account folders other than `~/.claude` before it starts Claude Code in one: it sets `hasCompletedOnboarding` in that folder's `.claude.json` (and copies your theme if the folder has none), so the session doesn't open the onboarding wizard.
 - **With the pet on, Brow asks macOS to tell it when each account's `history.jsonl` is written**, so the pet can perk up when you start Claude Code. It never reads the file. The pet's own state (its hunger, the last readings it has seen, the days it was fed) is in `~/Library/Application Support/Brow/pet.json`.
+- **If you turn on Let Claude use Brow** (Settings → Claude), Brow adds one plugin to the accounts you tick, by running Claude Code's own `claude plugin install`. The plugin starts Brow's tool with each session. It works on files on your Mac only and never reads a login. Turning it off takes the plugin out again. [Details](docs/mcp.md).
 
 Workspaces, only once you turn it on (or Brow finds Grove's settings):
 
@@ -224,7 +225,7 @@ Hover the notch and pick **Projects** on the switch at the top of the panel; it 
    ```
 
    For each file it lists, open the script that file's `statusLine.command` names: its `GROVE_ORIG` line holds the command you had before. Put that command back, or delete the `statusLine` key if `GROVE_ORIG` is empty.
-2. If you turned on **Launch at login**, turn it off in Settings → General. Then quit Brow with **Quit Brow** in the ⚙ menu at the bottom of the notch panel, or with ⌘Q while its Settings window is in front.
+2. If you turned on **Let Claude use Brow**, turn it off in Settings → Claude and wait until no account shows a spinner. If you turned on **Launch at login**, turn it off in Settings → General. Then quit Brow with **Quit Brow** in the ⚙ menu at the bottom of the notch panel, or with ⌘Q while its Settings window is in front.
 3. Delete the app: `brew uninstall --cask efim0v/tap/brow` and `brew uninstall efim0v/tap/brow-cli`, or move `Brow.app` and the `brow` tool to the Trash.
 4. Close any browser window Brow opened for an account, then delete Brow's files: its settings, cached readings, the last list of projects, the pet's state and per-account browser profiles (cookies and saved passwords included), Workspaces' folder (its config, the wrapper scripts, code statistics and the request-pacing file), and what macOS stored for Brow's network requests:
 

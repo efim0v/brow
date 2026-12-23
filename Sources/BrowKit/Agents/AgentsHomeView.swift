@@ -10,7 +10,7 @@ struct AgentsHomeView: View {
     @ObservedObject var model: AgentsModel
 
     var body: some View {
-        FadingScrollView {
+        FadingScrollView(remembersPlace: true) {
             VStack(alignment: .leading, spacing: 6) {
                 SectionCaption(title: "SHARED")
                 ForEach(model.shared, id: \.self) { name in

@@ -39,6 +39,10 @@ cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # object that needs its own signature; a resource is simply sealed with the bundle.
 cp Resources/brow-browser.sh "$APP/Contents/Resources/brow-browser"
 chmod +x "$APP/Contents/Resources/brow-browser"
+# The plugin Claude Code reads in place (Sources/GroveCore/Mcp/ClaudePluginLinks.swift), always of the
+# app's own version.
+cp -R Resources/claude-plugin "$APP/Contents/Resources/claude-plugin"
+sed -i '' "s/@VERSION@/$VERSION/g" "$APP/Contents/Resources/claude-plugin/.claude-plugin/plugin.json"
 # GPL-3.0: the licence travels with the binary.
 cp LICENSE "$APP/Contents/Resources/LICENSE"
 sed "s/@VERSION@/$VERSION/g" Resources/Info.plist > "$APP/Contents/Info.plist"

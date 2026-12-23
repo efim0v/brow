@@ -126,11 +126,6 @@ enum PetRigParticles {
                             * hash(seed, seg.start, 60 + k)) * s
                 sparkle(at: seg.start + at, origin: origin, seed: seed, k: k, size: size, scene: scene, into: &out)
             }
-        case .freshWindow:
-            for (k, at) in [0.5, 0.65].enumerated() {
-                sparkle(at: seg.start + at, origin: CGPoint(x: crown.x + [-5, 6][k] * s, y: crown.y - 2 * s),
-                        seed: seed, k: k, size: 1.8 * s, scene: scene, into: &out)
-            }
         case .boop(let giggle):
             if giggle {
                 for (k, at) in [0.3, 0.7].enumerated() {
@@ -171,6 +166,8 @@ enum PetRigParticles {
                 zzz(at: seg.start + 1.5 + Double(k) * every, k: k, seg: seg, scene: scene, into: &out, until: end, den: true)
             }
             door(seg, end: end, scene: scene, into: &out)
+        case .feeling(let feeling):
+            PetRigFeelings.particles(feeling, start: seg.start, end: end, body: body, scene: scene, into: &out)
         case .enterDen, .stirring, .denWait, .peek, .leaveDen:
             door(seg, end: end, scene: scene, into: &out)
         default:

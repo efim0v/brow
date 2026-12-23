@@ -57,7 +57,9 @@ enum PanelPages {
         fillBranches(state)
         switch page {
         case .limits, .questions, .question, .review, .tree, .agents, .shared: break
-        case .session: state.route = .session("s-promo")
+        case .session:
+            state.route = .session("s-promo")
+            state.sessionPage.show(MadeUpSessionPages.crowded("s-promo", Date()), now: Date())
         case .queue: state.route = .queue("s-promo")
         case .projects: state.missingProjects = Set(state.config.projects.map(\.id)).subtracting([shop])
         case .otherFolders: state.route = .otherSessions
@@ -134,7 +136,7 @@ enum PanelPages {
         case .question: notch.controller.open(.question(MadeUpQuestions.first))
         case .review:
             notch.controller.openPinned(on: .questions)
-            (notch.controller.sections.section(.questions) as? QuestionsSection)?.openReview()
+            (notch.controller.sections.section(.questions) as? QuestionsSection)?.openReview("s-trail")
         case .tree: notch.controller.open(.tree(at: nil))
         case .agents: notch.controller.openPinned(on: .agents)
         case .shared: notch.controller.open(.shared(MadeUpAgents.first))
@@ -148,6 +150,8 @@ enum PanelPages {
     /// sections stay registered with what they show.
     static func addRooms(to controller: NotchPanelController) {
         QuestionsHost(model: MadeUpQuestions.model()).notch = controller
+        // Made at once: a render waits for no other queue.
+        (controller.sections.section(.questions) as? QuestionsSection)?.canvas.loadNow(MadeUpTree.parts(), now: MadeUpTree.now)
         AgentsHost(model: MadeUpAgents.model()).notch = controller
     }
 
@@ -157,9 +161,12 @@ enum PanelPages {
         case .questions, .question, .review, .tree:
             let section = try XCTUnwrap(notch.sections.section(.questions) as? QuestionsSection)
             switch section.page {
-            case .home: return AnyView(QuestionsHomeView(section: section, model: section.model))
+            case .home: return AnyView(QuestionsHomeView(section: section, model: section.model, search: section.search))
             case .question(let id): return AnyView(QuestionCardView(section: section, model: section.model, id: id))
-            case .review: return AnyView(QuestionsReviewView(section: section, model: section.model))
+            case .review(let id): return AnyView(QuestionsReviewView(section: section, model: section.model, id: id))
+            case .decided: return AnyView(QuestionsDecidedView(section: section, model: section.model))
+            case .closed: return AnyView(QuestionsClosedView(section: section, model: section.model))
+            case .done: return AnyView(QuestionsDoneView(section: section, model: section.model))
             case .tree(let at): return AnyView(QuestionTreeView(section: section, model: section.model, at: at))
             }
         case .agents, .shared:

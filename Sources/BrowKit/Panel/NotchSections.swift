@@ -32,6 +32,8 @@ public enum NotchTab: String, CaseIterable, Sendable {
 /// A key the panel hands to the section in front, while the panel is pinned.
 public enum NotchKey: Equatable, Sendable {
     case up, down
+    /// ⌥↑ and ⌥↓: what has the focus, one place up or down its list.
+    case raise, lower
     /// ← and →: the question before and after; → on a session card opens its page.
     case left, right
     /// 1 to 9, without ⌘: a question's answers.
@@ -48,6 +50,10 @@ public enum NotchKey: Equatable, Sendable {
     case tab
     /// ⌘+, ⌘− and ⌘0 on a canvas; ⌘0 shows all of it.
     case zoomIn, zoomOut, zoomToFit
+    /// ⌘Z outside a text field: takes back what the section can still take back.
+    case undo
+    /// Any other character typed while no field has the keyboard: a note begins with it.
+    case text(String)
 }
 
 /// What one section of the panel draws and does. The panel draws Limits itself;
@@ -61,6 +67,9 @@ public protocol NotchSection: AnyObject {
     /// The page in front takes the stage: nearly the whole screen (`NotchGeometry.stage`), pinned
     /// while it has it. `preferredContentWidth` then says nothing.
     var wantsStage: Bool { get }
+    /// The page in front as a place, when it is one: opened again it is already there. nil for the
+    /// pages only this section leads to.
+    var place: PanelPlace? { get }
     /// Shows a page of this section, asked for from anywhere; false when there is no such page
     /// now. Only the page: the panel turns to the section and takes its size.
     func show(_ place: PanelPlace) -> Bool
@@ -99,6 +108,7 @@ public protocol NotchSection: AnyObject {
 public extension NotchSection {
     var preferredContentWidth: CGFloat { NotchGeometry.contentWidth }
     var wantsStage: Bool { false }
+    var place: PanelPlace? { nil }
     func show(_ place: PanelPlace) -> Bool { false }
     func wayBack() -> @MainActor () -> Void { {} }
     func switchAccessory() -> AnyView { AnyView(EmptyView()) }
@@ -124,8 +134,10 @@ public final class NotchSections: ObservableObject {
     }
 
     public func unregister(_ tab: NotchTab) {
-        guard registered[tab] != nil else { return }
+        guard let gone = registered[tab] else { return }
         registered[tab] = nil
+        // The panel only tells the sections it has.
+        gone.visibilityChanged(false)
     }
 
     /// A section shows another page: the panel asks for its size again, at once, so the page is
@@ -192,7 +204,7 @@ public final class NotchBadges: ObservableObject {
     }
 
     /// One spelling of a config folder: `~` expanded, no trailing slash.
-    public static func key(_ dir: String) -> String {
+    nonisolated public static func key(_ dir: String) -> String {
         var path = (dir as NSString).expandingTildeInPath
         while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
         return path

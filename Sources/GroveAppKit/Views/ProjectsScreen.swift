@@ -29,7 +29,7 @@ struct ProjectsTab: View {
         if state.config.projects.isEmpty {
             ProjectsEmptyState(state: state)
         } else {
-            FadingScrollView {
+            FadingScrollView(remembersPlace: true) {
                 list
             }
         }
@@ -47,8 +47,9 @@ struct ProjectsTab: View {
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                         .padding(.top, 4)
                 }
-            } else if !state.listedSuggestions.isEmpty {
-                SuggestedSection(state: state, suggestions: state.listedSuggestions)
+            } else {
+                if let waited = state.questionsIntro() { QuestionsIntroCard(state: state, session: waited) }
+                if !state.listedSuggestions.isEmpty { SuggestedSection(state: state, suggestions: state.listedSuggestions) }
             }
             ForEach(lists.live) { entry in
                 projectSection(entry)
@@ -576,15 +577,20 @@ struct AccountTag: View {
 /// accent (still under Reduce Motion, turning once every 1.6 s otherwise), a yellow disc
 /// with "!" for a permission to give or "?" for a question, a white ring with a dot when
 /// the turn is the user's, a grey dashed ring when it is closed. The row says the word too.
-struct SessionStatusGlyph: View {
+public struct SessionStatusGlyph: View {
     let status: SessionState
-    var size: CGFloat = 12
+    let size: CGFloat
     @Environment(\.groveAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isSnapshotRender) private var isSnapshotRender
     @Environment(\.groveIsShowing) private var isShowing
 
-    var body: some View {
+    public init(status: SessionState, size: CGFloat = 12) {
+        self.status = status
+        self.size = size
+    }
+
+    public var body: some View {
         ZStack {
             switch status {
             case .working:

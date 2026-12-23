@@ -35,6 +35,19 @@ final class McpQueueTests: XCTestCase {
         XCTAssertEqual(store.decision(for: try XCTUnwrap(home.context.caller()?.session), context: home.context), .move(spare))
     }
 
+    /// `brow queue --next --readings` and the app ask the same question.
+    func testTheCallersOwnLimitsCountBeforeThoseBrowRead() throws {
+        try home.reading(org: "org-spare", week: (3, 100))
+        try store.set(AccountQueue([work, personal, spare]), for: "s-1")
+        let transcript = work + "/projects/" + ClaudeService.mangle("/tmp/shop") + "/s-1.jsonl"
+        func decision(_ readings: [String: AccountQueue.Reading]?) -> AccountQueue.Decision? {
+            store.decision(for: "s-1", current: work, transcript: transcript, readings: readings, context: home.context)
+        }
+        XCTAssertEqual(decision(nil), .move(spare))
+        XCTAssertEqual(decision([personal: .init(windows: [.init(.week, used: 1, resetsAt: nil)])]), .move(personal))
+        XCTAssertNil(store.decision(for: "s-2", current: work, transcript: transcript, context: home.context))
+    }
+
     func testWithoutRoomItIsTheOneThatIsFreeFirst() throws {
         try home.reading(org: "org-spare", week: (100, 9))
         try store.set(AccountQueue([work, personal, spare]), for: "s-1")

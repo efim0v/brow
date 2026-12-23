@@ -28,9 +28,9 @@ struct AgentsHomeView: View {
     private var list: some View {
         let rows = AgentsHomeRows(model.reading, at: model.now, unfolded: section.unfolded)
         return ScrollViewReader { scroll in
-            FadingScrollView {
+            FadingScrollView(remembersPlace: true) {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let problem = model.problem { OldReadingNotice(problem: problem, readAt: model.readAt) { model.refresh() } }
+                    if let problem = model.problem { OldReadingNotice(problem: problem, model: model, isFocused: section.focus == .retry) { section.press(.retry) } }
                     waiting(rows)
                     shared(rows)
                     messages(rows)
@@ -55,7 +55,7 @@ struct AgentsHomeView: View {
         if !rows.held.isEmpty {
             VStack(spacing: 6) {
                 ForEach(rows.held) { message in
-                    HeldMessageCard(message: message, refusal: model.refusal?.place == .message(message.id) ? model.refusal?.text : nil, section: section)
+                    HeldMessageCard(message: message, now: model.now, refusal: model.refusal?.place == .message(message.id) ? model.refusal?.text : nil, section: section)
                         .id(AgentsSpot.deliver(message.id))
                         .transition(AgentMotion.comesAndGoes(reduceMotion))
                 }
@@ -128,7 +128,7 @@ struct AgentsHomeView: View {
 
     private var off: some View {
         AgentPagePlain(title: "Let your sessions work together",
-                       sentences: ["They can write to each other, on any account, and take turns with what they share: a test server, a stand, this Mac's builds.",
+                       sentences: ["They can write to each other, on any account, and take turns with what they share: a test server, a staging server, this Mac's builds.",
                                    "A message can wake a session, and that uses its limits. No message counts as your permission."],
                        button: "Turn on", isFocused: section.focus == .main) { section.press(.main) } extra: { EmptyView() }
     }
@@ -156,15 +156,16 @@ struct AgentsHomeView: View {
 /// What is shown is not from now.
 struct OldReadingNotice: View {
     let problem: String
-    let readAt: Date?
+    @ObservedObject var model: AgentsModel
+    let isFocused: Bool
     let retry: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
-            Text("Brow cannot read this right now." + (readAt.map { " What you see is from \(AgentsWords.time($0))." } ?? ""))
+            Text("Brow cannot read this right now." + (model.readAt.map { " What you see is from \(AgentsWords.moment($0, at: model.now))." } ?? ""))
                 .font(.system(size: 12)).foregroundStyle(AgentMotion.warn).lineLimit(1).help(problem)
             Spacer(minLength: 0)
-            Button("Try again", action: retry).buttonStyle(AgentButtonStyle())
+            Button("Try again", action: retry).buttonStyle(AgentButtonStyle(isFocused: isFocused)).id(AgentsSpot.retry)
         }
         .padding(.leading, 2).padding(.top, 2).padding(.bottom, 4)
         .transition(.opacity)
@@ -175,14 +176,11 @@ struct OldReadingNotice: View {
 /// A message that waits for the user's word.
 private struct HeldMessageCard: View {
     let message: HeldMessage
+    let now: Date
     let refusal: String?
     @ObservedObject var section: AgentsSection
-    @State private var isWhole = false
 
     private static let paper = Color(.sRGB, red: 0x1A / 255, green: 0x15 / 255, blue: 0x0A / 255)
-    /// More than this and it is cut, with a word that shows the rest.
-    private static let mostCharacters = 280
-
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         VStack(alignment: .leading, spacing: 0) {
@@ -197,16 +195,16 @@ private struct HeldMessageCard: View {
             }
             .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(NotchTheme.primary()).lineLimit(1)
             .frame(height: 18)
-            let isLong = message.text.count > Self.mostCharacters
-            Text(message.text).font(.system(size: 13)).foregroundStyle(NotchTheme.primary())
-                .lineLimit(isLong && !isWhole ? 4 : nil)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .padding(.top, 3).padding(.bottom, 2)
-            if isLong {
-                Button(isWhole ? "Less" : "More") { withAnimation(.easeOut(duration: 0.2)) { isWhole.toggle() } }
-                    .buttonStyle(.plain).font(.system(size: 11.5, weight: .medium)).foregroundStyle(NotchTheme.cream)
-                    .padding(.bottom, 3)
+            let fold = AgentsSpot.more(.text(message.id))
+            let isWhole = section.unfolded.contains(.text(message.id))
+            // In a bubble, as in the talks: a session may have written anything, also what sounds like Brow.
+            MessageBubble(message.text, by: message.from, row: message.id, at: AgentsWords.sent(message.at, at: now), lines: message.isLong && !isWhole ? 4 : nil) {
+                section.open(.session($0.id))
+            }
+            .padding(.top, 5).padding(.bottom, message.isLong ? 3 : 6)
+            if message.isLong {
+                TextButton(title: isWhole ? "Less" : "More", isFocused: section.focus == fold) { section.press(fold) }
+                    .padding(.leading, 10).padding(.bottom, 5).id(fold)
             }
             Text(AgentsWords.why(message.why)).font(.system(size: 11.5)).foregroundStyle(NotchTheme.secondary())
                 .fixedSize(horizontal: false, vertical: true)
@@ -238,8 +236,8 @@ private struct ThingRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let hold = thing.hold?.state == .held ? thing.hold : nil
-        let under = AgentsWords.under(thing, at: now)
+        let hold = thing.hold
+        let under = MarkedText(AgentsWords.under(thing, at: now), warning: AgentsWords.warning(thing, at: now))
         Button(action: perform) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 7) {
@@ -260,10 +258,10 @@ private struct ThingRow: View {
                 .font(.system(size: 12.5)).lineLimit(1)
                 .frame(height: 18)
                 TimeStrip(thing: thing, now: now).padding(.top, 6).padding(.bottom, 5)
-                MarkedText(under).font(.system(size: 11.5)).lineLimit(1)
-                    .frame(height: 16)
+                under.font(.system(size: 11.5)).lineLimit(1)
+                    .frame(height: 16).help(under.plain)
                     .contentTransition(reduceMotion ? .opacity : .interpolate)
-                    .animation(.easeOut(duration: 0.25), value: under)
+                    .animation(.easeOut(duration: 0.25), value: under.plain)
             }
             .padding(.horizontal, 11).padding(.vertical, 8)
             .agentRow("agents thing \(thing.name)", isFocused: isFocused)
@@ -279,7 +277,7 @@ private struct ThingRow: View {
     }
 }
 
-/// "24 min left", "Free", "still running".
+/// "24 min left", "kept 10 min", "Free", "still running".
 struct ThingEnd: View {
     let thing: SharedThing
     let now: Date

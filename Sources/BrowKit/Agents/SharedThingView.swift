@@ -31,9 +31,12 @@ struct SharedThingRows: Equatable {
         }
     }
 
+    /// Whoever is offered it can only be passed over for somebody else.
+    var canFree: Bool { thing.hold.map { $0.state == .held || thing.canSkip } ?? false }
+
     func spots(isGiving: Bool) -> [AgentsSpot] {
         var spots: [AgentsSpot] = thing.hold?.who.session.map { [.holder($0)] } ?? []
-        if thing.hold != nil { spots.append(.free) }
+        if canFree { spots.append(.free) }
         spots.append(.give)
         if isGiving {
             spots += receivers.map { .receiver($0) }
@@ -69,9 +72,9 @@ struct SharedThingView: View {
 
     private func page(_ rows: SharedThingRows) -> some View {
         ScrollViewReader { scroll in
-            FadingScrollView {
+            FadingScrollView(remembersPlace: true) {
                 VStack(alignment: .leading, spacing: 0) {
-                    if let problem = model.problem { OldReadingNotice(problem: problem, readAt: model.readAt) { model.refresh() } }
+                    if let problem = model.problem { OldReadingNotice(problem: problem, model: model, isFocused: section.focus == .retry) { section.press(.retry) } }
                     now(rows)
                     next(rows.thing)
                     if !rows.before.isEmpty { before(rows) }
@@ -105,8 +108,8 @@ struct SharedThingView: View {
                 HStack(spacing: 8) {
                     sentence(thing)
                     Spacer(minLength: 4)
-                    if let hold = thing.hold {
-                        Button(hold.who == .you ? "Give it back" : "Free it") { section.press(.free) }
+                    if let hold = thing.hold, rows.canFree {
+                        Button(hold.who == .you ? "Give it back" : hold.state == .offered ? "Skip it" : "Free it") { section.press(.free) }
                             .buttonStyle(AgentButtonStyle(isFocused: section.focus == .free)).fixedSize().id(AgentsSpot.free)
                     }
                     Button("Give it to…") { section.press(.give) }
@@ -122,7 +125,7 @@ struct SharedThingView: View {
 
     private func holder(_ thing: SharedThing) -> some View {
         HStack(spacing: 7) {
-            if let hold = thing.hold, hold.state == .held {
+            if let hold = thing.hold {
                 HStack(spacing: 7) {
                     if let session = hold.who.session {
                         AccountDot(session)
@@ -137,12 +140,11 @@ struct SharedThingView: View {
                 .id(hold.who.key).transition(.opacity)
                 Spacer(minLength: 8)
                 let end = AgentsWords.trailing(thing, at: model.now)
-                Text(AgentsWords.range(hold.from, hold.until)).font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
+                Text(hold.state == .offered || hold.isMoving ? end.text : AgentsWords.range(hold.from, hold.until)).font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
                     .foregroundStyle(end.tone == .soon ? AgentMotion.warn : NotchTheme.primary())
                     .contentTransition(reduceMotion ? .opacity : .numericText()).help(end.text).layoutPriority(1)
             } else {
                 Text("Free").fontWeight(.semibold).foregroundStyle(ThingEnd.free)
-                MarkedText(AgentsWords.under(SharedThing(name: thing.name, about: "", hold: thing.hold), at: model.now))
                 Spacer(minLength: 0)
             }
         }
@@ -218,7 +220,7 @@ struct SharedThingView: View {
         AgentCaption(title: "NEXT")
         AgentCard {
             if thing.line.isEmpty { Text("Nobody waits.").font(.system(size: 12.5)).foregroundStyle(NotchTheme.secondary()).padding(.horizontal, 11).padding(.vertical, 9) }
-            ForEach(Array(thing.line.enumerated()), id: \.element.id) { index, turn in
+            ForEach(Array(thing.line.enumerated()), id: \.element.block) { index, turn in
                 VStack(spacing: 0) {
                     if index > 0 { AgentDivider() }
                     TurnRow(turn: turn, number: index + 1, start: AgentsWords.start(starts.map { $0[index] }, in: thing, at: model.now),
@@ -301,7 +303,7 @@ private struct PastRow: View {
         let detail = past.purpose.isEmpty ? "" : " · \(past.purpose)"
         Button(action: perform) {
             HStack(spacing: 9) {
-                Text(when).monospacedDigit().foregroundStyle(NotchTheme.secondary()).frame(minWidth: 86, alignment: .leading).layoutPriority(2)
+                Text(AgentsWords.range(past.from, past.to, at: now)).monospacedDigit().foregroundStyle(NotchTheme.secondary()).frame(minWidth: 86, alignment: .leading).layoutPriority(2)
                 (Text(past.who.name == "you" ? "You" : past.who.name).fontWeight(.semibold).foregroundStyle(NotchTheme.primary())
                     + Text(detail).foregroundStyle(NotchTheme.secondary())).help(past.who.name + detail)
                 Spacer(minLength: 8)
@@ -312,13 +314,6 @@ private struct PastRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
-    }
-
-    /// Its day too, once that is not today.
-    private var when: String {
-        let range = AgentsWords.range(past.from, past.to)
-        guard !Calendar.current.isDate(past.to, inSameDayAs: now) else { return range }
-        return past.to.formatted(.dateTime.day().month(.abbreviated)) + ", " + range
     }
 }
 

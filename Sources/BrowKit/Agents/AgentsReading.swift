@@ -67,7 +67,7 @@ public enum AgentParty: Sendable, Hashable {
 public struct SharedThing: Sendable, Equatable, Identifiable {
     public struct Hold: Sendable, Equatable {
         public enum State: Sendable {
-            /// Free, and kept until `until` for the one whose turn it is; it has not taken it yet.
+            /// Kept until `until` for the one whose turn it is; it has not started yet.
             case offered
             case held
         }
@@ -77,17 +77,27 @@ public struct SharedThing: Sendable, Equatable, Identifiable {
         public let state: State
         public let from: Date
         /// nil: no end.
-        public let until: Date?
+        public fileprivate(set) var until: Date?
         /// How long it is wanted for.
         public let minutes: Int
         /// Its session is closed: when it goes on to the next one.
-        public let endsBecauseClosed: Date?
+        public fileprivate(set) var endsBecauseClosed: Date?
         /// A command uses it, which is not cut off when its time is over.
         public let isCommand: Bool
+        /// Brow is moving its session to another account, and its clock stands still.
+        public let isMoving: Bool
+        /// The bus has not said so yet: what the user's click is about to bring.
+        let isGuess: Bool
         var block: String
 
         public init(who: AgentParty, purpose: String, state: State = .held, from: Date, until: Date?, minutes: Int? = nil,
-                    endsBecauseClosed: Date? = nil, isCommand: Bool = false) {
+                    endsBecauseClosed: Date? = nil, isCommand: Bool = false, isMoving: Bool = false) {
+            self.init(who: who, purpose: purpose, state: state, from: from, until: until, minutes: minutes, endsBecauseClosed: endsBecauseClosed,
+                      isCommand: isCommand, isMoving: isMoving, isGuess: false)
+        }
+
+        init(who: AgentParty, purpose: String, state: State = .held, from: Date, until: Date?, minutes: Int? = nil,
+             endsBecauseClosed: Date? = nil, isCommand: Bool = false, isMoving: Bool = false, isGuess: Bool) {
             self.who = who
             self.purpose = purpose
             self.state = state
@@ -96,7 +106,14 @@ public struct SharedThing: Sendable, Equatable, Identifiable {
             self.minutes = minutes ?? until.map { Int(($0.timeIntervalSince(from) / 60).rounded()) } ?? 0
             self.endsBecauseClosed = endsBecauseClosed
             self.isCommand = isCommand
+            self.isMoving = isMoving
+            self.isGuess = isGuess
             block = SharedThing.block(who, from)
+        }
+
+        /// The same turn, as far as is known: of a guess the moment it began is not.
+        func isSame(as other: Hold) -> Bool {
+            who == other.who && state == other.state && (isGuess || other.isGuess || from == other.from)
         }
 
         var id: String { SharedThing.block(who, from) }
@@ -169,8 +186,10 @@ public struct SharedThing: Sendable, Equatable, Identifiable {
         self.past = past
     }
 
-    /// Somebody has it. An offer nobody has taken yet does not count.
-    var isInUse: Bool { hold?.state == .held }
+    /// Somebody has it, or it is kept for them.
+    var isInUse: Bool { hold != nil }
+    /// Whose turn it is can be skipped: somebody waits who could go first.
+    var canSkip: Bool { hold?.state == .offered && !line.isEmpty }
 
     /// When each place in line gets its turn, if everyone takes as long as they said; nil while
     /// the user keeps it, who said nothing.
@@ -191,15 +210,37 @@ public struct SharedThing: Sendable, Equatable, Identifiable {
 
     /// The blocks on the strip stay the same ones: the next in line slides to "now" and becomes
     /// the one that has it, and that one becomes past.
-    mutating func keepBlocks(of old: SharedThing) {
+    ///
+    /// So do its times: they are reckoned anew from two clocks at every look, and a few
+    /// milliseconds more or less are no news.
+    mutating func goOn(from old: SharedThing) {
+        func same(_ new: Date?, _ old: Date?) -> Date? {
+            guard let new, let old, abs(new.timeIntervalSince(old)) < 2 else { return new }
+            return old
+        }
+        if let before = old.hold, let hold, hold.isSame(as: before) {
+            self.hold?.until = same(hold.until, before.until)
+            self.hold?.endsBecauseClosed = same(hold.endsBecauseClosed, before.endsBecauseClosed)
+        }
+        // Who stands in line stands there still, whatever number it has now; one that was offered
+        // the thing and did not get it stands there again.
+        var before = old.line.map { (who: $0.who, id: Optional($0.id), block: $0.block) }
+        if let offer = old.hold, offer.state == .offered, hold?.who != offer.who { before.append((offer.who, nil, offer.block)) }
+        for byNumber in [true, false] {
+            for index in line.indices where byNumber || !old.line.contains(where: { $0.id == line[index].id }) {
+                guard let same = before.firstIndex(where: { byNumber ? $0.id == line[index].id : $0.who == line[index].who }) else { continue }
+                line[index].block = before.remove(at: same).block
+            }
+        }
         for index in past.indices {
             if let same = old.past.first(where: { $0.id == past[index].id }) { past[index].block = same.block }
             else if let hold = old.hold, hold.id == past[index].id { past[index].block = hold.block }
         }
         guard let who = hold?.who, let id = hold?.id else { return }
-        if let before = old.hold, before.id == id || (before.who == who && !past.contains { $0.id == before.id }) {
+        let inLine = Set(line.map(\.block))
+        if let before = old.hold, !inLine.contains(before.block), before.id == id || (before.who == who && !past.contains { $0.id == before.id }) {
             hold?.block = before.block
-        } else if let turn = old.line.first(where: { turn in turn.who == who && !line.contains { $0.id == turn.id } }) {
+        } else if let turn = old.line.first(where: { turn in turn.who == who && !inLine.contains(turn.block) }) {
             hold?.block = turn.block
         }
     }
@@ -247,6 +288,9 @@ public struct AgentTalk: Sendable, Equatable, Identifiable {
     public var id: String { Self.id(a, b) }
     static func id(_ a: AgentSession, _ b: AgentSession) -> String { [a.id, b.id].sorted().joined(separator: " ") }
     var last: Message? { messages.last }
+    /// How many of its messages stay folded at first.
+    var earlier: Int { messages.count > Self.most + 1 ? messages.count - Self.most : 0 }
+    private static let most = 8
 }
 
 /// A message that goes on only when the user says so.
@@ -264,6 +308,8 @@ public struct HeldMessage: Sendable, Equatable, Identifiable {
     public let text: String
     public let at: Date
     public let why: Why
+    /// More than this and it is cut, with a word that shows the rest.
+    var isLong: Bool { text.count > 280 }
 
     public init(id: String, from: AgentSession, to: AgentSession, text: String, at: Date, why: Why = .modesDiffer) {
         self.id = id
@@ -309,7 +355,7 @@ public struct AgentsReading: Sendable, Equatable {
     func following(_ old: AgentsReading) -> AgentsReading {
         var next = self
         for index in next.things.indices {
-            if let before = old.thing(next.things[index].name) { next.things[index].keepBlocks(of: before) }
+            if let before = old.thing(next.things[index].name) { next.things[index].goOn(from: before) }
         }
         return next
     }

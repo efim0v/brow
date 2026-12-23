@@ -8,6 +8,22 @@ enum AgentsWords {
     /// "19:34", as the user's clock is set.
     static func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
 
+    /// "19:34" today, "20 Dec, 19:34" on another day.
+    static func moment(_ date: Date, at now: Date) -> String { Calendar.current.isDate(date, inSameDayAs: now) ? time(date) : "\(day(date)), \(time(date))" }
+
+    /// In a sentence: "at 19:34", "on 20 Dec, 19:34".
+    static func spokenMoment(_ date: Date, at now: Date) -> String {
+        (Calendar.current.isDate(date, inSameDayAs: now) ? "at " : "on ") + moment(date, at: now)
+    }
+
+    /// Its day too, once that is not today.
+    static func range(_ from: Date, _ to: Date?, at now: Date) -> String {
+        guard let to, !Calendar.current.isDate(to, inSameDayAs: now) else { return range(from, to) }
+        return Calendar.current.isDate(from, inSameDayAs: to) ? "\(day(from)), \(range(from, to))" : "\(moment(from, at: now)) – \(moment(to, at: now))"
+    }
+
+    private static func day(_ date: Date) -> String { date.formatted(.dateTime.day().month(.abbreviated)) }
+
     static func range(_ from: Date, _ to: Date?) -> String {
         "\(time(from)) – \(to.map(time) ?? "until you give it back")"
     }
@@ -18,8 +34,12 @@ enum AgentsWords {
         return count % 60 == 0 ? "\(count / 60) h" : "\(count / 60) h \(count % 60) min"
     }
 
-    /// Whole minutes until `date`, rounded up, so that nobody is told less than there is.
-    static func left(until date: Date, at now: Date) -> Int { max(0, Int((date.timeIntervalSince(now) / 60).rounded(.up))) }
+    /// Minutes until `date` as one counts them on a clock that shows no seconds: until 19:34 it
+    /// is 24 at 19:10, whatever the second.
+    static func left(until date: Date, at now: Date) -> Int {
+        func minute(_ date: Date) -> Int { Int((date.timeIntervalSinceReferenceDate / 60).rounded(.down)) }
+        return max(0, minute(date) - minute(now))
+    }
 
     static func age(_ date: Date, at now: Date) -> String {
         let minutes = Int(now.timeIntervalSince(date) / 60)
@@ -34,30 +54,37 @@ enum AgentsWords {
 
     /// The end of a row: how long it is taken for.
     static func trailing(_ thing: SharedThing, at now: Date) -> (text: String, tone: Tone) {
-        guard let hold = thing.hold, hold.state == .held else { return ("Free", .free) }
+        guard let hold = thing.hold else { return ("Free", .free) }
+        if hold.isMoving { return ("moves to another account", .plain) }
+        if hold.state == .offered {
+            if hold.isCommand || hold.who == .terminal { return ("starts now", .plain) }
+            return ("kept" + (hold.until.map { " \(minutes(max(1, left(until: $0, at: now))))" } ?? ""), .plain)
+        }
         if let end = hold.endsBecauseClosed { return ("session closed, ends \(time(end))", .soon) }
         guard let until = hold.until else { return ("until you give it back", .plain) }
         if hold.isOver(at: now) { return ("still running", .soon) }
-        let left = left(until: until, at: now)
         // For a moment: the bus takes it back at the next look.
-        if left == 0 { return ("time is up", .soon) }
-        return ("\(minutes(left)) left", until.timeIntervalSince(now) <= TimeScale.soon ? .soon : .plain)
+        if until <= now { return ("time is up", .soon) }
+        let left = left(until: until, at: now)
+        return (left == 0 ? "less than 1 min left" : "\(minutes(left)) left", until.timeIntervalSince(now) <= TimeScale.soon ? .soon : .plain)
     }
 
     /// The line under a strip. What is in `**` stands out.
     static func under(_ thing: SharedThing, at now: Date) -> String {
-        if let hold = thing.hold, hold.state == .offered {
-            return "**\(hold.who.name)** is being woken" + (hold.until.map { ", it is kept for \(minutes(left(until: $0, at: now)))" } ?? "")
+        let isOffered = thing.hold?.state == .offered
+        guard let first = thing.line.first else {
+            return thing.hold == nil ? "the next session that asks gets it" : isOffered ? "its turn, not started yet" : "nobody waits"
         }
-        if let first = thing.line.first {
-            var words = "**\(first.who.name)** is next"
-            if let start = thing.turns(at: now)?.first, thing.hold?.isOver(at: now) != true { words += ", about \(time(start))" }
-            if thing.line.count == 2 { words += " · then **\(thing.line[1].who.name)**" }
-            if thing.line.count > 2 { words += " · then \(thing.line.count - 1) more" }
-            return words
-        }
-        if let run = leftover(thing, at: now) { return "**\(run.who.name)**'s run may still be going" }
-        return thing.hold == nil ? "the next session that asks gets it" : "nobody waits"
+        var words = isOffered ? "its turn, not started yet · then **\(first.who.name)**" : "**\(first.who.name)** is next"
+        if !isOffered, let start = thing.turns(at: now)?.first, thing.hold?.isOver(at: now) != true { words += ", about \(time(start))" }
+        let more = thing.line.count - 1
+        if more > 0 { words += isOffered ? " and \(more) more" : more == 1 ? " · then **\(thing.line[1].who.name)**" : " · then \(more) more" }
+        return words
+    }
+
+    /// What may still be going on there although its turn is over.
+    static func warning(_ thing: SharedThing, at now: Date) -> String? {
+        leftover(thing, at: now).map { $0.who == .terminal ? "a command may still be running there" : "\($0.who.name)'s run may still be going" }
     }
 
     /// When a place in line gets its turn.
@@ -84,19 +111,24 @@ enum AgentsWords {
     static func consequence(_ thing: SharedThing) -> String {
         guard let hold = thing.hold else { return "Nobody has it. The next session that asks gets it." }
         if hold.who == .you {
-            return thing.line.first.map { "\($0.who.name) is next and is woken as soon as you give it back." } ?? "Nobody gets it until you give it back."
+            return thing.line.first.map { "\($0.who.name) is next, as soon as you give it back." } ?? "Nobody gets it until you give it back."
         }
-        if hold.state == .offered { return "\(hold.who.name) has been woken and has not taken it yet." }
-        if hold.who == .terminal { return "The command is not stopped. It may still be running there." }
-        return "\(hold.who.name) is told at once. What it already started may still be running."
+        if hold.state == .offered {
+            let who = hold.isCommand || hold.who == .terminal ? "The command" : "It"
+            if let first = thing.line.first { return "\(who) has not started yet. Skip it, and \(first.who.name) goes first." }
+            return "\(who) has not started yet. If it does not, the next session that asks gets it."
+        }
+        if hold.isCommand { return "The command is not stopped. It may still be running there." }
+        return "\(hold.who.name) is told. What it already started may still be running."
     }
 
     static func spoken(_ thing: SharedThing, at now: Date) -> String {
         var parts = [thing.name]
-        if let hold = thing.hold, hold.state == .held {
-            parts.append("\(hold.who == .you ? "You keep" : hold.who.name + " has") it" + (hold.purpose.isEmpty ? "" : " for \(hold.purpose)"))
+        if let hold = thing.hold {
+            parts.append("\(hold.who == .you ? "You keep it" : hold.state == .offered ? "It is kept for \(hold.who.name)" : hold.who.name + " has it")" + (hold.purpose.isEmpty ? "" : " for \(hold.purpose)"))
         }
         parts.append(trailing(thing, at: now).text)
+        if let warning = warning(thing, at: now) { parts.append(warning) }
         parts.append(under(thing, at: now).replacingOccurrences(of: "**", with: ""))
         return parts.joined(separator: ". ")
     }
@@ -107,7 +139,14 @@ enum AgentsWords {
         func who(_ session: AgentSession) -> String { session.name + (session.account.map { ", " + $0.title } ?? "") }
         guard let last = talk.last else { return "\(who(talk.a)) and \(who(talk.b))" }
         let end = last.state == .unanswered ? ". No answer" : ""
-        return "\(who(talk.a)), and \(who(talk.b)). \((last.fromA ? talk.a : talk.b).name) wrote at \(time(last.at)): \(last.text)\(end)"
+        return "\(who(talk.a)), and \(who(talk.b)). \((last.fromA ? talk.a : talk.b).name) wrote \(spokenMoment(last.at, at: now)): \(last.text)\(end)"
+    }
+
+    /// When a message was written that waits, and for how long it has waited once that is an hour.
+    static func sent(_ date: Date, at now: Date) -> String {
+        let hours = Int(now.timeIntervalSince(date) / 3600)
+        guard hours > 0 else { return moment(date, at: now) }
+        return moment(date, at: now) + (hours < 24 ? ", \(hours) h ago" : hours < 48 ? ", a day ago" : ", \(hours / 24) days ago")
     }
 
     static func why(_ why: HeldMessage.Why) -> String {

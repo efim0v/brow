@@ -16,12 +16,16 @@ public protocol AgentsSource: Sendable {
     /// Lets a held message go on to its receiver, or deletes it.
     func deliver(_ message: String) throws
     func drop(_ message: String) throws
+
+    // `hold` is what the user saw at the click, nil a free thing. When another turn has begun by
+    // the time the bus is asked, these throw: what was meant for one session never hits the next.
+
     /// Takes a thing from whoever has it, the user too; the next in line gets it.
-    func takeBack(_ thing: String) throws
+    func takeBack(_ thing: String, from hold: SharedThing.Hold) throws
     /// Offers a thing to a session before everyone else. Throws when that session is not open.
-    func give(_ thing: String, to session: String) throws
+    func give(_ thing: String, from hold: SharedThing.Hold?, to session: String) throws
     /// Nobody gets the thing until `takeBack`.
-    func keepForUser(_ thing: String) throws
+    func keepForUser(_ thing: String, from hold: SharedThing.Hold?) throws
 }
 
 extension AgentsSource {
@@ -29,9 +33,9 @@ extension AgentsSource {
         switch change {
         case .deliver(let message): try deliver(message.id)
         case .drop(let message): try drop(message.id)
-        case .free(let name, _): try takeBack(name)
-        case .give(let name, _, let session): try give(name, to: session.id)
-        case .keep(let name, _): try keepForUser(name)
+        case .free(let name, let hold): try takeBack(name, from: hold)
+        case .give(let name, let hold, let session): try give(name, from: hold, to: session.id)
+        case .keep(let name, let hold): try keepForUser(name, from: hold)
         }
     }
 }

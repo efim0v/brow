@@ -110,15 +110,18 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
     }
 
     private static func hold(_ hold: BusBoard.Hold, _ names: Names, _ facts: BusFacts) -> SharedThing.Hold {
-        // `keep` outlives the session, a command goes on by itself.
-        let closed = hold.keep || hold.run != nil ? nil : hold.closedSince.map { facts.date(at: $0).addingTimeInterval(closedGrace) }
+        // While Brow moves a session its clock stands: as much is left as when the move began.
+        let stood = names.board.movingSince(hold).map { facts.now.since($0) }
+        let until = hold.ends.map { facts.date(at: $0).addingTimeInterval(stood ?? 0) }
+        // `keep` outlives the session, a command goes on by itself. What comes first ends it.
+        let closed = hold.keep || hold.run != nil || stood != nil ? nil : hold.closedSince.map { since in
+            let end = facts.date(at: since).addingTimeInterval(TimeInterval(BusRules.grace))
+            return until.map { min($0, end) } ?? end
+        }
         return SharedThing.Hold(who: hold.state == .user ? .you : names.party(hold.session), purpose: hold.purpose,
-                                state: hold.state == .offered ? .offered : .held, from: hold.sinceDate, until: hold.ends.map(facts.date(at:)),
-                                minutes: hold.minutes, endsBecauseClosed: closed, isCommand: hold.run != nil)
+                                state: hold.state == .offered ? .offered : .held, from: hold.sinceDate, until: until, minutes: hold.minutes,
+                                endsBecauseClosed: closed, isCommand: hold.run != nil, isMoving: stood != nil)
     }
-
-    /// How long the bus waits for a closed session to come back.
-    static let closedGrace: TimeInterval = 5 * 60
 
     private static func turn(_ place: BusBoard.Place, _ names: Names) -> SharedThing.Turn {
         SharedThing.Turn(id: place.n, who: names.party(place.session), purpose: place.purpose, minutes: place.minutes)
@@ -146,15 +149,32 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
 
     // MARK: - Doing
 
-    func takeBack(_ thing: String) throws { try ask { try $0.takeBack(thing) } }
-
-    func give(_ thing: String, to session: String) throws {
-        guard try ask({ try $0.give(thing, to: session) }) else {
-            throw Refused("That session is not open any more, so nothing changed.")
-        }
+    func takeBack(_ thing: String, from hold: SharedThing.Hold) throws {
+        try hear(try ask { try $0.takeBack(thing, seen: Self.seen(hold)) })
     }
 
-    func keepForUser(_ thing: String) throws { try ask { try $0.keepForUser(thing) } }
+    func give(_ thing: String, from hold: SharedThing.Hold?, to session: String) throws {
+        try hear(try ask { try $0.give(thing, to: session, seen: Self.seen(hold)) })
+    }
+
+    func keepForUser(_ thing: String, from hold: SharedThing.Hold?) throws {
+        try hear(try ask { try $0.keepForUser(thing, seen: Self.seen(hold)) })
+    }
+
+    private static func seen(_ hold: SharedThing.Hold?) -> Seen {
+        guard let hold else { return .free }
+        return .turn(session: hold.who.session?.id, state: hold.who == .you ? .user : hold.state == .offered ? .offered : .held,
+                     since: hold.isGuess ? nil : hold.from)
+    }
+
+    private func hear(_ answer: UserAnswer) throws {
+        switch answer {
+        case .done: return
+        case .notOpen: throw Refused("That session is not open any more, so nothing was changed.")
+        case .changed(nil): throw Refused("It was given back meanwhile, so nothing was changed.")
+        case .changed(let holder?): throw Refused("Meanwhile \(holder == "the user" ? "you have" : holder + " has") it, so nothing was changed.")
+        }
+    }
 
     // The bus has no messages yet, so `read` shows none that could be let on or dropped.
     func deliver(_ message: String) throws { throw Refused("This version of Brow cannot deliver messages yet.") }

@@ -60,6 +60,8 @@ struct AgentCard<Content: View>: View {
         let increased = (renderContrast ?? systemContrast) == .increased
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         VStack(alignment: .leading, spacing: 0, content: content)
+            // As wide as the page, however little it says.
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(shape.fill(NotchTheme.card(increased)))
             .clipShape(shape)
             .overlay(shape.strokeBorder(NotchTheme.cardEdge(increased), lineWidth: 1))
@@ -149,14 +151,36 @@ extension View {
 /// Quiet words with the names in them bright: what stands between `**`.
 struct MarkedText: View {
     let words: String
+    /// Comes first, in orange.
+    let warning: String?
 
-    init(_ words: String) { self.words = words }
+    init(_ words: String, warning: String? = nil) {
+        self.words = words
+        self.warning = warning
+    }
+
+    /// The same without its marks.
+    var plain: String { [warning, words.replacingOccurrences(of: "**", with: "")].compactMap { $0 }.joined(separator: " · ") }
 
     var body: some View {
-        words.components(separatedBy: "**").enumerated().reduce(Text("")) { text, part in
+        let start = warning.map { Text($0).fontWeight(.medium).foregroundStyle(AgentMotion.warn) + Text(" · ").foregroundStyle(NotchTheme.secondary()) }
+        return words.components(separatedBy: "**").enumerated().reduce(start ?? Text("")) { text, part in
             text + (part.offset % 2 == 1 ? Text(part.element).fontWeight(.semibold).foregroundStyle(NotchTheme.primary())
                     : Text(part.element).foregroundStyle(NotchTheme.secondary()))
         }
+    }
+}
+
+/// A word that does something small, like showing the rest of a text.
+struct TextButton: View {
+    let title: String
+    var isFocused = false
+    let perform: () -> Void
+
+    var body: some View {
+        Button(title, action: perform).buttonStyle(.plain)
+            .font(.system(size: 11.5, weight: .medium)).foregroundStyle(NotchTheme.cream)
+            .underline(isFocused, color: NotchTheme.cream)
     }
 }
 

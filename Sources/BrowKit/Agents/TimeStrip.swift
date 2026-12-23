@@ -48,25 +48,36 @@ struct TimeBlock: Equatable, Identifiable {
     let kind: Kind
     let from: Double
     let to: Double
+    /// It began before the strip does, or goes on after its end.
+    var beganBefore = false
+    var goesOn = false
+
+    private init(_ id: String, _ kind: Kind, _ from: Date, _ to: Date?, on scale: TimeScale) {
+        self.id = id
+        self.kind = kind
+        self.from = scale.place(from)
+        self.to = scale.place(to ?? scale.end)
+        beganBefore = from < scale.start
+        goesOn = to.map { $0 > scale.end } ?? true
+    }
 
     static func blocks(of thing: SharedThing, at now: Date) -> [TimeBlock] {
         let scale = TimeScale(now: now)
         var blocks = thing.past.filter { $0.to > scale.start }.reversed().map {
-            TimeBlock(id: $0.block, kind: .past, from: scale.place($0.from), to: scale.place($0.to))
+            TimeBlock($0.block, .past, $0.from, $0.to, on: scale)
         }
         if let hold = thing.hold {
             if hold.state == .offered {
-                blocks.append(TimeBlock(id: hold.block, kind: .line, from: scale.place(now),
-                                        to: scale.place(now.addingTimeInterval(TimeInterval(hold.minutes * 60)))))
+                blocks.append(TimeBlock(hold.block, .line, now, now.addingTimeInterval(TimeInterval(hold.minutes * 60)), on: scale))
             } else {
                 let kind: Kind = hold.who == .you ? .user : hold.endsBecauseClosed != nil ? .closing
                     : hold.until.map { $0.timeIntervalSince(now) <= TimeScale.soon } == true ? .soon : .held
-                let end = hold.endsBecauseClosed ?? hold.until ?? scale.end
-                blocks.append(TimeBlock(id: hold.block, kind: kind, from: scale.place(hold.from), to: scale.place(max(end, now))))
+                let end = hold.endsBecauseClosed ?? hold.until
+                blocks.append(TimeBlock(hold.block, kind, hold.from, end.map { max($0, now) }, on: scale))
             }
         }
         for (turn, start) in zip(thing.line, thing.turns(at: now) ?? []) where start < scale.end {
-            blocks.append(TimeBlock(id: turn.block, kind: .line, from: scale.place(start), to: scale.place(start.addingTimeInterval(TimeInterval(turn.minutes * 60)))))
+            blocks.append(TimeBlock(turn.block, .line, start, start.addingTimeInterval(TimeInterval(turn.minutes * 60)), on: scale))
         }
         return blocks
     }
@@ -86,6 +97,7 @@ struct TimeStrip: View {
                 RoundedRectangle(cornerRadius: 4, style: .continuous).fill(NotchTheme.card())
                 ForEach(blocks) { block in
                     TimeBlockView(kind: block.kind)
+                        .mask { Fades(leading: block.beganBefore, trailing: block.goesOn) }
                         .frame(width: max(2, (block.to - block.from) * width - 1))
                         .offset(x: block.from * width)
                         .transition(.opacity)
@@ -97,6 +109,27 @@ struct TimeStrip: View {
         .frame(height: 14)
         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
         .accessibilityHidden(true)
+    }
+}
+
+/// Lets a side of a block that goes on beyond the strip fade away there.
+private struct Fades: View {
+    let leading: Bool
+    let trailing: Bool
+
+    private static let width: CGFloat = 26
+
+    var body: some View {
+        HStack(spacing: 0) {
+            side(leading, from: .leading)
+            Rectangle()
+            side(trailing, from: .trailing)
+        }
+    }
+
+    private func side(_ fades: Bool, from edge: UnitPoint) -> some View {
+        LinearGradient(colors: [.black.opacity(fades ? 0 : 1), .black], startPoint: edge, endPoint: edge == .leading ? .trailing : .leading)
+            .frame(maxWidth: Self.width)
     }
 }
 

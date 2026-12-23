@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Artem Efimov
 
+import AppKit
 import Combine
-import Foundation
 import GroveAppKit
 
 /// What the Agents section shows: the things sessions share, and what they write to each other.
@@ -32,7 +32,8 @@ public final class AgentsModel: ObservableObject {
     @Published private(set) var problem: String?
     /// When `reading` was read.
     private(set) var readAt: Date?
-    /// The moment the strips stand at.
+    /// The minute the strips stand at: they take one step with each, however often the bus says
+    /// something in between.
     @Published private(set) var now: Date
     /// By the pair of sessions.
     @Published private(set) var flights: [String: Flight] = [:]
@@ -51,6 +52,8 @@ public final class AgentsModel: ObservableObject {
     private var actions = 0
     private var isPanelOpen = false
     private var minute: DispatchSourceTimer?
+    /// The moments after which the clock says something else than one minute more.
+    private var jumps: [AnyCancellable] = []
     private var noteEnd: DispatchWorkItem?
     private var landing: DispatchWorkItem?
 
@@ -61,7 +64,7 @@ public final class AgentsModel: ObservableObject {
     /// Without a source it reads nothing: for a view that is only drawn.
     public init(source: AgentsSource? = nil, clock: @escaping () -> Date = { Date() }) {
         self.clock = clock
-        now = clock()
+        now = Self.minute(of: clock())
         worker = source.map(AgentsWorker.init)
     }
 
@@ -76,16 +79,29 @@ public final class AgentsModel: ObservableObject {
     func show(problem: String) { took(AgentsWorker.Look(problem: problem)) }
 
     func refresh() {
-        now = clock()
+        follow()
         worker?.look { [weak self] in self?.took($0) }
+    }
+
+    /// The whole minute, as a clock on the wall shows it.
+    private static func minute(of date: Date) -> Date {
+        Date(timeIntervalSinceReferenceDate: (date.timeIntervalSinceReferenceDate / 60).rounded(.down) * 60)
+    }
+
+    private func follow() {
+        let minute = Self.minute(of: clock())
+        if now != minute { now = minute }
     }
 
     private func took(_ look: AgentsWorker.Look, after number: Int? = nil) {
         if let number, let index = pending.firstIndex(where: { $0.number == number }) {
-            let change = pending.remove(at: index).change
+            let done = pending.remove(at: index)
             if let refusal = look.refusal {
-                self.refusal = AgentsRefusal(place: change.place, text: refusal)
+                self.refusal = AgentsRefusal(place: done.change.place, text: refusal)
                 say(nil)
+            } else if look.reading == nil {
+                // It was done, and only the look after it failed: it stays done on the screen too.
+                done.change.apply(to: &truth, at: done.at)
             }
         }
         if problem != look.problem { problem = look.problem }
@@ -126,11 +142,11 @@ public final class AgentsModel: ObservableObject {
     /// Shown at once, taken back when the bus refuses.
     func perform(_ change: AgentsChange) {
         refusal = nil
-        now = clock()
+        follow()
         say(change.note(in: reading))
         actions += 1
         let number = actions
-        pending.append((number, change, now))
+        pending.append((number, change, clock()))
         settle()
         guard let worker else { return }
         worker.look(after: change) { [weak self] in self?.took($0, after: number) }
@@ -169,15 +185,32 @@ public final class AgentsModel: ObservableObject {
         }
     }
 
-    /// The strips take one step a minute, with the clock's own.
+    /// The strips take one step a minute, with the clock's own. After the Mac has slept, or its
+    /// clock was set, they are put right at once.
     func isInView(_ visible: Bool) {
         minute?.cancel()
         minute = nil
+        jumps = []
         guard visible else { return }
-        now = clock()
+        follow()
+        tick()
+        let look = { [weak self] (_: Notification) in
+            MainActor.assumeIsolated {
+                self?.tick()
+                self?.refresh()
+            }
+        }
+        jumps = [NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification),
+                 NotificationCenter.default.publisher(for: .NSSystemClockDidChange)]
+            .map { $0.receive(on: DispatchQueue.main).sink(receiveValue: look) }
+    }
+
+    /// By the wall clock: a deadline in `DispatchTime` stands still while the Mac sleeps.
+    private func tick() {
+        minute?.cancel()
         let timer = DispatchSource.makeTimerSource(queue: .main)
         let rest = 60 - clock().timeIntervalSince1970.truncatingRemainder(dividingBy: 60)
-        timer.schedule(deadline: .now() + rest, repeating: 60, leeway: .milliseconds(250))
+        timer.schedule(wallDeadline: .now() + rest, repeating: 60, leeway: .milliseconds(250))
         timer.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.refresh() } }
         timer.resume()
         minute = timer

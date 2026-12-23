@@ -33,15 +33,21 @@ struct AgentsHomeRows: Equatable {
         freeThings = reading.things.filter { !shown.contains($0.name) }
     }
 
-    var spots: [AgentsSpot] {
-        var spots: [AgentsSpot] = held.flatMap { [.deliver($0.id), .drop($0.id)] }
+    /// `talk`: the pair whose messages are unfolded.
+    func spots(talk open: String? = nil) -> [AgentsSpot] {
+        var spots: [AgentsSpot] = held.flatMap { ($0.isLong ? [.more(.text($0.id))] : []) + [.deliver($0.id), .drop($0.id)] }
         if hiddenHeld > 0 { spots.append(.more(.held)) }
         spots += things.map { .thing($0.name) }
         if !freeThings.isEmpty {
             spots.append(.more(.things))
             if unfolded.contains(.things) { spots += freeThings.map { .thing($0.name) } }
         }
-        spots += talks.map { .talk($0.id) }
+        for talk in talks {
+            spots.append(.talk(talk.id))
+            guard talk.id == open else { continue }
+            spots += [.session(talk.a, row: talk.id), .session(talk.b, row: talk.id)]
+            if talk.earlier > 0 { spots.append(.more(.earlier(talk.id))) }
+        }
         if hiddenTalks > 0 { spots.append(.more(.talks)) }
         return spots
     }

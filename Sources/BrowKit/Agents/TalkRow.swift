@@ -22,7 +22,7 @@ struct TalkRow: View {
                 .accessibilityValue(isOpen ? "Unfolded" : "Folded")
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction(.default) { section.press(.talk(talk.id)) }
-            if isOpen { TalkMessages(talk: talk, section: section).transition(.opacity) }
+            if isOpen { TalkMessages(talk: talk, now: now, section: section).transition(.opacity) }
         }
         .clipped()
     }
@@ -61,7 +61,8 @@ struct TalkRow: View {
     @ViewBuilder
     private func who(_ session: AgentSession, gets: Bool) -> some View {
         AccountDot(session)
-        ReceiverName(name: session.name, flight: gets ? flight : nil).layoutPriority(2)
+        ReceiverName(name: session.name, flight: gets ? flight : nil)
+            .underline(section.focus == .session(session, row: talk.id), color: NotchTheme.cream).layoutPriority(2)
         if let account = session.account {
             Text(account.name).font(.system(size: 11)).foregroundStyle(NotchTheme.secondary()).lineLimit(1)
                 .layoutPriority(1).help(account.title)
@@ -187,53 +188,76 @@ private struct Letter: View {
 /// The messages of a pair, the oldest first. The user reads here and does not write.
 private struct TalkMessages: View {
     let talk: AgentTalk
+    let now: Date
     @ObservedObject var section: AgentsSection
-    @State private var showsAll = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private static let most = 8
 
     var body: some View {
-        let hidden = showsAll || talk.messages.count <= Self.most + 1 ? 0 : talk.messages.count - Self.most
+        let fold = AgentsSpot.more(.earlier(talk.id))
+        let isWhole = section.unfolded.contains(.earlier(talk.id))
         VStack(spacing: 6) {
-            if hidden > 0 {
-                Button("\(hidden) earlier") { withAnimation(AgentMotion.rows(reduceMotion)) { showsAll = true } }
-                    .buttonStyle(.plain).font(.system(size: 11.5, weight: .medium)).foregroundStyle(NotchTheme.cream)
-                    .padding(.vertical, 2)
+            if talk.earlier > 0 {
+                TextButton(title: isWhole ? "Fewer" : "\(talk.earlier) earlier", isFocused: section.focus == fold) { section.press(fold) }
+                    .padding(.vertical, 2).id(fold)
             }
-            ForEach(talk.messages.dropFirst(hidden)) { message in
-                bubble(message).transition(.opacity)
+            ForEach(talk.messages.dropFirst(isWhole ? 0 : talk.earlier)) { message in
+                HStack(spacing: 0) {
+                    if !message.fromA { Spacer(minLength: 120) }
+                    MessageBubble(message.text, by: message.fromA ? talk.a : talk.b, row: message.id, at: AgentsWords.moment(message.at, at: now),
+                                  isLeft: message.fromA, state: message.state) { section.open(.session($0.id)) }
+                    if message.fromA { Spacer(minLength: 120) }
+                }
+                .transition(.opacity)
             }
             Text("You can only read here. Sessions never take a message as your permission.")
                 .font(.system(size: 11)).foregroundStyle(NotchTheme.secondary()).padding(.top, 2)
         }
         .padding(.horizontal, 4).padding(.top, 2).padding(.bottom, 10)
     }
+}
 
-    private func bubble(_ message: AgentTalk.Message) -> some View {
-        let writer = message.fromA ? talk.a : talk.b
-        let shape = UnevenRoundedRectangle(topLeadingRadius: message.fromA ? 4 : 11, bottomLeadingRadius: 11, bottomTrailingRadius: 11,
-                                           topTrailingRadius: message.fromA ? 11 : 4, style: .continuous)
-        return HStack(spacing: 0) {
-            if !message.fromA { Spacer(minLength: 120) }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(message.text).font(.system(size: 12.5)).foregroundStyle(NotchTheme.primary())
-                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                HStack(spacing: 4) {
-                    SessionName(session: writer, row: message.id, size: 10.5, weight: .regular, color: NotchTheme.secondary()) { section.open(.session(writer.id)) }
-                    Text("· \(AgentsWords.time(message.at))")
-                    switch message.state {
-                    case .read: EmptyView()
-                    case .unread: Text("· not read yet")
-                    case .unanswered: Text("· no answer").foregroundStyle(AgentMotion.warn)
-                    }
+/// What a session wrote, with its name and the time under it: these are its words, not Brow's.
+struct MessageBubble: View {
+    let text: String
+    let writer: AgentSession
+    let row: String
+    let moment: String
+    let isLeft: Bool
+    let state: AgentTalk.Message.State
+    /// nil: all of it.
+    let lines: Int?
+    let open: (AgentSession) -> Void
+
+    init(_ text: String, by writer: AgentSession, row: String, at moment: String, isLeft: Bool = true, state: AgentTalk.Message.State = .read,
+         lines: Int? = nil, open: @escaping (AgentSession) -> Void) {
+        self.text = text
+        self.writer = writer
+        self.row = row
+        self.moment = moment
+        self.isLeft = isLeft
+        self.state = state
+        self.lines = lines
+        self.open = open
+    }
+
+    var body: some View {
+        let shape = UnevenRoundedRectangle(topLeadingRadius: isLeft ? 4 : 11, bottomLeadingRadius: 11, bottomTrailingRadius: 11,
+                                           topTrailingRadius: isLeft ? 11 : 4, style: .continuous)
+        VStack(alignment: .leading, spacing: 2) {
+            Text(text).font(.system(size: 12.5)).foregroundStyle(NotchTheme.primary()).lineLimit(lines)
+                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            HStack(spacing: 4) {
+                SessionName(session: writer, row: row, size: 10.5, weight: .regular, color: NotchTheme.secondary()) { open(writer) }
+                Text("· \(moment)")
+                switch state {
+                case .read: EmptyView()
+                case .unread: Text("· not read yet")
+                case .unanswered: Text("· no answer").foregroundStyle(AgentMotion.warn)
                 }
-                .font(.system(size: 10.5)).monospacedDigit().foregroundStyle(NotchTheme.secondary()).lineLimit(1)
             }
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(shape.fill(message.fromA ? Color.white.opacity(0.09) : NotchTheme.cream.opacity(0.15)))
-            if message.fromA { Spacer(minLength: 120) }
+            .font(.system(size: 10.5)).monospacedDigit().foregroundStyle(NotchTheme.secondary()).lineLimit(1)
         }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(shape.fill(isLeft ? Color.white.opacity(0.09) : NotchTheme.cream.opacity(0.15)))
         .accessibilityElement(children: .combine)
     }
 }

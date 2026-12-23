@@ -22,6 +22,8 @@ enum AgentsPage: Hashable {
 enum AgentsSpot: Hashable {
     /// The one button of a page with nothing to list.
     case main
+    /// Looks again, over a reading that is not from now.
+    case retry
     case deliver(String), drop(String)
     case thing(String)
     case talk(String)
@@ -34,8 +36,17 @@ enum AgentsSpot: Hashable {
     case session(AgentSession, row: String)
 }
 
-/// The lists that show their beginning first.
-enum AgentsFold: Hashable { case held, things, talks, receivers, before }
+/// The lists and texts that show their beginning first.
+enum AgentsFold: Hashable {
+    case held, things, talks
+    /// A message that waits for the user, by its id.
+    case text(String)
+    /// The older messages of a pair.
+    case earlier(String)
+    case receivers, before
+
+    var isOnHome: Bool { self != .receivers && self != .before }
+}
 
 /// The Agents section: what happens between sessions. Its pages are `AgentsHomeView` and
 /// `SharedThingView`; what they do goes through here.
@@ -52,6 +63,11 @@ final class AgentsSection: ObservableObject, NotchSection {
     @Published private(set) var isGiving = false
     @Published private(set) var unfolded: Set<AgentsFold> = []
     @Published private(set) var hasCopied = false
+
+    /// Until then a press of the same button is the rest of a double click: what it would do now
+    /// is not what was on it when the user pressed.
+    private var settled = DispatchTime.now()
+    static let pause: TimeInterval = 0.6
 
     /// What the empty page suggests to say.
     static let example = "Reserve the test server for 30 minutes before you run the tests, and release it when you are done."
@@ -74,7 +90,8 @@ final class AgentsSection: ObservableObject, NotchSection {
         // Back on the list the keys are where they left it.
         if case .shared(let name) = page, next == .home, focus != nil { focus = .thing(name) } else { focus = nil }
         isGiving = false
-        unfolded = []
+        // Home is found again as it was left.
+        unfolded = unfolded.filter(\.isOnHome)
         model.forgetRefusal()
         page = next
         notch?.sections.pageChanged()
@@ -83,6 +100,7 @@ final class AgentsSection: ObservableObject, NotchSection {
     func press(_ spot: AgentsSpot) {
         switch spot {
         case .main: pressMain()
+        case .retry: model.refresh()
         case .deliver(let id): held(id).map { model.perform(.deliver($0)) }
         case .drop(let id): held(id).map { model.perform(.drop($0)) }
         case .thing(let name): open(.shared(name))
@@ -90,7 +108,7 @@ final class AgentsSection: ObservableObject, NotchSection {
         case .more(let fold): unfolded.formSymmetricDifference([fold])
         case .holder(let session), .session(let session, _): open(.session(session.id))
         case .give: isGiving.toggle()
-        case .free: if let thing, let hold = thing.hold { act(.free(thing.name, hold)) }
+        case .free: if let thing, let hold = thing.hold, DispatchTime.now() >= settled { act(.free(thing.name, hold)) }
         case .keep: if let thing { act(.keep(thing.name, thing.hold)) }
         case .receiver(let session): if let thing { act(.give(thing.name, thing.hold, to: session)) }
         }
@@ -98,6 +116,7 @@ final class AgentsSection: ObservableObject, NotchSection {
 
     private func act(_ change: AgentsChange) {
         isGiving = false
+        settled = .now() + Self.pause
         model.perform(change)
     }
 
@@ -127,10 +146,11 @@ final class AgentsSection: ObservableObject, NotchSection {
         switch page {
         case .home:
             guard model.isOn, !model.reading.isEmpty else { return model.isOn && !model.isRead && model.problem == nil ? [] : [.main] }
-            return AgentsHomeRows(model.reading, at: model.now, unfolded: unfolded).spots
+            return (model.problem == nil ? [] : [.retry]) + AgentsHomeRows(model.reading, at: model.now, unfolded: unfolded).spots(talk: talk)
         case .shared:
             guard let thing else { return [] }
-            return SharedThingRows(thing, sessions: model.reading.sessions, unfolded: unfolded).spots(isGiving: isGiving)
+            return (model.problem == nil ? [] : [.retry])
+                + SharedThingRows(thing, sessions: model.reading.sessions, unfolded: unfolded).spots(isGiving: isGiving)
         }
     }
 
@@ -211,7 +231,7 @@ private extension AgentsSpot {
     var isButton: Bool {
         switch self {
         case .deliver, .drop, .free, .give, .keep, .receiver: return true
-        case .main, .thing, .talk, .more, .holder, .session: return false
+        case .main, .retry, .thing, .talk, .more, .holder, .session: return false
         }
     }
 }

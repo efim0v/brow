@@ -110,7 +110,7 @@ final class QueueWatch {
         let from = state.displayName(forAccountNamed: ref.accountName), to = state.displayName(forAccountNamed: account)
         let full = state.queues.says(of: ref) ?? "\(from) is full."
         post(LimitNotice(id: Self.id(ref.sessionId), kind: .queue(.init(session: ref.sessionId, account: account, onCredits: onCredits)),
-                         title: ref.title, body: onCredits ? QueueText.credits(full, next: to) : QueueText.full(full, next: to), deliverAt: nil,
+                         title: state.noticeTitle(of: ref), body: onCredits ? QueueText.credits(full, next: to) : QueueText.full(full, next: to), deliverAt: nil,
                          action: onCredits ? "Move to \(to), on credits" : "Move to \(to)"))
     }
 
@@ -121,7 +121,7 @@ final class QueueWatch {
         takeBack(ref.sessionId)
         told[ref.sessionId] = notice
         let name = state.displayName(forAccountNamed: account)
-        post(LimitNotice(id: Self.id(ref.sessionId), kind: .queue(.init(session: ref.sessionId, account: account)), title: ref.title,
+        post(LimitNotice(id: Self.id(ref.sessionId), kind: .queue(.init(session: ref.sessionId, account: account)), title: state.noticeTitle(of: ref),
                          body: QueueText.free(name), deliverAt: until, action: account == ref.accountName ? nil : "Move to \(name)"))
     }
 

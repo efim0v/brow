@@ -113,7 +113,7 @@ struct LaunchFormScreen: View {
             order.toggle(account)
             choose(order, in: current)
         }, change: { choose($0, in: current) })
-            .onAppear { queues.readObstacles(in: current.cwd, skipsPermissions: current.skipPermissions) }
+            .onChange(of: current.skipPermissions, initial: true) { queues.readObstacles(in: current.cwd, skipsPermissions: current.skipPermissions) }
     }
 
     private func rows(_ order: QueueOrder, _ current: LaunchRequest) -> [QueueListRow] {
@@ -123,7 +123,8 @@ struct LaunchFormScreen: View {
         let accounts = Dictionary(state.accounts.map { ($0.config.name, $0) }) { first, _ in first }
         func row(_ account: WorkspacesAccount, position: Int?) -> QueueListRow {
             QueueListRow(account, position: position, tag: account.config.name == projectDefault ? "project default" : nil,
-                         standing: queues.standing(of: account, for: current.sessionId, runningAs: nil, folder: current.cwd, models: models), now: now)
+                         standing: queues.standing(of: account, for: current.sessionId, runningAs: nil, folder: current.cwd, models: models,
+                                                   skipsPermissions: current.skipPermissions, opensTerminal: true), now: now)
         }
         return order.accounts.enumerated().compactMap { index, name in accounts[name].map { row($0, position: index + 1) } }
             + state.accounts.filter { !order.accounts.contains($0.config.name) }.map { row($0, position: nil) }

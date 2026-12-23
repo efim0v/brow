@@ -50,6 +50,13 @@ public struct QueueOrder: Equatable, Sendable {
     /// from the top.
     public var upcoming: [String] { Self.upcoming(accounts, after: current) }
 
+    /// The same round of accounts, begun so that it ends on the account `saved` ends on: the form
+    /// shows a queue from the account it opens on, and only the last one pays with usage credits.
+    func ending(as saved: QueueOrder) -> QueueOrder {
+        guard let last = saved.accounts.last(where: accounts.contains), let index = accounts.firstIndex(of: last) else { return self }
+        return QueueOrder(Array(accounts[(index + 1)...] + accounts[...index]), endsOnCredits: saved.endsOnCredits, current: current)
+    }
+
     static func upcoming(_ accounts: [String], after current: String?) -> [String] {
         guard let index = accounts.firstIndex(where: { $0 == current }) else { return accounts }
         return Array(accounts[(index + 1)...] + accounts[..<index])

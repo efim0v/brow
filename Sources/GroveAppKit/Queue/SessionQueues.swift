@@ -17,7 +17,14 @@ public final class SessionQueues: ObservableObject {
     /// Each account's limits as the host last read them, by its name in Grove's config.
     @Published public private(set) var limits: [String: AccountLimits] = [:]
     /// What stands in an account's way in a folder, by the folder, then the account's name.
-    @Published private(set) var obstacles: [String: [String: AccountReadiness.Obstacle]] = [:]
+    @Published private(set) var obstacles: [Place: [String: AccountReadiness.Obstacle]] = [:]
+    /// Without permission prompts Claude Code asks other questions.
+    struct Place: Hashable {
+        let folder: String
+        let skipsPermissions: Bool
+    }
+    /// Sessions that are being opened again as themselves.
+    var reopening: Set<String> = []
 
     /// nil — a render, a test, an engine without one — keeps the queues in memory only.
     public var store: (any QueueStoring)? { didSet { reload() } }
@@ -29,7 +36,8 @@ public final class SessionQueues: ObservableObject {
     var now: () -> Date = { Date() }
     /// What would stop a start of Claude Code in a folder first.
     var readiness: @Sendable (_ configDir: String, _ folder: String, _ skipsPermissions: Bool, _ home: String) -> AccountReadiness.Obstacle? = {
-        AccountReadiness.of(configDir: $0, folder: $1, skipsPermissions: $2, home: $3).obstacles.first
+        let obstacles = AccountReadiness.of(configDir: $0, folder: $1, skipsPermissions: $2, home: $3).obstacles
+        return obstacles.first { !$0.isAsked } ?? obstacles.first
     }
     /// Has the lists read again once a move is over; a test has no sessions on disk.
     var readLists: (AppState) async -> Void = { await $0.refreshSessionIndex() }
@@ -76,7 +84,8 @@ public final class SessionQueues: ObservableObject {
                 found[account.name] = readiness(account.configDir, folder, skipsPermissions, home)
             }
         }.value
-        if obstacles[folder] != read { obstacles[folder] = read }
+        let place = Place(folder: folder, skipsPermissions: skipsPermissions)
+        if obstacles[place] != read { obstacles[place] = read }
     }
 
     // MARK: - A session's queue
@@ -154,14 +163,17 @@ public final class SessionQueues: ObservableObject {
 
     // MARK: - How the accounts stand
 
-    /// `session` nil: one that is not started yet.
+    /// `session` nil: one that is not started yet. `skipsPermissions` nil: as its project has it.
+    /// `opensTerminal`: it is about to open in a terminal of its own, where a question of Claude
+    /// Code's can be answered.
     func standing(of account: WorkspacesAccount, for session: String?, runningAs current: String?, folder: String,
-                  models: Set<ModelFamily>) -> AccountStanding {
+                  models: Set<ModelFamily>, skipsPermissions: Bool? = nil, opensTerminal: Bool = false) -> AccountStanding {
         let isCurrent = account.config.name == current
+        let place = Place(folder: folder, skipsPermissions: skipsPermissions ?? state?.effectiveSkipPermissions(cwd: folder) ?? false)
         return AccountStanding.of(limits: limits[account.config.name] ?? state?.limits(for: account.config),
                                   isSignedOut: state?.isSignedOut(account.config) ?? false,
                                   // It runs there: whatever was asked has been answered.
-                                  obstacle: isCurrent ? nil : obstacles[folder]?[account.config.name],
+                                  obstacle: isCurrent ? nil : obstacles[place]?[account.config.name], opensTerminal: opensTerminal,
                                   models: models, others: others(on: account.config, besides: session), now: now())
     }
 

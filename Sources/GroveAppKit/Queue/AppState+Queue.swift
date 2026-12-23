@@ -38,11 +38,15 @@ extension AppState {
     func queueLaunch(_ request: LaunchRequest) -> [String] {
         let isNew = request.sessionId?.isEmpty ?? true
         let session = isNew ? UUID().uuidString.lowercased() : request.sessionId!
-        let order = QueueOrder([request.account] + request.nextAccounts, endsOnCredits: queues.queues[session]?.endsOnCredits ?? false)
+        let order = QueueOrder([request.account] + request.nextAccounts).ending(as: queues.order(of: session, runningAs: nil))
         queues.save(order, for: session)
-        guard order.isQueue else { return [] }
-        let settings = (try? LaunchSettings.adding(LaunchSettings.whenQueued, to: [], in: request.cwd, file: URL(fileURLWithPath: "/dev/null"))) ?? []
-        return (isNew ? ["--session-id", session] : []) + settings
+        return (isNew && order.isQueue ? ["--session-id", session] : []) + settings(for: session, in: request.cwd)
+    }
+
+    /// What a session with a queue is started with.
+    func settings(for session: String, in cwd: String) -> [String] {
+        guard queues.queues[session] != nil else { return [] }
+        return (try? LaunchSettings.adding(LaunchSettings.whenQueued, to: [], in: cwd, file: URL(fileURLWithPath: "/dev/null"))) ?? []
     }
 
     /// Whether the queue's editor in front took the key.

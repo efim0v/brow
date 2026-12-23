@@ -10,7 +10,7 @@ import GroveCore
 public struct HostAccount: Equatable, Sendable {
     /// What the user called it (else its email).
     public var name: String
-    /// "Max 20x"; nil when the host does not know.
+    /// "Ultra"; nil when the host does not know.
     public var plan: String?
     /// The login's email, which names the account in Grove's config.
     public var email: String?
@@ -156,7 +156,7 @@ extension AppState {
         let folder = ClaudeService.mangle(cwd)
         for dir in dirs.map(expandTilde) {
             let path = dir + "/projects/" + folder + "/" + sessionId + ".jsonl"
-            if FileManager.default.fileExists(atPath: path) { return path }
+            if fileExists(path) { return path }
         }
         return nil
     }
@@ -164,7 +164,7 @@ extension AppState {
     /// Shows the transcript in Finder, selected. A hand-off.
     public func revealTranscript(sessionId: String, cwd: String, accountName: String) {
         guard let path = transcriptPath(sessionId: sessionId, cwd: cwd, accountName: accountName) else {
-            actionError = "The transcript of this session is not on this Mac any more."
+            actionError = Self.transcriptIsGone
             return
         }
         handOff()

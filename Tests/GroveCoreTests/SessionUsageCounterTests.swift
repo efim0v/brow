@@ -553,6 +553,13 @@ final class SessionUsageCounterTests: XCTestCase {
         let transcripts = SessionTranscripts(configDirs: world.accounts)
         for id in ["", "..", "../../secret", "a/b", "*"] { XCTAssertNil(transcripts.path(of: id), id) }
     }
+
+    func testWhatIsASubagentsId() {
+        for id in ["a0123456789abcdef", "areviewer-0123456789abcdef"] { XCTAssertTrue(SessionTranscripts.isAgentId(id), id) }
+        for id in ["", "a", "a0123456789abcde", "b0123456789abcdef", "a-0123456789abcdef", "areviewer0123456789abcdef", "a0123456789ABCDEF"] {
+            XCTAssertFalse(SessionTranscripts.isAgentId(id), id)
+        }
+    }
 }
 
 private final class TaskBox: @unchecked Sendable {

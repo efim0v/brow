@@ -23,6 +23,40 @@ final class GitStatsServiceTests: XCTestCase {
         try XCTSkipUnless(probe.terminationStatus == 0, "git not available")
     }
 
+    // MARK: - A whole project at once
+
+    /// What was read of each repository, kept from one scan to the next.
+    final class Caches {
+        var byRepo: [String: RepoStatsCache] = [:]
+        subscript(repo: RepoInfo) -> RepoStatsCache {
+            if byRepo[repo.path] == nil { byRepo[repo.path] = RepoStatsCache(file: nil) }
+            return byRepo[repo.path]!
+        }
+    }
+
+    struct Scan {
+        let repos: [RepoStats]
+        let aggregate: CodeStats
+        let aggregateHistory: [CodeStatsPoint]
+        var files: [StatFileEntry] { repos.flatMap { $0.files ?? [] } }
+    }
+
+    private func scan(projectPath: String, scanDepth: Int, excludedRepos: Set<String>, excludedFolders: Set<String> = [],
+                      branchOverrides: [String: String] = [:], now: Date = Date(), cache: Caches) async throws -> Scan {
+        var repos: [RepoStats] = []
+        for repo in await service.repositories(projectPath: projectPath, scanDepth: scanDepth, excluded: excludedRepos) {
+            repos.append(try await service.count(repo, projectPath: projectPath,
+                                                 branch: branchOverrides[repo.path] ?? branchOverrides[norm(repo.path)],
+                                                 excludedFolders: excludedFolders, now: now, cache: cache[repo]))
+        }
+        let sum = GitStatsService.aggregate(repos, now: now)
+        return Scan(repos: repos, aggregate: sum.aggregate, aggregateHistory: sum.aggregateHistory)
+    }
+
+    private func count(_ repo: URL, branch: String? = nil) async throws -> RepoStats {
+        try await service.count(info(repo), projectPath: repo.path, branch: branch, cache: RepoStatsCache(file: nil))
+    }
+
     // MARK: - Local fixture helpers (committed at a pinned date)
 
     /// git emits symlink-resolved paths (/private/var/... on macOS); normalize both
@@ -85,9 +119,9 @@ final class GitStatsServiceTests: XCTestCase {
         // c.js untracked but NOT gitignored: 1 code.
         try write("const z = 3;\n", to: "c.js", in: repo)
 
-        var cache: [String: RepoFileCache] = [:]
-        let result = await service.scan(projectPath: dir.path, scanDepth: 3,
-                                        excludedRepos: [], cache: &cache)
+        let cache = Caches()
+        let result = try await scan(projectPath: dir.path, scanDepth: 3,
+                                        excludedRepos: [], cache: cache)
         XCTAssertEqual(result.repos.count, 1)
         let s = result.aggregate
         // Swift 3+1+1, Python 2, JS 1 (untracked-not-ignored counted via --others).
@@ -123,9 +157,9 @@ final class GitStatsServiceTests: XCTestCase {
         try write("module.exports = 1\n", to: "node_modules/pkg/index.js", in: repo)
         try commit("c1", in: repo, date: day1)
 
-        var cache: [String: RepoFileCache] = [:]
-        let result = await service.scan(projectPath: dir.path, scanDepth: 3,
-                                        excludedRepos: [], cache: &cache)
+        let cache = Caches()
+        let result = try await scan(projectPath: dir.path, scanDepth: 3,
+                                        excludedRepos: [], cache: cache)
         let s = result.aggregate
         // Only keep.swift (1) survives: ignored/big.swift + noise.log gitignored;
         // build/ and node_modules/ dropped as infrastructure dirs.
@@ -152,9 +186,9 @@ final class GitStatsServiceTests: XCTestCase {
         let wtB = dir.appendingPathComponent("nested-wt")
         try sh("git -C \(shellQuote(repo.path)) worktree add -q -b feat/b \(shellQuote(wtB.path)) main")
 
-        var cache: [String: RepoFileCache] = [:]
-        let result = await service.scan(projectPath: dir.path, scanDepth: 3,
-                                        excludedRepos: [], cache: &cache)
+        let cache = Caches()
+        let result = try await scan(projectPath: dir.path, scanDepth: 3,
+                                        excludedRepos: [], cache: cache)
         // Only the main repo, counted once.
         XCTAssertEqual(result.repos.count, 1)
         XCTAssertEqual(norm(result.repos[0].repoPath), norm(repo.path))
@@ -181,10 +215,7 @@ final class GitStatsServiceTests: XCTestCase {
         try write(String(repeating: "x = 1\n", count: 14), to: "f.py", in: repo)
         try commit("c3b", in: repo, date: "2025-01-03T18:00:00Z")
 
-        let branch = await service.resolveBranch(repo: info(repo))
-        let (history, _) = await service.history(repo: info(repo), branch: branch,
-                                                 period: GitStatsService.defaultPeriod,
-                                                 now: gmtStartOfDay(2025, 1, 4))
+        let history = try await count(repo).history
         XCTAssertEqual(history.count, 3, "3 distinct days")
         // g.swift 10 lines + f.py 10 lines = 20 on day1; +5 -> 25; -3 then +2 -> 24.
         XCTAssertEqual(history[0].date, gmtStartOfDay(2025, 1, 1))
@@ -203,32 +234,6 @@ final class GitStatsServiceTests: XCTestCase {
         XCTAssertEqual(history[2].dayRemoved, 3, "first same-day commit removed 3")
     }
 
-    // MARK: - 5. Period delta added/removed/net/filesChanged
-
-    func testPeriodDeltaAddedRemovedNet() async throws {
-        let dir = try Fixture.tempDir("delta")
-        let repo = try emptyRepo(in: dir, name: "r")
-        // 40 days before "now": +20 (out of a 30d window).
-        try write(String(repeating: "x = 1\n", count: 20), to: "old.py", in: repo)
-        try commit("old", in: repo, date: "2025-05-01T12:00:00Z")
-        // 5 days before "now": +8, -3 on a different file (in window).
-        try write(String(repeating: "y = 2\n", count: 8), to: "new.py", in: repo)
-        try commit("new-add", in: repo, date: "2025-06-05T12:00:00Z")
-        try write(String(repeating: "y = 2\n", count: 5), to: "new.py", in: repo)  // -3
-        try commit("new-trim", in: repo, date: "2025-06-05T18:00:00Z")
-
-        // now = 2025-06-10, period = 30d -> cutoff 2025-05-11; old.py (May 1) excluded.
-        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "GMT")!
-        let now = cal.date(from: DateComponents(year: 2025, month: 6, day: 10, hour: 12))!
-        let branch = await service.resolveBranch(repo: info(repo))
-        let (_, delta) = await service.history(repo: info(repo), branch: branch,
-                                               period: 30 * 24 * 3600, now: now)
-        XCTAssertEqual(delta.added, 8)
-        XCTAssertEqual(delta.removed, 3)
-        XCTAssertEqual(delta.net, 5)
-        XCTAssertEqual(delta.filesChanged, 1, "only new.py touched in window")
-    }
-
     // MARK: - 6. Binary files skipped, not counted
 
     func testBinaryFilesSkippedNotCounted() async throws {
@@ -240,9 +245,9 @@ final class GitStatsServiceTests: XCTestCase {
         try Data([0x6c, 0x65, 0x74, 0x00, 0x78]).write(to: binURL)  // "let\0x"
         try commit("c1", in: repo, date: day1)
 
-        var cache: [String: RepoFileCache] = [:]
-        let result = await service.scan(projectPath: dir.path, scanDepth: 3,
-                                        excludedRepos: [], cache: &cache)
+        let cache = Caches()
+        let result = try await scan(projectPath: dir.path, scanDepth: 3,
+                                        excludedRepos: [], cache: cache)
         XCTAssertGreaterThanOrEqual(result.aggregate.skippedBinary, 1)
         XCTAssertEqual(result.aggregate.code, 1, "only ok.swift classified")
         XCTAssertEqual(result.aggregate.totalFiles, 1)
@@ -259,10 +264,10 @@ final class GitStatsServiceTests: XCTestCase {
         try write(String(repeating: "x = 1\n", count: 7), to: "b.py", in: repoB)
         try commit("b", in: repoB, date: day2)
 
-        var cache: [String: RepoFileCache] = [:]
-        let result = await service.scan(projectPath: dir.path, scanDepth: 3,
+        let cache = Caches()
+        let result = try await scan(projectPath: dir.path, scanDepth: 3,
                                         excludedRepos: [], now: gmtStartOfDay(2025, 1, 4),
-                                        cache: &cache)
+                                        cache: cache)
         XCTAssertEqual(result.repos.count, 2)
         // Sorted by path: repoA before repoB.
         XCTAssertEqual(result.repos[0].repoName, "repoA")
@@ -292,32 +297,27 @@ final class GitStatsServiceTests: XCTestCase {
         // Pin `now` so the two no-change runs produce byte-identical CodeStats
         // (the production default Date() would differ sub-second in scannedAt).
         let fixedNow = gmtStartOfDay(2025, 6, 1)
-        var cache: [String: RepoFileCache] = [:]
-        let first = await service.scan(projectPath: dir.path, scanDepth: 3,
-                                       excludedRepos: [], now: fixedNow, cache: &cache)
+        let cache = Caches()
+        let first = try await scan(projectPath: dir.path, scanDepth: 3,
+                                       excludedRepos: [], now: fixedNow, cache: cache)
         XCTAssertEqual(first.aggregate.code, 3)
-        XCTAssertFalse(cache.isEmpty)
-        let head1 = try XCTUnwrap(cache.values.first?.head)
-        XCTAssertFalse(head1.isEmpty)
 
         // Second run, no change: same totals, cache survives.
-        let second = await service.scan(projectPath: dir.path, scanDepth: 3,
-                                        excludedRepos: [], now: fixedNow, cache: &cache)
+        let second = try await scan(projectPath: dir.path, scanDepth: 3,
+                                        excludedRepos: [], now: fixedNow, cache: cache)
         XCTAssertEqual(second.aggregate, first.aggregate)
 
         // Modify the file (new mtime+size): line count reflects it (per-file gate).
         try write(String(repeating: "let a = 1\n", count: 6), to: "a.swift", in: repo)
-        let third = await service.scan(projectPath: dir.path, scanDepth: 3,
-                                       excludedRepos: [], now: fixedNow, cache: &cache)
+        let third = try await scan(projectPath: dir.path, scanDepth: 3,
+                                       excludedRepos: [], now: fixedNow, cache: cache)
         XCTAssertEqual(third.aggregate.code, 6)
 
         // A new commit changes HEAD -> whole cache invalidated, still correct.
         try commit("c2", in: repo, date: day2)
-        let fourth = await service.scan(projectPath: dir.path, scanDepth: 3,
-                                        excludedRepos: [], now: fixedNow, cache: &cache)
+        let fourth = try await scan(projectPath: dir.path, scanDepth: 3,
+                                        excludedRepos: [], now: fixedNow, cache: cache)
         XCTAssertEqual(fourth.aggregate.code, 6)
-        let head2 = try XCTUnwrap(cache.values.first?.head)
-        XCTAssertNotEqual(head1, head2, "HEAD advanced after the new commit")
     }
 
     // MARK: - 9. Empty / non-git dirs degrade gracefully
@@ -326,14 +326,13 @@ final class GitStatsServiceTests: XCTestCase {
         let dir = try Fixture.tempDir("empty")
         // A plain directory with a file, no .git anywhere.
         try write("let x = 1\n", to: "loose.swift", in: dir)
-        var cache: [String: RepoFileCache] = [:]
-        let result = await service.scan(projectPath: dir.path, scanDepth: 3,
-                                        excludedRepos: [], cache: &cache)
+        let cache = Caches()
+        let result = try await scan(projectPath: dir.path, scanDepth: 3,
+                                        excludedRepos: [], cache: cache)
         XCTAssertTrue(result.repos.isEmpty)
         XCTAssertEqual(result.aggregate.totalLines, 0)
         XCTAssertEqual(result.aggregate.code, 0)
         XCTAssertTrue(result.aggregateHistory.isEmpty)
-        XCTAssertEqual(result.aggregateDelta, .zero)
     }
 
     // MARK: - 10. Path-level exclusion (excludedFolders) removes matching files
@@ -347,10 +346,10 @@ final class GitStatsServiceTests: XCTestCase {
         try write("let c = 3\n", to: "data/nested/also.swift", in: repo)
         try commit("c1", in: repo, date: day1)
 
-        var cache: [String: RepoFileCache] = [:]
-        let result = await service.scan(projectPath: dir.path, scanDepth: 3,
+        let cache = Caches()
+        let result = try await scan(projectPath: dir.path, scanDepth: 3,
                                         excludedRepos: [], excludedFolders: ["r/gen", "r/data"],
-                                        cache: &cache)
+                                        cache: cache)
         let s = result.aggregate
         XCTAssertEqual(s.code, 1, "only r/src/keep.swift counted; r/gen and r/data excluded")
         XCTAssertEqual(s.totalFiles, 1)
@@ -381,10 +380,10 @@ final class GitStatsServiceTests: XCTestCase {
         try write("drop.swift\n", to: "sub/.ignorestats", in: repo)
         try commit("c1", in: repo, date: day1)
 
-        var cache: [String: RepoFileCache] = [:]
-        let result = await service.scan(projectPath: dir.path, scanDepth: 3,
+        let cache = Caches()
+        let result = try await scan(projectPath: dir.path, scanDepth: 3,
                                         excludedRepos: [], excludedFolders: [],
-                                        cache: &cache)
+                                        cache: cache)
         let s = result.aggregate
         XCTAssertEqual(s.code, 2, "keep.swift + sub/stay.swift survive; skip.swift & sub/drop.swift ignored")
         // Output paths are project-relative (repo "r" under the project root -> "r/" prefix).
@@ -404,10 +403,10 @@ final class GitStatsServiceTests: XCTestCase {
         try write("# Title\n\ntext\n", to: "doc.md", in: repo)
         try commit("c1", in: repo, date: day1)
 
-        var cache: [String: RepoFileCache] = [:]
-        let result = await service.scan(projectPath: dir.path, scanDepth: 3,
+        let cache = Caches()
+        let result = try await scan(projectPath: dir.path, scanDepth: 3,
                                         excludedRepos: [], excludedFolders: [],
-                                        cache: &cache)
+                                        cache: cache)
         XCTAssertEqual(result.files.count, result.aggregate.totalFiles, "one file entry per counted file")
         let sumLines = result.files.reduce(0) { $0 + $1.lines }
         XCTAssertEqual(sumLines, result.aggregate.code + result.aggregate.comment + result.aggregate.blank,
@@ -436,10 +435,10 @@ final class GitStatsServiceTests: XCTestCase {
         try write("let b = 2\n", to: "deep/b.swift", in: repo2)
         try commit("c2", in: repo2, date: day1)
 
-        var cache: [String: RepoFileCache] = [:]
-        let result = await service.scan(projectPath: dir.path, scanDepth: 3,
+        let cache = Caches()
+        let result = try await scan(projectPath: dir.path, scanDepth: 3,
                                         excludedRepos: [], excludedFolders: [],
-                                        cache: &cache)
+                                        cache: cache)
         XCTAssertGreaterThanOrEqual(result.files.count, 2)
         // repo1 file (the root repo "r1" is itself a child of the project root).
         XCTAssertTrue(result.files.contains { $0.path == "r1/a.swift" },
@@ -449,10 +448,10 @@ final class GitStatsServiceTests: XCTestCase {
                       "nested repo's file has the correct project-relative prefix")
         // Excluding the nested repo's project-relative dir drops its file from the
         // COUNT but still emits it (flagged) so the tree can re-include it.
-        var cache2: [String: RepoFileCache] = [:]
-        let excluded = await service.scan(projectPath: dir.path, scanDepth: 3,
+        let cache2 = Caches()
+        let excluded = try await scan(projectPath: dir.path, scanDepth: 3,
                                           excludedRepos: [], excludedFolders: ["nested"],
-                                          cache: &cache2)
+                                          cache: cache2)
         XCTAssertEqual(excluded.aggregate.code, 1, "only r1/a.swift counts; nested/ excluded")
         let nestedFile = try XCTUnwrap(excluded.files.first { $0.path == "nested/r2/deep/b.swift" })
         XCTAssertTrue(nestedFile.isExcluded, "the excluded folder's file is present but flagged")
@@ -473,66 +472,35 @@ final class GitStatsServiceTests: XCTestCase {
 
     // MARK: - Pure-helper unit tests (no git)
 
-    func testParseLsFilesZSplitsOnNUL() {
-        let raw = "a.swift\u{0}dir/b.py\u{0}c with space.js\u{0}"
-        XCTAssertEqual(GitStatsService.parseLsFilesZ(raw), ["a.swift", "dir/b.py", "c with space.js"])
+    /// What `diff-tree --stdin -z --numstat --always` prints for these commits.
+    private func numstat(_ commits: [(name: String, files: [(String, String, String)])]) -> Data {
+        Data(commits.map { commit in
+            commit.name + "\0" + commit.files.map { "\($0.0)\t\($0.1)\t\($0.2)\0" }.joined()
+        }.joined().utf8)
     }
 
-    func testParseLogAndBucketHistory() {
-        // Two commits (newest-first), STX-separated header, numstat lines incl. a binary.
-        let log = """
-        \u{01}sha2\u{02}1735819200
-        5\t0\tf.py
-        -\t-\timg.png
-        \u{01}sha1\u{02}1735732800
-        10\t0\tf.py
-        """
-        let commits = GitStatsService.parseLog(log)
-        XCTAssertEqual(commits.count, 2)
-        // Binary file skipped: sha2 added=5 (not counting img.png).
-        XCTAssertEqual(commits[0].added, 5)
-        XCTAssertEqual(commits[0].paths, ["f.py"])  // img.png excluded
-        let history = GitStatsService.bucketHistory(commits: commits)
-        XCTAssertEqual(history.count, 2)
-        XCTAssertEqual(history[0].netLines, 10)       // oldest day
-        XCTAssertEqual(history[1].netLines, 15)       // cumulative
-        // Per-day added/removed are point-in-day (not cumulative): oldest +10, next +5.
-        XCTAssertEqual(history[0].dayAdded, 10)
-        XCTAssertEqual(history[0].dayRemoved, 0)
-        XCTAssertEqual(history[1].dayAdded, 5)
-        XCTAssertEqual(history[1].dayRemoved, 0)
+    private let first = String(repeating: "a", count: 40), second = String(repeating: "b", count: 40)
+
+    private func parsed(_ output: Data) -> [String: CommitLines] {
+        let names = [first, second]
+        let read = RepoStatsReader.parseNumbers(output, of: names.map { ObjectID($0) }[...], nameLength: 40)
+        return Dictionary(uniqueKeysWithValues: names.map { name in (name, read.first { $0.0 == ObjectID(name) }!.1) })
     }
 
-    /// Regression: `git log` emits reverse-GRAPH order, where a child commit can carry
-    /// an EARLIER timestamp than its parent (rebase/cherry-pick/amend/clock skew). The
-    /// input here is in that graph order — newest-first by topology is [child(Jan1, +5),
-    /// parent(Jan5, +10)] — but Jan1 is chronologically BEFORE Jan5. `bucketHistory` must
-    /// sort by date, so the result is date-ASC with the correct end-of-day cumulative:
-    /// Jan1 -> 5 (child first chronologically), Jan5 -> 15. A naive `.reversed()` would
-    /// have produced [(Jan5, 10), (Jan1, 15)] — out of order AND wrong per-day values.
-    func testBucketHistoryHandlesNonChronologicalGitLogOrder() {
-        let jan1: TimeInterval = 1735732800  // 2025-01-01T12:00:00Z
-        let jan5: TimeInterval = 1736078400  // 2025-01-05T12:00:00Z
-        // Graph order (as `git log` emits): child first, then parent.
-        let log = """
-        \u{01}child\u{02}\(Int(jan1))
-        5\t0\tf.swift
-        \u{01}parent\u{02}\(Int(jan5))
-        10\t0\tf.swift
-        """
-        let commits = GitStatsService.parseLog(log)
-        XCTAssertEqual(commits.count, 2)
-        let history = GitStatsService.bucketHistory(commits: commits)
-        XCTAssertEqual(history.count, 2)
-        // Date-sorted oldest-first (Jan 1 before Jan 5), correct cumulative per day.
-        XCTAssertEqual(history[0].date, gmtStartOfDay(2025, 1, 1))
-        XCTAssertEqual(history[0].netLines, 5, "child committed first chronologically")
-        XCTAssertEqual(history[1].date, gmtStartOfDay(2025, 1, 5))
-        XCTAssertEqual(history[1].netLines, 15, "end-of-day cumulative after both commits")
-        XCTAssertTrue(history[0].date < history[1].date, "history must be date-sorted oldest-first")
-        // Per-day added follows the same chronological re-sort: Jan1 +5, Jan5 +10.
-        XCTAssertEqual(history[0].dayAdded, 5)
-        XCTAssertEqual(history[1].dayAdded, 10)
+    /// A child commit can carry an earlier date than its parent (rebase, clock skew), and
+    /// git lists it first. The days still come in order, each with its own running total.
+    func testHistoryIsByDayWhateverOrderGitLists() {
+        let jan1 = 1735732800, jan5 = 1736078400   // 12:00 GMT
+        let history = GitStatsService.bucketHistory(commits: [
+            (seconds: jan5, lines: CommitLines(codeAdded: 10)),
+            (seconds: jan1, lines: CommitLines(codeAdded: 5)),
+            (seconds: jan5 + 60, lines: CommitLines(codeRemoved: 1, dataAdded: 2)),
+        ])
+        XCTAssertEqual(history, [
+            RepoHistoryPoint(date: gmtStartOfDay(2025, 1, 1), netLines: 5, dayAdded: 5, codeAdded: 5),
+            RepoHistoryPoint(date: gmtStartOfDay(2025, 1, 5), netLines: 16, dayAdded: 12, dayRemoved: 1,
+                             codeAdded: 10, codeRemoved: 1, dataAdded: 2),
+        ])
     }
 
     /// End-to-end variant of the above against a REAL repo whose child commit has an
@@ -549,10 +517,7 @@ final class GitStatsServiceTests: XCTestCase {
         try write(String(repeating: "a\n", count: 15), to: "f.swift", in: repo)
         try commit("child", in: repo, date: "2025-01-01T12:00:00Z")
 
-        let branch = await service.resolveBranch(repo: info(repo))
-        let (history, _) = await service.history(repo: info(repo), branch: branch,
-                                                 period: GitStatsService.defaultPeriod,
-                                                 now: gmtStartOfDay(2025, 1, 6))
+        let history = try await count(repo).history
         XCTAssertEqual(history.count, 2)
         XCTAssertEqual(history[0].date, gmtStartOfDay(2025, 1, 1))
         XCTAssertEqual(history[0].netLines, 5, "earlier-dated child accumulates first")
@@ -576,7 +541,7 @@ final class GitStatsServiceTests: XCTestCase {
         try write(String(repeating: "a\n", count: 10), to: "f.swift", in: repo)
         try commit("c1", in: repo, date: day1)
         // other branches off main and adds another +10 (so its history ends at 20), then
-        // we check BACK OUT to main so the checked-out (HEAD) branch — which resolveBranch
+        // we check BACK OUT to main so the checked-out (HEAD) branch — which the count
         // now prefers — is main. The override still selects `other` explicitly.
         try sh("git -C \(shellQuote(repo.path)) checkout -qb other")
         try write(String(repeating: "a\n", count: 20), to: "f.swift", in: repo)
@@ -586,111 +551,36 @@ final class GitStatsServiceTests: XCTestCase {
         let now = gmtStartOfDay(2025, 1, 4)
 
         // Default scan resolves to the checked-out main: history ends at the day1 commit.
-        var cacheMain: [String: RepoFileCache] = [:]
-        let statsMain = await service.scan(projectPath: dir.path, scanDepth: 3,
-                                           excludedRepos: [], now: now, cache: &cacheMain)
+        let cacheMain = Caches()
+        let statsMain = try await scan(projectPath: dir.path, scanDepth: 3,
+                                           excludedRepos: [], now: now, cache: cacheMain)
         XCTAssertEqual(statsMain.repos.first?.defaultBranch, "main")
         XCTAssertEqual(statsMain.repos.first?.history.last?.netLines, 10,
                        "default (main) history tops out at 10")
 
         // Override to `other`: history now includes c2, topping out at 20, and the
         // effective branch reported back is `other`.
-        var cacheOther: [String: RepoFileCache] = [:]
-        let statsOther = await service.scan(projectPath: dir.path, scanDepth: 3,
+        let cacheOther = Caches()
+        let statsOther = try await scan(projectPath: dir.path, scanDepth: 3,
                                             excludedRepos: [],
                                             branchOverrides: [norm(repo.path): "other"],
-                                            now: now, cache: &cacheOther)
+                                            now: now, cache: cacheOther)
         XCTAssertEqual(statsOther.repos.first?.defaultBranch, "other")
         XCTAssertEqual(statsOther.repos.first?.history.last?.netLines, 20,
                        "override (other) history tops out at 20")
     }
 
-    // MARK: - 15. parseLog classifies numstat by language group (code vs data/prose)
+    // MARK: - 15. A commit's numbers, by language group
 
-    func testParseLogClassifiesLanguages() {
-        // A commit touching a .swift (code), a .txt (UNRECOGNIZED extension → skipped, like the
-        // working-tree scan), and a .md (data/prose). A binary line is skipped entirely.
-        let log = """
-        \u{01}sha1\u{02}1735732800
-        10\t2\ta.swift
-        7\t0\tnotes.txt
-        4\t1\tREADME.md
-        -\t-\timg.png
-        """
-        let commits = GitStatsService.parseLog(log)
-        XCTAssertEqual(commits.count, 1)
-        let c = commits[0]
-        // The unrecognized .txt is dropped entirely, so totals exclude it: added 10+4=14,
-        // removed 2+1=3 (binary img.png also skipped, .txt skipped).
-        XCTAssertEqual(c.added, 14)
-        XCTAssertEqual(c.removed, 3)
-        // Code = swift only (.txt no longer counts): added 10, removed 2.
-        XCTAssertEqual(c.codeAdded, 10)
-        XCTAssertEqual(c.codeRemoved, 2)
-        // Data = markdown only: added 4, removed 1.
-        XCTAssertEqual(c.dataAdded, 4)
-        XCTAssertEqual(c.dataRemoved, 1)
-        // The skipped file isn't recorded as a touched path either.
-        XCTAssertFalse(c.paths.contains("notes.txt"))
-        // Invariant: code + data == total (both recognized-only now).
-        XCTAssertEqual(c.codeAdded + c.dataAdded, c.added)
-        XCTAssertEqual(c.codeRemoved + c.dataRemoved, c.removed)
-    }
-
-    func testBucketHistoryPreservesClassification() {
-        // Two days. Day1: swift +10/-0, md +5/-0. Day2: json +0/-8 (data removal), go +3/-1.
-        let day1: TimeInterval = 1735732800  // 2025-01-01T12:00:00Z
-        let day2: TimeInterval = 1735819200  // 2025-01-02T12:00:00Z
-        let log = """
-        \u{01}d2\u{02}\(Int(day2))
-        0\t8\tconfig.json
-        3\t1\tmain.go
-        \u{01}d1\u{02}\(Int(day1))
-        10\t0\ta.swift
-        5\t0\tdoc.md
-        """
-        let history = GitStatsService.bucketHistory(commits: GitStatsService.parseLog(log))
-        XCTAssertEqual(history.count, 2)
-        // Day1 (oldest first): code = swift 10 added; data = md 5 added.
-        XCTAssertEqual(history[0].date, gmtStartOfDay(2025, 1, 1))
-        XCTAssertEqual(history[0].codeAdded, 10)
-        XCTAssertEqual(history[0].codeRemoved, 0)
-        XCTAssertEqual(history[0].dataAdded, 5)
-        XCTAssertEqual(history[0].dataRemoved, 0)
-        // Day2: code = go 3 added / 1 removed; data = json 0 added / 8 removed.
-        XCTAssertEqual(history[1].date, gmtStartOfDay(2025, 1, 2))
-        XCTAssertEqual(history[1].codeAdded, 3)
-        XCTAssertEqual(history[1].codeRemoved, 1)
-        XCTAssertEqual(history[1].dataAdded, 0)
-        XCTAssertEqual(history[1].dataRemoved, 8)
-        // Per-day classified split sums to the per-day totals on each day.
-        for p in history {
-            XCTAssertEqual(p.codeAdded + p.dataAdded, p.dayAdded)
-            XCTAssertEqual(p.codeRemoved + p.dataRemoved, p.dayRemoved)
-        }
-    }
-
-    // MARK: - 16. languageSplitDelta over a window
-
-    func testLanguageSplitDeltaWindow() {
-        let inWindow: TimeInterval = 1735819200   // 2025-01-02T12:00:00Z
-        let outOfWindow: TimeInterval = 1700000000 // ~2023, well before the cutoff
-        let log = """
-        \u{01}new\u{02}\(Int(inWindow))
-        12\t3\tsrc.swift
-        4\t1\tdata.yaml
-        \u{01}old\u{02}\(Int(outOfWindow))
-        99\t0\tancient.swift
-        """
-        let commits = GitStatsService.parseLog(log)
-        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "GMT")!
-        let now = cal.date(from: DateComponents(year: 2025, month: 1, day: 5, hour: 12))!
-        let split = GitStatsService.languageSplitDelta(commits: commits, period: 30 * 24 * 3600, now: now)
-        // Only the in-window commit counts: code = swift 12/-3, data = yaml 4/-1.
-        XCTAssertEqual(split.codeAdded, 12)
-        XCTAssertEqual(split.codeRemoved, 3)
-        XCTAssertEqual(split.dataAdded, 4)
-        XCTAssertEqual(split.dataRemoved, 1)
+    func testCommitNumbersSplitCodeFromDataAndSkipTheRest() {
+        let lines = parsed(numstat([
+            (first, [("10", "2", "a.swift"), ("7", "0", "notes.txt"), ("4", "1", "README.md"), ("-", "-", "img.png"),
+                     ("-", "-", "odd.swift"), ("9", "9", "build/gen.swift"), ("1", "0", "Имя файла\twith a tab.SWIFT")]),
+            (second, []),
+        ]))
+        // notes.txt has no language, build/ is generated, and a binary file has no lines.
+        XCTAssertEqual(lines[first], CommitLines(codeAdded: 11, codeRemoved: 2, dataAdded: 4, dataRemoved: 1))
+        XCTAssertEqual(lines[second], CommitLines(), "a commit without files is known, not missing")
     }
 
     // MARK: - 17. Net-negative window (added < removed) is reported correctly
@@ -707,18 +597,7 @@ final class GitStatsServiceTests: XCTestCase {
         try write(String(repeating: "x = 1\n", count: 100), to: "f.py", in: repo) // +50
         try commit("grow", in: repo, date: "2025-06-03T18:00:00Z")
 
-        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "GMT")!
-        let now = cal.date(from: DateComponents(year: 2025, month: 6, day: 4, hour: 12))!
-        let branch = await service.resolveBranch(repo: info(repo))
-        let (_, delta) = await service.history(repo: info(repo), branch: branch,
-                                               period: 30 * 24 * 3600, now: now)
-        // Window adds 150 (seed) + 50 (grow) = 200; removes 100 (trim). Net positive overall.
-        // The day3-only window is the interesting net-negative slice:
-        XCTAssertEqual(delta.added, 200)
-        XCTAssertEqual(delta.removed, 100)
-        // The trim/grow DAY alone is net-negative: +50 / -100.
-        let (history, _) = await service.history(repo: info(repo), branch: branch,
-                                                 period: 30 * 24 * 3600, now: now)
+        let history = try await count(repo).history
         let day3 = try XCTUnwrap(history.first { $0.date == gmtStartOfDay(2025, 6, 3) })
         XCTAssertEqual(day3.dayAdded, 50)
         XCTAssertEqual(day3.dayRemoved, 100)
@@ -741,15 +620,15 @@ final class GitStatsServiceTests: XCTestCase {
         try write("let b = 2\n", to: "b.swift", in: child2)
         try commit("c2", in: child2, date: day1)
 
-        let repos = await service.reposToScan(projectPath: dir.path, scanDepth: 4, excluded: [])
+        let repos = await service.repositories(projectPath: dir.path, scanDepth: 4, excluded: [])
         let names = Set(repos.map(\.dirName))
         XCTAssertFalse(names.contains("monorepo"), "the umbrella parent is dropped")
         XCTAssertEqual(names, ["client", "server"], "only the two nested children remain")
     }
 
-    // MARK: - 19. resolveBranch prefers the checked-out (HEAD) branch over master
+    // MARK: - 19. The count prefers the checked-out (HEAD) branch over master
 
-    func testResolveBranchReturnsCurrentCheckedOutBranch() async throws {
+    func testCountsCurrentCheckedOutBranch() async throws {
         let dir = try Fixture.tempDir("head-branch")
         // master EXISTS (origin/HEAD-style default), but HEAD is on a feature branch.
         let repo = try emptyRepo(in: dir, name: "r", branch: "master")
@@ -759,9 +638,9 @@ final class GitStatsServiceTests: XCTestCase {
         try write("let b = 2\n", to: "b.swift", in: repo)
         try commit("c2", in: repo, date: day2)
 
-        let branch = await service.resolveBranch(repo: info(repo))
+        let branch = try await count(repo).defaultBranch
         XCTAssertEqual(branch, "refactor/bloc-to-vm-migration",
-                       "resolveBranch returns the checked-out HEAD branch, not master")
+                       "the count is of the checked-out HEAD branch, not master")
     }
 
     // MARK: - 20. dropUmbrellaAncestors pure helper
@@ -793,11 +672,11 @@ final class GitStatsServiceTests: XCTestCase {
         try write("let x = 1\n", to: "f.swift", in: repo)
         try commit("c1", in: repo, date: day1)
 
-        var cache: [String: RepoFileCache] = [:]
-        let stats = await service.scan(projectPath: dir.path, scanDepth: 3,
+        let cache = Caches()
+        let stats = try await scan(projectPath: dir.path, scanDepth: 3,
                                        excludedRepos: [],
                                        branchOverrides: [norm(repo.path): "nonexistent"],
-                                       now: gmtStartOfDay(2025, 1, 4), cache: &cache)
+                                       now: gmtStartOfDay(2025, 1, 4), cache: cache)
         XCTAssertEqual(stats.repos.first?.defaultBranch, "main",
                        "invalid override falls back to the detected default")
         XCTAssertEqual(stats.repos.first?.stats.code, 1)
@@ -829,11 +708,11 @@ final class GitStatsServiceTests: XCTestCase {
         try sh("git -C \(shellQuote(repo.path)) worktree add \(shellQuote(featureWt.path)) feature")
 
         let now = gmtStartOfDay(2025, 1, 4)
-        var cache: [String: RepoFileCache] = [:]
-        let stats = await service.scan(projectPath: dir.path, scanDepth: 3,
+        let cache = Caches()
+        let stats = try await scan(projectPath: dir.path, scanDepth: 3,
                                        excludedRepos: [],
                                        branchOverrides: [norm(repo.path): "feature"],
-                                       now: now, cache: &cache)
+                                       now: now, cache: cache)
         let repo0 = try XCTUnwrap(stats.repos.first)
         // C.swift must appear (it only exists in the feature worktree, not in main checkout)
         XCTAssertTrue(stats.files.contains { $0.path.hasSuffix("C.swift") },
@@ -868,18 +747,18 @@ final class GitStatsServiceTests: XCTestCase {
         let now = gmtStartOfDay(2025, 1, 4)
 
         // First scan: no override → main (3 lines)
-        var cache: [String: RepoFileCache] = [:]
-        let mainStats = await service.scan(projectPath: dir.path, scanDepth: 3,
-                                           excludedRepos: [], now: now, cache: &cache)
+        let cache = Caches()
+        let mainStats = try await scan(projectPath: dir.path, scanDepth: 3,
+                                           excludedRepos: [], now: now, cache: cache)
         let mainCode = mainStats.aggregate.code
         XCTAssertEqual(mainCode, 3, "main scan: 3 lines in main.swift")
 
         // Second scan: override to feature — must differ from the cached main result
-        var cache2 = cache  // start from the same cache
-        let featureStats = await service.scan(projectPath: dir.path, scanDepth: 3,
+        let cache2 = cache  // the same cache
+        let featureStats = try await scan(projectPath: dir.path, scanDepth: 3,
                                               excludedRepos: [],
                                               branchOverrides: [norm(repo.path): "feature"],
-                                              now: now, cache: &cache2)
+                                              now: now, cache: cache2)
         let featureCode = featureStats.aggregate.code
         XCTAssertEqual(featureCode, 8,
                        "feature scan: main.swift(3) + extra.swift(5) = 8; cache must not serve stale main data")
@@ -908,11 +787,11 @@ final class GitStatsServiceTests: XCTestCase {
         try write("let junk = 99\nlet junk2 = 100\n", to: "junk.swift", in: repo)
 
         let now = gmtStartOfDay(2025, 1, 4)
-        var cache: [String: RepoFileCache] = [:]
-        let stats = await service.scan(projectPath: dir.path, scanDepth: 3,
+        let cache = Caches()
+        let stats = try await scan(projectPath: dir.path, scanDepth: 3,
                                        excludedRepos: [],
                                        branchOverrides: [norm(repo.path): "solo"],
-                                       now: now, cache: &cache)
+                                       now: now, cache: cache)
 
         // solo's committed tree: solo.swift (2 lines) + main.swift (1 line, inherited) = 3
         // junk.swift must NOT appear (it's only in the working tree, not in solo's committed tree)
@@ -963,11 +842,11 @@ final class GitStatsServiceTests: XCTestCase {
 
         // Now scan feature as a committed-tree (not checked out).
         let now = gmtStartOfDay(2025, 1, 4)
-        var cache: [String: RepoFileCache] = [:]
-        let stats = await service.scan(projectPath: dir.path, scanDepth: 3,
+        let cache = Caches()
+        let stats = try await scan(projectPath: dir.path, scanDepth: 3,
                                        excludedRepos: [],
                                        branchOverrides: [norm(repo.path): "feature"],
-                                       now: now, cache: &cache)
+                                       now: now, cache: cache)
 
         // Verify per-file presence.
         XCTAssertTrue(stats.files.contains { $0.path.hasSuffix("large.swift") },
@@ -1015,9 +894,9 @@ final class GitStatsServiceTests: XCTestCase {
         try write("const z = 3;\n", to: "c.js", in: repo)
 
         let now = gmtStartOfDay(2025, 1, 4)
-        var cache: [String: RepoFileCache] = [:]
-        let stats = await service.scan(projectPath: dir.path, scanDepth: 3,
-                                       excludedRepos: [], now: now, cache: &cache)
+        let cache = Caches()
+        let stats = try await scan(projectPath: dir.path, scanDepth: 3,
+                                       excludedRepos: [], now: now, cache: cache)
 
         // a.swift: 2 code; b.py: 3 code; c.js (untracked): 1 code; total = 6
         XCTAssertEqual(stats.aggregate.code, 6, "default scan includes tracked + untracked-not-ignored")

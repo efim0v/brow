@@ -7,12 +7,12 @@ import Foundation
 /// How a session's transcript ends: the last thing asked, the last thing Claude wrote,
 /// and where the turn stood when the file was last written. What a session row shows
 /// so that two sessions of one project can be told apart at a glance.
-public struct SessionPreview: Sendable, Equatable {
+public struct SessionPreview: Sendable, Equatable, Codable {
     /// Where the conversation stands, as its newest entries tell it. The file lags the
     /// session by a moment (Claude Code writes it asynchronously), and it cannot tell a
     /// tool that is running from one waiting for a permission prompt: for a live session
     /// the process's own record (`SessionRegistry`) says that, and wins.
-    public enum Turn: String, Sendable, Equatable {
+    public enum Turn: String, Sendable, Equatable, Codable {
         /// A prompt, or a tool's result, came last: Claude owes a reply.
         case working
         /// A tool call came last, with no result yet: running, or waiting to be allowed.
@@ -29,15 +29,18 @@ public struct SessionPreview: Sendable, Equatable {
 
     /// Who the newest prompt came from: the user, or another session that messaged this
     /// one (named as its envelope names it).
-    public enum Sender: Sendable, Equatable {
+    public enum Sender: Sendable, Equatable, Codable {
         case you
         case peer(String)
+
+        /// The other session's name.
+        public var peer: String? { if case .peer(let name) = self { name } else { nil } }
     }
 
-    /// The newest prompt, on one line, at most `TranscriptTail.length` characters: the same
-    /// text Claude Code's own session list shows; a message from another session is its body.
+    /// The user's own newest prompt, on one line, at most `TranscriptTail.length` characters;
+    /// another session's message (its body) only when the user has asked nothing.
     public let prompt: String?
-    /// The newest text Claude wrote, on one line, markdown dropped.
+    /// The newest text Claude wrote in the main conversation, on one line, markdown dropped.
     public let reply: String?
     /// The tool the newest entry calls, when `turn` is `.tool`.
     public let tool: String?
@@ -61,11 +64,17 @@ public struct SessionPreview: Sendable, Equatable {
     public let replyIsCurrent: Bool
     /// The login the session belongs to, as Claude Code records it in the transcript.
     public let owner: SessionLogin?
+    /// The session that messaged this one after `prompt`, if one did.
+    public let peer: String?
+    /// `prompt` and `reply` are known to be the newest. False while they are only the best that
+    /// is known: the newest lie far from the transcript's end, and the search for them
+    /// (`TranscriptMessages`) has not ended.
+    public let isSettled: Bool
 
     public init(prompt: String?, reply: String?, tool: String?, title: String?, turn: Turn, at: Date?,
                 pendingInput: String? = nil, question: String? = nil, sender: Sender = .you,
                 gitBranch: String? = nil, model: String? = nil, replyIsCurrent: Bool = true,
-                owner: SessionLogin? = nil) {
+                owner: SessionLogin? = nil, peer: String? = nil, isSettled: Bool = true) {
         self.prompt = prompt
         self.reply = reply
         self.tool = tool
@@ -79,13 +88,43 @@ public struct SessionPreview: Sendable, Equatable {
         self.model = model
         self.replyIsCurrent = replyIsCurrent
         self.owner = owner
+        self.peer = peer
+        self.isSettled = isSettled
+    }
+
+    /// This preview, or `shown` while this one is only the best that is known and `shown` was
+    /// settled for the same end of the conversation: a list from the last launch must not go
+    /// back to an older prompt until the search has found the newest again.
+    public func keeping(_ shown: SessionPreview?) -> SessionPreview {
+        guard !isSettled, let shown, shown.isSettled, shown.prompt != nil, at != nil, shown.at == at,
+              shown.title == title else { return self }
+        return shown
+    }
+
+    /// This one, read from the transcript's end, with the prompt and the reply `reading` found.
+    /// Whose prompt a card shows: the user's own, always. The card is there to tell the user
+    /// which of their sessions this is, and another session's message, however new, is not
+    /// what they remember it by; `peer` says that one came.
+    func with(_ reading: TranscriptMessages.Reading) -> SessionPreview {
+        let messages = reading.messages
+        let own = messages.ownPrompt
+        // Until the search has ended, the record Claude Code keeps is nearer to the user's
+        // prompt than another session's message; then it only stands for one not in the file.
+        let peer = reading.isSettled || prompt == nil ? messages.peerPrompt : nil
+        let shown = own ?? peer
+        var sender = Sender.you
+        if case .peer(let name)? = shown?.author { sender = .peer(name) }
+        return SessionPreview(prompt: shown?.text ?? prompt, reply: messages.reply?.text, tool: tool, title: title,
+                              turn: turn, at: at, pendingInput: pendingInput, question: question, sender: sender,
+                              gitBranch: gitBranch, model: model, replyIsCurrent: messages.replyIsCurrent,
+                              owner: owner, peer: messages.peerSinceOwnPrompt, isSettled: reading.isSettled)
     }
 }
 
 /// A login: the account and the organization it is signed in to. Claude Code writes it
 /// into a transcript (`session-owner`, seen since 2.1.327) and asks before a session goes on
 /// under another one.
-public struct SessionLogin: Sendable, Equatable {
+public struct SessionLogin: Sendable, Equatable, Codable {
     public let accountUuid: String
     public let organizationUuid: String?
 
@@ -102,14 +141,19 @@ public struct SessionLogin: Sendable, Equatable {
     }
 }
 
-/// Reads a transcript's last 64 KiB, never the whole file, for a `SessionPreview`.
+/// Reads a transcript for a `SessionPreview`: from its last 64 KiB, never the whole file, what
+/// the session is and where its turn stands; from `TranscriptMessages` the newest prompt and
+/// reply, which may lie anywhere.
 ///
-/// Why the end is enough: Claude Code reads the same 64 KiB at each end of a transcript
-/// for its own session list, and it writes the session's metadata again (`last-prompt`,
-/// `custom-title`, `ai-title`, …) after every 32 KiB it appends, so the last 64 KiB hold
-/// a copy of them. The newest messages are there too, unless one of them is bigger than
-/// the window (a pasted screenshot, a long tool result): then the window grows, up to
+/// Why the end is enough for the first: Claude Code writes the session's metadata again
+/// (`last-prompt`, `custom-title`, `ai-title`, …) after every 32 KiB it appends, so the last
+/// 64 KiB hold a copy of them. The newest entries are there too, unless one of them is bigger
+/// than the window (a pasted screenshot, a long tool result): then the window grows, up to
 /// `maxWindow`.
+///
+/// Why it is not for the second: a prompt typed while Claude works does not renew
+/// `last-prompt`, and what Claude reads and its subagents report fills tens of megabytes
+/// after it.
 ///
 /// The read is safe against a file being written: the first line of a window that
 /// starts mid-file is dropped, a last line still being written fails to parse and is
@@ -121,7 +165,20 @@ public enum TranscriptTail {
     /// Claude Code's own limit for the prompt it shows for a session.
     public static let length = 200
 
-    public static func preview(path: String) -> SessionPreview? {
+    /// `messages` remembers what it finds: pass the same one for the next read. With `.near` the
+    /// prompt may be the best that is known (`isSettled`).
+    public static func preview(path: String, messages: TranscriptMessages = TranscriptMessages(),
+                               reach: TranscriptMessages.Reach = .far) -> SessionPreview? {
+        let end = end(path: path)
+        guard let reading = messages.read(path, reach: reach) else { return end }
+        // Nothing yet, with the search not ended, is not nothing: a line longer than `maxWindow`
+        // can end the file.
+        guard end != nil || !reading.messages.all.isEmpty || !reading.isSettled else { return nil }
+        return (end ?? SessionPreview(prompt: nil, reply: nil, tool: nil, title: nil, turn: .unknown, at: nil)).with(reading)
+    }
+
+    /// What the end of the file says. Its `prompt` is Claude Code's record of one.
+    private static func end(path: String) -> SessionPreview? {
         var size = window
         while true {
             guard let tail = read(path: path, bytes: size) else { return nil }
@@ -130,6 +187,28 @@ public enum TranscriptTail {
             if result.found || tail.offset == 0 || size >= maxWindow { return result.preview }
             size = min(size * 4, maxWindow)
         }
+    }
+
+    /// When Claude last answered before `limit`, a subagent's turn included; nil when the end
+    /// of the file has no such answer in it. An API error Claude Code wrote down as a message
+    /// is not one.
+    static func lastResponse(path: String, before limit: Date) -> Date? {
+        var size = window
+        while let tail = read(path: path, bytes: size) {
+            var found: Date?
+            forEachLineFromTheEnd(of: tail.data, startsMidFile: tail.offset > 0) { line in
+                guard contains(assistantPattern, line),
+                      let object = (try? JSONSerialization.jsonObject(with: Data(buffer: line))) as? [String: Any],
+                      object["type"] as? String == "assistant", object["isApiErrorMessage"] as? Bool != true,
+                      (object["message"] as? [String: Any])?["model"] as? String != "<synthetic>",
+                      let at = (object["timestamp"] as? String).flatMap(parseISODate), at < limit else { return true }
+                found = at
+                return false
+            }
+            if found != nil || tail.offset == 0 || size >= maxWindow { return found }
+            size = min(size * 4, maxWindow)
+        }
+        return nil
     }
 
     /// The last `bytes` of the file, and where they start.
@@ -149,13 +228,10 @@ public enum TranscriptTail {
         return (data, offset)
     }
 
-    /// The preview in `tail`, newest entry first. `found` is false when no message
-    /// entry was in it at all, which asks for a bigger window.
-    static func preview(tail: Data, startsMidFile: Bool) -> (preview: SessionPreview?, found: Bool) {
-        var prompt: (text: String, sender: SessionPreview.Sender)?
-        var promptRecord: String?          // `last-prompt`, for a window with no prompt in it
-        var reply: String?
-        var replyIsCurrent = false
+    /// What `tail` says, newest entry first. `found` is false when no message entry was in it
+    /// at all, which asks for a bigger window.
+    private static func preview(tail: Data, startsMidFile: Bool) -> (preview: SessionPreview?, found: Bool) {
+        var promptRecord: String?          // `last-prompt`
         var customTitle: String?
         var titleRecordSeen = false        // the newest `custom-title` decides, even an empty one
         var aiTitle: String?
@@ -186,12 +262,6 @@ public enum TranscriptTail {
             case "system":
                 // The end of a turn, written after Claude's last reply.
                 if turn == nil, !sawMessage, (object["subtype"] as? String) == "turn_duration" { turn = .answered }
-            case "attachment":
-                // A prompt that came in while Claude was working: typed ahead, or another
-                // session's message. It is the newest prompt; the turn is unchanged.
-                guard prompt == nil, let attachment = object["attachment"] as? [String: Any],
-                      attachment["type"] as? String == "queued_command" else { break }
-                prompt = Self.queuedPrompt(attachment)
             case "user", "assistant":
                 guard object["isSidechain"] as? Bool != true else { return true }
                 let entry = Message(object, assistant: type == "assistant")
@@ -204,26 +274,19 @@ public enum TranscriptTail {
                     gitBranch = branch
                 }
                 if model == nil, let name = entry.model { model = name }
-                if prompt == nil, let text = entry.prompt { prompt = (text, entry.sender) }
-                if reply == nil, let text = entry.reply {
-                    reply = text
-                    replyIsCurrent = prompt == nil
-                }
             default:
                 break
             }
             let titled = customTitle != nil || aiTitle != nil
-            return !(prompt != nil && reply != nil && sawMessage && titled && model != nil && owner != nil)
+            return !(sawMessage && titled && model != nil && promptRecord != nil && owner != nil)
         }
 
         let title = customTitle ?? aiTitle
-        let found = sawMessage || prompt != nil || reply != nil
-        guard found || promptRecord != nil || title != nil else { return (nil, false) }
+        guard sawMessage || promptRecord != nil || title != nil else { return (nil, false) }
         let pending = turn == .tool ? tool : nil
-        return (SessionPreview(prompt: prompt?.text ?? promptRecord, reply: reply, tool: pending?.name, title: title,
+        return (SessionPreview(prompt: promptRecord, reply: nil, tool: pending?.name, title: title,
                                turn: turn ?? .unknown, at: at, pendingInput: pending?.input,
-                               question: pending?.question, sender: prompt?.sender ?? .you,
-                               gitBranch: gitBranch, model: model, replyIsCurrent: replyIsCurrent, owner: owner), found)
+                               question: pending?.question, gitBranch: gitBranch, model: model, owner: owner), sawMessage)
     }
 
     /// Calls `body` with each complete line, the last one first, until it returns false.
@@ -248,9 +311,10 @@ public enum TranscriptTail {
         }
     }
 
-    private static let patterns: [[UInt8]] = [
-        #""type":"assistant""#, #""type":"user""#, #""type":"last-prompt""#,
-        #""type":"custom-title""#, #""type":"ai-title""#, #""type":"system""#, #""type":"attachment""#,
+    private static let assistantPattern = Array(#""type":"assistant""#.utf8)
+    private static let patterns: [[UInt8]] = [assistantPattern] + [
+        #""type":"user""#, #""type":"last-prompt""#,
+        #""type":"custom-title""#, #""type":"ai-title""#, #""type":"system""#,
         #""type":"session-owner""#,
     ].map { Array($0.utf8) }
 
@@ -259,19 +323,23 @@ public enum TranscriptTail {
     /// quotes are escaped); a nested object can (a progress entry embeds a message), so
     /// the parsed top-level `type` has the last word.
     static func mayMatter(_ line: UnsafeBufferPointer<UInt8>) -> Bool {
-        patterns.contains { pattern in
-            pattern.withUnsafeBytes { memmem(line.baseAddress, line.count, $0.baseAddress, $0.count) != nil }
-        }
+        patterns.contains { contains($0, line) }
+    }
+
+    private static func contains(_ pattern: [UInt8], _ line: UnsafeBufferPointer<UInt8>) -> Bool {
+        pattern.withUnsafeBytes { memmem(line.baseAddress, line.count, $0.baseAddress, $0.count) != nil }
     }
 
     /// A prompt queued mid-turn: another session's message (its envelope, or the origin
     /// Claude Code keeps beside it), else what the user typed ahead.
     static func queuedPrompt(_ attachment: [String: Any]) -> (String, SessionPreview.Sender)? {
-        let text = Message.texts(attachment["prompt"]).joined(separator: "\n\n")
+        let texts = Message.texts(attachment["prompt"])
         let origin = attachment["origin"] as? [String: Any]
-        if let (body, sender) = Message.peerPrompt(in: [text], origin: origin) { return (body, sender) }
-        guard attachment["isMeta"] as? Bool != true, origin?["kind"] as? String != "peer" else { return nil }
-        return promptLine(text).map { ($0, .you) }
+        if let (body, sender) = Message.peerPrompt(in: texts, origin: origin) { return (body, sender) }
+        let mode = attachment["commandMode"] as? String ?? "prompt"
+        guard attachment["isMeta"] as? Bool != true, mode == "prompt" || mode == "bash" else { return nil }
+        guard let line = Message.ownPrompt(in: attachment["prompt"], origin: origin) else { return nil }
+        return (mode == "bash" && !line.hasPrefix("! ") ? "! " + line : line, .you)
     }
 
     /// One `user` or `assistant` entry, as far as a preview needs it.
@@ -315,7 +383,8 @@ public enum TranscriptTail {
                 }
                 prompt = nil
                 sender = .you
-                reply = synthetic ? nil : texts.last.flatMap(TranscriptTail.replyLine)
+                reply = synthetic ? nil : texts.reversed().lazy.compactMap(TranscriptTail.replyLine).first
+                    ?? texts.reversed().lazy.compactMap(TranscriptTail.codeLine).first
                 model = synthetic ? nil : (message?["model"] as? String).flatMap { $0.isEmpty ? nil : $0 }
             } else {
                 let texts = Self.texts(content)
@@ -330,7 +399,8 @@ public enum TranscriptTail {
                     sender = peer
                     counts = true
                 } else {
-                    prompt = isMeta || isResult ? nil : texts.lazy.compactMap(TranscriptTail.promptLine).first
+                    prompt = isMeta || isResult || object["promptSource"] as? String == "system" ? nil
+                        : Self.ownPrompt(in: content, origin: object["origin"] as? [String: Any])
                     sender = .you
                     // A local command's echo (`/model`, its output) is not a turn; a
                     // subagent's report (`<agent-message>`) is, though not a prompt.
@@ -347,9 +417,24 @@ public enum TranscriptTail {
             return blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }
         }
 
+        /// What the user typed, in a line: the first of the texts that is a prompt, `image` for a
+        /// pasted image alone. Newer Claude Codes mark what a person typed
+        /// (`origin`); what came from anything else is no prompt of theirs, and without the mark the
+        /// text decides.
+        static func ownPrompt(in content: Any?, origin: [String: Any]?) -> String? {
+            let kind = origin?["kind"] as? String
+            guard kind == nil || kind == "human" else { return nil }
+            let lines = texts(content).compactMap { TranscriptTail.promptLine($0, isTyped: kind == "human") }
+            if let words = lines.first(where: { $0 != TranscriptTail.image }) { return words }
+            let hasImage = (content as? [[String: Any]])?.contains { $0["type"] as? String == "image" } == true
+            return lines.first ?? (hasImage ? TranscriptTail.image : nil)
+        }
+
         /// Another session's or a teammate's message among `texts`: its body on one line and
-        /// who sent it — the envelope's name, else the `origin` Claude Code keeps beside it.
+        /// who sent it — the envelope's name, else the `origin` Claude Code keeps beside it. An
+        /// envelope in what a person typed is quoted.
         static func peerPrompt(in texts: [String], origin: [String: Any]?) -> (String, SessionPreview.Sender)? {
+            guard origin?["kind"] as? String != "human" else { return nil }
             for text in texts {
                 for envelope in AgentEnvelope.all(in: text) where envelope.kind != .agent {
                     guard let body = TranscriptTail.oneLine(envelope.body) else { continue }
@@ -363,22 +448,67 @@ public enum TranscriptTail {
 
     // MARK: - text
 
+    /// What stands for a prompt that is an image and no words.
+    static let image = "image"
+
     /// A prompt as Claude Code's session list shows it: a custom command with its
     /// arguments, `! command` for a shell line, and nothing for the wrappers Claude Code
-    /// puts around command output, reminders and interruptions.
-    static func promptLine(_ text: String) -> String? {
-        if let command = tag("command-name", in: text) {
-            guard let arguments = tag("command-args", in: text)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !arguments.isEmpty else { return nil }   // a bare command: /clear, /compact, /model
-            return oneLine(command + " " + arguments)
+    /// puts around command output, reminders and interruptions. Of a prompt with something
+    /// pasted in it, the words around it. `isTyped`: it is known to be what a person typed, so
+    /// a tag at its start is theirs.
+    static func promptLine(_ text: String, isTyped: Bool = false) -> String? {
+        // Claude Code puts its reminders before or after the user's words, in the same text.
+        let words = withoutBlocks("system-reminder", in: text).kept.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let command = command(words) {
+            return command.contains(" ") ? oneLine(command) : nil       // a bare one: /clear, /compact, /model
         }
-        if let shell = tag("bash-input", in: text) { return oneLine("! " + shell) }
-        let trimmed = text.drop { $0.isWhitespace }
-        if trimmed.hasPrefix("[Request interrupted by user") { return nil }
-        if trimmed.first == "<", let second = trimmed.dropFirst().first, second.isLetter, second.isLowercase {
-            return nil                                  // <local-command-stdout>, <system-reminder>, …
+        if words.hasPrefix("<bash-input>"), let shell = tag("bash-input", in: words) { return oneLine("! " + shell) }
+        if words.hasPrefix("[Request interrupted by user") { return nil }
+        let (around, pasted) = withoutBlocks("pasted_content", in: words)
+        var line = around.drop { $0.isWhitespace }
+        var hasImage = false
+        while line.hasPrefix("[Image #"), let close = line.firstIndex(of: "]") {
+            hasImage = true
+            line = line[line.index(after: close)...].drop { $0.isWhitespace }
         }
-        return oneLine(text)
+        if line.allSatisfy(\.isWhitespace) { return pasted.lazy.compactMap(oneLine).first ?? (hasImage ? image : nil) }
+        if !isTyped, line.first == "<", let second = line.dropFirst().first, second.isLetter, second.isLowercase {
+            return nil                                  // <local-command-stdout>, <task-notification>, …
+        }
+        return oneLine(String(line))
+    }
+
+    /// The command `text` stands for, as it was typed: `/name arguments`. Claude Code writes one as
+    /// tags, from the first character on; further in, they are quoted by whoever wrote the text.
+    static func command(_ text: String) -> String? {
+        guard text.hasPrefix("<command-name>") || text.hasPrefix("<command-message>"),
+              let name = tag("command-name", in: text) else { return nil }
+        let arguments = tag("command-args", in: text)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return arguments.isEmpty ? name : name + " " + arguments
+    }
+
+    /// `text` without its `<name …>…</name>` blocks, and what was in them.
+    static func withoutBlocks(_ name: String, in text: String) -> (kept: String, blocks: [String]) {
+        var kept = ""
+        var blocks: [String] = []
+        var rest = text[...]
+        while let open = rest.range(of: "<" + name),
+              let after = rest[open.upperBound...].first, after == ">" || after.isWhitespace,
+              let openEnd = rest[open.upperBound...].firstIndex(of: ">"),
+              let close = rest.range(of: "</" + name + ">", range: openEnd..<rest.endIndex) {
+            kept += rest[..<open.lowerBound] + " "
+            blocks.append(String(rest[rest.index(after: openEnd)..<close.lowerBound]))
+            rest = rest[close.upperBound...]
+        }
+        return (blocks.isEmpty ? text : kept + rest, blocks)
+    }
+
+    /// A reply that is only a block of code or a table, on one line.
+    static func codeLine(_ text: String) -> String? {
+        oneLine(text.split(separator: "\n").filter { line in
+            let start = line.drop { $0 == " " || $0 == "\t" }
+            return !start.hasPrefix("```") && !start.hasPrefix("~~~") && !line.allSatisfy { "-=*_| :".contains($0) }
+        }.joined(separator: " "))
     }
 
     /// Claude's reply on one line: code blocks left out, markdown marks dropped.

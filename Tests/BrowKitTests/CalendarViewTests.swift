@@ -4,6 +4,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+import GroveAppKit
 import GroveCore
 @testable import BrowKit
 
@@ -44,6 +45,20 @@ final class CalendarViewTests: XCTestCase {
             XCTAssertEqual(heights, [Int(CalendarView.estimatedHeight)],
                            "\(month): one height for every hovered day")
         }
+    }
+
+    /// The days say where they are in the space the host names, wherever the host stands in its window:
+    /// the controller looks for the pointer there.
+    func testTheDaysReportTheirFramesInTheHostsSpace() throws {
+        let now = MadeUpLimits.morning()
+        let store = try MadeUpLimits.store(count: 1, now: now, appDir: newAppDir())
+        let hover = CalendarHoverTracker()
+        let calendar = CalendarView(rows: store.rows, now: now, hover: hover).frame(width: 432)
+        _ = try renderedHeight(calendar.coordinateSpace(.named(SessionCardFrames.hostSpace)))
+        let day = Calendar.current.startOfDay(for: now)
+        let place = try XCTUnwrap(hover.frames[day])
+        _ = try renderedHeight(calendar.padding(.leading, 30).coordinateSpace(.named(SessionCardFrames.hostSpace)).padding(.leading, 70))
+        XCTAssertEqual(try XCTUnwrap(hover.frames[day]).minX, place.minX + 30, accuracy: 0.5)
     }
 
     /// Three cards fit beside the month when each has one line; with more accounts the column

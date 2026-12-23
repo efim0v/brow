@@ -129,6 +129,30 @@ final class OAuthUsageLimitsArrayTests: XCTestCase {
         XCTAssertEqual(scoped2.modelDisplayName, "Fable",
                        "is_active:true entry is preferred when multiple weekly_scoped entries exist")
         XCTAssertEqual(scoped2.utilization, 90, accuracy: 1e-9)
+        XCTAssertEqual(usage.otherScoped, [OAuthScopedWindow(utilization: 50, resetsAt: "2026-07-19T00:00:00Z",
+                                                             modelDisplayName: "Opus")], "the other model's is kept")
+    }
+
+    /// "No 5-hour limit" is a reply with a week and no 5-hour window: null, or no key. A
+    /// window this build cannot read, or a reply without a week, is not that.
+    func testNoFiveHourLimitIsAReplyWithAWeekAndNoFiveHourWindow() async throws {
+        func noLimit(_ body: String) async throws -> Bool? {
+            let client = OAuthUsageClient(fetcher: StubFetcherLimits(.success((Data(body.utf8), 200))), appVersion: "test")
+            let usage = try await client.usage(configDir: configDir.path, now: Date())
+            XCTAssertNil(usage.fiveHour.flatMap { usage.noFiveHourLimit == true ? $0 : nil })
+            return usage.noFiveHourLimit
+        }
+        let week = #""seven_day":{"utilization":5,"resets_at":"2026-07-15T05:00:00Z"}"#
+        let null = try await noLimit(#"{"five_hour":null,\#(week)}"#)
+        XCTAssertEqual(null, true)
+        let missing = try await noLimit("{\(week)}")
+        XCTAssertEqual(missing, true)
+        let idle = try await noLimit(#"{"five_hour":{"utilization":0,"resets_at":null},\#(week)}"#)
+        XCTAssertNil(idle, "not started")
+        let unreadable = try await noLimit(#"{"five_hour":{"used":3},\#(week)}"#)
+        XCTAssertNil(unreadable)
+        let noWeek = try await noLimit(#"{"five_hour":null,"seven_day":null}"#)
+        XCTAssertNil(noWeek)
     }
 }
 

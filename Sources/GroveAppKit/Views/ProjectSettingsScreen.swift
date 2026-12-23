@@ -168,27 +168,16 @@ struct ProjectSettingsScreen: View {
     /// lists the host's accounts (`AppState.accounts`): a default naming an account only
     /// Grove's config knows reads as none, which is what a launch does with it.
     private func defaultAccountRow(_ project: ProjectConfig) -> some View {
-        LabeledRow(label: "Default Claude account") {
-            if isSnapshotRender {
-                // Picker(.menu) renders as a yellow placeholder offscreen.
-                SnapshotPickerLookalike(text: currentProject(project).defaultAccount
-                                            .flatMap { state.workspacesAccount(named: $0)?.name } ?? "none",
-                                        monospaced: false)
-            } else {
-                Picker("", selection: defaultAccountBinding(project)) {
-                    Text("none").tag(String?.none)
-                    ForEach(state.accounts) { account in
-                        Text(account.name).tag(String?.some(account.config.name))
-                    }
+        LabeledRow(label: "Default Claude account", caption: "single-click New session uses it") {
+            CappedPicker(text: currentProject(project).defaultAccount
+                            .flatMap { state.workspacesAccount(named: $0)?.name } ?? "none",
+                         selection: defaultAccountBinding(project)) {
+                Text("none").tag(String?.none)
+                ForEach(state.accounts) { account in
+                    Text(account.name).tag(String?.some(account.config.name))
                 }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .controlSize(.small)
-                .fixedSize()
             }
-            Text("single-click New session uses it")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+            .controlSize(.small)
         }
     }
 
@@ -206,32 +195,19 @@ struct ProjectSettingsScreen: View {
 
     private func defaultModelRow(_ project: ProjectConfig) -> some View {
         LabeledRow(label: "Default model") {
-            if isSnapshotRender {
-                SnapshotPickerLookalike(text: currentProject(project).defaultModel ?? "(default)")
-            } else {
-                ModelPicker(model: Binding(
-                    get: { currentProject(project).defaultModel },
-                    set: { state.setProjectModel(projectID: project.id, model: $0) }),
-                            size: .small)
-            }
+            ModelPicker(model: Binding(
+                get: { currentProject(project).defaultModel },
+                set: { state.setProjectModel(projectID: project.id, model: $0) }),
+                        accounts: state.config.accounts, size: .small, offersNewer: true)
         }
     }
 
     private func defaultEffortRow(_ project: ProjectConfig) -> some View {
         LabeledRow(label: "Default effort") {
-            if isSnapshotRender {
-                SnapshotPickerLookalike(text: currentProject(project).defaultEffort ?? "(default)")
-            } else {
-                Picker("", selection: Binding(
-                    get: { currentProject(project).defaultEffort },
-                    set: { state.setProjectEffort(projectID: project.id, effort: $0) })) {
-                    Text("(default)").tag(String?.none)
-                    ForEach(ClaudeService.effortLevels, id: \.self) { e in
-                        Text(e).tag(String?.some(e))
-                    }
-                }
-                .pickerStyle(.menu).labelsHidden().controlSize(.small).fixedSize()
-            }
+            EffortPicker(effort: Binding(
+                get: { currentProject(project).defaultEffort },
+                set: { state.setProjectEffort(projectID: project.id, effort: $0) }),
+                         model: currentProject(project).defaultModel, size: .small)
         }
     }
 
@@ -241,7 +217,7 @@ struct ProjectSettingsScreen: View {
     /// renders as a placeholder under ImageRenderer, so snapshot mode shows a
     /// static on/off lookalike.
     private func skipPermissionsRow(_ project: ProjectConfig) -> some View {
-        LabeledRow(label: "Skip permissions") {
+        LabeledRow(label: "Skip permissions", caption: "launch with --dangerously-skip-permissions") {
             if isSnapshotRender {
                 Text(currentProject(project).dangerouslySkipPermissions ? "on" : "off")
                     .font(.caption).foregroundStyle(.secondary)
@@ -253,9 +229,6 @@ struct ProjectSettingsScreen: View {
                     .controlSize(.small)
                     .toggleStyle(.switch)
             }
-            Text("launch with --dangerously-skip-permissions")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
         }
     }
 
@@ -281,14 +254,13 @@ struct ProjectSettingsScreen: View {
                 .foregroundStyle(.secondary)
             ForEach(rows) { overrideRow in
                 HStack(spacing: 6) {
-                    Text(overrideRow.dirName)
-                        .font(.system(.caption, design: .monospaced))
+                    folderName(overrideRow.dirName)
+                    Spacer(minLength: 0)
                     Image(systemName: "arrow.right")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                     overrideControl(project: project, row: overrideRow,
                                     current: overrides[overrideRow.dirName])
-                    Spacer()
                 }
             }
             if rows.isEmpty {
@@ -306,13 +278,14 @@ struct ProjectSettingsScreen: View {
         if isSnapshotRender {
             // Picker(.menu)/TextField both render as yellow placeholders
             // offscreen — one static lookalike covers either control.
-            SnapshotPickerLookalike(text: current ?? "auto")
+            SnapshotPickerLookalike(text: middleTruncated(current ?? "auto", limit: 26))
         } else if branches.isEmpty {
             SnapshotSafeTextField(title: "auto", text: overrideBinding(project, dirName: row.dirName),
                                   monospaced: true)
                 .frame(width: 180)
         } else {
-            Picker("", selection: overrideBinding(project, dirName: row.dirName)) {
+            CappedPicker(text: current ?? "auto",
+                         selection: overrideBinding(project, dirName: row.dirName)) {
                 Text("auto").tag("")
                 // An override naming a branch git no longer has still needs a
                 // matching tag, or the Picker shows an empty selection.
@@ -321,11 +294,18 @@ struct ProjectSettingsScreen: View {
                     Text(branch).tag(branch)
                 }
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
             .controlSize(.small)
-            .fixedSize()
         }
+    }
+
+    /// A repository's folder, or a seeded path: one line, cut in the middle where it has to
+    /// be, after what sits beside it has its room.
+    private func folderName(_ name: String) -> some View {
+        Text(name)
+            .font(.system(.caption, design: .monospaced))
+            .lineLimit(1).truncationMode(.middle)
+            .layoutPriority(1)
+            .help(name)
     }
 
     /// "" <-> no override (key removed -> auto-detect at scan/create time).
@@ -428,8 +408,7 @@ struct ProjectSettingsScreen: View {
                 .foregroundStyle(.secondary)
             ForEach(dict.keys.sorted(), id: \.self) { key in
                 HStack(spacing: 6) {
-                    Text(key)
-                        .font(.system(.caption, design: .monospaced))
+                    folderName(key)
                     Image(systemName: "arrow.right")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
@@ -474,10 +453,10 @@ struct ProjectSettingsScreen: View {
         return VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(seeds.enumerated()), id: \.offset) { index, seed in
                 HStack(spacing: 6) {
-                    Text(seed.source)
-                        .font(.system(.caption, design: .monospaced))
+                    folderName(seed.source)
                     Text("· \(seed.mode.rawValue) → \(seed.dest.rawValue)")
                         .font(.caption2).foregroundStyle(.tertiary)
+                        .fixedSize()
                     Spacer()
                     Button {
                         var updated = currentProject(project)
@@ -527,8 +506,7 @@ struct ProjectSettingsScreen: View {
                 .foregroundStyle(.secondary)
             ForEach(project.excludedRepos, id: \.self) { name in
                 HStack(spacing: 6) {
-                    Text(name)
-                        .font(.system(.caption, design: .monospaced))
+                    folderName(name)
                     Spacer()
                     Button {
                         var updated = project

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Artem Efimov
 
 import Foundation
+import GroveCore
 
 /// The panel's navigation state machine: at any moment the panel shows ONE
 /// scope (general -> specific), never an overlay. RootView switches over this
@@ -43,6 +44,36 @@ public enum Route: Hashable {
             return .project(id)
         }
     }
+}
+
+// MARK: - The width a page asks for
+
+extension Route {
+    /// The width a page's content wants from its host, which gives it that or what the screen
+    /// has. Lists and short forms read best narrow; a row that ends in a control needs its
+    /// name and the control side by side; the graph's text and the year of statistics take what
+    /// they can use. Never less than `narrow`, so a page fits a host that has no more.
+    public func preferredContentWidth(tab: MainTab, graph: [CommitNode]) -> CGFloat {
+        switch self {
+        case .projects, .launch, .statsSettings: return PageWidth.narrow
+        case .otherSessions, .projectSettings, .createWorkspace: return PageWidth.form
+        case .project:
+            switch tab {
+            case .workspaces: return PageWidth.form
+            case .graph: return max(PageWidth.form, GraphGutter(graph).width + PageWidth.graphText)
+            case .stats: return PageWidth.stats
+            }
+        }
+    }
+}
+
+public enum PageWidth {
+    public static let narrow: CGFloat = 432
+    public static let form: CGFloat = 560
+    /// Twice the months of the 432 pt page in the year of commits.
+    public static let stats: CGFloat = 720
+    /// The commits beside the lanes: chips, subject, author, age.
+    public static let graphText: CGFloat = 440
 }
 
 /// What the panel can ask the host's Settings window to show.

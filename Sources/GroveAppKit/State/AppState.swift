@@ -74,9 +74,14 @@ public final class AppState: ObservableObject {
         didSet {
             guard isPanelOpen != oldValue else { return }
             if isPanelOpen { sessionWatch.start() } else { sessionWatch.stop() }
+            if isPanelOpen { repoWatch.start() } else { repoWatch.stop() }
         }
     }
+    /// True while any project is being scanned.
     @Published public var isScanning: Bool = false
+    /// Projects whose folder is not there: a disk that is not connected, or a folder moved or
+    /// deleted. Said on their rows; never scanned. Filled by the scan.
+    @Published public internal(set) var missingProjects: Set<UUID> = []
     @Published public var actionError: String?
     @Published public var graphRepoPath: String?
     @Published public var graphNodes: [CommitNode] = []
@@ -89,29 +94,29 @@ public final class AppState: ObservableObject {
     /// Local branch names per repo (key = repo.path), filled by loadBranches.
     /// Branch pickers fall back to the resolved default while a repo is absent.
     @Published public var branchesByRepo: [String: [String]] = [:]
-    /// Stats-tab per-repo branch override (key = repo.path → chosen branch). Repo paths
-    /// are unique across projects, so a flat dict is fine. Empty ⇒ each repo uses its
-    /// auto-detected default. Fed into GitStatsService.scan as `branchOverrides`; an
-    /// override that no longer names a real branch is silently ignored by the engine.
+    /// The branch picked on the Stats tab, by repository path; without one a repository is
+    /// counted on the branch it has checked out. Saved with the numbers.
     @Published public var selectedStatsBranchByRepo: [String: String] = [:]
-
-    /// Per-project code-stats snapshot (Stage 4), filled lazily by refreshCodeStats
-    /// from the stats screen's .task (NOT the global refresh). Empty until scanned.
-    @Published public var codeStats: [UUID: CodeStats] = [:]
-    /// Per-project code-stats history (the "lines over time" series). Now GIT-derived:
-    /// `refreshCodeStats` OVERWRITES it each scan with the per-day cumulative net-lines
-    /// series summed across the project's repos (no longer an append-only snapshot log).
-    @Published public var codeStatsHistory: [UUID: [CodeStatsPoint]] = [:]
-    /// Per-project per-repo breakdown (current LOC + history + delta per repo), produced
-    /// alongside the aggregate by GitStatsService. Published for a LATER per-repo UI pass;
-    /// the current screen reads only `codeStats`/`codeStatsHistory`.
+    /// Each repository's branches for the Stats tab's pickers, the newest commit first.
+    @Published public var statsBranchesByRepo: [String: [BranchTip]] = [:]
+    /// Per project, every repository's numbers: `refreshCodeStats` fills them in one by one,
+    /// and nothing but the Stats tab asks it to.
     @Published public var repoStats: [UUID: [RepoStats]] = [:]
-    /// Per-project per-file list (project-root-relative path + classified line total +
-    /// language), produced by the same scan that fills `codeStats`. Feeds the stats
-    /// settings page's directory+file tree; honors the folder/.ignorestats exclusions.
+    /// The repositories' lines summed. Empty until the first of them is counted.
+    @Published public var codeStats: [UUID: CodeStats] = [:]
+    /// The repositories' histories summed by day.
+    @Published public var codeStatsHistory: [UUID: [CodeStatsPoint]] = [:]
+    /// Every counted file, by project-relative path, for Stats Settings' tree; nil until it
+    /// asks for them (`refreshCodeStats(listingFiles:)`).
     @Published public var statsFiles: [UUID: [StatFileEntry]] = [:]
-    /// True only while a code-stats scan is in flight (drives the screen's spinner).
+    /// True while something the Stats tab waits for is being counted.
     @Published public var isStatsScanning: Bool = false
+    /// Histories being downloaded, or that could not be, by repository path.
+    @Published public var statsDownloads: [String: StatsDownload] = [:]
+    /// Whether git here can download a partial clone's history in one go; nil until a clone
+    /// needs it.
+    @Published public var canDownloadStatsHistory: Bool?
+    let statsWork = StatsWork()
 
     /// How long Claude Code keeps each account's transcripts (`ClaudeRetention`), by
     /// account name — the strictest of the account's folders. The safety net never keeps
@@ -131,34 +136,8 @@ public final class AppState: ObservableObject {
     /// from scratch on the 15s loop (item 2 perf bug).
     let claude = ClaudeService()
 
-    /// Git-as-source-of-truth code-stats service (per-repo, honors .gitignore via git's
-    /// own engine, excludes worktrees). Stateless value type; the per-project/per-repo
-    /// file cache below survives across refreshes so steady-state scans only re-read
-    /// changed files. Replaces the old filesystem-walk scanner for the stats numbers.
-    private let gitStats = GitStatsService()
-    /// Retained ONLY for `statsDirectoryTree` (the folder-exclusion picker still walks
-    /// the directory skeleton via this; its `scan` is no longer used for the numbers).
-    private let statsScanner = CodeStatsScanner()
-    /// Per-project git-stats file cache, keyed by project UUID then repo path. Mutated
-    /// only on the main actor (the detached scan takes a COPY of the relevant project's
-    /// cache and returns the updated one — same pattern as refreshUsage's off-main work).
-    private var gitStatsCacheByProject: [UUID: [String: RepoFileCache]] = [:]
-    /// Per-project scan serialization. Two scans of the SAME project must never run
-    /// concurrently: both would start from the same cache snapshot and the slower one
-    /// would overwrite the faster's cache on completion, silently dropping mtime
-    /// entries (so the next scan needlessly re-reads those files). A project in
-    /// `statsScanInFlight` has a scan running; a refresh requested meanwhile records
-    /// `statsRescanPending` and is honored once the in-flight scan settles.
-    private var statsScanInFlight: Set<UUID> = []
-    private var statsRescanPending: Set<UUID> = []
-    /// In-flight debounce task for `setStatsBranch` — cancelled and rescheduled on each
-    /// rapid branch pick so N quick switches coalesce to one rescan.
-    private var statsBranchDebounce: Task<Void, Never>?
-
-    /// Debounce interval (seconds) for branch-switch rescans. Default 0.25s in production;
-    /// tests set this to 0 so the debounce fires synchronously and the coalesce assertion
-    /// is deterministic without artificial sleeps.
-    internal var statsBranchDebounceInterval: TimeInterval = 0.25
+    /// What the scans ask git through; tests count and refuse its calls.
+    internal var git = GitService()
 
     /// Test seam: when set, every cmux interaction uses this service instead of
     /// a real `CmuxService()` (which would resolve and invoke the real cmux
@@ -184,6 +163,10 @@ public final class AppState: ObservableObject {
     /// means the real check (the pid runs and started when its record says). Tests
     /// set { _ in true } so a fixture sessions/<pid>.json counts as live.
     internal var liveProcessValidatorOverride: ((Int32) -> Bool)?
+
+    /// Whether a folder or a transcript is there, asked at the moment an action needs it.
+    /// Tests that launch in made-up folders answer for them.
+    internal var fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
 
     /// Test seam: injects a fixed live-process list into the guards of Share and Resume
     /// as… (`adoptSession`, `sessionLiveUnderOtherAccount`), bypassing the records and
@@ -224,7 +207,8 @@ public final class AppState: ObservableObject {
     /// Told when an action hands the user to something else — a terminal, cmux, Finder — so
     /// a host that shows these screens in a panel can close it.
     public var onHandOff: (() -> Void)?
-    /// When the last full `refresh()` finished; nil before the first.
+    /// When the sessions and the projects were last read again (`refresh`, `refreshTick`);
+    /// nil before the first time.
     @Published public internal(set) var lastRefreshAt: Date?
     /// The screen the launch form was opened from, and goes back to.
     public internal(set) var launchOrigin: Route?
@@ -266,11 +250,43 @@ public final class AppState: ObservableObject {
     @Published public var accountFilter: String?
     /// Whether rows show the newest prompt and Claude's newest line, or only the session's
     /// title — for screen sharing. The host's setting (Settings › Workspaces).
-    @Published public var showsMessagePreviews = true
+    @Published public var showsMessagePreviews = true {
+        didSet {
+            // The file holds what the rows may show, and no more, from this moment.
+            if showsMessagePreviews != oldValue { saveCache() }
+        }
+    }
     /// The order the Projects list showed when it came into view, kept while it is in view:
     /// rows never move under the pointer. States update in place; the list sorts again the
     /// next time it opens.
     @Published public internal(set) var frozenOrder: ProjectsOrder?
+    /// The project scans that run, one per project.
+    lazy var scans: ScanQueue = {
+        let queue = ScanQueue()
+        queue.onBusyChange = { [weak self] busy in
+            guard let self, self.isScanning != busy else { return }
+            self.isScanning = busy
+        }
+        return queue
+    }()
+    /// Counts what scans have shown, so that a slower re-read of an older picture is told
+    /// from the one now on screen.
+    var snapshotEdition = 0
+    /// When every project was last asked to be scanned (`refresh`).
+    var lastFullScanAt: Date?
+    /// Watches the projects' repositories while the panel is open.
+    lazy var repoWatch = RepoWatch(state: self)
+    /// What `workspaces-cache.json` says now, and the write that waits (`saveCacheSoon`).
+    var savedCache: WorkspacesCache?
+    var cacheSave: Task<Void, Never>?
+    /// Whether the list has had anything to show since the launch.
+    var hasHadRows = false
+    /// Whether the session index has been read since the launch: until then the list is empty,
+    /// or the last launch's with nothing in it running.
+    var hasIndex = false
+    /// Whether the Projects list came into view and waits for the order it will keep
+    /// (`freezeOrder`).
+    var awaitsOrder = false
     /// Watches the sessions while the Projects list is in view.
     lazy var sessionWatch = SessionWatch(state: self)
     /// The folders that are never a project because they are temporary: the system's.
@@ -296,7 +312,7 @@ public final class AppState: ObservableObject {
         config.accounts.first { $0.name == name }.map(displayName(for:)) ?? name
     }
 
-    /// The account's plan as the host shows it ("Max 20x"); nil when it does not know.
+    /// The account's plan as the host shows it ("Ultra"); nil when it does not know.
     public func plan(for account: AccountConfig) -> String? {
         limitsProvider?.label(forConfigDirs: account.allConfigDirs.map(expandTilde))?.plan
     }
@@ -310,11 +326,6 @@ public final class AppState: ObservableObject {
         return "\(base) — \(label)"
     }
 
-    /// Test observability: incremented each time `runCodeStatsScan` begins a scan. nil
-    /// in production (never read); tests set it to 0 before calling `setStatsBranch`
-    /// and assert it equals 1 after the debounce fires to verify coalescing.
-    internal var statsRescanStartedCount: Int?
-
     /// `folders` defaults to folders beside the config file — see `folders`.
     public init(configStore: ConfigStore, folders: WorkspacesFolders? = nil) {
         self.configStore = configStore
@@ -323,6 +334,7 @@ public final class AppState: ObservableObject {
         self.config = loaded.config
         self.configIssue = loaded.issue
         self.selectedProjectID = loaded.config.projects.first?.id
+        restoreCache()
     }
 
     /// The real folders: ~/Library/Application Support/Grove/config.json and Claude
@@ -334,14 +346,14 @@ public final class AppState: ObservableObject {
     // MARK: - Navigation (panel state machine)
 
     /// Navigates the panel. Pushes vs pops are classified by route depth
-    /// (deeper-or-equal = forward). Opening a project selects it and kicks
-    /// off a scan so the workspace tree is fresh by the time it settles.
+    /// (deeper-or-equal = forward). Opening a project selects it and asks for a scan of
+    /// it: the one that runs already, when there is one.
     public func open(_ target: Route) {
         routeIsForward = target.depth >= route.depth
         if case .project(let id) = target {
             if id != selectedProjectID { resetGraph() }
             selectedProjectID = id
-            refreshTask = Task { await self.refresh() }
+            refreshTask = Task { await self.scanProject(id) }
         }
         // INSTANT route change — no withAnimation. Animating the route swap made
         // Apple's Liquid Glass framework (DesignLibrary / MaterialProviderBox) recurse
@@ -440,6 +452,7 @@ public final class AppState: ObservableObject {
         config.projects.append(project)
         selectedProjectID = project.id
         persist()
+        if isPanelOpen { scan(project.id) }
     }
 
     /// Why `path` cannot be added next to `projects`; nil when it can.
@@ -465,31 +478,40 @@ public final class AppState: ObservableObject {
 
     public func removeProject(id: UUID) {
         config.projects.removeAll { $0.id == id }
+        scans.cancel(id)
         snapshots.removeValue(forKey: id)
-        // Drop all per-project code-stats state and delete its history file so a
-        // re-added project at the same path starts clean (the UUID differs anyway).
-        // Clear any stats-branch overrides for this project's repos before dropping
-        // repoStats (the only place that maps the project → its repo paths).
-        for repo in repoStats[id] ?? [] {
-            selectedStatsBranchByRepo.removeValue(forKey: repo.repoPath)
-        }
-        codeStats.removeValue(forKey: id)
-        codeStatsHistory.removeValue(forKey: id)
-        repoStats.removeValue(forKey: id)
-        gitStatsCacheByProject.removeValue(forKey: id)
-        statsStore.delete(projectID: id)
+        missingProjects.remove(id)
+        recentSessionsByProject.removeValue(forKey: id)
+        sessionCountByProject.removeValue(forKey: id)
+        forgetStats(projectID: id)
         if selectedProjectID == id {
             selectedProjectID = config.projects.first?.id
             resetGraph()
         }
         persist()
+        // Its sessions leave the disk as well.
+        saveCacheSoon()
+    }
+
+    /// "Remove" on a project whose folder is missing. The folder is looked for once more: a
+    /// disk connected since brings the project back instead.
+    public func removeMissingProject(id: UUID) async {
+        guard let project = config.projects.first(where: { $0.id == id }) else { return }
+        if Self.isFolder(expandTilde(project.path)) { return await scanProject(id, fresh: true) }
+        removeProject(id: id)
+        if case .project(id) = route { goBack() }
     }
 
     /// Replaces the project with the same id; unknown ids are ignored.
     public func updateProject(_ p: ProjectConfig) {
         guard let index = config.projects.firstIndex(where: { $0.id == p.id }) else { return }
+        let before = config.projects[index]
         config.projects[index] = p
         persist()
+        // Another folder or other rules for what is in it: what is shown, or what a scan that
+        // runs is about to show, is of the old ones.
+        let wasLookedAt = snapshots[p.id] != nil || missingProjects.contains(p.id) || scans.isScanning(p.id)
+        if wasLookedAt, !before.isScanned(like: p) { scan(p.id, fresh: true) }
     }
 
     /// Global settings edit (GlobalSettingsScreen); persists like every other config mutation.
@@ -637,38 +659,7 @@ extension AppState {
     /// take effect on the next scan/creation without restarting. Reuses the
     /// persistent `claude` so its transcript parse-cache survives across scans.
     public var workspaceService: WorkspaceService {
-        WorkspaceService(git: GitService(), claude: claude, cmux: cmux(), config: config)
-    }
-
-    /// Scans the selected project; no-op when nothing is selected. scan() itself
-    /// never throws (per-repo/cmux failures degrade into snapshot.errors).
-    ///
-    /// Usage refresh (account-wide, independent of selection) runs CONCURRENTLY
-    /// with the scan via `async let`, and its heavy file I/O happens off the main
-    /// actor (see refreshUsage), so neither freezes the panel (item 2). Both are
-    /// awaited before returning so tests and the 15s loop stay deterministic.
-    /// Local only: captures, sessions and worktrees. Nothing here touches the
-    /// network — per-account limits are Brow's.
-    public func refresh() async {
-        let started = Date()
-        async let usage: Void = refreshUsage(now: started)
-        async let sessions: Void = refreshSessionIndex()
-        // Scan the selected project every tick (its detail view needs fresh data);
-        // scan the OTHERS once, when they have no snapshot yet, so EVERY project card
-        // shows its "N repos · M ws" count — not only the one that's been opened.
-        if !config.projects.isEmpty {
-            isScanning = true
-            for project in config.projects
-            where project.id == selectedProjectID || snapshots[project.id] == nil {
-                snapshots[project.id] = await workspaceService.scan(project: project)
-            }
-            isScanning = false
-            GroveLog.perf.info("scan \(self.config.projects.count, privacy: .public) projects: \(Int(Date().timeIntervalSince(started) * 1000))ms")
-        }
-        await usage
-        await sessions
-        await reconcileTranscripts()
-        lastRefreshAt = Date()
+        WorkspaceService(git: git, claude: claude, cmux: cmux(), config: config)
     }
 
     /// Refreshes branchesByRepo for `repos`, concurrently (one git call per
@@ -766,6 +757,7 @@ extension AppState {
                              resume sessionId: String?,
                              model: String? = nil, effort: String? = nil,
                              skipPermissions: Bool? = nil) async {
+        guard mayLaunch(in: cwd, resuming: sessionId, accountName: account.name) else { return }
         handOff()
         let service = cmux()
         // --dangerously-skip-permissions: an explicit per-launch choice (from the
@@ -783,6 +775,34 @@ extension AppState {
         } catch {
             actionError = String(describing: error)
         }
+    }
+
+    /// Whether a session can start in `cwd` now, going on with `sessionId`'s transcript when
+    /// there is one: the row it was asked from may be older than either. Says why not in
+    /// `actionError`, with the panel still open.
+    private func mayLaunch(in cwd: String, resuming sessionId: String?, accountName: String) -> Bool {
+        guard fileExists(cwd) else {
+            actionError = "The folder \(displayPath(cwd)) is not there any more."
+            return false
+        }
+        guard let sessionId, !sessionId.isEmpty else { return true }
+        // Beside its folder's others, or — a session that moved — anywhere.
+        guard transcriptPath(sessionId: sessionId, cwd: cwd, accountName: accountName) != nil
+                || claude.session(id: sessionId, cwd: cwd, accounts: config.accounts) != nil else {
+            actionError = Self.transcriptIsGone
+            return false
+        }
+        return true
+    }
+
+    static let transcriptIsGone = "The transcript of this session is not on this Mac any more."
+
+    /// What runs now, read for an action, not taken from the list: a row can be a launch old
+    /// (`workspaces-cache.json`), or a moment behind. The list is brought up to it.
+    func readLiveNow() async -> [LiveProcess] {
+        if let allLiveProcessesOverride { return allLiveProcessesOverride }
+        await refreshLive()
+        return liveSessions
     }
 
     /// An account's default model and effort (Settings › Accounts); a project's own
@@ -872,41 +892,45 @@ extension AppState {
 
     /// Projects-tab session block tap (item 4): Go to the live cmux workspace
     /// hosting the session if known, else Resume it under its account in a fresh
-    /// workspace. The fast routing path — no snapshot lookup needed.
+    /// workspace. The fast routing path — no snapshot lookup needed. Whether it runs is
+    /// read now, whatever the row says.
     public func openSession(_ row: ProjectSessionRow) async {
         // CLOSED → open the launch sheet (target / account / model / effort) so the
         // user confirms HOW to resume before a new process is spawned.
-        guard row.state != .closed else {
+        guard await readLiveNow().liveProcess(forSessionId: row.sessionId, cwd: row.cwd) != nil else {
             beginResume(row)
             return
         }
+        await focus(sessionId: row.sessionId, cwd: row.cwd, place: row.location, cmuxWorkspaceId: row.cmuxWorkspaceId)
+    }
+
+    /// Brings a session that runs to the front, where it runs.
+    private func focus(sessionId: String, cwd: String, place: String, cmuxWorkspaceId: String? = nil) async {
         // LIVE → redirect to the running process; NEVER spawn a duplicate. Try each
         // gate in turn and only fall through on FAILURE — a stale/closed workspace
         // from one path must not dead-end before the others are tried.
         handOff()
         let service = cmux()
         // 1) cmux by workspace id (row, or re-resolved from the hook registry).
-        if let target = row.cmuxWorkspaceId
-            ?? service.claudeSessionWorkspaceMap(hookFile: cmuxHookFile)[row.sessionId],
+        if let target = cmuxWorkspaceId ?? service.claudeSessionWorkspaceMap(hookFile: cmuxHookFile)[sessionId],
            (try? await service.selectWorkspace(target)) != nil {
             return
         }
         // 2) cmux by the session's directory (the registry only tracks the ACTIVE
         //    session per workspace, so most sessions aren't in it).
-        if let ws = await service.workspaceForCwd(row.cwd),
+        if let ws = await service.workspaceForCwd(cwd),
            (try? await service.selectWorkspace(ws.id)) != nil {
             return
         }
         // 3) Apple's Terminal.app, by matching the process's controlling tty.
         let claude = self.claude
-        let sessionId = row.sessionId
         let accounts = config.accounts
         let focused = await Task.detached(priority: .userInitiated) { () -> Bool in
             guard let tty = claude.ttyForSession(sessionId, accounts: accounts) else { return false }
             return TerminalFocus.focusTerminalApp(tty: tty)
         }.value
         if !focused {
-            actionError = "“\(row.location)” is running, but in a terminal Brow can't focus "
+            actionError = "“\(place)” is running, but in a terminal Brow can't focus "
                 + "(not cmux or Terminal.app). Switch to it in your terminal."
         }
     }
@@ -967,6 +991,12 @@ extension AppState {
             launchOrigin = nil
             open(origin)
         }
+        // The form may have been open a while: a session that runs by now is gone to.
+        if let sessionId = request.sessionId,
+           await goesTo(sessionId, cwd: request.cwd, of: request.originAccount, askedAs: request.account) {
+            return await focus(sessionId: sessionId, cwd: request.cwd, place: request.title)
+        }
+        guard mayLaunch(in: request.cwd, resuming: request.sessionId, accountName: request.originAccount) else { return }
         handOff()
         let account = config.accounts.first { $0.name == request.account }
             ?? config.accounts.first ?? AccountConfig(name: "default", configDir: "~/.claude")
@@ -1010,19 +1040,23 @@ extension AppState {
     /// resolves the target workspace id when it builds the row (`cmuxWorkspaceId`
     /// — from the hook registry OR a cmux workspace already sitting in the
     /// session's cwd, which the spec's "Go" requires) and passes it as
-    /// `workspaceId`. When nil, we re-resolve through the hook registry; only on
-    /// a genuine miss do we relaunch Claude with --resume in a fresh workspace.
+    /// `workspaceId`. When nil, we re-resolve through the hook registry, then ask what
+    /// runs now; only when nothing runs the session do we relaunch Claude with --resume
+    /// in a fresh workspace.
     public func goToSession(_ s: ClaudeSession, fallbackCwd: String, fallbackTitle: String,
                             account: AccountConfig, workspaceId: String? = nil) async {
-        handOff()
         let service = cmux()
         if let id = workspaceId ?? service.claudeSessionWorkspaceMap(hookFile: cmuxHookFile)[s.id] {
+            handOff()
             do {
                 try await service.selectWorkspace(id)
             } catch {
                 actionError = String(describing: error)
             }
             return
+        }
+        if await readLiveNow().liveProcess(forSessionId: s.id, cwd: s.cwd) != nil {
+            return await focus(sessionId: s.id, cwd: s.cwd, place: fallbackTitle)
         }
         await launchClaude(cwd: fallbackCwd, title: fallbackTitle, account: account, resume: s.id)
     }
@@ -1361,13 +1395,23 @@ extension AppState {
         return displayName(for: owner)
     }
 
+    /// Whether a resume asked for as `account` goes to the session instead: it runs by now,
+    /// and under that account, or no other than its own was asked for. Running under a third
+    /// one it is neither: `prepareResumeAccount` says so.
+    private func goesTo(_ sessionId: String, cwd: String, of owner: String, askedAs account: String) async -> Bool {
+        guard !sessionId.isEmpty,
+              let running = await readLiveNow().liveProcess(forSessionId: sessionId, cwd: cwd) else { return false }
+        return account == owner || account == running.accountName
+    }
+
     /// The engine's reader of live sessions, or a copy whose liveness check a test chose.
     var liveService: ClaudeService {
         liveProcessValidatorOverride.map { claude.withProcessValidator($0) } ?? claude
     }
 
-    /// Resumes `session` under `account`. Same-account: links nothing, just
-    /// launches `--resume` in the session's cwd. Cross-account (D7, no copy): links
+    /// Resumes `session` under `account`, or goes to it when it turns out to run already
+    /// (`goesTo`). Same-account: links nothing, just launches `--resume` in the session's
+    /// cwd. Cross-account (D7, no copy): links
     /// BOTH the owning and the target account into the canonical store, so the
     /// transcript physically lives in canonical and is visible to the target, then
     /// launches `CLAUDE_CONFIG_DIR=<target> claude --resume <id>`. Aborts with an
@@ -1376,7 +1420,11 @@ extension AppState {
     /// fails, or the same session is live under a DIFFERENT account (concurrency
     /// guard, added in Task 4).
     public func resumeSession(_ session: ClaudeSession, as account: AccountConfig) async {
-        guard prepareResumeAccount(sessionId: session.id, cwd: session.cwd,
+        if await goesTo(session.id, cwd: session.cwd, of: session.accountName, askedAs: account.name) {
+            return await focus(sessionId: session.id, cwd: session.cwd, place: (session.cwd as NSString).lastPathComponent)
+        }
+        guard mayLaunch(in: session.cwd, resuming: session.id, accountName: session.accountName),
+              prepareResumeAccount(sessionId: session.id, cwd: session.cwd,
                                    fromAccount: session.accountName, to: account) else { return }
         let title = session.title ?? (session.cwd as NSString).lastPathComponent
         await launchClaude(cwd: session.cwd, title: title, account: account, resume: session.id,
@@ -1453,10 +1501,32 @@ extension AppState {
 // MARK: - cmux shell fallback (spec §6.1)
 
 extension AppState {
-    /// Creates a NEW shell-only cmux workspace at `cwd` and focuses it — the
-    /// cmux-button fallback when a workspace has no cmux workspace yet.
+    /// The cmux button's plain click: goes to the cmux workspace that is in `folder`, or opens
+    /// one there. Which there are is asked now: a launch does not ask cmux, and a card can be
+    /// older than a workspace opened since. `known`: the ones the card shows, for a cmux that
+    /// does not answer with its list.
+    public func goToCmux(in folder: String, title: String, known: [CmuxWorkspace]) async {
+        guard !known.isEmpty || mayLaunch(in: folder, resuming: nil, accountName: "") else { return }
+        handOff()
+        let service = cmux()
+        do {
+            try await service.ensureRunning()
+            let all = (try? await service.listWorkspaces()) ?? known
+            if let there = CmuxWorkspace.nearest(to: folder, among: all) {
+                try await service.selectWorkspace(there.id)
+            } else if mayLaunch(in: folder, resuming: nil, accountName: "") {
+                try await service.newWorkspace(name: title, cwd: folder, command: nil, focus: true)
+            }
+        } catch {
+            actionError = String(describing: error)
+        }
+    }
+
+    /// Creates a NEW shell-only cmux workspace at `cwd` and focuses it: the cmux button's
+    /// menu, and its click when nothing of cmux is there (`goToCmux(in:title:known:)`).
     /// `command: nil` means cmux starts its default shell.
     public func openCmuxShell(cwd: String, title: String) async {
+        guard mayLaunch(in: cwd, resuming: nil, accountName: "") else { return }
         handOff()
         let service = cmux()
         do {
@@ -1640,154 +1710,6 @@ extension AppState {
                 if !finished.isEmpty { self.persist() }
             }
         }
-    }
-}
-
-// MARK: - Code stats
-
-extension AppState {
-    /// The directory holding per-project code-stats history files: `folders.stats`
-    /// (~/Library/Application Support/Grove/stats in the app).
-    private var statsStoreDir: URL { URL(fileURLWithPath: folders.stats) }
-
-    /// Built fresh from the resolved dir (a value type that just holds the URL). The
-    /// scanner + cache that must persist across ticks live on `self`, not here.
-    private var statsStore: CodeStatsStore { CodeStatsStore(dir: statsStoreDir) }
-
-    /// Scans the project's code per-GIT-REPO (GitStatsService), updates the aggregate
-    /// `codeStats`, the per-repo `repoStats` breakdown, and overwrites
-    /// `codeStatsHistory` with the git-derived per-day series. Built like refreshUsage:
-    /// the project's path, scan depth, excluded repos, and that project's git-stats
-    /// cache are captured OFF the main actor in a `.utility` Task.detached; the git
-    /// subprocesses + file reads happen there so they never freeze the panel. Results
-    /// (and the updated cache) are assigned back on the main actor.
-    /// No-op for an unknown id. `isStatsScanning` brackets the whole operation.
-    public func refreshCodeStats(projectID: UUID, now: Date = Date()) async {
-        // Serialize per project: if a scan for this project is already running, record
-        // that another is wanted and return — the in-flight scan re-runs once when it
-        // finishes (see the tail below). This prevents two scans racing on the shared
-        // mtime cache, while still honoring a refresh requested mid-scan (e.g. after a
-        // folder-exclusion toggle clears the cache).
-        guard !statsScanInFlight.contains(projectID) else {
-            statsRescanPending.insert(projectID)
-            return
-        }
-        await runCodeStatsScan(projectID: projectID, now: now)
-    }
-
-    private func runCodeStatsScan(projectID: UUID, now: Date) async {
-        guard let project = config.projects.first(where: { $0.id == projectID }) else { return }
-        let path = project.path
-        let depth = project.scanDepth
-        let excluded = Set(project.excludedRepos)
-        let excludedFolders = Set(project.statsIgnoredFolders)
-        let cache = gitStatsCacheByProject[projectID] ?? [:]
-        let service = gitStats
-        let branchOverrides = selectedStatsBranchByRepo
-
-        if statsRescanStartedCount != nil { statsRescanStartedCount! += 1 }
-        statsScanInFlight.insert(projectID)
-        statsRescanPending.remove(projectID)
-        isStatsScanning = true
-        let result = await Task.detached(priority: .utility) {
-            () -> (stats: ProjectGitStats, cache: [String: RepoFileCache]) in
-            var local = cache
-            let stats = await service.scan(projectPath: path, scanDepth: depth,
-                                           excludedRepos: excluded, excludedFolders: excludedFolders,
-                                           branchOverrides: branchOverrides,
-                                           now: now, cache: &local)
-            return (stats, local)
-        }.value
-        statsScanInFlight.remove(projectID)
-        isStatsScanning = !statsScanInFlight.isEmpty
-        // A concurrent removeProject (or another refresh) may have run while detached;
-        // only commit if the project still exists.
-        guard config.projects.contains(where: { $0.id == projectID }) else {
-            statsRescanPending.remove(projectID)
-            return
-        }
-        // Aggregate feeds the existing screen; the per-repo breakdown is new.
-        codeStats[projectID] = result.stats.aggregate
-        repoStats[projectID] = result.stats.repos
-        statsFiles[projectID] = result.stats.files
-        gitStatsCacheByProject[projectID] = result.cache
-
-        // History now comes from GIT and is authoritative — OVERWRITE the stored series
-        // each scan (not append/coalesce). The store stays as the cross-launch cache;
-        // the screen reads `codeStatsHistory[id]` unchanged.
-        let history = CodeStatsHistory(points: result.stats.aggregateHistory)
-        try? statsStore.save(projectID: projectID, history: history)
-        codeStatsHistory[projectID] = result.stats.aggregateHistory
-
-        // Populate the branch-switcher menus: the scan already discovered every repo,
-        // so reuse its [RepoStats] to load each repo's local branches into
-        // branchesByRepo (the same source the Graph's branch pickers use).
-        let reposForBranches = result.stats.repos.map {
-            RepoInfo(path: $0.repoPath, dirName: $0.repoName)
-        }
-        await loadBranches(for: reposForBranches)
-
-        // Honor a refresh that arrived while this scan was running (its cache may now
-        // be stale — e.g. a repo-exclusion toggle), serialized strictly after us.
-        if statsRescanPending.remove(projectID) != nil {
-            await runCodeStatsScan(projectID: projectID, now: Date())
-        }
-    }
-
-    /// Stats-tab branch switcher: record the chosen branch for `repoPath` and rescan
-    /// the project so its history/delta reflect the new branch (current LOC is taken
-    /// from the working tree and is branch-independent, so it stays put). The dict
-    /// write is OPTIMISTIC (immediate) so the chip label updates at once; the rescan
-    /// is DEBOUNCED — rapid picks cancel the pending task and schedule a new one so
-    /// N consecutive switches coalesce to one scan. Honors the per-project scan
-    /// serialization via refreshCodeStats.
-    public func setStatsBranch(projectID: UUID, repoPath: String, branch: String) {
-        // Optimistic: the chip shows the new label immediately (no wait for rescan).
-        selectedStatsBranchByRepo[repoPath] = branch
-        // Debounce: cancel any pending rescan and schedule a fresh one after the interval.
-        statsBranchDebounce?.cancel()
-        let interval = statsBranchDebounceInterval
-        statsBranchDebounce = Task {
-            if interval > 0 {
-                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
-            }
-            guard !Task.isCancelled else { return }
-            await refreshCodeStats(projectID: projectID)
-        }
-    }
-
-    /// Excludes (or re-includes) a project-root-relative folder from code-stats
-    /// scans: mutates `ProjectConfig.statsIgnoredFolders`, persists, and clears that
-    /// project's stats cache so the next refresh re-tallies without the stale
-    /// contributions of a folder whose exclusion just changed. No-op for an unknown
-    /// id, or when the requested state already holds.
-    public func setStatsFolderExcluded(projectID: UUID, relativePath: String, excluded: Bool) {
-        guard let i = config.projects.firstIndex(where: { $0.id == projectID }) else { return }
-        var folders = config.projects[i].statsIgnoredFolders
-        let alreadyExcluded = folders.contains(relativePath)
-        if excluded {
-            guard !alreadyExcluded else { return }
-            folders.append(relativePath)
-        } else {
-            guard alreadyExcluded else { return }
-            folders.removeAll { $0 == relativePath }
-        }
-        config.projects[i].statsIgnoredFolders = folders
-        gitStatsCacheByProject[projectID] = [:]
-        persist()
-        // Trigger an immediate rescan so the toggle actually changes the numbers + the
-        // file tree. `refreshCodeStats` serializes per project (queues a clean rescan if
-        // one is already in flight), so rapid toggling never races on the shared cache.
-        Task { await refreshCodeStats(projectID: projectID) }
-    }
-
-    /// I/O-light directory skeleton for the exclusion picker (off the main actor —
-    /// it walks dirs but reads no files).
-    public func statsDirectoryTree(projectID: UUID) async -> DirNode? {
-        guard let project = config.projects.first(where: { $0.id == projectID }) else { return nil }
-        let path = project.path
-        let scanner = statsScanner
-        return await Task.detached(priority: .utility) { scanner.directoryTree(projectPath: path) }.value
     }
 }
 

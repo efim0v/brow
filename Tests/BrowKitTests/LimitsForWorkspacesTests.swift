@@ -20,12 +20,13 @@ final class LimitsForWorkspacesTests: XCTestCase {
 
     /// A store whose first frame already has two accounts and a reading for one, from
     /// the file a previous run left — no scan, no network.
-    private func makeStore(now: Date, readingAge: TimeInterval = 30) throws -> LimitsStore {
+    private func makeStore(now: Date, readingAge: TimeInterval = 30,
+                           reading: ((String) -> LimitSnapshot)? = nil) throws -> LimitsStore {
         let work = DiscoveredAccount(organizationUuid: "org-work", email: "w@example.com", tier: "default_claude_max_20x",
                                      configDir: "/x/work", aliasDirs: ["/x/work-2"], tokenExpiresAt: nil)
         let team = DiscoveredAccount(organizationUuid: "org-team", email: "t@example.com", tier: nil,
                                      configDir: "/x/team", aliasDirs: [], tokenExpiresAt: nil)
-        let snapshot = LimitSnapshot(organizationUuid: "org-work", fetchedAt: now.addingTimeInterval(-readingAge),
+        let snapshot = reading?("org-work") ?? LimitSnapshot(organizationUuid: "org-work", fetchedAt: now.addingTimeInterval(-readingAge),
                                      fiveHour: CapturedWindow(usedPercentage: 42, resetsAt: nil),
                                      sevenDay: CapturedWindow(usedPercentage: 61, resetsAt: nil),
                                      weeklyScoped: nil, weeklyScopedModel: nil)
@@ -50,16 +51,37 @@ final class LimitsForWorkspacesTests: XCTestCase {
     func testTheStoreAnswersForAnAccountByItsFolder() throws {
         let store = try makeStore(now: Date())
         let limits = try XCTUnwrap(store.limits(forConfigDirs: ["/x/elsewhere", "/x/work/"]))
-        XCTAssertEqual(limits, AccountLimits(fiveHour: 42, weekly: 61, stale: false))
+        XCTAssertEqual(limits.fiveHour, 42)
+        XCTAssertEqual(limits.weekly, 61)
+        XCTAssertFalse(limits.stale)
         XCTAssertNil(store.limits(forConfigDirs: ["/x/team"]), "an account without a reading has no numbers")
         XCTAssertNil(store.limits(forConfigDirs: ["/x/nobody"]))
+    }
+
+    /// Everything a choice between accounts needs: when each window resets, how old it is,
+    /// every model's week with its own age, and that there is no 5-hour limit.
+    func testTheStoreAnswersWithResetsAgesAndEveryModel() throws {
+        let read = Date(timeIntervalSince1970: 1_792_065_600)
+        let store = try makeStore(now: read.addingTimeInterval(30)) { org in
+            LimitSnapshot(organizationUuid: org, fetchedAt: read, fiveHour: nil,
+                          sevenDay: CapturedWindow(usedPercentage: 61, resetsAt: "2026-10-18T11:59:59.64+00:00"),
+                          scoped: [ScopedLimit(model: "Fable", window: CapturedWindow(usedPercentage: 70, resetsAt: nil)),
+                                   ScopedLimit(model: "Opus", window: CapturedWindow(usedPercentage: 5, resetsAt: nil))],
+                          scopedFetchedAt: read.addingTimeInterval(-600), noFiveHourLimit: true)
+        }
+        XCTAssertEqual(store.limits(forConfigDirs: ["/x/work"]), AccountLimits(
+            fiveHour: nil, weekly: 61, stale: false,
+            weeklyResetsAt: RateLimitModel.resetInstant("2026-10-18T12:00:00Z"), noFiveHourLimit: true,
+            scoped: [.init(model: "Fable", used: 70, resetsAt: nil, readAt: read.addingTimeInterval(-600)),
+                     .init(model: "Opus", used: 5, resetsAt: nil, readAt: read.addingTimeInterval(-600))],
+            readAt: read))
     }
 
     /// Workspaces names an account as the panel does: the name set in Settings › Accounts,
     /// else the email, and the plan as the panel writes it.
     func testTheStoreNamesAnAccountAsThePanelDoes() throws {
         let store = try makeStore(now: Date())
-        XCTAssertEqual(store.label(forConfigDirs: ["/x/work"]), AccountLabel(name: "w@example.com", plan: "Max 20x"))
+        XCTAssertEqual(store.label(forConfigDirs: ["/x/work"]), AccountLabel(name: "w@example.com", plan: "Ultra"))
         store.settings.accounts["org-work"] = AccountOverride(name: "Work", hidden: true)
         XCTAssertEqual(store.label(forConfigDirs: ["/x/work"])?.name, "Work", "hidden in the panel, named all the same")
         XCTAssertEqual(store.label(forConfigDirs: ["/x/team"]), AccountLabel(name: "t@example.com", plan: nil),

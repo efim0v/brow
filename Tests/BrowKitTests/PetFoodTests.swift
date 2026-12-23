@@ -16,11 +16,12 @@ final class PetFoodTests: XCTestCase {
     /// five days after, unless a case moves them.
     private func account(_ id: String = "a", weight: Double = 1, five: Double? = nil,
                          fiveReset: TimeInterval? = 3600, week: Double? = nil,
-                         weekReset: TimeInterval? = 5 * 86_400, fetched: TimeInterval = 0) -> PetAccount {
+                         weekReset: TimeInterval? = 5 * 86_400, fetched: TimeInterval = 0,
+                         noFive: Bool = false) -> PetAccount {
         PetAccount(id: id, weight: weight, reading: PetReading(
             fetchedAt: at(fetched),
             fiveHour: five.map { PetWindow(used: $0, resetAt: fiveReset.map(at)) },
-            sevenDay: week.map { PetWindow(used: $0, resetAt: weekReset.map(at)) }))
+            sevenDay: week.map { PetWindow(used: $0, resetAt: weekReset.map(at)) }, noFiveHourLimit: noFive))
     }
 
     func testTheFirstReadingIsASilentBaseline() {
@@ -150,6 +151,29 @@ final class PetFoodTests: XCTestCase {
         XCTAssertEqual(food.trackers["a"]?.sevenDay?.high, 50, "the weekly tracker still follows, for the good week")
     }
 
+    /// Without a 5-hour limit the week feeds, each point worth five, and nothing else changes:
+    /// a first reading is a baseline, a new week is new food, and only one window counts.
+    func testTheWeekFeedsAnAccountWithoutTheFiveHourLimit() {
+        var food = PetFood()
+        _ = food.take([account(week: 40, noFive: true)])
+        XCTAssertEqual(food.take([account(week: 42, fetched: 30, noFive: true)]).points, 10, accuracy: 1e-9)
+        let next = food.take([account(week: 1, weekReset: 12 * 86_400, fetched: 5 * 86_400 + 60, noFive: true)])
+        XCTAssertEqual(next.points, 5, accuracy: 1e-9)
+
+        // Beside an account that has the limit, each by its share and its own window.
+        var both = PetFood()
+        _ = both.take([account("a", five: 10, week: 10), account("u", week: 10, noFive: true)])
+        let intake = both.take([account("a", five: 14, week: 12, fetched: 30), account("u", week: 12, fetched: 30, noFive: true)])
+        XCTAssertEqual(intake.points, 4 * 0.5 + 2 * 5 * 0.5, accuracy: 1e-9)
+    }
+
+    /// A week used up evenly is about the food a day of 5-hour windows brought: inside the
+    /// intake that keeps the pet fed, and well short of keeping it stuffed.
+    func testAnEvenWeekFeedsAnOrdinaryDay() {
+        let perDay = 100.0 / 7 * PetTuning.Food.perWeeklyPoint
+        XCTAssertTrue((40...100).contains(perDay), "\(perDay)")
+    }
+
     /// Other models still work when the model weekly window is used up, so it is neither food nor
     /// sleep: the pet's reading does not even carry it.
     func testTheModelWeeklyWindowIsNeitherFoodNorSleep() {
@@ -168,6 +192,7 @@ final class PetFoodTests: XCTestCase {
         let full = PetAccount(row: row(scoped: 100, fetched: 30))
         XCTAssertEqual(food.take([full]).points, 0)
         XCTAssertEqual(full.weight, 20)
+        XCTAssertEqual(full.weeklyWeight, 10)
         XCTAssertEqual(PetLimits.aggregate([full], .fiveHour, now: at(30)), 30)
         XCTAssertEqual(PetLimits.aggregate([full], .sevenDay, now: at(30)), 60)
     }

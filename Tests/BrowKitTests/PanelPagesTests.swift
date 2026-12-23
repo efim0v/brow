@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Artem Efimov
+
+import AppKit
+import SwiftUI
+import XCTest
+@testable import GroveAppKit
+import GroveCore
+@testable import BrowKit
+
+/// Every page of the panel fits the width the panel gives it.
+@MainActor
+final class PanelPagesTests: XCTestCase {
+    private let now = MadeUpLimits.morning()
+
+    /// The screens Brow meets: a small external display, a 13" MacBook Air, a 14" MacBook Pro and
+    /// an ordinary 1080p display.
+    nonisolated static let screens: [ScreenMetrics] = [
+        ScreenMetrics(frame: CGRect(x: 0, y: 0, width: 1024, height: 768), topLeftArea: nil, topRightArea: nil,
+                      menuBarHeight: 24),
+        OneWindowSessionsRenderTests.screen13, MadeUpLimits.screen14,
+        ScreenMetrics(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080), topLeftArea: nil, topRightArea: nil,
+                      menuBarHeight: 24),
+    ]
+
+    /// Every page of Projects, its real controls in an offscreen window, needs no more than the
+    /// width the panel gives it — on every screen, with a graph 46 lanes wide, branch names of 65
+    /// characters and long repository names. What needs more is drawn centred and cut off on both
+    /// sides, checkboxes and buttons included.
+    func testEveryPageFitsTheWidthItIsGiven() throws {
+        for page in PanelPages.Page.allCases where page != .limits {
+            for screen in Self.screens {
+                let (world, notch) = try PanelPages.open(page, now: now, screen: screen)
+                let layout = NotchShellLayout(frames: notch.controller.model.frames, showsSwitch: true, showEars: true)
+                let granted = layout.contentWidth
+                XCTAssertLessThanOrEqual(PanelPages.neededWidth(world.state, granted: granted), granted + 0.5,
+                                         "\(page) on \(Int(screen.frame.width)) pt")
+                withExtendedLifetime(world) {}
+            }
+        }
+    }
+
+    /// The two forms with a branch picker in every repository's row fit the narrowest page too,
+    /// where a picker as wide as its longest branch pushes the row out: the width they ask for
+    /// hides that.
+    func testTheBranchPickersLeaveTheFormsTheirWidth() throws {
+        for page in [PanelPages.Page.settings, .createWorkspace] {
+            let world = try PanelPages.world(page, now: now)
+            XCTAssertLessThanOrEqual(PanelPages.neededWidth(world.state, granted: PageWidth.narrow),
+                                     PageWidth.narrow + 0.5, "\(page)")
+            withExtendedLifetime(world) {}
+        }
+    }
+
+    /// Every page as the open panel draws it, real controls included, for review:
+    ///
+    ///     PANEL_PAGES_DIR=/path/to/renders PANEL_PAGES_SUFFIX=after …
+    func testRenderEveryPage() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let path = environment["PANEL_PAGES_DIR"], !path.isEmpty else {
+            throw XCTSkip("set PANEL_PAGES_DIR to render the panel's pages")
+        }
+        let out = URL(fileURLWithPath: path, isDirectory: true)
+        try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        for page in PanelPages.Page.allCases {
+            let (world, notch) = try PanelPages.open(page, now: now)
+            var scan: Task<Void, Never>?
+            if page == .stats {
+                // A scan already under way makes the tab's own wait for it (as `DemoScreenshotTests` does).
+                scan = Task { await world.state.refreshCodeStats(projectID: world.shopID) }
+                for _ in 0..<100 where !world.state.isStatsScanning { await Task.yield() }
+                world.state.isStatsScanning = false
+            }
+            let window = notch.controller.model.frames.expanded.size
+            let view = NotchRootView(model: notch.controller.model)
+                .padding(EdgeInsets(top: 0, leading: 40, bottom: 24, trailing: 40))
+                .background(Color(red: 0xF3 / 255, green: 0xE8 / 255, blue: 0xD2 / 255))
+            try PanelPages.shoot(view, size: CGSize(width: window.width + 80, height: window.height + 24),
+                                 settle: { PanelPages.fillBranches(world.state) },
+                                 to: out.appendingPathComponent("\(page.rawValue)-\(environment["PANEL_PAGES_SUFFIX"] ?? "after").png"))
+            scan?.cancel()
+            await scan?.value
+        }
+    }
+}

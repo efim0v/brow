@@ -216,8 +216,8 @@ final class LimitsStoreTests: XCTestCase {
         private let lock = NSLock()
         private var byDir: [String: StatuslineReading] = [:]
         func set(_ reading: StatuslineReading?, for dir: String) { lock.withLock { byDir[dir] = reading } }
-        func latest(configDirs: [String]) -> StatuslineReading? {
-            lock.withLock { configDirs.compactMap { byDir[$0] }.max { $0.capturedAt < $1.capturedAt } }
+        func latest(configDirs: [String], newerThan date: Date?) -> StatuslineReading? {
+            lock.withLock { configDirs.compactMap { byDir[$0] }.max { $0.readAt < $1.readAt } }
         }
     }
 
@@ -275,7 +275,7 @@ final class LimitsStoreTests: XCTestCase {
         // Ten hours on: the endpoint refuses, the sessions have just written a capture.
         now = t0.addingTimeInterval(36_000)
         fetcher.responses["Bearer tok-\(a)"] = (Data(), 429)
-        captures.set(StatuslineReading(capturedAt: t0.addingTimeInterval(35_990),
+        captures.set(StatuslineReading(readAt: t0.addingTimeInterval(35_990),
                                        fiveHour: CapturedWindow(usedPercentage: 16, resetsAt: nil),
                                        sevenDay: CapturedWindow(usedPercentage: 87, resetsAt: nil)), for: a)
         await store.refresh(force: true)
@@ -291,10 +291,12 @@ final class LimitsStoreTests: XCTestCase {
         XCTAssertNil(store.footerError)
 
         // An OLDER capture changes nothing.
-        captures.set(StatuslineReading(capturedAt: t0.addingTimeInterval(100),
+        captures.set(StatuslineReading(readAt: t0.addingTimeInterval(100),
                                        fiveHour: CapturedWindow(usedPercentage: 1, resetsAt: nil), sevenDay: nil), for: a)
         await store.refresh(force: false)
         XCTAssertEqual(store.rows[0].snapshot?.fiveHour?.usedPercentage, 16)
+        // Each change is a line of the history, and the unchanged readings are none.
+        XCTAssertEqual(LimitsHistory.entries(directory: appDir).map(\.five), [40, 16])
     }
 
     /// Polls a main-actor condition on the REAL clock (the injected one is frozen by
@@ -375,8 +377,8 @@ final class LimitsStoreTests: XCTestCase {
         XCTAssertEqual(store.rows.map(\.name), ["a@x", "b@x"])
         XCTAssertEqual(store.rows[0].snapshot?.fiveHour?.usedPercentage, 40)
         XCTAssertEqual(store.rows[0].status, .ok)
-        XCTAssertEqual(store.aggregate.fiveHour, 20, accuracy: 0.001)
-        XCTAssertEqual(store.aggregate.rightEar.modelInitial, "F")
+        XCTAssertEqual(store.aggregate.fiveHour ?? -1, 20, accuracy: 0.001)
+        XCTAssertEqual(store.aggregate.rightEar?.modelInitial, "F")
         XCTAssertEqual(store.dataAsOf, t0)
         XCTAssertNil(store.footerError)
         XCTAssertEqual(store.rows[0].tokenStatus, "fresh · 1 h")
@@ -423,7 +425,7 @@ final class LimitsStoreTests: XCTestCase {
         store.settings.accounts["org-b"] = AccountOverride(name: nil, hidden: true)
         await store.refresh(force: false)
         XCTAssertEqual(store.rows.map(\.id), ["org-a"])
-        XCTAssertEqual(store.aggregate.fiveHour, 100, accuracy: 0.001)
+        XCTAssertEqual(store.aggregate.fiveHour ?? -1, 100, accuracy: 0.001)
         XCTAssertEqual(fetcher.calls.count, 1, "hidden accounts are not fetched")
     }
 

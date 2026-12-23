@@ -23,6 +23,12 @@ final class ProjectsSection: NotchSection {
         self.host = host
     }
 
+    /// The page's own; the notice about Grove.app is a few lines.
+    var preferredContentWidth: CGFloat {
+        guard let state = host.state, host.activation == .on else { return NotchGeometry.contentWidth }
+        return state.route.preferredContentWidth(tab: state.selectedTab, graph: state.graphNodes)
+    }
+
     func content(layout: NotchShellLayout) -> AnyView {
         AnyView(ProjectsSectionView(host: host, width: layout.contentWidth))
     }

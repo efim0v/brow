@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Artem Efimov
+
+import CryptoKit
+import Foundation
+
+/// A folder in which sessions publish what they work on and ask, with a tool of their own and
+/// a page to answer on (contract version 1): `sources/<source>.json`, one file per session,
+/// written by their tool; and `../checklist/answers/answers.json`, one object with every
+/// answer by the leaf's id, written by the page.
+///
+/// Brow reads the sources and never writes them. This is the reading half; `WorkTrees`
+/// writes answers.
+public struct WorkTree: Sendable, Equatable {
+    public struct Branch: Sendable, Equatable {
+        public let path: String
+        public let name: String
+        public let source: String
+    }
+
+    /// A leaf that asks nothing now: work under way or in line, something put aside, or done.
+    public struct Item: Sendable, Equatable, Identifiable {
+        public let id: String
+        public let source: String
+        public let branch: String
+        public let title: String
+        /// "todo", "work", "later", "done" or "drop", and "ask" is a question instead.
+        public let state: String
+        public let kind: String
+        public let percent: Int?
+        public let who: String?
+        public let due: String?
+        public let note: String?
+    }
+
+    public struct Source: Sendable, Equatable {
+        public let name: String
+        public let title: String
+        /// In the words of whoever published it.
+        public let updated: String?
+        /// The same for the same content, whenever it was published.
+        public let hash: String
+    }
+
+    public var folder: String
+    public var sources: [Source] = []
+    public var branches: [Branch] = []
+    /// Every leaf that asks, answered ones too: `state` tells them apart.
+    public var questions: [Question] = []
+    public var items: [Item] = []
+    /// Files that could not be read, in words for the user.
+    public var problems: [String] = []
+
+    static let contract = 1
+
+    static func sourcesFolder(_ folder: String) -> String { folder + "/sources" }
+    static func answersFile(_ folder: String) -> String { (folder as NSString).deletingLastPathComponent + "/checklist/answers/answers.json" }
+
+    /// How far two kinds of leaves have got, as the page counts it: nil when there are none.
+    /// What was put aside or dropped is in neither.
+    public func answered(in branch: String? = nil) -> (done: Int, of: Int)? {
+        let own = questions.filter { Self.isUnder($0.branch, branch) }
+        let closed = items.filter { Self.asking.contains($0.kind) && !["later", "drop"].contains($0.state) && Self.isUnder($0.branch, branch) }
+        let all = own.count + closed.count
+        return all == 0 ? nil : (closed.count + own.filter { $0.state == .answered }.count, all)
+    }
+
+    public func work(in branch: String? = nil) -> (percent: Int, done: Int, of: Int)? {
+        let own = items.filter {
+            !Self.asking.contains($0.kind) && $0.kind != "parked" && !["later", "drop"].contains($0.state) && Self.isUnder($0.branch, branch)
+        }
+        guard !own.isEmpty else { return nil }
+        let sum = own.reduce(0) { $0 + ($1.state == "done" ? 100 : $1.state == "work" ? $1.percent ?? 0 : 0) }
+        return (Int((Double(sum) / Double(own.count)).rounded()), own.filter { $0.state == "done" }.count, own.count)
+    }
+
+    static let asking: Set<String> = ["decide", "phone", "go", "read"]
+
+    private static func isUnder(_ path: String?, _ branch: String?) -> Bool {
+        guard let branch, let path else { return branch == nil }
+        return path == branch || path.hasPrefix(branch + "/")
+    }
+
+    // MARK: - Reading
+
+    /// Reads the folder as it is now. A file that does not follow the contract is left out and
+    /// named; the others are read. The files are replaced whole by their tool, so none is ever
+    /// read half written.
+    static func read(folder: String, answers: [String: Any]) -> WorkTree {
+        var tree = WorkTree(folder: folder)
+        let dir = sourcesFolder(folder)
+        guard let listed = try? FileManager.default.contentsOfDirectory(atPath: dir) else {
+            tree.problems = ["\(dir) cannot be read."]
+            return tree
+        }
+        var files: [(name: String, object: [String: Any])] = []
+        for file in listed.sorted() where file.hasSuffix(".json") && !file.hasPrefix(".") {
+            let name = String(file.dropLast(".json".count))
+            guard let data = FileManager.default.contents(atPath: dir + "/" + file),
+                  let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                tree.problems.append("\(file) is not JSON.")
+                continue
+            }
+            guard object["contract"] as? Int == contract else {
+                tree.problems.append("\(file) follows another contract than \(contract).")
+                continue
+            }
+            guard object["source"] as? String == name else {
+                tree.problems.append("\(file) names another source than its own.")
+                continue
+            }
+            files.append((name, object))
+        }
+        var names: [String: String] = [:]
+        for (source, object) in files {
+            var content = object
+            content["updated"] = nil
+            tree.sources.append(Source(name: source, title: object["title"] as? String ?? source, updated: object["updated"] as? String,
+                                       hash: digest(canonical(content) ?? "")))
+            for branch in object["branches"] as? [[String: Any]] ?? [] {
+                guard let path = branch["path"] as? String, names[path] == nil else { continue }
+                names[path] = branch["name"] as? String ?? path
+                tree.branches.append(Branch(path: path, name: names[path]!, source: source))
+            }
+        }
+        var ids: Set<String> = []
+        for (source, object) in files {
+            for leaf in object["leaves"] as? [[String: Any]] ?? [] {
+                guard let id = leaf["id"] as? String, let title = leaf["title"] as? String, let kind = leaf["kind"] as? String,
+                      let state = leaf["state"] as? String, let path = leaf["path"] as? String else {
+                    tree.problems.append("\(source).json has a leaf without an id, a path, a title, a kind or a state.")
+                    continue
+                }
+                guard ids.insert(id).inserted else {
+                    tree.problems.append("\(source).json repeats the id \(id).")
+                    continue
+                }
+                if state == "ask", var question = question(leaf, id: id, title: title, kind: kind, folder: folder, source: source) {
+                    question.branch = path
+                    let steps = path.split(separator: "/")
+                    question.topic = (1...max(1, steps.count)).map { count in
+                        let path = steps.prefix(count).joined(separator: "/")
+                        return names[path] ?? path
+                    }.joined(separator: " › ")
+                    if value(answers[id]) != nil { question.state = .answered }
+                    tree.questions.append(question)
+                } else {
+                    tree.items.append(Item(id: id, source: source, branch: path, title: title, state: state, kind: kind,
+                                           percent: leaf["progress"] as? Int, who: leaf["agent"] as? String, due: leaf["eta"] as? String,
+                                           note: text(leaf["note"])))
+                }
+            }
+        }
+        return tree
+    }
+
+    static func text(_ value: Any?) -> String? {
+        if let text = value as? String { return text.isEmpty ? nil : text }
+        if let texts = value as? [String] { return texts.isEmpty ? nil : texts.joined(separator: "\n") }
+        return nil
+    }
+
+    static func question(_ leaf: [String: Any], id: String, title: String, kind: String, folder: String, source: String) -> Question? {
+        let ours: Question.Kind
+        switch kind {
+        case "phone": ours = .check
+        case "go": ours = .approval
+        case "read": ours = .reading
+        case "decide": ours = .choice
+        default: return nil
+        }
+        let advice = text(leaf["recommend"])
+        let several = (leaf["questions"] as? [Any] ?? []).compactMap { item -> (String, String?)? in
+            if let text = item as? String { return (text, nil) }
+            guard let object = item as? [String: Any], let text = object["q"] as? String else { return nil }
+            return (text, Self.text(object["rec"]))
+        }
+        let options = (leaf["options"] as? [String] ?? []).enumerated().map { Question.Option(key: String($0.offset + 1), text: $0.element) }
+        var parts: [Question.Part] = []
+        // The page's own order: a check is a check whatever else it has, then several
+        // questions, then options.
+        if ours != .check {
+            if !several.isEmpty {
+                parts = several.map { Question.Part(title: $0.0, advice: $0.1.map(Question.Advice.text)) }
+            } else if !options.isEmpty || ours == .choice {
+                parts = [Question.Part(options: options, advice: advice.map(Question.Advice.text))]
+            }
+        }
+        var question = Question(id: idPrefix + id, origin: .tree(folder: folder, source: source, leaf: id), kind: ours, title: title,
+                                parts: parts, revision: "")
+        question.why = text(leaf["summary"])
+        question.advice = several.contains(where: { $0.1 != nil }) ? nil : advice
+        question.steps = (leaf["steps"] as? [String]) ?? text(leaf["steps"]).map { [$0] } ?? []
+        question.expect = text(leaf["expect"])
+        question.build = text(leaf["build"])
+        question.links = (leaf["links"] as? [[String]] ?? []).filter { $0.count == 2 }.map { Question.Link(name: $0[0], url: $0[1]) }
+        question.holds = leaf["top"] as? Bool ?? false
+        question.minutes = leaf["minutes"] as? Int
+        question.silent = text(leaf["silent"])
+        question.known = text(leaf["known"])
+        question.revision = digest(question.content)
+        return question
+    }
+
+    static let idPrefix = "tree/"
+
+    static func digest(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+
+    // MARK: - Answers as the file holds them
+
+    /// One leaf's answer as one text, the same for the same answer; nil when there is none. An
+    /// entry whose fields are all empty is none: the page and the tool read it so too.
+    static func value(_ answer: Any?) -> String? {
+        guard let answer = answer as? [String: Any] else { return nil }
+        let filled = answer.filter { _, value in
+            if value is NSNull { return false }
+            if let text = value as? String { return !text.isEmpty }
+            if let number = value as? NSNumber { return number.doubleValue != 0 }
+            return true
+        }
+        return filled.isEmpty ? nil : canonical(filled)
+    }
+
+    static func canonical(_ value: Any) -> String? {
+        (try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .withoutEscapingSlashes])).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    /// The fields the page would have written for the same answer.
+    static func fields(for reply: Reply, to question: Question) throws -> [String: Any] {
+        _ = try reply.words(for: question)
+        var out: [String: Any] = [:]
+        var texts: [String] = []
+        switch reply.verdict {
+        case .works: out["status"] = "ok"
+        case .doesNotWork: out["status"] = "bad"
+        case .yes: out["opt"] = "yes"
+        case .no: out["opt"] = "no"
+        case .noChanges: out["opt"] = "ok"
+        case .hasChanges: out["opt"] = "edits"
+        case .notNeeded: texts.append("Not needed")
+        case .picks(let picks):
+            // Several questions, or one of them: the page numbers them as soon as they are
+            // `questions`, and then each has a title.
+            let numbered = question.parts.contains { $0.title != nil }
+            for (index, pick) in picks.enumerated() {
+                switch pick {
+                case .option(let key): out["opt"] = key
+                case .text(let text):
+                    if numbered { out["q\(index + 1)"] = text } else { texts.append(text) }
+                case .advised:
+                    if numbered, question.parts[index].advice != nil { out["r\(index + 1)"] = true } else { out["rec"] = true }
+                }
+            }
+        }
+        if let note = reply.note, !isBlank(note) { texts.append(note) }
+        if !texts.isEmpty { out["text"] = texts.joined(separator: "\n") }
+        return out
+    }
+}

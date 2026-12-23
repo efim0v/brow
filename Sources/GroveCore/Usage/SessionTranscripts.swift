@@ -65,6 +65,16 @@ struct SessionTranscripts {
     /// An id becomes a file's name here: only what Claude Code's ids are made of.
     static func isSessionId(_ id: String) -> Bool { UUID(uuidString: id) != nil }
 
+    /// Claude Code's ids of subagents: `a`, for some a word, and sixteen hex digits
+    /// (`a0123456789abcdef`, `areviewer-0123456789abcdef`).
+    static func isAgentId(_ id: String) -> Bool {
+        let bytes = Array(id.utf8)
+        guard bytes.first == 0x61, bytes.count >= 17,
+              bytes.suffix(16).allSatisfy({ (0x30...0x39).contains($0) || (0x61...0x66).contains($0) }) else { return false }
+        let word = bytes.dropFirst().dropLast(16)
+        return word.isEmpty || (word.last == 0x2D && (2...64).contains(word.count))
+    }
+
     /// Every subagent of the session whose transcript is at `path`, those of its workflows too.
     static func subagents(ofTranscript path: String) -> [Subagent] {
         let root = String(path.dropLast(".jsonl".count)) + "/subagents"

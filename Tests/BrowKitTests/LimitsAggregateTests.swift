@@ -18,35 +18,35 @@ final class LimitsAggregateTests: XCTestCase {
                       weeklyScopedModel: scoped?.1)
     }
 
-    func testSingleAccountPassesThrough() {
+    func testSingleAccountPassesThrough() throws {
         let agg = LimitsAggregate.compute(accounts: [acct("a", tier: "default_claude_max_20x")],
                                           snapshots: ["a": snap("a", five: 32, seven: 68, scoped: (98, "Fable"))], now: t0)
-        XCTAssertEqual(agg.fiveHour, 32, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(agg.fiveHour), 32, accuracy: 0.001)
         XCTAssertEqual(agg.weekly, 68, accuracy: 0.001)
         XCTAssertEqual(agg.weeklyScoped?.percentage ?? -1, 98, accuracy: 0.001)
         XCTAssertEqual(agg.weeklyScoped?.model, "Fable")
         XCTAssertFalse(agg.stale)
     }
 
-    func testTierWeighting() {
+    func testTierWeighting() throws {
         // 20x at 50 % and Pro (1x) at 0 % → remaining = 20·0.5 + 1·1 = 11 of 21 → used 47.6 %.
         let agg = LimitsAggregate.compute(accounts: [acct("big", tier: "default_claude_max_20x"), acct("small", tier: "default_claude_pro")],
                                           snapshots: ["big": snap("big", five: 50, seven: 50), "small": snap("small", five: 0, seven: 0)], now: t0)
-        XCTAssertEqual(agg.fiveHour, 100 * (1 - 11.0 / 21.0), accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(agg.fiveHour), 100 * (1 - 11.0 / 21.0), accuracy: 0.01)
     }
 
-    func testAbsentWindowCountsAsZeroUsed() {
+    func testAbsentWindowCountsAsZeroUsed() throws {
         let agg = LimitsAggregate.compute(accounts: [acct("a", tier: nil), acct("b", tier: nil)],
                                           snapshots: ["a": snap("a", five: 100, seven: 10), "b": snap("b", five: nil, seven: 10)], now: t0)
-        XCTAssertEqual(agg.fiveHour, 50, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(agg.fiveHour), 50, accuracy: 0.001)
     }
 
-    func testAccountWithoutSnapshotIsLeftOutButStale() {
+    func testAccountWithoutSnapshotIsLeftOutButStale() throws {
         // No reading yet is not "0 % used": the account stays out of the numbers, and
         // the stale flag (the grey dot) is what says one is missing.
         let agg = LimitsAggregate.compute(accounts: [acct("a", tier: nil), acct("b", tier: nil)],
                                           snapshots: ["a": snap("a", five: 40, seven: 40)], now: t0)
-        XCTAssertEqual(agg.fiveHour, 40, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(agg.fiveHour), 40, accuracy: 0.001)
         XCTAssertEqual(agg.weekly, 40, accuracy: 0.001)
         XCTAssertTrue(agg.stale)
         XCTAssertTrue(agg.leftEar.stale)
@@ -59,12 +59,12 @@ final class LimitsAggregateTests: XCTestCase {
         let agg = LimitsAggregate.compute(accounts: [acct("pro", tier: "default_claude_pro"), acct("max", tier: "default_claude_max_20x")],
                                           snapshots: ["pro": snap("pro", five: 90, seven: 90)], now: t0)
         XCTAssertEqual(agg.leftEar.usedPercentage, 90, accuracy: 0.001)
-        XCTAssertEqual(agg.rightEar.usedPercentage, 90, accuracy: 0.001)
+        XCTAssertEqual(agg.rightEar?.usedPercentage ?? -1, 90, accuracy: 0.001)
         XCTAssertEqual(agg.leftEar.severity, .critical)
         XCTAssertTrue(agg.hasData)
     }
 
-    func testWindowNotStartedCountsButNoReadingDoesNot() {
+    func testWindowNotStartedCountsButNoReadingDoesNot() throws {
         // "mid" has a reading with no 5-hour window open: 0 % used, at its weight.
         // "max" has no reading at all and stays out.
         // 5h: remaining = 1·0.1 + 5·1 = 5.1 of 6 → used 15 %.
@@ -72,8 +72,44 @@ final class LimitsAggregateTests: XCTestCase {
         let agg = LimitsAggregate.compute(accounts: [acct("pro", tier: "default_claude_pro"), acct("mid", tier: "default_claude_max_5x"),
                                                      acct("max", tier: "default_claude_max_20x")],
                                           snapshots: ["pro": snap("pro", five: 90, seven: 50), "mid": snap("mid", five: nil, seven: 10)], now: t0)
-        XCTAssertEqual(agg.fiveHour, 100 * (1 - 5.1 / 6), accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(agg.fiveHour), 100 * (1 - 5.1 / 6), accuracy: 0.01)
         XCTAssertEqual(agg.weekly, 100 * (1 - 5.0 / 6), accuracy: 0.01)
+    }
+
+    private func without(_ org: String, seven: Double, scoped: (Double, String)? = nil) -> LimitSnapshot {
+        LimitSnapshot(organizationUuid: org, fetchedAt: t0, fiveHour: nil,
+                      sevenDay: CapturedWindow(usedPercentage: seven, resetsAt: nil),
+                      weeklyScoped: scoped.map { CapturedWindow(usedPercentage: $0.0, resetsAt: nil) },
+                      weeklyScopedModel: scoped?.1, noFiveHourLimit: true)
+    }
+
+    /// An account with no 5-hour limit is not one with 0 % used: it stays out of that figure.
+    func testAnAccountWithoutTheFiveHourLimitIsLeftOutOfIt() throws {
+        let accounts = [acct("a", tier: "default_claude_pro"), acct("u", tier: "default_claude_max_20x")]
+        let agg = LimitsAggregate.compute(accounts: accounts,
+                                          snapshots: ["a": snap("a", five: 80, seven: 0), "u": without("u", seven: 50)], now: t0)
+        XCTAssertEqual(try XCTUnwrap(agg.fiveHour), 80, accuracy: 0.001)
+        XCTAssertNil(agg.leftEar.caption)
+        // The week still counts it, at Ultra's ten to Pro's one.
+        XCTAssertEqual(agg.weekly, 100 * (1 - 6.0 / 11), accuracy: 0.001)
+    }
+
+    /// Nobody has the window: the left readout is the week and says so, and the right one
+    /// has only a model's week to show, or nothing.
+    func testWithoutAnyFiveHourLimitTheLeftReadoutIsTheWeek() {
+        let account = [acct("u", tier: "default_claude_max_20x")]
+        let plain = LimitsAggregate.compute(accounts: account, snapshots: ["u": without("u", seven: 72)], now: t0)
+        XCTAssertNil(plain.fiveHour)
+        XCTAssertEqual(plain.leftEar, EarReadout(usedPercentage: plain.weekly, modelInitial: nil, severity: .warning,
+                                                 stale: false, caption: "week"))
+        XCTAssertEqual(plain.weekly, 72, accuracy: 0.001)
+        XCTAssertNil(plain.rightEar)
+        let fable = LimitsAggregate.compute(accounts: account,
+                                            snapshots: ["u": without("u", seven: 72, scoped: (10, "Fable"))], now: t0)
+        XCTAssertEqual(fable.rightEar?.usedPercentage ?? -1, 10, accuracy: 0.001)
+        XCTAssertEqual(fable.rightEar?.modelInitial, "F")
+        let unread = LimitsAggregate.compute(accounts: account, snapshots: [:], now: t0)
+        XCTAssertEqual(unread.fiveHour, 0, "no reading says nothing about the limit")
     }
 
     func testStaleWhenAnySnapshotOld() {
@@ -85,14 +121,14 @@ final class LimitsAggregateTests: XCTestCase {
     func testRightEarPicksStricterWeeklyWithInitial() {
         let agg = LimitsAggregate.compute(accounts: [acct("a", tier: nil)],
                                           snapshots: ["a": snap("a", five: 0, seven: 68, scoped: (98, "Fable"))], now: t0)
-        XCTAssertEqual(agg.rightEar.usedPercentage, 98, accuracy: 0.001)
-        XCTAssertEqual(agg.rightEar.modelInitial, "F")
-        XCTAssertEqual(agg.rightEar.severity, .critical)
+        XCTAssertEqual(agg.rightEar?.usedPercentage ?? -1, 98, accuracy: 0.001)
+        XCTAssertEqual(agg.rightEar?.modelInitial, "F")
+        XCTAssertEqual(agg.rightEar?.severity, .critical)
         let agg2 = LimitsAggregate.compute(accounts: [acct("a", tier: nil)],
                                            snapshots: ["a": snap("a", five: 0, seven: 68, scoped: (10, "Opus"))], now: t0)
-        XCTAssertEqual(agg2.rightEar.usedPercentage, 68, accuracy: 0.001)
-        XCTAssertNil(agg2.rightEar.modelInitial)
-        XCTAssertEqual(agg2.rightEar.severity, .ok)
+        XCTAssertEqual(agg2.rightEar?.usedPercentage ?? -1, 68, accuracy: 0.001)
+        XCTAssertNil(agg2.rightEar?.modelInitial)
+        XCTAssertEqual(agg2.rightEar?.severity, .ok)
     }
 
     func testScopedAggregateOnlyOverAccountsThatHaveIt() {

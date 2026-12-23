@@ -200,9 +200,10 @@ final class GitignoreMatcherTests: XCTestCase {
 
     func testScopeDeeperFileReincludesAgainstShallowerIgnore() {
         // Root ignores *.log everywhere; a nested .gitignore re-includes keep.log.
-        var scope = GitignoreScope()
-        scope.push(.init(directory: "", rules: GitignoreRules(contents: "*.log")))
-        scope.push(.init(directory: "src", rules: GitignoreRules(contents: "!keep.log")))
+        let scope = GitignoreScope(frames: [
+            .init(directory: "", rules: GitignoreRules(contents: "*.log")),
+            .init(directory: "src", rules: GitignoreRules(contents: "!keep.log")),
+        ])
 
         // Deepest scope (src) re-includes src/keep.log.
         XCTAssertFalse(scope.isIgnored(path: "src/keep.log", isDirectory: false),
@@ -215,9 +216,10 @@ final class GitignoreMatcherTests: XCTestCase {
     }
 
     func testScopeFrameOnlySeesPathsUnderItsDirectory() {
-        var scope = GitignoreScope()
-        scope.push(.init(directory: "", rules: GitignoreRules(contents: "node_modules/")))
-        scope.push(.init(directory: "web", rules: GitignoreRules(contents: "dist/")))
+        let scope = GitignoreScope(frames: [
+            .init(directory: "", rules: GitignoreRules(contents: "node_modules/")),
+            .init(directory: "web", rules: GitignoreRules(contents: "dist/")),
+        ])
 
         // web/dist matched by the web frame.
         XCTAssertTrue(scope.isIgnored(path: "web/dist", isDirectory: true))
@@ -225,17 +227,6 @@ final class GitignoreMatcherTests: XCTestCase {
         XCTAssertFalse(scope.isIgnored(path: "api/dist", isDirectory: true))
         // node_modules anywhere caught by root frame.
         XCTAssertTrue(scope.isIgnored(path: "web/node_modules", isDirectory: true))
-    }
-
-    func testScopePopRestoresPreviousFrames() {
-        var scope = GitignoreScope()
-        scope.push(.init(directory: "", rules: GitignoreRules(contents: "*.log")))
-        scope.push(.init(directory: "src", rules: GitignoreRules(contents: "!keep.log")))
-        XCTAssertFalse(scope.isIgnored(path: "src/keep.log", isDirectory: false))
-
-        scope.pop()   // leave src
-        // Without the src frame, the root *.log rule now ignores keep.log too.
-        XCTAssertTrue(scope.isIgnored(path: "src/keep.log", isDirectory: false))
     }
 
     // MARK: - .ignorestats parses with identical syntax
@@ -283,16 +274,18 @@ final class GitignoreMatcherTests: XCTestCase {
         // A shallow scope excludes the DIRECTORY `gen/`; a deeper scope inside it tries
         // to re-include a file. git forbids that (parent dir pruned), so it stays
         // ignored — even though the deeper frame's own decision is `.included`.
-        var scope = GitignoreScope()
-        scope.push(.init(directory: "", rules: GitignoreRules(contents: "gen/")))
-        scope.push(.init(directory: "gen", rules: GitignoreRules(contents: "!keep.swift")))
+        let scope = GitignoreScope(frames: [
+            .init(directory: "", rules: GitignoreRules(contents: "gen/")),
+            .init(directory: "gen", rules: GitignoreRules(contents: "!keep.swift")),
+        ])
         XCTAssertTrue(scope.isIgnored(path: "gen/keep.swift", isDirectory: false))
 
         // Contrast: shallow scope excludes only the CONTENTS (`gen/*`), so the deeper
         // re-include is honored.
-        var scope2 = GitignoreScope()
-        scope2.push(.init(directory: "", rules: GitignoreRules(contents: "gen/*")))
-        scope2.push(.init(directory: "gen", rules: GitignoreRules(contents: "!keep.swift")))
+        let scope2 = GitignoreScope(frames: [
+            .init(directory: "", rules: GitignoreRules(contents: "gen/*")),
+            .init(directory: "gen", rules: GitignoreRules(contents: "!keep.swift")),
+        ])
         XCTAssertFalse(scope2.isIgnored(path: "gen/keep.swift", isDirectory: false))
     }
 }

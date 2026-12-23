@@ -30,6 +30,8 @@ struct SettingsSection<Content: View>: View {
 /// rows and sections. Generalizes the ad-hoc 130pt row in ProjectSettingsScreen.
 struct LabeledRow<Content: View>: View {
     let label: String
+    /// What the control does: beside it, or under it where the row has no room for both.
+    var caption: String?
     @ViewBuilder var content: () -> Content
 
     var body: some View {
@@ -37,8 +39,25 @@ struct LabeledRow<Content: View>: View {
             Text(label)
                 .font(.callout)
                 .frame(width: 150, alignment: .leading)
-            content()
+            if let caption {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        content()
+                        captionText(caption).fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        content()
+                        captionText(caption)
+                    }
+                }
+            } else {
+                content()
+            }
             Spacer(minLength: 0)
         }
+    }
+
+    private func captionText(_ caption: String) -> some View {
+        Text(caption).font(.caption2).foregroundStyle(.tertiary)
     }
 }

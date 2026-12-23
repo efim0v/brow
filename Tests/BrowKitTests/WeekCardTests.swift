@@ -110,7 +110,7 @@ final class WeekCardTests: XCTestCase {
 
     func testNothingIdentifiesAnAccount() {
         let identifying = F.six.flatMap { [$0.email, $0.org, $0.configDir] }
-            + ["Max 20x", "Max 5x", "Pro", "example.com", ".claude-accounts"]
+            + ["Ultra", "Max", "default_claude", "Pro", "example.com", ".claude-accounts"]
         for names in [false, true] {
             let dump = String(describing: F.model(rows(F.six), settings: F.settings(names: names), now: now))
             for text in identifying {
@@ -122,6 +122,22 @@ final class WeekCardTests: XCTestCase {
                 for d in F.six { XCTAssertFalse(dump.contains(d.name), "\(d.name) is on the card with names off") }
             }
         }
+    }
+
+    /// No 5-hour line, and never "not started", for an account without that limit.
+    func testAnAccountWithoutTheFiveHourLimitHasNoLineForIt() {
+        func without(_ demo: F.Demo) -> AccountRow {
+            let row = F.row(demo, now: now), snap = row.snapshot!
+            return AccountRow(account: row.account, name: row.name, snapshot: LimitSnapshot(
+                organizationUuid: snap.organizationUuid, fetchedAt: snap.fetchedAt, fiveHour: nil,
+                sevenDay: snap.sevenDay, scoped: snap.scoped, noFiveHourLimit: true), status: .ok, tokenStatus: "fresh")
+        }
+        let mixed = F.model([F.row(F.personal, now: now), without(F.work)], settings: F.settings(names: true), now: now)
+        XCTAssertEqual(mixed.accounts.map { $0.lines.map(\.title) }, [["5h", "Weekly"], ["Weekly", "Opus"]])
+        XCTAssertEqual(mixed.overall?.map(\.title), ["5h", "Weekly", "Opus"])
+        let none = F.model([without(F.personal), without(F.work)], settings: F.settings(names: true), now: now)
+        XCTAssertEqual(none.overall?.map(\.title), ["Weekly", "Opus"])
+        XCTAssertFalse(String(describing: none).contains("not started"))
     }
 
     func testOneAccountHasNoLabelAndNoOverall() {

@@ -87,7 +87,16 @@ public struct EarsView: View {
     ///
     /// Every number comes from `EarsMetrics`, which the pet's zones are worked out from:
     /// the black the pet lives in is exactly what this leaves free.
-    private func ear(_ r: EarReadout, leading: Bool, outward: Bool) -> some View {
+    @ViewBuilder
+    private func ear(_ readout: EarReadout?, leading: Bool, outward: Bool) -> some View {
+        if let readout {
+            drawn(readout, leading: leading, outward: outward)
+        } else {
+            Color.clear
+        }
+    }
+
+    private func drawn(_ r: EarReadout, leading: Bool, outward: Bool) -> some View {
         let spacerFirst = outward ? !leading : leading
         return HStack(spacing: EarsMetrics.dotSpacing) {
             if spacerFirst { Spacer(minLength: 0) }
@@ -96,9 +105,14 @@ public struct EarsView: View {
                 if let initial = r.modelInitial {
                     Text(initial).font(EarsMetrics.initialFont).foregroundStyle(.secondary)
                 }
-                Text(PanelText.earsText(r, hasData: aggregate.hasData))
-                    .font(EarsMetrics.readoutFont)
-                    .foregroundStyle(.white)
+                VStack(spacing: EarsMetrics.captionSpacing) {
+                    Text(PanelText.earsText(r, hasData: aggregate.hasData))
+                        .font(EarsMetrics.readoutFont)
+                        .foregroundStyle(.white)
+                    if let caption = r.caption {
+                        Text(caption).font(EarsMetrics.captionFont).foregroundStyle(Color.white.opacity(0.65))
+                    }
+                }
             }
             if !leading { dot(r) }
             if !spacerFirst { Spacer(minLength: 0) }

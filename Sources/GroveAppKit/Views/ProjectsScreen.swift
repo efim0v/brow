@@ -110,6 +110,17 @@ struct ProjectHeader: View {
     @Environment(\.groveAccent) private var accent
 
     var body: some View {
+        if state.missingProjects.contains(entry.project.id) {
+            HStack(spacing: 8) {
+                header
+                MissingFolderMark(state: state, project: entry.project)
+            }
+        } else {
+            header
+        }
+    }
+
+    private var header: some View {
         Button { state.open(.project(entry.project.id)) } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(entry.project.name)
@@ -330,7 +341,24 @@ struct QuietProjectsSection: View {
         }
     }
 
-    private func row(_ entry: ProjectsListEntry) -> some View {
+    @ViewBuilder private func row(_ entry: ProjectsListEntry) -> some View {
+        if state.missingProjects.contains(entry.project.id) {
+            HStack(spacing: 8) {
+                Text(entry.project.name)
+                    .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Color.white.opacity(0.5))
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 6)
+                MissingFolderMark(state: state, project: entry.project)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .help(entry.project.path)
+        } else {
+            openRow(entry)
+        }
+    }
+
+    private func openRow(_ entry: ProjectsListEntry) -> some View {
         Button { state.open(.project(entry.project.id)) } label: {
             HStack(spacing: 8) {
                 Text(entry.project.name)
@@ -363,6 +391,30 @@ struct QuietProjectsSection: View {
         .buttonStyle(.plain)
         .help(entry.project.path)
         .accessibilityLabel("\(entry.project.name), nothing running")
+    }
+}
+
+/// "folder is missing" and the one thing to do about it, on the row of a project whose
+/// folder is not there.
+struct MissingFolderMark: View {
+    @ObservedObject var state: AppState
+    @Environment(\.colorSchemeContrast) private var systemContrast
+    @Environment(\.renderContrast) private var renderContrast
+    private var increased: Bool { (renderContrast ?? systemContrast) == .increased }
+    let project: ProjectConfig
+
+    static let help = "Takes the project off Brow's list. Nothing on the disk changes."
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("folder is missing").font(.system(size: 11)).foregroundStyle(PanelWhite.tertiary(increased))
+                .lineLimit(1).fixedSize()
+            Button("Remove") { Task { await state.removeMissingProject(id: project.id) } }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .semibold)).foregroundStyle(PanelWhite.secondary(increased))
+                .help(Self.help)
+                .accessibilityLabel("Remove \(project.name) from the list")
+        }
     }
 }
 

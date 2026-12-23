@@ -386,7 +386,7 @@ public final class SessionUsageCounter: @unchecked Sendable {
         usage.isTrustworthy = ledger.recordsWithout <= 10 || ledger.recordsWithout * 10 <= ledger.recordsWithUsage
 
         var workflows: Set<String> = []
-        for (agent, member) in subagents where AgentCommsReader.isAgentId(agent.id) {
+        for (agent, member) in subagents where SessionTranscripts.isAgentId(agent.id) {
             // One an earlier session started after this conversation had left it.
             if let until = member.until, let first = ledger.files[Self.key(agent.id)]?.first, Double(first) > until { continue }
             if let run = agent.workflow {
@@ -414,7 +414,7 @@ public final class SessionUsageCounter: @unchecked Sendable {
 
         func look(at agent: SessionTranscripts.Subagent, waits: Bool) {
             guard found[agent.id] == nil, let stat = agent.transcript, stat.modifiedAt >= start,
-                  AgentCommsReader.isAgentId(agent.id) else { return }
+                  SessionTranscripts.isAgentId(agent.id) else { return }
             let silence = now.timeIntervalSince(stat.modifiedAt)
             let file = ledger.files[Self.key(agent.id)]
             guard waits || (silence < Self.quiet && !(file?.ended == true && silence > 60)) else { return }

@@ -42,36 +42,46 @@ final class PanelTextTests: XCTestCase {
     func testTagIsJustTheTierWhileFresh() {
         XCTAssertEqual(PanelText.accountTag(tier: "default_claude_max_20x", snapshot: snap(at: t0),
                                             status: .ok, now: t0),
-                       "Max 20x")
+                       "Ultra")
     }
 
     func testStaleTagCarriesTheAgeOfWhatIsStillOnScreen() {
         XCTAssertEqual(PanelText.accountTag(tier: "default_claude_max_20x", snapshot: snap(at: threeDaysAgo),
                                             status: .stale, now: t0),
-                       "Max 20x · 3 d ago")
+                       "Ultra · 3 d ago")
     }
 
     func testFailedFetchStillNamesTheAgeOfTheSnapshotItKept() {
         XCTAssertEqual(PanelText.accountTag(tier: "default_claude_max_20x", snapshot: snap(at: threeDaysAgo),
                                             status: .error("sign-in expired"), now: t0),
-                       "Max 20x · 3 d ago · sign-in expired")
+                       "Ultra · 3 d ago · sign-in expired")
     }
 
     func testWithoutASnapshotTheAgeSlotReadsNoData() {
         XCTAssertEqual(PanelText.accountTag(tier: "default_claude_max_20x", snapshot: nil,
                                             status: .error("Offline"), now: t0),
-                       "Max 20x · no data · Offline")
+                       "Ultra · no data · Offline")
         XCTAssertEqual(PanelText.accountTag(tier: "default_claude_max_20x", snapshot: nil,
                                             status: .stale, now: t0),
-                       "Max 20x · no data")
+                       "Ultra · no data")
     }
 
     func testTierLabels() {
-        XCTAssertEqual(PanelText.tierLabel("default_claude_max_20x"), "Max 20x")
-        XCTAssertEqual(PanelText.tierLabel("default_claude_max_5x"), "Max 5x")
-        XCTAssertEqual(PanelText.tierLabel("default_claude_pro"), "Pro")
-        XCTAssertEqual(PanelText.tierLabel("something_new"), "something_new")
-        XCTAssertEqual(PanelText.tierLabel(nil), "—")
+        XCTAssertEqual(PanelText.planLabel(nil, tier: "default_claude_max_20x"), "Ultra")
+        XCTAssertEqual(PanelText.planLabel(nil, tier: "default_claude_max_5x"), "Max")
+        XCTAssertEqual(PanelText.planLabel(nil, tier: "default_claude_pro"), "Pro")
+        XCTAssertEqual(PanelText.planLabel(nil, tier: "something_new"), "something_new")
+        XCTAssertEqual(PanelText.planLabel(nil, tier: nil), "—")
+        XCTAssertEqual(PanelText.planLabel("Team Premium", tier: "default_claude_max_5x"), "Team Premium",
+                       "Anthropic's own name comes first")
+        func detail(_ tier: String?, plan: String? = nil) -> String {
+            PanelText.planDetail(DiscoveredAccount(organizationUuid: "o", email: nil, tier: tier, plan: plan,
+                                                   configDir: "/x", aliasDirs: [], tokenExpiresAt: nil))
+        }
+        XCTAssertEqual(detail("default_claude_max_20x", plan: "Ultra"), "Ultra · 10x Pro a week")
+        XCTAssertEqual(detail("default_claude_max_5x"), "Max · 5x Pro a week")
+        XCTAssertEqual(detail("default_claude_pro"), "Pro")
+        XCTAssertEqual(detail("something_new", plan: "Team"), "Team", "no multiplier for a tier with no weight")
     }
 
     // MARK: - Ears: never a fabricated 0 %

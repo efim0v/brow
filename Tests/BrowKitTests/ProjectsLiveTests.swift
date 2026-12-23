@@ -89,7 +89,8 @@ final class ProjectsLiveTests: XCTestCase {
         let state = try XCTUnwrap(host.state)
         let cfg = try Fixture.tempDir("projects-live-cfg").path
         try FileManager.default.createDirectory(atPath: cfg + "/sessions", withIntermediateDirectories: true)
-        state.config.accounts.append(AccountConfig(name: "made-up", configDir: cfg))
+        // Alone: the config's own would be the real `~/.claude`, and what runs there now.
+        state.config.accounts = [AccountConfig(name: "made-up", configDir: cfg)]
         let sleeper = Process()
         sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep")
         sleeper.arguments = ["30"]
@@ -106,7 +107,8 @@ final class ProjectsLiveTests: XCTestCase {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertEqual(notch.badges.projectsNeedYou, 1)
-        XCTAssertEqual(state.liveSessions.map(\.sessionId), ["s-ask"])
+        // The Mac's own Claude Code sessions are read too; the record is one of them.
+        XCTAssertEqual(state.liveSessions.first { $0.pid == sleeper.processIdentifier }?.sessionId, "s-ask")
     }
 
     /// ↓ reaches a suggestion before the sessions; ↩ adds it, ⌫ turns it down.

@@ -40,6 +40,18 @@ final class PetLimitsTests: XCTestCase {
         }
     }
 
+    /// An account without the 5-hour limit neither puts the pet to sleep nor keeps it awake.
+    func testAnAccountWithoutTheFiveHourLimitHasNoNap() {
+        let week = PetReading(fetchedAt: t0, fiveHour: nil, sevenDay: PetWindow(used: 100, resetAt: t0.addingTimeInterval(86_400)),
+                              noFiveHourLimit: true)
+        let ultra = PetAccount(id: "u", weight: 20, weeklyWeight: 10, reading: week)
+        XCTAssertNil(PetLimits.aggregate([ultra], .fiveHour, now: t0))
+        XCTAssertEqual(PetLimits.aggregate([ultra], .sevenDay, now: t0), 100)
+        XCTAssertEqual(PetLimits.aggregate([ultra, account(five: 100)], .fiveHour, now: t0), 100, "the other one's alone")
+        XCTAssertEqual(PetLimits.aggregate([ultra, account(five: 0, week: 0)], .sevenDay, now: t0) ?? -1,
+                       100 * 10.0 / 11, accuracy: 1e-9)
+    }
+
     func testOneFullAccountSleepsUntilItsReset() {
         var nap = Nap([account(five: 100)])
         XCTAssertEqual(nap.update(at: time(0)), .rest)

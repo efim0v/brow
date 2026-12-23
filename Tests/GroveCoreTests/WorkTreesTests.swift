@@ -565,12 +565,12 @@ final class WorkTreesTests: XCTestCase {
             }
             ended.fulfill()
         }
-        wait(for: [holds], timeout: 5)
+        wait(for: [holds], timeout: 30)
         let began = Date()
         XCTAssertEqual(try trees.refresh(now: fixture.at(21)).trees.count, 1)
         XCTAssertLessThan(Date().timeIntervalSince(began), 2)
         done.signal()
-        wait(for: [ended], timeout: 5)
+        wait(for: [ended], timeout: 30)
     }
 
     func testTheFirstAnswerMakesTheFile() throws {

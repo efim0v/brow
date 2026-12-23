@@ -14,7 +14,7 @@ GroveCore            ← no dependencies
 
 | Target | What it is |
 |---|---|
-| `GroveCore` | Accounts, Keychain credentials, the usage and profile endpoints, token refresh (the notch's), and git, worktrees, cmux, Claude Code sessions, the shared session store, the transcript safety net, session migration, moving a running session between accounts and code statistics (Workspaces'). |
+| `GroveCore` | Accounts, Keychain credentials, the usage and profile endpoints, token refresh (the notch's), and git, worktrees, cmux, Claude Code sessions, the shared session store, the transcript safety net, session migration, moving a running session between accounts and code statistics (Workspaces'), and the store in which sessions and you leave things for each other: questions, and whose turn it is (`Harness`, [bus.md](bus.md)). |
 | `GroveAppKit` | Workspaces' screens (`RootView` and its routes), their state (`AppState`) and the engine's launch work and cadence (`WorkspacesEngine`). It draws no window of its own and never imports `BrowKit`: what it needs from the app hosting it comes in as values, closures, the host's accounts (`HostAccount`), the `groveHost` and `groveAccent` environment values and the `AccountLimitsProviding` protocol. |
 | `BrowKit` | The notch (`NotchPanelController`, its shell `NotchShellView` and sections `NotchSections`, `LimitsSection`, `PanelView`), the limits (`LimitsStore`), the pet (`PetController` and the rest of `Pet/`), the Settings window, and `WorkspacesHost`, Brow's side of Workspaces, with the Projects section (`ProjectsSection`). |
 | `BrowApp` | `main.swift`: `--snapshot` and `--cmux-probe`, then the app. |

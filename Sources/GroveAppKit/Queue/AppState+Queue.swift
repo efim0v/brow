@@ -15,6 +15,9 @@ extension AppState {
         go(to: .queue(ref.sessionId))
     }
 
+    /// The sessions have been listed since the launch: one that is not among them is not there.
+    public var hasReadSessions: Bool { hasIndex }
+
     /// The sessions of the lists that run now, each once.
     public var liveRefs: [SessionRef] {
         var seen: Set<String> = []
@@ -34,15 +37,81 @@ extension AppState {
     }
 
     /// Keeps the queue chosen in the launch form, and answers with what the launch needs for it:
-    /// a new session's id, which the queue is kept under, and settings for one nobody watches.
+    /// a new session's id, which the queue is kept under. A queue nobody has changed there stays as
+    /// it is: the form shows it from the account the session starts on, which is not its order.
     func queueLaunch(_ request: LaunchRequest) -> [String] {
         let isNew = request.sessionId?.isEmpty ?? true
         let session = isNew ? UUID().uuidString.lowercased() : request.sessionId!
-        let order = QueueOrder([request.account] + request.nextAccounts, endsOnCredits: queues.queues[session]?.endsOnCredits ?? false)
-        queues.save(order, for: session)
-        guard order.isQueue else { return [] }
-        let settings = (try? LaunchSettings.adding(LaunchSettings.whenQueued, to: [], in: request.cwd, file: URL(fileURLWithPath: "/dev/null"))) ?? []
-        return (isNew ? ["--session-id", session] : []) + settings
+        if queues.queues[session] == nil || request.hasNewOrder {
+            queues.save(QueueOrder([request.account] + request.nextAccounts, endsOnCredits: request.endsOnCredits), for: session)
+        }
+        return isNew && queues.queues[session] != nil ? [Self.sessionID, session] : []
+    }
+    private static let sessionID = "--session-id"
+
+    /// The shell command every launch and every resume goes by. A session with a queue, which
+    /// nobody may be watching, does not wait for ever for an answer, and runs under the
+    /// supervisor: a later move then types nothing into its terminal.
+    func launchCommand(cwd: String, account: AccountConfig, resume sessionId: String?, model: String?, effort: String?,
+                       skipPermissions: Bool, arguments: [String] = []) async -> String {
+        var arguments = arguments
+        let session = arguments.firstIndex(of: Self.sessionID).flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil } ?? sessionId
+        let isQueued = session.map { queues.queues[$0] != nil } ?? false
+        if isQueued {
+            arguments = (try? LaunchSettings.adding(LaunchSettings.whenQueued, to: arguments, in: cwd, file: URL(fileURLWithPath: "/dev/null"))) ?? arguments
+        }
+        var command = ClaudeService.launchCommand(account: account, resume: sessionId, model: model, effort: effort,
+                                                  skipPermissions: skipPermissions, browser: browserRouter, claude: claudePath?(),
+                                                  environment: launchEnvironment?(expandTilde(account.configDir)), arguments: arguments)
+        // One that came from another account goes on with the tasks it had there.
+        if let sessionId, let moved = claude.conversations?(),
+           let tasks = SessionMover.taskListAssignment(of: sessionId, in: account.configDir, moved: moved) {
+            command = tasks + " " + command
+        }
+        guard isQueued, let supervise = queues.supervise else { return command }
+        let line = command
+        // Without the supervisor it starts all the same: a move types into its terminal then.
+        return await Task.detached(priority: .userInitiated) { try? supervise(line) }.value ?? command
+    }
+
+    // MARK: - The keys on a session with something to say
+
+    /// The session the keys are about: the page's, or the card's with the focus.
+    private var keyedSession: SessionRef? {
+        switch route {
+        case .session(let id): return pageHead(of: id)?.ref
+        case .projects: return focusedSessionRow.map { SessionRef(row: $0) }
+        default: return nil
+        }
+    }
+
+    /// ↩ and Esc while a session asks whether to move, and Esc on what came of it.
+    public func answerMove(_ yes: Bool) -> Bool {
+        // A line of the page has the focus: ↩ is its own.
+        if yes, case .session = route, sessionPage.focus != nil { return false }
+        guard let ref = keyedSession, let move = queues.moves[queues.card(of: ref.sessionId)] else { return false }
+        switch move.phase {
+        case .asking: yes ? queues.confirm(move.card) : queues.dismiss(move.card)
+        case .failed where !yes, .lost where !yes: queues.dismiss(move.card)
+        default: return false
+        }
+        return true
+    }
+
+    /// ⌘↩ on a session that runs: the button under its accounts, "Move to Personal".
+    public func moveKey() -> Bool {
+        guard let ref = keyedSession, ref.isLive else { return false }
+        if let move = queues.moves[queues.card(of: ref.sessionId)] {
+            if case .asking = move.phase { queues.confirm(move.card); return true }
+            // On its way: the key is still the card's, and there is nothing to do.
+            if move.isUnderWay { return true }
+        }
+        switch queues.advice(for: ref) {
+        case .move(let account): queues.move(ref, to: account)
+        case .credits(let step): queues.move(ref, to: step.account, onCredits: true)
+        case .none, .waits, .spendsCredits, .stuck: return false
+        }
+        return true
     }
 
     /// Whether the queue's editor in front took the key.

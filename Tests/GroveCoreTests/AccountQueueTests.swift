@@ -177,4 +177,17 @@ final class AccountQueueTests: XCTestCase {
         try store.set(queue, for: "C", now: at(190 * 24))
         XCTAssertEqual(Set(store.all().keys), ["B2", "C"])
     }
+
+    func testAChangeIsMadeOnWhatIsOnDisk() throws {
+        let root = try Fixture.tempDir("queue-update")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AccountQueueStore(folders: SessionFolders(root: root))
+        XCTAssertNil(try store.update("s") { $0 })
+        try store.set(AccountQueue(["/a", "/b"], endsOnCredits: true), for: "s")
+        let changed = try store.update("s") { old in old.map { AccountQueue($0.accounts + ["/c"], endsOnCredits: $0.endsOnCredits) } }
+        XCTAssertEqual(changed, AccountQueue(["/a", "/b", "/c"], endsOnCredits: true))
+        XCTAssertEqual(store.queue(for: "s"), changed)
+        XCTAssertNil(try store.update("s") { _ in AccountQueue([]) })
+        XCTAssertEqual(store.all(), [:])
+    }
 }

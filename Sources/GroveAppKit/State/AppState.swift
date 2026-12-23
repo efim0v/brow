@@ -806,17 +806,8 @@ extension AppState {
         // config sheet) wins; otherwise resolve the project default by `cwd`, here in
         // the single launch chokepoint so EVERY caller honors the setting.
         ClaudeService.ensureOnboarded(configDir: account.configDir, home: folders.home)
-        var command = ClaudeService.launchCommand(account: account, resume: sessionId,
-                                                  model: model, effort: effort,
-                                                  skipPermissions: skipPermissions ?? effectiveSkipPermissions(cwd: cwd),
-                                                  browser: browserRouter, claude: claudePath?(),
-                                                  environment: launchEnvironment?(expandTilde(account.configDir)),
-                                                  arguments: arguments)
-        // One that came from another account goes on with the tasks it had there.
-        if let sessionId, let moved = claude.conversations?(),
-           let tasks = SessionMover.taskListAssignment(of: sessionId, in: account.configDir, moved: moved) {
-            command = tasks + " " + command
-        }
+        let command = await launchCommand(cwd: cwd, account: account, resume: sessionId, model: model, effort: effort,
+                                          skipPermissions: skipPermissions ?? effectiveSkipPermissions(cwd: cwd), arguments: arguments)
         do {
             try await openTerminal(command, title: title, cwd: cwd, target: target)
             return true
@@ -989,6 +980,7 @@ extension AppState {
             effort: owner?.defaultEffort ?? acct?.defaultEffort,
             skipPermissions: effectiveSkipPermissions(cwd: cwd),
             target: .cmux)
+        launchRequest?.endsOnCredits = sessionId.flatMap { queues.queues[$0]?.endsOnCredits } ?? false
         // The form is a screen of its own, pushed over the one it was asked from.
         if route != .launch {
             launchOrigin = route

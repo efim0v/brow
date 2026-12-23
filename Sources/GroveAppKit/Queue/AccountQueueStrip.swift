@@ -48,14 +48,23 @@ struct AccountQueueStrip: View {
     }
 
     private var move: SessionMove? { queues.moves[queues.card(of: ref.sessionId)] }
+    /// Where it runs. While it moves, the list may have its copy already: it has not arrived.
+    private var current: String { move.flatMap { $0.isUnderWay ? $0.from : nil } ?? ref.accountName }
+
+    /// Out before others come in: names never lie on top of each other.
+    private var stepTransition: AnyTransition {
+        if reduceMotion { return .opacity }
+        let small = AnyTransition.opacity.combined(with: .scale(scale: 0.6))
+        return .asymmetric(insertion: small.animation(QueueStyle.slide.delay(0.16)), removal: small.animation(.easeOut(duration: 0.12)))
+    }
 
     var body: some View {
         let names = names
+        let order = order
         Button { state.openQueue(of: ref) } label: {
             HStack(spacing: 4) {
-                ForEach(names.prefix(Self.shown + 1), id: \.self) { name in
-                    step(name, isFirst: name == names.first)
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.6)))
+                ForEach(names.prefix(Self.shown + 1).map { Step(name: $0, isAgain: order.isBefore($0)) }) { item in
+                    step(item.name, isFirst: item.name == names.first).transition(stepTransition)
                 }
                 if names.count > Self.shown + 1 {
                     Text("+\(names.count - Self.shown - 1)").foregroundStyle(PanelWhite.tertiary(increased)).fixedSize()
@@ -75,7 +84,7 @@ struct AccountQueueStrip: View {
             .overlayPreferenceValue(QueueDots.self) { dots in
                 GeometryReader { geo in
                     if let move, move.isUnderWay, let from = dots[move.from], let to = dots[move.to] {
-                        QueueLight(from: geo[from].midX, to: geo[to].midX, progress: move.progress, accent: accent)
+                        QueueLight(from: geo[from].midX, to: geo[to].midX, y: geo[to].midY, progress: move.progress, accent: accent)
                             .frame(width: geo.size.width, height: geo.size.height)
                             .transition(.opacity)
                     }
@@ -93,18 +102,29 @@ struct AccountQueueStrip: View {
         .accessibilityHint("Opens the accounts for this session")
     }
 
-    private var order: QueueOrder { queues.order(of: ref.sessionId, runningAs: ref.accountName) }
+    /// An account behind the one it runs on, but before it in the queue, comes again: it is not
+    /// carried there through the others.
+    private struct Step: Identifiable {
+        let name: String
+        let isAgain: Bool
+        var id: String { isAgain ? name + "\u{0}again" : name }
+    }
+
+    private var order: QueueOrder {
+        // The copy has no queue of its own before it is there.
+        queues.order(of: move.flatMap { $0.isUnderWay ? $0.session : nil } ?? ref.sessionId, runningAs: current)
+    }
 
     /// The account it runs on, then the ones after it; while it moves, where it moves to as well.
     private var names: [String] {
-        var names = [ref.accountName] + order.upcoming
+        var names = [current] + order.upcoming
         if let move, move.isUnderWay, !names.contains(move.to) { names.insert(move.to, at: 1) }
         return names
     }
 
     private func standing(_ name: String) -> AccountStanding? {
         state.workspacesAccount(named: name).map {
-            queues.standing(of: $0, for: ref.sessionId, runningAs: ref.accountName, folder: ref.cwd, models: models)
+            queues.standing(of: $0, for: ref.sessionId, runningAs: current, folder: ref.cwd, models: models)
         }
     }
 
@@ -144,7 +164,7 @@ struct AccountQueueStrip: View {
     private static let told = 12
 
     /// The whole line in words, nothing cut.
-    private var help: String {
+    var help: String {
         let now = queues.now()
         let names = names
         let more = names.count > Self.told ? ["then \(names.count - Self.told) more"] : []
@@ -172,6 +192,8 @@ private struct QueueDots: PreferenceKey {
 private struct QueueLight: View {
     let from: CGFloat
     let to: CGFloat
+    /// The middle of the dots.
+    let y: CGFloat
     let progress: Double
     let accent: Color
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -195,8 +217,25 @@ private struct QueueLight: View {
             }
             .offset(x: head - 11, y: 10.25)
         }
+        .overlay(alignment: .topLeading) {
+            if progress >= 1, !reduceMotion { QueuePulse(accent: accent).offset(x: to - 11, y: y - 11) }
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         .animation(QueueStyle.motion(QueueStyle.light, reduced: reduceMotion), value: progress)
         .accessibilityHidden(true)
+    }
+}
+
+/// The dot of the account the light has come to answers once.
+private struct QueuePulse: View {
+    let accent: Color
+    @State private var isOut = false
+
+    var body: some View {
+        Circle().stroke(accent, lineWidth: 1.5)
+            .frame(width: 22, height: 22)
+            .scaleEffect(isOut ? 0.95 : 0.3)
+            .opacity(isOut ? 0 : 1)
+            .onAppear { withAnimation(.easeOut(duration: 0.38).delay(0.16)) { isOut = true } }
     }
 }

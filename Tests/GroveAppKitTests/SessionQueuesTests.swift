@@ -13,7 +13,12 @@ final class SessionQueuesTests: XCTestCase {
         private var queues: [String: AccountQueue]
         private var failure: Error?
         init(_ queues: [String: AccountQueue] = [:], failure: Error? = nil) { (self.queues, self.failure) = (queues, failure) }
-        func all() -> [String: AccountQueue] { lock.withLock { queues } }
+        func all() -> [String: AccountQueue] {
+            let read = lock.withLock { queues }
+            Thread.sleep(forTimeInterval: readingTakes)
+            return read
+        }
+        var readingTakes: TimeInterval = 0
         /// How long a change takes to be on disk.
         var slowness: TimeInterval = 0
         func change(_ session: String, _ body: @Sendable (AccountQueue?) -> AccountQueue?) throws -> AccountQueue? {
@@ -143,6 +148,15 @@ final class SessionQueuesTests: XCTestCase {
         state.queues.reload()
         for _ in 0..<40 {
             XCTAssertEqual(state.queues.queues["old"]?.accounts.count, 3)
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        // The change comes while the files are being read.
+        (files.slowness, files.readingTakes) = (0, 0.2)
+        state.queues.reload()
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        state.queues.toggle("team", in: ref(state))
+        for _ in 0..<40 {
+            XCTAssertEqual(state.queues.queues["old"]?.accounts.count, 2)
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
     }

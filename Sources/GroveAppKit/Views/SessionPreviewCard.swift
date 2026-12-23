@@ -127,7 +127,7 @@ struct SessionPreviewCard: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
         .accessibilityActions {
-            if !isMoving { Button(ref.isLive ? "Go" : "Resume") { SessionMenu.primary(ref, state: state) } }
+            if !isMoving { Button(ref.isLive ? "Go" : queues.offer(for: ref).title) { SessionMenu.primary(ref, state: state) } }
             Button("Open its page") { state.openPage(of: ref) }
             ForEach(QueueSpeech.actions(for: ref, state: state)) { action in Button(action.title) { action.perform() } }
         }

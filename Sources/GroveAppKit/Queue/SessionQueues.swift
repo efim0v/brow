@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Artem Efimov
 
-import Foundation
+import AppKit
 import GroveCore
 import SwiftUI
 
@@ -316,7 +316,7 @@ public final class SessionQueues: ObservableObject {
         if newTab { return begin(move, newTab: true) }
         if let question = question(StoppedWork()) { move.phase = .asking(question) }
         looks[card]?.cancel()
-        moves[card] = move
+        show(move, on: card)
         guard let process else {
             if move.isUnderWay { begin(move, newTab: false) }
             return
@@ -330,7 +330,7 @@ public final class SessionQueues: ObservableObject {
             looks[card] = nil
             if let question = question(work) {
                 asked.phase = .asking(question)
-                if moves[card] != asked { moves[card] = asked }
+                if moves[card] != asked { show(asked, on: card) }
             } else {
                 begin(asked, newTab: false)
             }
@@ -346,8 +346,8 @@ public final class SessionQueues: ObservableObject {
         let name = state?.displayName(forAccountNamed: account) ?? account
         let why = words ?? reason(against: account, for: ref).map { $0.isFull ? "\(name) is \($0.words)." : "\($0.words.prefix(1).uppercased())\($0.words.dropFirst())." }
             ?? "It does not run any more."
-        moves[card] = SessionMove(card: card, session: ref.sessionId, from: ref.accountName, to: account, title: ref.title, cwd: ref.cwd,
-                                  phase: .failed("\(why) Nothing was changed.", inNewTab: false))
+        show(SessionMove(card: card, session: ref.sessionId, from: ref.accountName, to: account, title: ref.title, cwd: ref.cwd,
+                         phase: .failed("\(why) Nothing was changed.", inNewTab: false)), on: card)
         announce(why)
     }
 
@@ -364,13 +364,20 @@ public final class SessionQueues: ObservableObject {
         guard let move = moves[card], !move.isUnderWay else { return }
         looks.removeValue(forKey: card)?.cancel()
         // The card itself stays the session's: only the line goes.
-        if move.isMoved { hiddenNotes.insert(card) } else { moves[card] = nil }
+        if move.isMoved { withAnimation(Self.motion) { _ = hiddenNotes.insert(card) } } else { show(nil, on: card) }
     }
     /// Cards whose "Moved from …" has been read.
     @Published private(set) var hiddenNotes: Set<String> = []
 
     /// The engine works on, whatever the panel does; tests wait for it.
     private(set) var running: [String: Task<Void, Never>] = [:]
+
+    /// A card grows and shrinks with what it has to say, and the ones below it follow: both are
+    /// laid out by views that know nothing of a move, so the change itself carries the motion.
+    private func show(_ move: SessionMove?, on card: String) {
+        withAnimation(Self.motion) { moves[card] = move }
+    }
+    private static var motion: Animation { QueueStyle.motion(reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) }
 
     private func begin(_ move: SessionMove, newTab: Bool) {
         carryOut(move) { await $0.move(move.session, to: $1, accounts: $2, newTab: newTab, news: $3) }
@@ -380,7 +387,7 @@ public final class SessionQueues: ObservableObject {
     func carryOut(_ move: SessionMove, _ work: @escaping @Sendable (_ mover: any SessionMoving, _ target: AccountConfig, _ accounts: [AccountConfig],
                                                                     _ news: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd) {
         guard let mover, let state, let target = state.config.accounts.first(where: { $0.name == move.to }) else { return }
-        moves[move.card] = move
+        show(move, on: move.card)
         hiddenNotes.remove(move.card)
         announce("\(move.wasClosed ? "Opening on" : "Moving to") \(state.displayName(forAccountNamed: move.to))")
         let accounts = state.config.accounts
@@ -410,7 +417,7 @@ public final class SessionQueues: ObservableObject {
             move.newSession = id
             cards[id] = card
         }
-        moves[card] = move
+        show(move, on: card)
     }
 
     private func name(of account: String) -> String { state?.displayName(forAccountNamed: account) ?? account }
@@ -440,7 +447,7 @@ public final class SessionQueues: ObservableObject {
             cards[copy] = nil
             move.newSession = nil
         }
-        moves[card] = move
+        show(move, on: card)
         switch move.phase {
         case .moved: announce("\(move.wasClosed ? "Opened on" : "Moved to") \(name(of: move.to))")
         case .failed(let reason, _), .lost(let reason): announce(reason)

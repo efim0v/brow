@@ -93,9 +93,12 @@ public enum PetLayout {
                 let textMinX = wingMinX + M.padding + M.dotSize + M.dotSpacing
                 let bounds = CGRect(x: textMinX + leftText + gap, y: strip.minY + Z.edgeInset,
                                     width: notch.minX - (textMinX + leftText + gap), height: notch.height - 2 * Z.edgeInset)
+                // With Larger Text in the display settings the notch is lower than the pet is tall.
+                let room = Double(notch.height) - Z.besideFeetAboveBottom - Z.edgeInset
+                let scale = min(Z.besideScale, room / (Z.restHeight * Z.besideMaxStretch))
                 return PetZone(kind: .beside, bounds: bounds,
                                anchor: CGPoint(x: notch.minX - Z.besideAnchorFromNotch, y: notch.maxY - Z.besideFeetAboveBottom),
-                               scale: Z.besideScale, maxStretch: Z.besideMaxStretch, den: .side(edgeX: notch.minX),
+                               scale: scale, maxStretch: Z.besideMaxStretch, den: .side(edgeX: notch.minX),
                                foodSource: CGPoint(x: textMinX + leftText / 2, y: notch.midY), foodDot: dot)
             case .below:
                 // The strip under the notch; the left ear hugs the middle: spacer, dot, text, padding.

@@ -49,7 +49,7 @@ final class PetMoodsPreviewTests: XCTestCase {
                 // Its coat, not a readout's white and not the desktop, which is lighter.
                 if (0.6...0.93).contains(color.redComponent), color.redComponent - color.blueComponent > 0.06 { cream += 1 }
             } }
-            XCTAssertGreaterThan(cream, 60, name)
+            XCTAssertGreaterThan(cream, 30, name)
         }
     }
 

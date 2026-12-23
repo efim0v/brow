@@ -103,8 +103,10 @@ final class SpokenPagesTests: XCTestCase {
     }
 
     static func elements<V: View>(of view: V, size: CGSize, settle: () -> Void = {}) -> [Element] {
-        _ = NSApplication.shared
-        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height, alignment: .top).environment(\.colorScheme, .dark))
+        // SwiftUI makes these elements only for somebody who listens, and after the first question.
+        NSApplication.shared.perform(Selector(("accessibilitySetValue:forAttribute:")), with: true as NSNumber, with: "AXEnhancedUserInterface")
+        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height, alignment: .top)
+            .environment(\.colorScheme, .dark).environment(\.accessibilityEnabled, true))
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
@@ -115,6 +117,7 @@ final class SpokenPagesTests: XCTestCase {
         window.layoutIfNeeded()
         RunLoop.current.run(until: Date().addingTimeInterval(0.4))
         settle()
+        _ = host.accessibilityChildren()
         RunLoop.current.run(until: Date().addingTimeInterval(0.4))
         var found: [Element] = []
         func read(_ object: Any, _ depth: Int) {

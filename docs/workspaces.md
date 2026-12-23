@@ -91,8 +91,8 @@ A project does not have to stay on the account it started on: when one account r
 
 Each session's menu (the ••• on its row, or a right-click) has every way to move it:
 
-- **Move to** takes a session that runs to another account, in the same place in its terminal: Brow ends it, has Claude Code copy the conversation, and starts the copy there. A session in the middle of something is asked about first.
-- **Accounts for this session…** opens its queue: the accounts it may go on with, in order. The line under a session's messages shows it, and opens it too. When the account it runs on reaches 95 %, Brow tells you, with the name of the next one and a button that moves the session there; when none has room, it tells you at the first reset. Brow never moves a session by itself.
+- **Move to** takes a session that runs to another account, in the same place in its terminal: Brow ends it, has Claude Code copy the conversation, and starts the copy there. When something would stop with it (a command, subagents, a workflow), Brow names it and asks first; it also asks before a move to a full account. ⌘↩ on a session's card presses the button under its accounts, ↩ and Esc answer the question.
+- **Accounts for this session…** opens its queue: the accounts it may go on with, in order. The line under a session's messages shows it, and opens it too. When the account it runs on reaches 95 %, Brow tells you, with the name of the next one and a button that moves the session there; when none has room, it tells you at the first reset. When all are full and the queue ends on usage credits, the button says so: that move costs money. Brow never moves a session by itself.
 - **Resume as** continues a session under a different account without copying anything.
 - **Copy to account** makes a full copy of a session in another account — transcript, memory, file history, tasks — and works even while that account is in use.
 - **Share with all accounts** moves a session into the shared store so every linked account can see it.

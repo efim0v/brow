@@ -218,9 +218,6 @@ public enum PetBehaviour: Sendable, Hashable {
     case boop(giggle: Bool)
     /// A streak milestone (2.4 s) or a good week (2.8 s).
     case celebrate(Celebration)
-    /// A 5-hour period closed and freed 20 points or more: it looks at the readout and hops once,
-    /// 1.0 s.
-    case freshWindow
     /// Stuffed: a yawn, a droop, a curl, 2.6 s.
     case fallAsleep
     /// Asleep at the 5-hour limit, lying at the anchor at most 14 pt tall, Zzz rising.
@@ -374,7 +371,6 @@ extension PetBehaviour {
         case .boop(let giggle): return giggle ? PetTuning.Boop.giggle : PetTuning.Boop.boop
         case .celebrate(.streak): return B.celebrateStreak
         case .celebrate(.goodWeek): return B.celebrateGoodWeek
-        case .freshWindow: return B.freshWindow
         case .fallAsleep: return B.fallAsleep
         case .wake: return B.wake
         case .rollOver: return B.rollOver
@@ -412,7 +408,7 @@ extension PetBehaviour {
             return elapsed < B.fadeOut ? .action : .off
         case .denWait, .doze:
             return .off
-        case .intro, .perk, .satisfied, .celebrate, .freshWindow, .fallAsleep, .enterDen, .leaveDen, .peek,
+        case .intro, .perk, .satisfied, .celebrate, .fallAsleep, .enterDen, .leaveDen, .peek,
              .welcomeBack:
             return .action
         }

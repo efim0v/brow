@@ -145,7 +145,6 @@ final class PetShowreelTests: XCTestCase {
         cells.append(try cell(.boop(giggle: true), 0.6, "boop: the giggle"))
         cells.append(try cell(.celebrate(.streak(days: 7)), 0.75, "celebrate: a streak"))
         cells.append(try cell(.celebrate(.goodWeek), 0.6, "celebrate: a good week's drum"))
-        cells.append(try cell(.freshWindow, 0.6, "fresh window: a hop"))
         cells.append(try cell(.fallAsleep, 0.5, "fall asleep: the yawn", left: 100))
         cells.append(try cell(.fallAsleep, 1.45, "fall asleep: the head lolls", left: 100))
         cells.append(try cell(.fallAsleep, 2.5, "fall asleep: the curl", left: 100))

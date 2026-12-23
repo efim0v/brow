@@ -171,7 +171,7 @@ extension PetBrain {
 
     func yieldsToTheHand(_ behaviour: PetBehaviour) -> Bool {
         switch behaviour {
-        case .idle, .settled, .unsureIdle, .eager, .perk, .satisfied, .celebrate, .freshWindow, .welcomeBack: return true
+        case .idle, .settled, .unsureIdle, .eager, .perk, .satisfied, .celebrate, .welcomeBack: return true
         case .feeling(let feeling): return feeling != .relieved
         default: return false
         }

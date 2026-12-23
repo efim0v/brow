@@ -126,11 +126,6 @@ enum PetRigParticles {
                             * hash(seed, seg.start, 60 + k)) * s
                 sparkle(at: seg.start + at, origin: origin, seed: seed, k: k, size: size, scene: scene, into: &out)
             }
-        case .freshWindow:
-            for (k, at) in [0.5, 0.65].enumerated() {
-                sparkle(at: seg.start + at, origin: CGPoint(x: crown.x + [-5, 6][k] * s, y: crown.y - 2 * s),
-                        seed: seed, k: k, size: 1.8 * s, scene: scene, into: &out)
-            }
         case .boop(let giggle):
             if giggle {
                 for (k, at) in [0.3, 0.7].enumerated() {

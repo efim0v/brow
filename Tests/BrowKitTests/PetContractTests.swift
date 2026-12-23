@@ -100,7 +100,7 @@ final class PetContractTests: XCTestCase {
             (.satisfied(.brim), 3.0), (.satisfied(.grateful), 3.0),
             (.boop(giggle: false), 0.6), (.boop(giggle: true), 1.2),
             (.celebrate(.streak(days: 7)), 2.4), (.celebrate(.goodWeek), 2.8),
-            (.freshWindow, 1.0), (.fallAsleep, 2.6), (.wake, 2.7), (.rollOver, 1.0),
+            (.fallAsleep, 2.6), (.wake, 2.7), (.rollOver, 1.0),
             (.enterDen(retreat: false), 3.2), (.enterDen(retreat: true), 1.6),
             (.leaveDen(stretch: true), 3.7), (.leaveDen(stretch: false), 1.6),
             (.peek, 2.2), (.dozeIn, 2.0), (.welcomeBack, 1.8),

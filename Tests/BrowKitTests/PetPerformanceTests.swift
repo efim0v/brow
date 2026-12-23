@@ -43,7 +43,7 @@ final class PetPerformanceTests: XCTestCase {
         let ends = t
         play(.idle(.stuffed), 30); play(.idle(.famished), 30)
         play(.celebrate(.streak(days: 7))); play(.idle(.content), 10); play(.celebrate(.goodWeek)); play(.idle(.content), 10)
-        play(.freshWindow); play(.settled(.content), 30); play(.dozeIn); play(.doze, 20); play(.welcomeBack)
+        play(.settled(.content), 30); play(.dozeIn); play(.doze, 20); play(.welcomeBack)
         play(.idle(.content), 10); play(.unsureIdle(.content), 30); play(.perk(.freshData)); play(.idle(.content), 10)
         play(.eat(last)); play(.fallAsleep); play(.asleep, 60); play(.drowsy, 20); play(.rollOver); play(.asleep, 20)
         play(.drowsy, 10); play(.wake); play(.idle(.content), 10)

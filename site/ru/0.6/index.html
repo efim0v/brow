@@ -102,6 +102,11 @@
       "before": null,
       "after": null
     }
+  },
+  "proved": {
+    "messages": null,
+    "answer_wakes": null,
+    "old_menu_gone": null
   }
 }
 </script>
@@ -392,6 +397,10 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 @media (max-width: 480px) { .broad { margin-inline: -8px; padding-inline: 8px; } }
 .board { padding: 13px 0 0; border-radius: 0 0 30px 30px; overflow: hidden; overflow: clip; }
 .board::before, .board::after { content: none; }
+.needs { margin-top: 10px; }
+.go { margin-top: 10px; text-align: right; }
+.vh { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.nd .n:empty + .vh, .lo { display: none; }
 .lip { position: absolute; left: 10px; top: 10px; width: 10px; height: 10px; background: radial-gradient(circle at 0 100%, transparent 9.5px, #000 10px); }
 .lip.r { left: auto; right: 10px; transform: scaleX(-1); }
 @media (max-width: 960px) { .lip { display: none; } }
@@ -404,7 +413,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .chips b { margin-left: 2px; color: var(--s); font-weight: 400; }
 .screen .chips [aria-pressed="true"] { background: #f2f2f7; color: #000; } .chips [aria-pressed="true"] b { color: #48484a; }
 @media (max-width: 480px) { .chips { padding-inline: 10px; } .screen .chips button { padding-inline: 9px; } }
-@media (max-width: 1240px) { .chips [data-f="todo"] { display: none; } }
+@media (max-width: 1240px) { .chips [data-f="todo"], .hi { display: none; } .lo { display: inline; } }
 .field { position: relative; container-type: inline-size; }
 .canvas {
   position: relative; height: calc((var(--hs) + 6.4) * 1em); overflow: hidden; overflow: clip;
@@ -473,7 +482,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
   .screen .nd, .screen .nd.far { display: flex; width: calc(var(--w) * 1em); height: 2.36em; min-height: 24px; transform: translate(calc(var(--x) * 1em), calc(var(--y) * 1em)); }
   .map { display: block; }
 }
-@container (max-width: 1149px) { .nd .bar, .br .n, .nd em span { display: none; } .nd em { padding: 0; border: 0; background: none; } .screen .br { gap: .4em; } }
+@container (max-width: 1149px) { .nd .bar, .br .n, .br .n + .vh, .nd em span { display: none; } .nd em { padding: 0; border: 0; background: none; } .screen .br { gap: .4em; } }
 @media (prefers-reduced-motion: no-preference) {
   .asks { transition: opacity .3s, transform .45s cubic-bezier(.3, .9, .3, 1); }
   .solo .asks { opacity: 0; transform: translateY(24px); }
@@ -658,18 +667,19 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
   <article>
   <section class="section hero" aria-labelledby="hero-title">
     <div class="wrap">
-      <!-- preview --><p class="preview" role="note">Черновик. Скорость ещё не измерена, даты релиза пока нет.</p>
+      <!-- preview --><p class="preview" role="note">Черновик. Скорость ещё не измерена, даты релиза пока нет, кое-что ещё доделывается.</p>
       <div class="top">
         <div>
           <p class="kicker">Brow 0.6&nbsp;· <time data-n="released" datetime="">дата будет позже</time></p>
           <h1 id="hero-title">Все вопросы агентов в&nbsp;одном месте.<br> А&nbsp;между собой они договорятся сами</h1>
         </div>
         <div>
-          <p class="lead">Десять сессий Claude&nbsp;Code, десять терминалов, и&nbsp;какая-то из&nbsp;них ждёт вас. Какая? В&nbsp;Brow&nbsp;0.6 все вопросы висят на&nbsp;одном дереве, прямо в&nbsp;чёлке MacBook. Ответили, и&nbsp;сессия пошла дальше.</p>
+          <p class="lead">Brow помогает уследить за&nbsp;сессиями Claude&nbsp;Code на&nbsp;Mac, и&nbsp;он&nbsp;бесплатный. Десять сессий, десять терминалов, и&nbsp;какая-то из&nbsp;них ждёт вас. Какая? В&nbsp;Brow&nbsp;0.6 все спрашивают в&nbsp;одном месте, на&nbsp;дереве в&nbsp;чёлке MacBook. Ответили, и&nbsp;сессия пошла дальше.</p>
           <p class="actions">
             <a class="button" href="https://github.com/efim0v/brow/releases/latest/download/Brow.zip">Скачать Brow</a>
             <a href="/brow/ru/">Что умеет Brow</a>
           </p>
+          <p class="small needs">Бесплатно, код открыт&nbsp;· macOS&nbsp;26&nbsp;или&nbsp;новее&nbsp;· Apple&nbsp;silicon</p>
         </div>
       </div>
 
@@ -683,37 +693,37 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
               <path fill="url(#body)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/><path class="hot" fill="url(#hot)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/>
               <g fill="#ff7f98" opacity=".34"><ellipse cx="14.5" cy="35.5" rx="3.8" ry="2.4"/><ellipse cx="45.5" cy="35.5" rx="3.8" ry="2.4"/></g><g class="f f-content" fill="#2a2218"><path class="ink" stroke-width="3.4" d="M15.5 21.5q5-4 10-1.5M34.5 20q5-2.5 10 1.5"/><ellipse cx="22" cy="30" rx="3.1" ry="4.2"/><ellipse cx="38" cy="30" rx="3.1" ry="4.2"/><g fill="#fff"><circle cx="23.1" cy="28.4" r="1.2"/><circle cx="39.1" cy="28.4" r="1.2"/></g><path class="ink" stroke-width="2" d="M25 37.5q5 4.5 10 0"/></g><g class="f f-party" fill="#2a2218"><path class="ink" stroke-width="3.4" d="M15 18.500q5-5 10-2M35 16.500q5-3 10 2"/><path class="ink" stroke-width="2.6" d="M18 31q4-6.5 8 0M34 31q4-6.5 8 0"/><path fill="#4c1a26" d="M22.5 35.500h15q-1 9-7.5 9t-7.5-9z"/><path fill="#ff8c9e" d="M26 42.500q4-3 8 0-2 2-4 2t-4-2z"/></g></g>
             </svg></span><span>72%<i class="d warm"></i></span></div>
-            <div class="chips"><button type="button" data-f="ask" aria-pressed="false"><i class="ask"></i>Questions <b>5</b></button><button type="button" data-f="work" aria-pressed="false"><i class="work"></i>In work <b>5</b></button><button type="button" data-f="todo" aria-pressed="false"><i class="todo"></i>Queued <b>1</b></button><button type="button" data-f="done" aria-pressed="false"><i class="done"></i>Done <b>3</b></button></div>
+            <div class="chips"><button type="button" data-f="ask" aria-pressed="false"><i class="ask"></i>Questions <b><span class="hi">5</span><span class="lo">3</span></b></button><button type="button" data-f="work" aria-pressed="false"><i class="work"></i>In work <b><span class="hi">5</span><span class="lo">4</span></b></button><button type="button" data-f="todo" aria-pressed="false"><i class="todo"></i>Queued <b><span class="hi">1</span><span class="lo"></span></b></button><button type="button" data-f="done" aria-pressed="false"><i class="done"></i>Done <b><span class="hi">3</span><span class="lo">2</span></b></button></div>
             <div class="field">
               <div class="canvas" role="group" aria-label="Дерево трёх проектов: что ждёт вас, что в&nbsp;работе и&nbsp;какая сессия этим занята">
                 <div class="world">
                   <svg class="wires wide" viewBox="0 0 10 10" aria-hidden="true" focusable="false"><path data-c="3" pathLength="1" d="M61.5 3.88C63 3.88 63 1.18 64.5 1.18"/><path data-c="4" pathLength="1" d="M61.5 3.88C63 3.88 63 3.88 64.5 3.88"/><path data-c="5" pathLength="1" d="M61.5 3.88C63 3.88 63 6.58 64.5 6.58"/><path data-c="2" pathLength="1" d="M37.5 10.505C39 10.505 39 3.88 40.5 3.88"/><path data-c="7" pathLength="1" d="M61.5 11.18C63 11.18 63 9.83 64.5 9.83"/><path data-c="8" pathLength="1" d="M61.5 11.18C63 11.18 63 12.53 64.5 12.53"/><path data-c="6" pathLength="1" d="M37.5 10.505C39 10.505 39 11.18 40.5 11.18"/><path data-c="10" pathLength="1" d="M61.5 17.13C63 17.13 63 15.78 64.5 15.78"/><path data-c="11" pathLength="1" d="M61.5 17.13C63 17.13 63 18.48 64.5 18.48"/><path data-c="9" pathLength="1" d="M37.5 10.505C39 10.505 39 17.13 40.5 17.13"/><path data-c="1" pathLength="1" d="M14.5 23.892C16 23.892 16 10.505 17.5 10.505"/><path data-c="14" pathLength="1" d="M61.5 23.08C63 23.08 63 21.73 64.5 21.73"/><path data-c="15" pathLength="1" d="M61.5 23.08C63 23.08 63 24.43 64.5 24.43"/><path data-c="13" pathLength="1" d="M37.5 26.055C39 26.055 39 23.08 40.5 23.08"/><path data-c="17" pathLength="1" d="M61.5 29.03C63 29.03 63 27.68 64.5 27.68"/><path data-c="18" pathLength="1" d="M61.5 29.03C63 29.03 63 30.38 64.5 30.38"/><path data-c="16" pathLength="1" d="M37.5 26.055C39 26.055 39 29.03 40.5 29.03"/><path data-c="12" pathLength="1" d="M14.5 23.892C16 23.892 16 26.055 17.5 26.055"/><path data-c="21" pathLength="1" d="M61.5 34.98C63 34.98 63 33.63 64.5 33.63"/><path data-c="22" pathLength="1" d="M61.5 34.98C63 34.98 63 36.33 64.5 36.33"/><path data-c="20" pathLength="1" d="M37.5 37.28C39 37.28 39 34.98 40.5 34.98"/><path data-c="24" pathLength="1" d="M61.5 39.58C63 39.58 63 39.58 64.5 39.58"/><path data-c="23" pathLength="1" d="M37.5 37.28C39 37.28 39 39.58 40.5 39.58"/><path data-c="19" pathLength="1" d="M14.5 23.892C16 23.892 16 37.28 17.5 37.28"/></svg>
                   <svg class="wires slim" viewBox="0 0 10 10" aria-hidden="true" focusable="false"><path data-c="3" pathLength="1" d="M23.4 4.55C24.5 4.55 24.5 1.35 25.6 1.35"/><path data-c="4" pathLength="1" d="M23.4 4.55C24.5 4.55 24.5 4.55 25.6 4.55"/><path data-c="5" pathLength="1" d="M23.4 4.55C24.5 4.55 24.5 7.75 25.6 7.75"/><path data-c="2" pathLength="1" d="M9.4 8.75C10.5 8.75 10.5 4.55 11.6 4.55"/><path data-c="10" pathLength="1" d="M23.4 12.95C24.5 12.95 24.5 11.35 25.6 11.35"/><path data-c="11" pathLength="1" d="M23.4 12.95C24.5 12.95 24.5 14.55 25.6 14.55"/><path data-c="9" pathLength="1" d="M9.4 8.75C10.5 8.75 10.5 12.95 11.6 12.95"/><path data-c="14" pathLength="1" d="M23.4 19.75C24.5 19.75 24.5 18.15 25.6 18.15"/><path data-c="15" pathLength="1" d="M23.4 19.75C24.5 19.75 24.5 21.35 25.6 21.35"/><path data-c="13" pathLength="1" d="M9.4 23.15C10.5 23.15 10.5 19.75 11.6 19.75"/><path data-c="17" pathLength="1" d="M23.4 26.55C24.5 26.55 24.5 24.95 25.6 24.95"/><path data-c="18" pathLength="1" d="M23.4 26.55C24.5 26.55 24.5 28.15 25.6 28.15"/><path data-c="16" pathLength="1" d="M9.4 23.15C10.5 23.15 10.5 26.55 11.6 26.55"/></svg>
-                  <button type="button" class="nd far br" data-n="0" aria-expanded="true" style="--x:1.5;--y:22.712;--w:13"><span>All projects</span><b class="n">5</b></button>
-                  <button type="button" class="nd br" data-n="1" data-p="0" aria-expanded="true" style="--x:17.5;--y:9.325;--w:20;--a:0;--b:7.4;--c:9.4"><span>acme-shop</span><b class="n">3</b><small class="bar"><i style="width:71%"></i></small></button>
-                  <button type="button" class="nd br on-waits" data-n="2" data-p="1" data-ses="checkout-redesign" aria-expanded="true" style="--x:40.5;--y:2.7;--w:21;--a:11.6;--b:3.2;--c:11.8"><span>Оформление</span><em><i class="d team"></i><span>waits</span></em><b class="n">1</b></button>
-                  <button type="button" class="nd lf ask sel" data-n="3" data-p="2" data-why="Два партнёра всё ещё шлют старый формат." data-one="Ещё на релиз" data-two="Нет, сразу на новый" style="--x:64.5;--y:0;--w:29.5;--a:25.6;--b:0;--c:21.2"><i class="g">?</i><span>Оставить старые адреса?</span></button>
-                  <button type="button" class="nd lf work" data-n="4" data-p="2" tabindex="-1" style="--x:64.5;--y:2.7;--w:29.5;--a:25.6;--b:3.2;--c:21.2"><i class="g">↻</i><span>Проверка при вводе</span><small>88%</small></button>
-                  <button type="button" class="nd lf done" data-n="5" data-p="2" tabindex="-1" style="--x:64.5;--y:5.4;--w:29.5;--a:25.6;--b:6.4;--c:21.2"><i class="g">✓</i><span>Старые тексты ошибок</span></button>
-                  <button type="button" class="nd far br on-closed" data-n="6" data-p="1" data-ses="payment-flow" aria-expanded="true" style="--x:40.5;--y:10;--w:21"><span>Оплата</span><em><i class="d spare"></i><span>closed</span></em><b class="n">1</b></button>
-                  <button type="button" class="nd far lf ask" data-n="7" data-p="6" data-why="Большая часть кода у них общая." data-one="Apple Pay" data-two="Оба сразу" style="--x:64.5;--y:8.65;--w:29.5"><i class="g">?</i><span>Какой кошелёк первым?</span></button>
-                  <button type="button" class="nd far lf work" data-n="8" data-p="6" tabindex="-1" style="--x:64.5;--y:11.35;--w:29.5"><i class="g">↻</i><span>Экран возврата</span><small>35%</small></button>
-                  <button type="button" class="nd br on-waits" data-n="9" data-p="1" data-ses="media-upload" aria-expanded="true" style="--x:40.5;--y:15.95;--w:21;--a:11.6;--b:11.6;--c:11.8"><span>Загрузка</span><em><i class="d work"></i><span>waits</span></em><b class="n">1</b></button>
-                  <button type="button" class="nd lf ask" data-n="10" data-p="9" data-why="Телефоны снимают в 4K. Ролик на 20 с весит около 90 МБ." data-one="200 МБ для видео" data-two="Оставить 25 МБ" style="--x:64.5;--y:14.6;--w:29.5;--a:25.6;--b:10;--c:21.2"><i class="g">?</i><span>25 МБ&nbsp;и&nbsp;для видео?</span></button>
-                  <button type="button" class="nd lf work" data-n="11" data-p="9" tabindex="-1" style="--x:64.5;--y:17.3;--w:29.5;--a:25.6;--b:13.2;--c:21.2"><i class="g">↻</i><span>Загрузка частями</span><small>60%</small></button>
-                  <button type="button" class="nd br" data-n="12" data-p="0" aria-expanded="true" style="--x:17.5;--y:24.875;--w:20;--a:0;--b:21.8;--c:9.4"><span>field-notes</span><b class="n">1</b><small class="bar"><i style="width:72%"></i></small></button>
-                  <button type="button" class="nd br on-working" data-n="13" data-p="12" data-ses="offline-sync" aria-expanded="true" style="--x:40.5;--y:21.9;--w:21;--a:11.6;--b:18.4;--c:11.8"><span>Офлайн</span><em><i class="d pers"></i><span>working</span></em><b class="n">1</b></button>
-                  <button type="button" class="nd lf ask" data-n="14" data-p="13" data-why="Одну заметку правили на двух устройствах." data-one="Сохранить обе и спросить" data-two="Та, что позже" style="--x:64.5;--y:20.55;--w:29.5;--a:25.6;--b:16.8;--c:21.2"><i class="g">?</i><span>Две правки, чья главнее?</span></button>
-                  <button type="button" class="nd lf work" data-n="15" data-p="13" tabindex="-1" style="--x:64.5;--y:23.25;--w:29.5;--a:25.6;--b:20;--c:21.2"><i class="g">↻</i><span>Очередь без сети</span><small>72%</small></button>
-                  <button type="button" class="nd br on-working" data-n="16" data-p="12" data-ses="note-search" aria-expanded="true" style="--x:40.5;--y:27.85;--w:21;--a:11.6;--b:25.2;--c:11.8"><span>Поиск</span><em><i class="d spare"></i><span>working</span></em><b class="n"></b></button>
-                  <button type="button" class="nd lf work" data-n="17" data-p="16" tabindex="-1" style="--x:64.5;--y:26.5;--w:29.5;--a:25.6;--b:23.6;--c:21.2"><i class="g">↻</i><span>Фильтры</span><small>45%</small></button>
-                  <button type="button" class="nd lf done" data-n="18" data-p="16" tabindex="-1" style="--x:64.5;--y:29.2;--w:29.5;--a:25.6;--b:26.8;--c:21.2"><i class="g">✓</i><span>Индекс в&nbsp;фоне</span></button>
-                  <button type="button" class="nd far br" data-n="19" data-p="0" aria-expanded="true" style="--x:17.5;--y:36.1;--w:20"><span>trail-guide</span><b class="n">1</b><small class="bar"><i style="width:50%"></i></small></button>
-                  <button type="button" class="nd far br on-waits" data-n="20" data-p="19" data-ses="map-packs" aria-expanded="true" style="--x:40.5;--y:33.8;--w:21"><span>Карты</span><em><i class="d pers"></i><span>waits</span></em><b class="n">1</b></button>
-                  <button type="button" class="nd far lf ask" data-n="21" data-p="20" data-why="Вся Европа весит 14 ГБ." data-one="С Альп" data-two="Со всей Европы" style="--x:64.5;--y:32.45;--w:29.5"><i class="g">?</i><span>С&nbsp;каких стран начать?</span></button>
-                  <button type="button" class="nd far lf todo" data-n="22" data-p="20" tabindex="-1" style="--x:64.5;--y:35.15;--w:29.5"><i class="g"></i><span>Карты без сети</span></button>
-                  <button type="button" class="nd far br on-closed" data-n="23" data-p="19" data-ses="route-import" aria-expanded="true" style="--x:40.5;--y:38.4;--w:21"><span>Импорт</span><em><i class="d team"></i><span>closed</span></em><b class="n"></b></button>
-                  <button type="button" class="nd far lf done" data-n="24" data-p="23" tabindex="-1" style="--x:64.5;--y:38.4;--w:29.5"><i class="g">✓</i><span>Файлы GPX</span></button>
+                  <button type="button" class="nd far br" data-n="0" aria-expanded="true" style="--x:1.5;--y:22.712;--w:13"><span>All projects</span><i class="vh">, </i><b class="n">5</b><i class="vh"> без ответа</i></button>
+                  <button type="button" class="nd br" data-n="1" data-p="0" aria-expanded="true" style="--x:17.5;--y:9.325;--w:20;--a:0;--b:7.4;--c:9.4"><span>acme-shop</span><i class="vh">, </i><b class="n">3</b><i class="vh"> без ответа</i><small class="bar"><i style="width:71%"></i></small></button>
+                  <button type="button" class="nd br on-waits" data-n="2" data-p="1" data-ses="checkout-redesign" aria-expanded="true" style="--x:40.5;--y:2.7;--w:21;--a:11.6;--b:3.2;--c:11.8"><span>Оформление</span><i class="vh">, </i><em><i class="d team"></i><span>waits</span></em><i class="vh">, </i><b class="n">1</b><i class="vh"> без ответа</i></button>
+                  <button type="button" class="nd lf ask sel" data-n="3" data-p="2" data-why="Два партнёра всё ещё шлют старый формат." data-one="Ещё на релиз" data-two="Нет, сразу на новый" style="--x:64.5;--y:0;--w:29.5;--a:25.6;--b:0;--c:21.2"><i class="g" aria-hidden="true">?</i><i class="vh">Вопрос: </i><span>Оставить старые адреса?</span></button>
+                  <button type="button" class="nd lf work" data-n="4" data-p="2" tabindex="-1" style="--x:64.5;--y:2.7;--w:29.5;--a:25.6;--b:3.2;--c:21.2"><i class="g" aria-hidden="true">↻</i><i class="vh">В&nbsp;работе: </i><span>Проверка при вводе</span><small>88%</small></button>
+                  <button type="button" class="nd lf done" data-n="5" data-p="2" tabindex="-1" style="--x:64.5;--y:5.4;--w:29.5;--a:25.6;--b:6.4;--c:21.2"><i class="g" aria-hidden="true">✓</i><i class="vh">Готово: </i><span>Старые тексты ошибок</span></button>
+                  <button type="button" class="nd far br on-closed" data-n="6" data-p="1" data-ses="payment-flow" aria-expanded="true" style="--x:40.5;--y:10;--w:21"><span>Оплата</span><i class="vh">, </i><em><i class="d spare"></i><span>closed</span></em><i class="vh">, </i><b class="n">1</b><i class="vh"> без ответа</i></button>
+                  <button type="button" class="nd far lf ask" data-n="7" data-p="6" data-why="Большая часть кода у них общая." data-one="Apple Pay" data-two="Оба сразу" style="--x:64.5;--y:8.65;--w:29.5"><i class="g" aria-hidden="true">?</i><i class="vh">Вопрос: </i><span>Какой кошелёк первым?</span></button>
+                  <button type="button" class="nd far lf work" data-n="8" data-p="6" tabindex="-1" style="--x:64.5;--y:11.35;--w:29.5"><i class="g" aria-hidden="true">↻</i><i class="vh">В&nbsp;работе: </i><span>Экран возврата</span><small>35%</small></button>
+                  <button type="button" class="nd br on-working" data-n="9" data-p="1" data-ses="media-upload" aria-expanded="true" style="--x:40.5;--y:15.95;--w:21;--a:11.6;--b:11.6;--c:11.8"><span>Загрузка</span><i class="vh">, </i><em><i class="d work"></i><span>working</span></em><i class="vh">, </i><b class="n">1</b><i class="vh"> без ответа</i></button>
+                  <button type="button" class="nd lf ask" data-n="10" data-p="9" data-why="Телефоны снимают в 4K. Ролик на 20 с весит около 90 МБ." data-one="200 МБ для видео" data-two="Оставить 25 МБ" style="--x:64.5;--y:14.6;--w:29.5;--a:25.6;--b:10;--c:21.2"><i class="g" aria-hidden="true">?</i><i class="vh">Вопрос: </i><span>25 МБ&nbsp;и&nbsp;для видео?</span></button>
+                  <button type="button" class="nd lf work" data-n="11" data-p="9" tabindex="-1" style="--x:64.5;--y:17.3;--w:29.5;--a:25.6;--b:13.2;--c:21.2"><i class="g" aria-hidden="true">↻</i><i class="vh">В&nbsp;работе: </i><span>Загрузка частями</span><small>60%</small></button>
+                  <button type="button" class="nd br" data-n="12" data-p="0" aria-expanded="true" style="--x:17.5;--y:24.875;--w:20;--a:0;--b:21.8;--c:9.4"><span>field-notes</span><i class="vh">, </i><b class="n">1</b><i class="vh"> без ответа</i><small class="bar"><i style="width:72%"></i></small></button>
+                  <button type="button" class="nd br on-working" data-n="13" data-p="12" data-ses="offline-sync" aria-expanded="true" style="--x:40.5;--y:21.9;--w:21;--a:11.6;--b:18.4;--c:11.8"><span>Офлайн</span><i class="vh">, </i><em><i class="d pers"></i><span>working</span></em><i class="vh">, </i><b class="n">1</b><i class="vh"> без ответа</i></button>
+                  <button type="button" class="nd lf ask" data-n="14" data-p="13" data-why="Одну заметку правили на двух устройствах." data-one="Сохранить обе и спросить" data-two="Та, что позже" style="--x:64.5;--y:20.55;--w:29.5;--a:25.6;--b:16.8;--c:21.2"><i class="g" aria-hidden="true">?</i><i class="vh">Вопрос: </i><span>Две правки, чья главнее?</span></button>
+                  <button type="button" class="nd lf work" data-n="15" data-p="13" tabindex="-1" style="--x:64.5;--y:23.25;--w:29.5;--a:25.6;--b:20;--c:21.2"><i class="g" aria-hidden="true">↻</i><i class="vh">В&nbsp;работе: </i><span>Очередь без сети</span><small>72%</small></button>
+                  <button type="button" class="nd br on-working" data-n="16" data-p="12" data-ses="note-search" aria-expanded="true" style="--x:40.5;--y:27.85;--w:21;--a:11.6;--b:25.2;--c:11.8"><span>Поиск</span><i class="vh">, </i><em><i class="d spare"></i><span>working</span></em><i class="vh">, </i><b class="n"></b><i class="vh"> без ответа</i></button>
+                  <button type="button" class="nd lf work" data-n="17" data-p="16" tabindex="-1" style="--x:64.5;--y:26.5;--w:29.5;--a:25.6;--b:23.6;--c:21.2"><i class="g" aria-hidden="true">↻</i><i class="vh">В&nbsp;работе: </i><span>Фильтры</span><small>45%</small></button>
+                  <button type="button" class="nd lf done" data-n="18" data-p="16" tabindex="-1" style="--x:64.5;--y:29.2;--w:29.5;--a:25.6;--b:26.8;--c:21.2"><i class="g" aria-hidden="true">✓</i><i class="vh">Готово: </i><span>Индекс в&nbsp;фоне</span></button>
+                  <button type="button" class="nd far br" data-n="19" data-p="0" aria-expanded="true" style="--x:17.5;--y:36.1;--w:20"><span>trail-guide</span><i class="vh">, </i><b class="n">1</b><i class="vh"> без ответа</i><small class="bar"><i style="width:50%"></i></small></button>
+                  <button type="button" class="nd far br on-working" data-n="20" data-p="19" data-ses="map-packs" aria-expanded="true" style="--x:40.5;--y:33.8;--w:21"><span>Карты</span><i class="vh">, </i><em><i class="d pers"></i><span>working</span></em><i class="vh">, </i><b class="n">1</b><i class="vh"> без ответа</i></button>
+                  <button type="button" class="nd far lf ask" data-n="21" data-p="20" data-why="Вся Европа весит 14 ГБ." data-one="С Альп" data-two="Со всей Европы" style="--x:64.5;--y:32.45;--w:29.5"><i class="g" aria-hidden="true">?</i><i class="vh">Вопрос: </i><span>С&nbsp;каких стран начать?</span></button>
+                  <button type="button" class="nd far lf todo" data-n="22" data-p="20" tabindex="-1" style="--x:64.5;--y:35.15;--w:29.5"><i class="g" aria-hidden="true"></i><i class="vh">В&nbsp;очереди: </i><span>Карты без сети</span></button>
+                  <button type="button" class="nd far br on-closed" data-n="23" data-p="19" data-ses="route-import" aria-expanded="true" style="--x:40.5;--y:38.4;--w:21"><span>Импорт</span><i class="vh">, </i><em><i class="d team"></i><span>closed</span></em><i class="vh">, </i><b class="n"></b><i class="vh"> без ответа</i></button>
+                  <button type="button" class="nd far lf done" data-n="24" data-p="23" tabindex="-1" style="--x:64.5;--y:38.4;--w:29.5"><i class="g" aria-hidden="true">✓</i><i class="vh">Готово: </i><span>Файлы GPX</span></button>
                 </div>
                 <svg class="map" viewBox="-1.5 -2 98.5 44.8" aria-hidden="true" focusable="false"><rect data-n="3" x="64.5" y="0" width="29.5" height="1.6"/><rect data-n="4" x="64.5" y="2.7" width="29.5" height="1.6"/><rect data-n="5" x="64.5" y="5.4" width="29.5" height="1.6"/><rect data-n="2" x="40.5" y="2.7" width="21" height="1.6"/><rect data-n="7" x="64.5" y="8.65" width="29.5" height="1.6"/><rect data-n="8" x="64.5" y="11.35" width="29.5" height="1.6"/><rect data-n="6" x="40.5" y="10" width="21" height="1.6"/><rect data-n="10" x="64.5" y="14.6" width="29.5" height="1.6"/><rect data-n="11" x="64.5" y="17.3" width="29.5" height="1.6"/><rect data-n="9" x="40.5" y="15.95" width="21" height="1.6"/><rect data-n="1" x="17.5" y="9.325" width="20" height="1.6"/><rect data-n="14" x="64.5" y="20.55" width="29.5" height="1.6"/><rect data-n="15" x="64.5" y="23.25" width="29.5" height="1.6"/><rect data-n="13" x="40.5" y="21.9" width="21" height="1.6"/><rect data-n="17" x="64.5" y="26.5" width="29.5" height="1.6"/><rect data-n="18" x="64.5" y="29.2" width="29.5" height="1.6"/><rect data-n="16" x="40.5" y="27.85" width="21" height="1.6"/><rect data-n="12" x="17.5" y="24.875" width="20" height="1.6"/><rect data-n="21" x="64.5" y="32.45" width="29.5" height="1.6"/><rect data-n="22" x="64.5" y="35.15" width="29.5" height="1.6"/><rect data-n="20" x="40.5" y="33.8" width="21" height="1.6"/><rect data-n="24" x="64.5" y="38.4" width="29.5" height="1.6"/><rect data-n="23" x="40.5" y="38.4" width="21" height="1.6"/><rect data-n="19" x="17.5" y="36.1" width="20" height="1.6"/><rect data-n="0" x="1.5" y="22.712" width="13" height="1.6"/><path d=""/></svg>
               </div>
@@ -729,6 +739,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
                 <p class="sent"></p>
               </div>
             </div>
+            <p class="vh" role="status" data-say data-words="{&quot;ask&quot;: &quot;Вопрос&quot;, &quot;work&quot;: &quot;В работе&quot;, &quot;done&quot;: &quot;Готово&quot;, &quot;todo&quot;: &quot;В очереди&quot;, &quot;open&quot;: &quot;без ответа&quot;, &quot;next&quot;: &quot;Ответ отправлен. Осталось: {n}. Следующий: {q}&quot;, &quot;end&quot;: &quot;Ответ отправлен. Вопросов больше нет.&quot;}"></p>
           </div>
           <button type="button" class="again">Ещё раз</button>
         </div>
@@ -738,7 +749,8 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <dl class="spec">
         <div><dt>Агент не&nbsp;простаивает</dt><dd>Оставляет вопрос со&nbsp;своим советом и&nbsp;берётся за&nbsp;остальное.</dd></div>
         <div><dt>Ответ сам найдёт сессию</dt><dd>Даже на&nbsp;другом аккаунте. Если сессия закрыта, ответ подождёт, пока вы&nbsp;её&nbsp;не&nbsp;продолжите.</dd></div>
-        <div><dt>Работу тоже видно</dt><dd>Сколько сделано и&nbsp;какая сессия этим занята.</dd></div>
+        <div><dt>Если вы&nbsp;не&nbsp;ответили</dt><dd>В&nbsp;мелочах Claude может сразу написать, что сделает без вас и&nbsp;когда. Публиковать, платить и&nbsp;удалять без вас не&nbsp;будет.</dd></div>
+        <div><dt>Разрешения</dt><dd>Их&nbsp;Claude по-прежнему спрашивает в&nbsp;терминале. Brow покажет, в&nbsp;каком.</dd></div>
       </dl>
     </div>
   </section>
@@ -747,9 +759,9 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <div class="wrap">
       <div class="prose text">
         <h2 id="agents-title">Сессии Claude&nbsp;Code на&nbsp;разных аккаунтах теперь могут договориться</h2>
-        <p>Внутри одного аккаунта сессии и&nbsp;раньше умели переписываться. А&nbsp;рабочая с&nbsp;личной не&nbsp;могли, хотя открыты на&nbsp;одном Mac. Теперь могут.</p>
-        <p>Допустим, тестовый сервер один, а&nbsp;нужен двоим. Один агент берёт его до&nbsp;трёх, второй встаёт в&nbsp;очередь. Это договорённость, а&nbsp;не&nbsp;замок. И&nbsp;сообщение от&nbsp;другого агента никогда не&nbsp;считается вашим «да».</p>
-        <p class="small"><a href="/brow/claude-code-sessions-different-accounts/" hreflang="en">Могут&nbsp;ли&nbsp;сессии Claude&nbsp;Code на&nbsp;двух аккаунтах переписываться: мы&nbsp;проверили (на&nbsp;английском)</a></p>
+        <p>Внутри одного аккаунта сессии и&nbsp;раньше умели переписываться. А&nbsp;рабочая и&nbsp;личная друг друга не&nbsp;видят, хотя открыты на&nbsp;одном Mac. Brow их&nbsp;знакомит.</p>
+        <p>Допустим, тестовый сервер один, а&nbsp;нужен двоим. Один агент берёт его до&nbsp;трёх, второй встаёт в&nbsp;очередь. Сам сервер при этом никто не&nbsp;запирает: агенты просто договорились. А&nbsp;разрешения по-прежнему даёте только вы, не&nbsp;другой агент.</p>
+        <p class="small"><a href="/brow/claude-code-sessions-different-accounts/" hreflang="en">Могут&nbsp;ли&nbsp;сессии Claude&nbsp;Code на&nbsp;двух аккаунтах переписываться: я&nbsp;проверил (на&nbsp;английском)</a></p>
       </div>
       <figure>
         <div class="screen" id="scene-messages" data-scene="messages">
@@ -799,7 +811,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
         <p>Начали на&nbsp;рабочем аккаунте, а&nbsp;вышел личный проект. Теперь сессия переезжает одной кнопкой.</p>
         <p>Переезжают разговор, субагенты, цель и&nbsp;список задач. То, что работало в&nbsp;фоне, Brow просит Claude подхватить. Оригинал остаётся на&nbsp;месте.</p>
         <p>У&nbsp;каждой сессии свой список аккаунтов, в&nbsp;вашем порядке. Пока вы&nbsp;не&nbsp;нажмёте, она никуда не&nbsp;уйдёт.</p>
-        <p class="small">Brow для аккаунтов, которые все ваши. Лимитов он&nbsp;не&nbsp;увеличивает. Для каждого аккаунта действуют <a href="https://www.anthropic.com/legal/consumer-terms" hreflang="en">условия Anthropic</a>.</p>
+        <p class="small">Brow только для ваших собственных аккаунтов. Лимитов он&nbsp;не&nbsp;увеличивает. Для каждого аккаунта действуют <a href="https://www.anthropic.com/legal/consumer-terms" hreflang="en">условия Anthropic</a>.</p>
         <p class="small"><a href="/brow/move-session-to-another-account/" hreflang="en">Как перенести сессию Claude&nbsp;Code на&nbsp;другой аккаунт, по&nbsp;шагам (на&nbsp;английском)</a></p>
       </div>
       <div class="screen" id="scene-move" data-scene="move">
@@ -807,7 +819,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
           <div class="ears"><span><i class="d"></i>58%<svg class="glim" width="30" height="28" viewBox="0 0 60 56" aria-hidden="true" focusable="false"><use href="#glim-calm"/></svg></span><span>72%<i class="d warm"></i></span></div>
           <div class="tabs"><span>Limits</span><span class="on">Projects</span><span>Questions</span><span>Agents</span></div>
           <div class="pcard">
-            <div class="cardtop"><i class="ring"></i><span><b>field-notes</b><small data-state>Working</small></span><button type="button" class="pbtn" data-move>Switch to Team</button></div>
+            <div class="cardtop"><i class="ring"></i><span><b>field-notes</b><small data-state>Working</small></span></div>
             <dl class="lines"><dt>you</dt><dd>теперь добавь поиск по&nbsp;старым заметкам</dd><dt>claude</dt><dd class="c">Поиск работает. Пишу к&nbsp;нему тесты.</dd></dl>
             <div class="strip"><span data-a="work"><i class="d work"></i>Work</span><span data-a="pers" class="now"><i class="d pers"></i>Personal</span><span data-a="team"><i class="d team"></i>Team</span></div>
             <ul class="bag"><li>conversation</li><li>3 subagents</li><li>goal</li><li>task list</li></ul>
@@ -818,6 +830,8 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
             <button type="button" data-a="pers" aria-pressed="true"><i class="n">2</i><i class="d pers"></i><span>Personal</span><small>week 12%</small></button>
             <button type="button" data-a="team" aria-pressed="true"><i class="n">3</i><i class="d team"></i><span>Team</span><small>week 30%</small></button>
           </div>
+          <p class="go"><button type="button" class="pbtn" data-move>Move to Team</button></p>
+          <p class="vh" role="status" data-say></p>
         </div>
         <button type="button" class="again">Ещё раз</button>
       </div>
@@ -829,13 +843,13 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <div class="col" id="know">
         <div class="text">
           <h2>Новые сессии всё это уже знают</h2>
-          <p>Один раз включите «Let Claude use Brow». Дальше новая сессия сама знает, как спросить вас, как занять общий сервер и&nbsp;как написать другой сессии. Она видит свои лимиты и&nbsp;умеет дождаться сброса. Объяснять ничего не&nbsp;надо.</p>
+          <p>Включите «Let Claude use Brow» в&nbsp;Settings → Claude. Дальше Brow сам расскажет новым сессиям, что они могут: спросить вас, занять общий сервер, посмотреть свои лимиты, дождаться сброса. Если какая-то забудет, скажите ей: «спроси меня в&nbsp;Brow».</p>
           <p>Это маленький MCP-сервер, он&nbsp;идёт вместе с&nbsp;приложением.</p>
         </div>
         <div class="screen" id="scene-know" data-scene="know">
           <div class="panel strap"><div class="ears"><span><i class="d"></i>58%<svg class="glim" width="30" height="28" viewBox="0 0 60 56" aria-hidden="true" focusable="false"><use href="#glim-calm"/></svg></span><span>72%<i class="d warm"></i></span></div></div>
           <div class="term">
-            <p class="you">❯ прогони все тесты и&nbsp;доделай загрузку</p>
+            <p class="you">❯ прогони все тесты на&nbsp;test-box и&nbsp;доделай загрузку</p>
             <p class="tool">brow · limits<br>week: 72% used<br>resets Fri 12:00, in 2d 4h</p>
             <p class="then">● На&nbsp;два дня осталось 28%. Запущу 4 агентов, а&nbsp;не&nbsp;7.</p>
             <p class="tool">brow · reserve<br>test-box: yours for 40 min</p>
@@ -922,7 +936,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <div class="wrap">
       <div class="prose text">
         <h2 id="glim-title">У&nbsp;Глима появились чувства</h2>
-        <p>Глим живёт рядом с&nbsp;чёлкой и&nbsp;раньше ко&nbsp;всему относился спокойно. Поводите по&nbsp;первому курсором или потыкайте в&nbsp;него пальцем.</p>
+        <p>Глим живёт рядом с&nbsp;чёлкой и&nbsp;раньше ко&nbsp;всему относился спокойно. Поводите курсором по&nbsp;первому или несколько раз на&nbsp;него нажмите.</p>
       </div>
       <div class="screen" data-scene="glim">
         <div class="panel moods">
@@ -953,7 +967,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <div class="wrap">
       <h2 id="gone-title">Что убрали и&nbsp;почему</h2>
       <div class="gone">
-        <div><h3><s>Старая вкладка Agents</s></h3><p>Она рисовала одну сессию и&nbsp;её&nbsp;субагентов живой схемой. Красиво и&nbsp;бесполезно.</p></div>
+        <div><h3><s>Старая вкладка Agents</s></h3><p>На&nbsp;ней двигалась схема одной сессии с&nbsp;субагентами. Красиво, а&nbsp;толку никакого.</p></div>
         <div><h3><s>Длинное меню сессии</s></h3><p>Resume as, Copy to account, Share with all accounts. Три способа сказать «продолжи вон там». Теперь это одна кнопка.</p></div>
       </div>
       <p class="more">И&nbsp;по&nbsp;мелочи: граф коммитов больше не&nbsp;обрезан, а&nbsp;новые модели появляются в&nbsp;списке сами.</p>
@@ -964,7 +978,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <div class="wrap">
       <div class="prose text">
         <h2 id="get-title">Поставить Brow 0.6</h2>
-        <p>Бесплатно и&nbsp;с&nbsp;открытым кодом. Нужны macOS 26 или новее и&nbsp;Mac на&nbsp;Apple silicon. При первом запуске macOS попросит разрешить приложение: <a href="/brow/ru/#install">как установить Brow и&nbsp;разрешить первый запуск</a>.</p>
+        <p>При первом запуске macOS попросит разрешить приложение: <a href="/brow/ru/#install">как установить Brow и&nbsp;разрешить первый запуск</a>.</p>
       </div>
       <div class="get">
         <a class="button" href="https://github.com/efim0v/brow/releases/latest/download/Brow.zip">Скачать Brow</a>
@@ -1030,7 +1044,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
   const T = $('#scene-tree');
   if (T) {
     const board = $('.board', T), canvas = $('.canvas', T), st = $('.world', T), asks = $('.asks', T), opts = $('.opts', T), map = $('.map', T), pc = $('[data-z="1"]', T);
-    const fresh = st.innerHTML;
+    const fresh = st.innerHTML, told = $('[data-say]', T), words = JSON.parse(told.dataset.words);
     let N, folded, at, run, touched = false, view = null, tween = 0;
     const css = (e, k) => getComputedStyle(e)[k], em = () => parseFloat(css(canvas, 'fontSize'));
     const wide = () => css($('.wires.wide', st), 'display') !== 'none', beside = () => css(asks, 'position') === 'absolute';
@@ -1128,7 +1142,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       n.dataset.busy = 1; const b = up(n), mine = ++run, said = $('span', o).textContent, closed = b.classList.contains('on-closed');
       o.classList.add('pick'); $('.sent', asks).textContent = closed ? `${b.dataset.ses} is closed. The answer waits for it.` : `✓ Sent to ${b.dataset.ses}`;
       await wait(220); await fly(T, $('i', o), $('.g', n), 620); if (mine !== run) return;
-      n.dataset.said = said; delete n.dataset.busy; n.classList.replace('ask', 'done'); $('.g', n).textContent = '✓'; count();
+      n.dataset.said = said; delete n.dataset.busy; n.classList.replace('ask', 'done'); $('.g', n).textContent = '✓'; $('.vh', n).textContent = words.done + ': '; count();
       wire(n).forEach(e => e.classList.add('ok'));
       await wait(280); if (mine !== run) return;
       if (!closed && !below(b).some(l => l.classList.contains('ask'))) {
@@ -1136,7 +1150,8 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
         if (!still()) b.animate([{ boxShadow: '0 0 0 0 rgba(48,209,88,.9)' }, { boxShadow: '0 0 0 1.4em rgba(48,209,88,0)' }], { duration: 800, easing: 'ease-out' });
       }
       await wait(650); if (mine !== run || $('.sel', st) !== n) return;
-      const left = open(); pick(left.find(k => k.dataset.p === n.dataset.p) || left[0] || null);
+      const left = open(), next = left.find(k => k.dataset.p === n.dataset.p) || left[0] || null; pick(next);
+      if (touched) told.textContent = next ? words.next.replace('{n}', left.length).replace('{q}', $('span', next).textContent) : words.end;
     };
 
     const mine = () => { touched = true; };
@@ -1215,17 +1230,17 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       order.forEach(a => strip.append(chip(a)));
       $$('span', strip).forEach(e => { e.hidden = !order.includes(e.dataset.a); e.classList.toggle('now', e.dataset.a === at); });
       rows.forEach(r => { const i = order.indexOf(r.dataset.a); r.setAttribute('aria-pressed', i >= 0); $('.n', r).textContent = i < 0 ? '' : i + 1; });
-      go.style.visibility = order.length < 2 ? 'hidden' : ''; go.textContent = `Switch to ${name(next())}`;
+      go.style.visibility = order.length < 2 ? 'hidden' : ''; go.textContent = `Move to ${name(next())}`;
     };
-    const move = async () => {
+    const move = async mine => {
       if (busy) return; busy = true;
       const to = next(), dot = a => $('.d', chip(a));
       st.textContent = `Moving to ${name(to)}…`;
       items.forEach(i => { i.style.visibility = 'hidden'; });
       for (const i of items) { await fly(v, dot(at), dot(to), 420); i.style.visibility = ''; show(i, 4); }
-      at = to; st.textContent = word; busy = false; draw();
+      at = to; st.textContent = word; busy = false; draw(); $('[data-say]', v).textContent = mine ? `${name(at)}. ${word}` : '';
     };
-    go.addEventListener('click', move);
+    go.addEventListener('click', () => move(true));
     plays.move = async () => { if (busy) return; order = ['work', 'pers', 'team']; at = 'work'; draw(); await wait(700); move(); };
     // the account it runs on stays in its list
     rows.forEach(r => r.addEventListener('click', () => { const a = r.dataset.a; if (busy || a === at) return; order = order.includes(a) ? order.filter(x => x !== a) : [...order, a]; draw(); }));

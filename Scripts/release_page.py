@@ -17,6 +17,9 @@ interleaved run of 0.5.2 and 0.6 on the same Mac with the same data:
   projects_scanned   until every project is listed with its branches
   branch_picked      from picking a branch in Stats until its numbers are there
   lines_counted      from opening Stats after a restart until the count is complete
+
+Under "proved" stands the day on which the finished app was seen to do what the pages say. What it
+does not do yet is taken off the pages, and off PROVED here, before they are published.
 """
 import json
 import pathlib
@@ -26,6 +29,11 @@ import sys
 PAGES = {"en": "0.6", "ru": "ru/0.6", "zh": "zh-cn/0.6"}
 PAIRS = ("sessions_shown", "projects_scanned", "branch_picked", "lines_counted")
 FACTS = ("released", "measured", "mac", "repositories", "sessions", "runs")
+PROVED = {
+    "messages": "a session has written to one on another account by name, and the two have booked a shared server",
+    "answer_wakes": "an answer given in Brow has woken a session that stood idle, without a click",
+    "old_menu_gone": "Resume as, Copy to account and Share with all accounts are out of the app and its docs",
+}
 BLOCK = re.compile(r'(<script type="application/json" id="release-data">)(.*?)(</script>)', re.S)
 MONTHS = {
     "en": "January February March April May June July August September October November December".split(),
@@ -33,11 +41,11 @@ MONTHS = {
 }
 WORDS = {
     "en": {"null": "to be measured", "date": "date to be set", "second": "&nbsp;s", "times": "{}&nbsp;times faster",
-           "note": "Preview. The speed is not measured yet, and the release has no date."},
+           "note": "Preview. The speed is not measured yet, the release has no date, and some of this is still being finished."},
     "ru": {"null": "ещё не измерено", "date": "дата будет позже", "second": "&nbsp;с", "times": "быстрее в&nbsp;{}&nbsp;раз{}",
-           "note": "Черновик. Скорость ещё не измерена, даты релиза пока нет."},
+           "note": "Черновик. Скорость ещё не измерена, даты релиза пока нет, кое-что ещё доделывается."},
     "zh": {"null": "待测量", "date": "日期待定", "second": "&nbsp;秒", "times": "速度是原来的&nbsp;{}&nbsp;倍",
-           "note": "预览版。速度还没有测量，发布日期也未定。"},
+           "note": "预览版。速度还没有测量，发布日期也未定，有些功能还没做完。"},
 }
 
 
@@ -71,6 +79,7 @@ def day(iso, lang):
 def problems(data):
     """What keeps these numbers from being published."""
     found = [f"{key} is null" for key in FACTS if data.get(key) is None]
+    found += [f"proved.{key} is null: {what}" for key, what in PROVED.items() if not data.get("proved", {}).get(key)]
     for key in PAIRS:
         pair = data["seconds"][key]
         if pair["before"] is None or pair["after"] is None:
@@ -128,7 +137,8 @@ def main():
         if found:
             print("\n".join(found))
             return 1
-        block = json.dumps({**{key: data[key] for key in FACTS}, "seconds": {key: data["seconds"][key] for key in PAIRS}},
+        block = json.dumps({**{key: data[key] for key in FACTS}, "seconds": {key: data["seconds"][key] for key in PAIRS},
+                            "proved": {key: data["proved"][key] for key in PROVED}},
                            indent=2, ensure_ascii=False)
         sitemap = site / "sitemap.xml"
         listed = sitemap.read_text(encoding="utf-8")

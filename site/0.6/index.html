@@ -102,6 +102,11 @@
       "before": null,
       "after": null
     }
+  },
+  "proved": {
+    "messages": null,
+    "answer_wakes": null,
+    "old_menu_gone": null
   }
 }
 </script>
@@ -392,6 +397,10 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 @media (max-width: 480px) { .broad { margin-inline: -8px; padding-inline: 8px; } }
 .board { padding: 13px 0 0; border-radius: 0 0 30px 30px; overflow: hidden; overflow: clip; }
 .board::before, .board::after { content: none; }
+.needs { margin-top: 10px; }
+.go { margin-top: 10px; text-align: right; }
+.vh { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.nd .n:empty + .vh, .lo { display: none; }
 .lip { position: absolute; left: 10px; top: 10px; width: 10px; height: 10px; background: radial-gradient(circle at 0 100%, transparent 9.5px, #000 10px); }
 .lip.r { left: auto; right: 10px; transform: scaleX(-1); }
 @media (max-width: 960px) { .lip { display: none; } }
@@ -404,7 +413,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .chips b { margin-left: 2px; color: var(--s); font-weight: 400; }
 .screen .chips [aria-pressed="true"] { background: #f2f2f7; color: #000; } .chips [aria-pressed="true"] b { color: #48484a; }
 @media (max-width: 480px) { .chips { padding-inline: 10px; } .screen .chips button { padding-inline: 9px; } }
-@media (max-width: 1240px) { .chips [data-f="todo"] { display: none; } }
+@media (max-width: 1240px) { .chips [data-f="todo"], .hi { display: none; } .lo { display: inline; } }
 .field { position: relative; container-type: inline-size; }
 .canvas {
   position: relative; height: calc((var(--hs) + 6.4) * 1em); overflow: hidden; overflow: clip;
@@ -473,7 +482,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
   .screen .nd, .screen .nd.far { display: flex; width: calc(var(--w) * 1em); height: 2.36em; min-height: 24px; transform: translate(calc(var(--x) * 1em), calc(var(--y) * 1em)); }
   .map { display: block; }
 }
-@container (max-width: 1149px) { .nd .bar, .br .n, .nd em span { display: none; } .nd em { padding: 0; border: 0; background: none; } .screen .br { gap: .4em; } }
+@container (max-width: 1149px) { .nd .bar, .br .n, .br .n + .vh, .nd em span { display: none; } .nd em { padding: 0; border: 0; background: none; } .screen .br { gap: .4em; } }
 @media (prefers-reduced-motion: no-preference) {
   .asks { transition: opacity .3s, transform .45s cubic-bezier(.3, .9, .3, 1); }
   .solo .asks { opacity: 0; transform: translateY(24px); }
@@ -658,18 +667,19 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
   <article>
   <section class="section hero" aria-labelledby="hero-title">
     <div class="wrap">
-      <!-- preview --><p class="preview" role="note">Preview. The speed is not measured yet, and the release has no date.</p>
+      <!-- preview --><p class="preview" role="note">Preview. The speed is not measured yet, the release has no date, and some of this is still being finished.</p>
       <div class="top">
         <div>
           <p class="kicker">Brow 0.6&nbsp;· <time data-n="released" datetime="">date to be set</time></p>
           <h1 id="hero-title">Your agents ask in one place,<br> and talk to each other</h1>
         </div>
         <div>
-          <p class="lead">Ten Claude Code sessions, ten terminals, and one of them waits for you. Which one? Brow&nbsp;0.6 puts every question on one tree, in the notch of your MacBook. You answer, and the session goes on.</p>
+          <p class="lead">Brow is a free Mac app for Claude Code. Ten sessions, ten terminals, and one of them waits for you. Which one? In Brow&nbsp;0.6 they all ask in one place, a tree in the notch of your MacBook. You answer, and the session goes on.</p>
           <p class="actions">
             <a class="button" href="https://github.com/efim0v/brow/releases/latest/download/Brow.zip">Download Brow</a>
             <a href="/brow/">What Brow is</a>
           </p>
+          <p class="small needs">Free and open source&nbsp;· macOS&nbsp;26&nbsp;or&nbsp;later&nbsp;· Apple&nbsp;silicon</p>
         </div>
       </div>
 
@@ -683,37 +693,37 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
               <path fill="url(#body)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/><path class="hot" fill="url(#hot)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/>
               <g fill="#ff7f98" opacity=".34"><ellipse cx="14.5" cy="35.5" rx="3.8" ry="2.4"/><ellipse cx="45.5" cy="35.5" rx="3.8" ry="2.4"/></g><g class="f f-content" fill="#2a2218"><path class="ink" stroke-width="3.4" d="M15.5 21.5q5-4 10-1.5M34.5 20q5-2.5 10 1.5"/><ellipse cx="22" cy="30" rx="3.1" ry="4.2"/><ellipse cx="38" cy="30" rx="3.1" ry="4.2"/><g fill="#fff"><circle cx="23.1" cy="28.4" r="1.2"/><circle cx="39.1" cy="28.4" r="1.2"/></g><path class="ink" stroke-width="2" d="M25 37.5q5 4.5 10 0"/></g><g class="f f-party" fill="#2a2218"><path class="ink" stroke-width="3.4" d="M15 18.500q5-5 10-2M35 16.500q5-3 10 2"/><path class="ink" stroke-width="2.6" d="M18 31q4-6.5 8 0M34 31q4-6.5 8 0"/><path fill="#4c1a26" d="M22.5 35.500h15q-1 9-7.5 9t-7.5-9z"/><path fill="#ff8c9e" d="M26 42.500q4-3 8 0-2 2-4 2t-4-2z"/></g></g>
             </svg></span><span>72%<i class="d warm"></i></span></div>
-            <div class="chips"><button type="button" data-f="ask" aria-pressed="false"><i class="ask"></i>Questions <b>5</b></button><button type="button" data-f="work" aria-pressed="false"><i class="work"></i>In work <b>5</b></button><button type="button" data-f="todo" aria-pressed="false"><i class="todo"></i>Queued <b>1</b></button><button type="button" data-f="done" aria-pressed="false"><i class="done"></i>Done <b>3</b></button></div>
+            <div class="chips"><button type="button" data-f="ask" aria-pressed="false"><i class="ask"></i>Questions <b><span class="hi">5</span><span class="lo">3</span></b></button><button type="button" data-f="work" aria-pressed="false"><i class="work"></i>In work <b><span class="hi">5</span><span class="lo">4</span></b></button><button type="button" data-f="todo" aria-pressed="false"><i class="todo"></i>Queued <b><span class="hi">1</span><span class="lo"></span></b></button><button type="button" data-f="done" aria-pressed="false"><i class="done"></i>Done <b><span class="hi">3</span><span class="lo">2</span></b></button></div>
             <div class="field">
               <div class="canvas" role="group" aria-label="A tree of three projects: what waits for you, what is in work, and which session is on it">
                 <div class="world">
                   <svg class="wires wide" viewBox="0 0 10 10" aria-hidden="true" focusable="false"><path data-c="3" pathLength="1" d="M61.5 3.88C63 3.88 63 1.18 64.5 1.18"/><path data-c="4" pathLength="1" d="M61.5 3.88C63 3.88 63 3.88 64.5 3.88"/><path data-c="5" pathLength="1" d="M61.5 3.88C63 3.88 63 6.58 64.5 6.58"/><path data-c="2" pathLength="1" d="M37.5 10.505C39 10.505 39 3.88 40.5 3.88"/><path data-c="7" pathLength="1" d="M61.5 11.18C63 11.18 63 9.83 64.5 9.83"/><path data-c="8" pathLength="1" d="M61.5 11.18C63 11.18 63 12.53 64.5 12.53"/><path data-c="6" pathLength="1" d="M37.5 10.505C39 10.505 39 11.18 40.5 11.18"/><path data-c="10" pathLength="1" d="M61.5 17.13C63 17.13 63 15.78 64.5 15.78"/><path data-c="11" pathLength="1" d="M61.5 17.13C63 17.13 63 18.48 64.5 18.48"/><path data-c="9" pathLength="1" d="M37.5 10.505C39 10.505 39 17.13 40.5 17.13"/><path data-c="1" pathLength="1" d="M14.5 23.892C16 23.892 16 10.505 17.5 10.505"/><path data-c="14" pathLength="1" d="M61.5 23.08C63 23.08 63 21.73 64.5 21.73"/><path data-c="15" pathLength="1" d="M61.5 23.08C63 23.08 63 24.43 64.5 24.43"/><path data-c="13" pathLength="1" d="M37.5 26.055C39 26.055 39 23.08 40.5 23.08"/><path data-c="17" pathLength="1" d="M61.5 29.03C63 29.03 63 27.68 64.5 27.68"/><path data-c="18" pathLength="1" d="M61.5 29.03C63 29.03 63 30.38 64.5 30.38"/><path data-c="16" pathLength="1" d="M37.5 26.055C39 26.055 39 29.03 40.5 29.03"/><path data-c="12" pathLength="1" d="M14.5 23.892C16 23.892 16 26.055 17.5 26.055"/><path data-c="21" pathLength="1" d="M61.5 34.98C63 34.98 63 33.63 64.5 33.63"/><path data-c="22" pathLength="1" d="M61.5 34.98C63 34.98 63 36.33 64.5 36.33"/><path data-c="20" pathLength="1" d="M37.5 37.28C39 37.28 39 34.98 40.5 34.98"/><path data-c="24" pathLength="1" d="M61.5 39.58C63 39.58 63 39.58 64.5 39.58"/><path data-c="23" pathLength="1" d="M37.5 37.28C39 37.28 39 39.58 40.5 39.58"/><path data-c="19" pathLength="1" d="M14.5 23.892C16 23.892 16 37.28 17.5 37.28"/></svg>
                   <svg class="wires slim" viewBox="0 0 10 10" aria-hidden="true" focusable="false"><path data-c="3" pathLength="1" d="M23.4 4.55C24.5 4.55 24.5 1.35 25.6 1.35"/><path data-c="4" pathLength="1" d="M23.4 4.55C24.5 4.55 24.5 4.55 25.6 4.55"/><path data-c="5" pathLength="1" d="M23.4 4.55C24.5 4.55 24.5 7.75 25.6 7.75"/><path data-c="2" pathLength="1" d="M9.4 8.75C10.5 8.75 10.5 4.55 11.6 4.55"/><path data-c="10" pathLength="1" d="M23.4 12.95C24.5 12.95 24.5 11.35 25.6 11.35"/><path data-c="11" pathLength="1" d="M23.4 12.95C24.5 12.95 24.5 14.55 25.6 14.55"/><path data-c="9" pathLength="1" d="M9.4 8.75C10.5 8.75 10.5 12.95 11.6 12.95"/><path data-c="14" pathLength="1" d="M23.4 19.75C24.5 19.75 24.5 18.15 25.6 18.15"/><path data-c="15" pathLength="1" d="M23.4 19.75C24.5 19.75 24.5 21.35 25.6 21.35"/><path data-c="13" pathLength="1" d="M9.4 23.15C10.5 23.15 10.5 19.75 11.6 19.75"/><path data-c="17" pathLength="1" d="M23.4 26.55C24.5 26.55 24.5 24.95 25.6 24.95"/><path data-c="18" pathLength="1" d="M23.4 26.55C24.5 26.55 24.5 28.15 25.6 28.15"/><path data-c="16" pathLength="1" d="M9.4 23.15C10.5 23.15 10.5 26.55 11.6 26.55"/></svg>
-                  <button type="button" class="nd far br" data-n="0" aria-expanded="true" style="--x:1.5;--y:22.712;--w:13"><span>All projects</span><b class="n">5</b></button>
-                  <button type="button" class="nd br" data-n="1" data-p="0" aria-expanded="true" style="--x:17.5;--y:9.325;--w:20;--a:0;--b:7.4;--c:9.4"><span>acme-shop</span><b class="n">3</b><small class="bar"><i style="width:71%"></i></small></button>
-                  <button type="button" class="nd br on-waits" data-n="2" data-p="1" data-ses="checkout-redesign" aria-expanded="true" style="--x:40.5;--y:2.7;--w:21;--a:11.6;--b:3.2;--c:11.8"><span>Checkout</span><em><i class="d team"></i><span>waits</span></em><b class="n">1</b></button>
-                  <button type="button" class="nd lf ask sel" data-n="3" data-p="2" data-why="Two partners still send the old format." data-one="One more release" data-two="No, change it now" style="--x:64.5;--y:0;--w:29.5;--a:25.6;--b:0;--c:21.2"><i class="g">?</i><span>Keep the old addresses?</span></button>
-                  <button type="button" class="nd lf work" data-n="4" data-p="2" tabindex="-1" style="--x:64.5;--y:2.7;--w:29.5;--a:25.6;--b:3.2;--c:21.2"><i class="g">↻</i><span>Check while typing</span><small>88%</small></button>
-                  <button type="button" class="nd lf done" data-n="5" data-p="2" tabindex="-1" style="--x:64.5;--y:5.4;--w:29.5;--a:25.6;--b:6.4;--c:21.2"><i class="g">✓</i><span>Old error texts kept</span></button>
-                  <button type="button" class="nd far br on-closed" data-n="6" data-p="1" data-ses="payment-flow" aria-expanded="true" style="--x:40.5;--y:10;--w:21"><span>Payment</span><em><i class="d spare"></i><span>closed</span></em><b class="n">1</b></button>
-                  <button type="button" class="nd far lf ask" data-n="7" data-p="6" data-why="They share most of the code." data-one="Apple Pay" data-two="Both at once" style="--x:64.5;--y:8.65;--w:29.5"><i class="g">?</i><span>Which wallet first?</span></button>
-                  <button type="button" class="nd far lf work" data-n="8" data-p="6" tabindex="-1" style="--x:64.5;--y:11.35;--w:29.5"><i class="g">↻</i><span>Refund screen</span><small>35%</small></button>
-                  <button type="button" class="nd br on-waits" data-n="9" data-p="1" data-ses="media-upload" aria-expanded="true" style="--x:40.5;--y:15.95;--w:21;--a:11.6;--b:11.6;--c:11.8"><span>Media upload</span><em><i class="d work"></i><span>waits</span></em><b class="n">1</b></button>
-                  <button type="button" class="nd lf ask" data-n="10" data-p="9" data-why="Phones record 4K now. A 20 s clip is about 90 MB." data-one="200 MB for video" data-two="Keep 25 MB" style="--x:64.5;--y:14.6;--w:29.5;--a:25.6;--b:10;--c:21.2"><i class="g">?</i><span>25 MB for video too?</span></button>
-                  <button type="button" class="nd lf work" data-n="11" data-p="9" tabindex="-1" style="--x:64.5;--y:17.3;--w:29.5;--a:25.6;--b:13.2;--c:21.2"><i class="g">↻</i><span>Upload in parts</span><small>60%</small></button>
-                  <button type="button" class="nd br" data-n="12" data-p="0" aria-expanded="true" style="--x:17.5;--y:24.875;--w:20;--a:0;--b:21.8;--c:9.4"><span>field-notes</span><b class="n">1</b><small class="bar"><i style="width:72%"></i></small></button>
-                  <button type="button" class="nd br on-working" data-n="13" data-p="12" data-ses="offline-sync" aria-expanded="true" style="--x:40.5;--y:21.9;--w:21;--a:11.6;--b:18.4;--c:11.8"><span>Sync</span><em><i class="d pers"></i><span>working</span></em><b class="n">1</b></button>
-                  <button type="button" class="nd lf ask" data-n="14" data-p="13" data-why="One note was edited on two devices." data-one="Keep both and ask" data-two="The later one" style="--x:64.5;--y:20.55;--w:29.5;--a:25.6;--b:16.8;--c:21.2"><i class="g">?</i><span>Two edits, which wins?</span></button>
-                  <button type="button" class="nd lf work" data-n="15" data-p="13" tabindex="-1" style="--x:64.5;--y:23.25;--w:29.5;--a:25.6;--b:20;--c:21.2"><i class="g">↻</i><span>Queue without network</span><small>72%</small></button>
-                  <button type="button" class="nd br on-working" data-n="16" data-p="12" data-ses="note-search" aria-expanded="true" style="--x:40.5;--y:27.85;--w:21;--a:11.6;--b:25.2;--c:11.8"><span>Search</span><em><i class="d spare"></i><span>working</span></em><b class="n"></b></button>
-                  <button type="button" class="nd lf work" data-n="17" data-p="16" tabindex="-1" style="--x:64.5;--y:26.5;--w:29.5;--a:25.6;--b:23.6;--c:21.2"><i class="g">↻</i><span>Filters</span><small>45%</small></button>
-                  <button type="button" class="nd lf done" data-n="18" data-p="16" tabindex="-1" style="--x:64.5;--y:29.2;--w:29.5;--a:25.6;--b:26.8;--c:21.2"><i class="g">✓</i><span>Index in the background</span></button>
-                  <button type="button" class="nd far br" data-n="19" data-p="0" aria-expanded="true" style="--x:17.5;--y:36.1;--w:20"><span>trail-guide</span><b class="n">1</b><small class="bar"><i style="width:50%"></i></small></button>
-                  <button type="button" class="nd far br on-waits" data-n="20" data-p="19" data-ses="map-packs" aria-expanded="true" style="--x:40.5;--y:33.8;--w:21"><span>Maps</span><em><i class="d pers"></i><span>waits</span></em><b class="n">1</b></button>
-                  <button type="button" class="nd far lf ask" data-n="21" data-p="20" data-why="All of Europe is 14 GB." data-one="The Alps" data-two="All of Europe" style="--x:64.5;--y:32.45;--w:29.5"><i class="g">?</i><span>Which countries first?</span></button>
-                  <button type="button" class="nd far lf todo" data-n="22" data-p="20" tabindex="-1" style="--x:64.5;--y:35.15;--w:29.5"><i class="g"></i><span>Offline packs</span></button>
-                  <button type="button" class="nd far br on-closed" data-n="23" data-p="19" data-ses="route-import" aria-expanded="true" style="--x:40.5;--y:38.4;--w:21"><span>Import</span><em><i class="d team"></i><span>closed</span></em><b class="n"></b></button>
-                  <button type="button" class="nd far lf done" data-n="24" data-p="23" tabindex="-1" style="--x:64.5;--y:38.4;--w:29.5"><i class="g">✓</i><span>GPX files</span></button>
+                  <button type="button" class="nd far br" data-n="0" aria-expanded="true" style="--x:1.5;--y:22.712;--w:13"><span>All projects</span><i class="vh">, </i><b class="n">5</b><i class="vh"> to answer</i></button>
+                  <button type="button" class="nd br" data-n="1" data-p="0" aria-expanded="true" style="--x:17.5;--y:9.325;--w:20;--a:0;--b:7.4;--c:9.4"><span>acme-shop</span><i class="vh">, </i><b class="n">3</b><i class="vh"> to answer</i><small class="bar"><i style="width:71%"></i></small></button>
+                  <button type="button" class="nd br on-waits" data-n="2" data-p="1" data-ses="checkout-redesign" aria-expanded="true" style="--x:40.5;--y:2.7;--w:21;--a:11.6;--b:3.2;--c:11.8"><span>Checkout</span><i class="vh">, </i><em><i class="d team"></i><span>waits</span></em><i class="vh">, </i><b class="n">1</b><i class="vh"> to answer</i></button>
+                  <button type="button" class="nd lf ask sel" data-n="3" data-p="2" data-why="Two partners still send the old format." data-one="One more release" data-two="No, change it now" style="--x:64.5;--y:0;--w:29.5;--a:25.6;--b:0;--c:21.2"><i class="g" aria-hidden="true">?</i><i class="vh">Question: </i><span>Keep the old addresses?</span></button>
+                  <button type="button" class="nd lf work" data-n="4" data-p="2" tabindex="-1" style="--x:64.5;--y:2.7;--w:29.5;--a:25.6;--b:3.2;--c:21.2"><i class="g" aria-hidden="true">↻</i><i class="vh">In work: </i><span>Check while typing</span><small>88%</small></button>
+                  <button type="button" class="nd lf done" data-n="5" data-p="2" tabindex="-1" style="--x:64.5;--y:5.4;--w:29.5;--a:25.6;--b:6.4;--c:21.2"><i class="g" aria-hidden="true">✓</i><i class="vh">Done: </i><span>Old error texts kept</span></button>
+                  <button type="button" class="nd far br on-closed" data-n="6" data-p="1" data-ses="payment-flow" aria-expanded="true" style="--x:40.5;--y:10;--w:21"><span>Payment</span><i class="vh">, </i><em><i class="d spare"></i><span>closed</span></em><i class="vh">, </i><b class="n">1</b><i class="vh"> to answer</i></button>
+                  <button type="button" class="nd far lf ask" data-n="7" data-p="6" data-why="They share most of the code." data-one="Apple Pay" data-two="Both at once" style="--x:64.5;--y:8.65;--w:29.5"><i class="g" aria-hidden="true">?</i><i class="vh">Question: </i><span>Which wallet first?</span></button>
+                  <button type="button" class="nd far lf work" data-n="8" data-p="6" tabindex="-1" style="--x:64.5;--y:11.35;--w:29.5"><i class="g" aria-hidden="true">↻</i><i class="vh">In work: </i><span>Refund screen</span><small>35%</small></button>
+                  <button type="button" class="nd br on-working" data-n="9" data-p="1" data-ses="media-upload" aria-expanded="true" style="--x:40.5;--y:15.95;--w:21;--a:11.6;--b:11.6;--c:11.8"><span>Media upload</span><i class="vh">, </i><em><i class="d work"></i><span>working</span></em><i class="vh">, </i><b class="n">1</b><i class="vh"> to answer</i></button>
+                  <button type="button" class="nd lf ask" data-n="10" data-p="9" data-why="Phones record 4K now. A 20 s clip is about 90 MB." data-one="200 MB for video" data-two="Keep 25 MB" style="--x:64.5;--y:14.6;--w:29.5;--a:25.6;--b:10;--c:21.2"><i class="g" aria-hidden="true">?</i><i class="vh">Question: </i><span>25 MB for video too?</span></button>
+                  <button type="button" class="nd lf work" data-n="11" data-p="9" tabindex="-1" style="--x:64.5;--y:17.3;--w:29.5;--a:25.6;--b:13.2;--c:21.2"><i class="g" aria-hidden="true">↻</i><i class="vh">In work: </i><span>Upload in parts</span><small>60%</small></button>
+                  <button type="button" class="nd br" data-n="12" data-p="0" aria-expanded="true" style="--x:17.5;--y:24.875;--w:20;--a:0;--b:21.8;--c:9.4"><span>field-notes</span><i class="vh">, </i><b class="n">1</b><i class="vh"> to answer</i><small class="bar"><i style="width:72%"></i></small></button>
+                  <button type="button" class="nd br on-working" data-n="13" data-p="12" data-ses="offline-sync" aria-expanded="true" style="--x:40.5;--y:21.9;--w:21;--a:11.6;--b:18.4;--c:11.8"><span>Sync</span><i class="vh">, </i><em><i class="d pers"></i><span>working</span></em><i class="vh">, </i><b class="n">1</b><i class="vh"> to answer</i></button>
+                  <button type="button" class="nd lf ask" data-n="14" data-p="13" data-why="One note was edited on two devices." data-one="Keep both and ask" data-two="The later one" style="--x:64.5;--y:20.55;--w:29.5;--a:25.6;--b:16.8;--c:21.2"><i class="g" aria-hidden="true">?</i><i class="vh">Question: </i><span>Two edits, which wins?</span></button>
+                  <button type="button" class="nd lf work" data-n="15" data-p="13" tabindex="-1" style="--x:64.5;--y:23.25;--w:29.5;--a:25.6;--b:20;--c:21.2"><i class="g" aria-hidden="true">↻</i><i class="vh">In work: </i><span>Queue without network</span><small>72%</small></button>
+                  <button type="button" class="nd br on-working" data-n="16" data-p="12" data-ses="note-search" aria-expanded="true" style="--x:40.5;--y:27.85;--w:21;--a:11.6;--b:25.2;--c:11.8"><span>Search</span><i class="vh">, </i><em><i class="d spare"></i><span>working</span></em><i class="vh">, </i><b class="n"></b><i class="vh"> to answer</i></button>
+                  <button type="button" class="nd lf work" data-n="17" data-p="16" tabindex="-1" style="--x:64.5;--y:26.5;--w:29.5;--a:25.6;--b:23.6;--c:21.2"><i class="g" aria-hidden="true">↻</i><i class="vh">In work: </i><span>Filters</span><small>45%</small></button>
+                  <button type="button" class="nd lf done" data-n="18" data-p="16" tabindex="-1" style="--x:64.5;--y:29.2;--w:29.5;--a:25.6;--b:26.8;--c:21.2"><i class="g" aria-hidden="true">✓</i><i class="vh">Done: </i><span>Index in the background</span></button>
+                  <button type="button" class="nd far br" data-n="19" data-p="0" aria-expanded="true" style="--x:17.5;--y:36.1;--w:20"><span>trail-guide</span><i class="vh">, </i><b class="n">1</b><i class="vh"> to answer</i><small class="bar"><i style="width:50%"></i></small></button>
+                  <button type="button" class="nd far br on-working" data-n="20" data-p="19" data-ses="map-packs" aria-expanded="true" style="--x:40.5;--y:33.8;--w:21"><span>Maps</span><i class="vh">, </i><em><i class="d pers"></i><span>working</span></em><i class="vh">, </i><b class="n">1</b><i class="vh"> to answer</i></button>
+                  <button type="button" class="nd far lf ask" data-n="21" data-p="20" data-why="All of Europe is 14 GB." data-one="The Alps" data-two="All of Europe" style="--x:64.5;--y:32.45;--w:29.5"><i class="g" aria-hidden="true">?</i><i class="vh">Question: </i><span>Which countries first?</span></button>
+                  <button type="button" class="nd far lf todo" data-n="22" data-p="20" tabindex="-1" style="--x:64.5;--y:35.15;--w:29.5"><i class="g" aria-hidden="true"></i><i class="vh">Queued: </i><span>Offline packs</span></button>
+                  <button type="button" class="nd far br on-closed" data-n="23" data-p="19" data-ses="route-import" aria-expanded="true" style="--x:40.5;--y:38.4;--w:21"><span>Import</span><i class="vh">, </i><em><i class="d team"></i><span>closed</span></em><i class="vh">, </i><b class="n"></b><i class="vh"> to answer</i></button>
+                  <button type="button" class="nd far lf done" data-n="24" data-p="23" tabindex="-1" style="--x:64.5;--y:38.4;--w:29.5"><i class="g" aria-hidden="true">✓</i><i class="vh">Done: </i><span>GPX files</span></button>
                 </div>
                 <svg class="map" viewBox="-1.5 -2 98.5 44.8" aria-hidden="true" focusable="false"><rect data-n="3" x="64.5" y="0" width="29.5" height="1.6"/><rect data-n="4" x="64.5" y="2.7" width="29.5" height="1.6"/><rect data-n="5" x="64.5" y="5.4" width="29.5" height="1.6"/><rect data-n="2" x="40.5" y="2.7" width="21" height="1.6"/><rect data-n="7" x="64.5" y="8.65" width="29.5" height="1.6"/><rect data-n="8" x="64.5" y="11.35" width="29.5" height="1.6"/><rect data-n="6" x="40.5" y="10" width="21" height="1.6"/><rect data-n="10" x="64.5" y="14.6" width="29.5" height="1.6"/><rect data-n="11" x="64.5" y="17.3" width="29.5" height="1.6"/><rect data-n="9" x="40.5" y="15.95" width="21" height="1.6"/><rect data-n="1" x="17.5" y="9.325" width="20" height="1.6"/><rect data-n="14" x="64.5" y="20.55" width="29.5" height="1.6"/><rect data-n="15" x="64.5" y="23.25" width="29.5" height="1.6"/><rect data-n="13" x="40.5" y="21.9" width="21" height="1.6"/><rect data-n="17" x="64.5" y="26.5" width="29.5" height="1.6"/><rect data-n="18" x="64.5" y="29.2" width="29.5" height="1.6"/><rect data-n="16" x="40.5" y="27.85" width="21" height="1.6"/><rect data-n="12" x="17.5" y="24.875" width="20" height="1.6"/><rect data-n="21" x="64.5" y="32.45" width="29.5" height="1.6"/><rect data-n="22" x="64.5" y="35.15" width="29.5" height="1.6"/><rect data-n="20" x="40.5" y="33.8" width="21" height="1.6"/><rect data-n="24" x="64.5" y="38.4" width="29.5" height="1.6"/><rect data-n="23" x="40.5" y="38.4" width="21" height="1.6"/><rect data-n="19" x="17.5" y="36.1" width="20" height="1.6"/><rect data-n="0" x="1.5" y="22.712" width="13" height="1.6"/><path d=""/></svg>
               </div>
@@ -729,6 +739,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
                 <p class="sent"></p>
               </div>
             </div>
+            <p class="vh" role="status" data-say data-words="{&quot;ask&quot;: &quot;Question&quot;, &quot;work&quot;: &quot;In work&quot;, &quot;done&quot;: &quot;Done&quot;, &quot;todo&quot;: &quot;Queued&quot;, &quot;open&quot;: &quot;to answer&quot;, &quot;next&quot;: &quot;Answered. Left: {n}. Next: {q}&quot;, &quot;end&quot;: &quot;Answered. Nothing waits for you.&quot;}"></p>
           </div>
           <button type="button" class="again">Play it again</button>
         </div>
@@ -738,7 +749,8 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <dl class="spec">
         <div><dt>The agent keeps working</dt><dd>It leaves the question with its own advice and gets on with the rest.</dd></div>
         <div><dt>The answer finds its session</dt><dd>Even on another account. If the session is closed, the answer waits for it.</dd></div>
-        <div><dt>You see the work too</dt><dd>How far each part is, and which session is on it.</dd></div>
+        <div><dt>If you don’t answer</dt><dd>For small things Claude can say what it will do without you, and when. For publishing, paying or deleting it always waits.</dd></div>
+        <div><dt>Permission prompts</dt><dd>They stay in the terminal. Brow shows you which one.</dd></div>
       </dl>
     </div>
   </section>
@@ -747,9 +759,9 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <div class="wrap">
       <div class="prose text">
         <h2 id="agents-title">Claude Code sessions on different accounts can talk to each other</h2>
-        <p>Inside one account, sessions could already write to each other. Your work session and your personal one couldn’t, even on the same Mac. Now they can.</p>
-        <p>Say there’s one test server and two agents want it. One takes it until three, the other gets in line. It’s an agreement, not a lock. And a message from another agent never counts as your yes.</p>
-        <p class="small"><a href="/brow/claude-code-sessions-different-accounts/">Can Claude Code sessions on two accounts talk to each other? We tried it</a></p>
+        <p>Inside one account, sessions could already write to each other. Your work session and your personal one don’t see each other, even on the same Mac. Brow introduces them.</p>
+        <p>Say there’s one test server and two agents want it. One takes it until three, the other gets in line. Nobody is locked out, they just agree. And permission still comes from you, never from another agent.</p>
+        <p class="small"><a href="/brow/claude-code-sessions-different-accounts/">Can Claude Code sessions on two accounts talk to each other? I tried it</a></p>
       </div>
       <figure>
         <div class="screen" id="scene-messages" data-scene="messages">
@@ -798,7 +810,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
         <h2 id="move-title">Move a session to another of your accounts in one click</h2>
         <p>You started on the work account, and it turned into your own project. Now one button moves the session over.</p>
         <p>The conversation, the subagents, the goal and the task list go along. Claude is told to pick up what was running in the background. The original stays where it was.</p>
-        <p>Each session has its own list of accounts, in your order. It moves only when you press the button.</p>
+        <p>Each session has its own list of accounts, in your order. Nothing moves until you click.</p>
         <p class="small">Brow is for accounts that are all yours. It doesn’t raise any limit. <a href="https://www.anthropic.com/legal/consumer-terms">Anthropic’s terms</a> apply to each account.</p>
         <p class="small"><a href="/brow/move-session-to-another-account/">Move a Claude Code session to another account, step by step</a></p>
       </div>
@@ -807,7 +819,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
           <div class="ears"><span><i class="d"></i>58%<svg class="glim" width="30" height="28" viewBox="0 0 60 56" aria-hidden="true" focusable="false"><use href="#glim-calm"/></svg></span><span>72%<i class="d warm"></i></span></div>
           <div class="tabs"><span>Limits</span><span class="on">Projects</span><span>Questions</span><span>Agents</span></div>
           <div class="pcard">
-            <div class="cardtop"><i class="ring"></i><span><b>field-notes</b><small data-state>Working</small></span><button type="button" class="pbtn" data-move>Switch to Team</button></div>
+            <div class="cardtop"><i class="ring"></i><span><b>field-notes</b><small data-state>Working</small></span></div>
             <dl class="lines"><dt>you</dt><dd>now add a search over the old notes</dd><dt>claude</dt><dd class="c">Search works. Writing the tests for it.</dd></dl>
             <div class="strip"><span data-a="work"><i class="d work"></i>Work</span><span data-a="pers" class="now"><i class="d pers"></i>Personal</span><span data-a="team"><i class="d team"></i>Team</span></div>
             <ul class="bag"><li>conversation</li><li>3 subagents</li><li>goal</li><li>task list</li></ul>
@@ -818,6 +830,8 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
             <button type="button" data-a="pers" aria-pressed="true"><i class="n">2</i><i class="d pers"></i><span>Personal</span><small>week 12%</small></button>
             <button type="button" data-a="team" aria-pressed="true"><i class="n">3</i><i class="d team"></i><span>Team</span><small>week 30%</small></button>
           </div>
+          <p class="go"><button type="button" class="pbtn" data-move>Move to Team</button></p>
+          <p class="vh" role="status" data-say></p>
         </div>
         <button type="button" class="again">Play it again</button>
       </div>
@@ -829,13 +843,13 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <div class="col" id="know">
         <div class="text">
           <h2>New sessions know all this from the start</h2>
-          <p>Switch on “Let Claude use Brow” once. A new session then knows how to ask you, how to book a shared server and how to write to another session. It sees its own limits and can wait for a reset. You don’t explain a thing.</p>
+          <p>In Settings → Claude, switch on “Let Claude use Brow”. New sessions are then told what Brow can do: ask you, book a shared server, look at their limits, wait for a reset. If one forgets, just say “ask me in Brow”.</p>
           <p>It’s a small MCP server that comes with the app.</p>
         </div>
         <div class="screen" id="scene-know" data-scene="know">
           <div class="panel strap"><div class="ears"><span><i class="d"></i>58%<svg class="glim" width="30" height="28" viewBox="0 0 60 56" aria-hidden="true" focusable="false"><use href="#glim-calm"/></svg></span><span>72%<i class="d warm"></i></span></div></div>
           <div class="term">
-            <p class="you">❯ run the full tests and finish the upload</p>
+            <p class="you">❯ run the full tests on test-box and finish the upload</p>
             <p class="tool">brow · limits<br>week: 72% used<br>resets Fri 12:00, in 2d 4h</p>
             <p class="then">● 28% left for two days. I’ll run 4 agents, not 7.</p>
             <p class="tool">brow · reserve<br>test-box: yours for 40 min</p>
@@ -964,7 +978,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <div class="wrap">
       <div class="prose text">
         <h2 id="get-title">Get Brow 0.6</h2>
-        <p>Free and open source, for macOS 26 or later on Apple silicon. On the first launch macOS asks you to allow the app: <a href="/brow/#install">how to install Brow and allow the first launch</a>.</p>
+        <p>On the first launch macOS asks you to allow the app: <a href="/brow/#install">how to install Brow and allow the first launch</a>.</p>
       </div>
       <div class="get">
         <a class="button" href="https://github.com/efim0v/brow/releases/latest/download/Brow.zip">Download Brow</a>
@@ -1030,7 +1044,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
   const T = $('#scene-tree');
   if (T) {
     const board = $('.board', T), canvas = $('.canvas', T), st = $('.world', T), asks = $('.asks', T), opts = $('.opts', T), map = $('.map', T), pc = $('[data-z="1"]', T);
-    const fresh = st.innerHTML;
+    const fresh = st.innerHTML, told = $('[data-say]', T), words = JSON.parse(told.dataset.words);
     let N, folded, at, run, touched = false, view = null, tween = 0;
     const css = (e, k) => getComputedStyle(e)[k], em = () => parseFloat(css(canvas, 'fontSize'));
     const wide = () => css($('.wires.wide', st), 'display') !== 'none', beside = () => css(asks, 'position') === 'absolute';
@@ -1128,7 +1142,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       n.dataset.busy = 1; const b = up(n), mine = ++run, said = $('span', o).textContent, closed = b.classList.contains('on-closed');
       o.classList.add('pick'); $('.sent', asks).textContent = closed ? `${b.dataset.ses} is closed. The answer waits for it.` : `✓ Sent to ${b.dataset.ses}`;
       await wait(220); await fly(T, $('i', o), $('.g', n), 620); if (mine !== run) return;
-      n.dataset.said = said; delete n.dataset.busy; n.classList.replace('ask', 'done'); $('.g', n).textContent = '✓'; count();
+      n.dataset.said = said; delete n.dataset.busy; n.classList.replace('ask', 'done'); $('.g', n).textContent = '✓'; $('.vh', n).textContent = words.done + ': '; count();
       wire(n).forEach(e => e.classList.add('ok'));
       await wait(280); if (mine !== run) return;
       if (!closed && !below(b).some(l => l.classList.contains('ask'))) {
@@ -1136,7 +1150,8 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
         if (!still()) b.animate([{ boxShadow: '0 0 0 0 rgba(48,209,88,.9)' }, { boxShadow: '0 0 0 1.4em rgba(48,209,88,0)' }], { duration: 800, easing: 'ease-out' });
       }
       await wait(650); if (mine !== run || $('.sel', st) !== n) return;
-      const left = open(); pick(left.find(k => k.dataset.p === n.dataset.p) || left[0] || null);
+      const left = open(), next = left.find(k => k.dataset.p === n.dataset.p) || left[0] || null; pick(next);
+      if (touched) told.textContent = next ? words.next.replace('{n}', left.length).replace('{q}', $('span', next).textContent) : words.end;
     };
 
     const mine = () => { touched = true; };
@@ -1215,17 +1230,17 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       order.forEach(a => strip.append(chip(a)));
       $$('span', strip).forEach(e => { e.hidden = !order.includes(e.dataset.a); e.classList.toggle('now', e.dataset.a === at); });
       rows.forEach(r => { const i = order.indexOf(r.dataset.a); r.setAttribute('aria-pressed', i >= 0); $('.n', r).textContent = i < 0 ? '' : i + 1; });
-      go.style.visibility = order.length < 2 ? 'hidden' : ''; go.textContent = `Switch to ${name(next())}`;
+      go.style.visibility = order.length < 2 ? 'hidden' : ''; go.textContent = `Move to ${name(next())}`;
     };
-    const move = async () => {
+    const move = async mine => {
       if (busy) return; busy = true;
       const to = next(), dot = a => $('.d', chip(a));
       st.textContent = `Moving to ${name(to)}…`;
       items.forEach(i => { i.style.visibility = 'hidden'; });
       for (const i of items) { await fly(v, dot(at), dot(to), 420); i.style.visibility = ''; show(i, 4); }
-      at = to; st.textContent = word; busy = false; draw();
+      at = to; st.textContent = word; busy = false; draw(); $('[data-say]', v).textContent = mine ? `${name(at)}. ${word}` : '';
     };
-    go.addEventListener('click', move);
+    go.addEventListener('click', () => move(true));
     plays.move = async () => { if (busy) return; order = ['work', 'pers', 'team']; at = 'work'; draw(); await wait(700); move(); };
     // the account it runs on stays in its list
     rows.forEach(r => r.addEventListener('click', () => { const a = r.dataset.a; if (busy || a === at) return; order = order.includes(a) ? order.filter(x => x !== a) : [...order, a]; draw(); }));

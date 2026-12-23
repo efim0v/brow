@@ -135,6 +135,27 @@ final class QueueWatchTests: XCTestCase {
         XCTAssertEqual(poster.removed, ["queue.s-checkout", "queue.s-checkout"], "the session is closed")
     }
 
+    /// Nobody looks after them any more: they would stay, with a button that does nothing.
+    func testProjectsSwitchedOffTakeTheirNoticesAlong() async throws {
+        let store = try MadeUpLimits.store(count: 3, now: MadeUpLimits.morning(), appDir: Fixture.tempDir("queue-off-app").path) { _ in }
+        let host = WorkspacesHost(store: store, folders: .beside(configFile: try Fixture.tempDir("queue-off").appendingPathComponent("config.json")),
+                                  groveGuard: GroveAppGuard(runningBundleIdentifiers: { [] }), groveConfigExists: { true }, watchRunningApps: { _ in NSObject() })
+        defer { host.stop() }
+        host.poster = poster
+        host.start()
+        let own = try XCTUnwrap(host.state), watch = try XCTUnwrap(host.queueWatch)
+        own.config.projects = state.config.projects
+        (own.recentSessionsByProject, own.liveSessions) = (state.recentSessionsByProject, state.liveSessions)
+        accounts.accounts[0].week = 96
+        accounts.fill(own)
+        watch.look()
+        host.setEnabled(false)
+        await watch.delivery?.value
+        XCTAssertEqual(poster.posted.map(\.id), ["queue.s-checkout"])
+        XCTAssertEqual(poster.takenBack.last, "queue.s-checkout")
+        XCTAssertNil(host.queueWatch)
+    }
+
     func testTheButtonOfTheNoticeMovesTheSessionAndShowsIt() async {
         start()
         await look()

@@ -519,8 +519,10 @@ public struct SessionMover: Sendable {
         }
         let isSeated = await seat
         guard isSeated else { throw lose(&journal, "There was no terminal to start the session in.", progress) }
+        // True of either of the two; what the copy lacks is of no interest to who has the original.
+        let dropped = Self.notes(on: cut, isTold: isToGoOn)
         if let failure {
-            return try await goBack(&journal, original, because: "Claude Code did not copy the conversation: \(failure)", progress)
+            return try await goBack(&journal, original, because: "Claude Code did not copy the conversation: \(failure)", notes: dropped, progress)
         }
         do {
             note(.copied, &journal, progress)
@@ -530,29 +532,34 @@ public struct SessionMover: Sendable {
             try record(journal)
             note(.starting, &journal, progress)
         } catch {
-            return try await goBack(&journal, original, because: String(describing: error), progress)
+            return try await goBack(&journal, original, because: String(describing: error), notes: dropped, progress)
         }
         let copied = CopiedConversation.compare(original: plan.transcript, copy: copyPath(journal))
-        let left = Self.notes(on: copied, goal: stopped.work.goal, cut: cut, isTold: isToGoOn)
+        let left = Self.notes(on: copied, goal: stopped.work.goal) + dropped
         if !left.isEmpty { journal.notes = (journal.notes ?? []) + left }
         (stopped.moved, stopped.hasJobs) = (true, copied.hasJobs && !copied.isFromOutside)
         if copied.isFromOutside { stopped.work.goal = nil }
         if stopped.work.hasWorkflows || access(filesFolder(journal) + "/tool-results", F_OK) == 0 { stopped.filesFolder = filesFolder(journal) }
         if let failure = await start(Self.prompted(journal.copy!, isToGoOn ? stopped.text : nil), session: newSession, in: journal.to, run: run) {
-            return try await goBack(&journal, original, because: failure, progress)
+            return try await goBack(&journal, original, because: failure, notes: dropped, progress)
         }
         finish(.moved, &journal, progress)
         return journal
     }
 
-    /// What the user has to be told of a move that went through, each in a sentence. No words of
-    /// theirs: the journal keeps this. `isTold`: the session is told what was cut off, and says so
-    /// itself.
-    private static func notes(on copied: CopiedConversation, goal: String?, cut: CutOff, isTold: Bool) -> [String] {
+    /// What the user has to be told of a copy, each in a sentence.
+    private static func notes(on copied: CopiedConversation, goal: String?) -> [String] {
         var notes: [String] = []
         if copied.isFromOutside, copied.hasJobs { notes.append("The scheduled jobs did not come along. Have Claude create them again.") }
         if copied.isFromOutside, goal != nil { notes.append("The goal did not come along. Set it again with /goal.") }
         if copied.lostPoints { notes.append("The points /rewind goes back to did not come along.") }
+        return notes
+    }
+
+    /// … and of what was still to be done. No words of theirs: the journal keeps this. `isTold`:
+    /// the session is told, and says so itself.
+    private static func notes(on cut: CutOff, isTold: Bool) -> [String] {
+        var notes: [String] = []
         for command in cut.waitingCommands { notes.append("\(command), which you had typed ahead, did not run. Type it again.") }
         guard !isTold else { return notes }
         if !cut.messages.isEmpty {
@@ -591,9 +598,9 @@ public struct SessionMover: Sendable {
     }
 
     /// Starts the original again where the copy was to run.
-    private func goBack(_ journal: inout MoveJournal, _ original: SupervisedCommand, because reason: String,
+    private func goBack(_ journal: inout MoveJournal, _ original: SupervisedCommand, because reason: String, notes: [String] = [],
                         _ progress: Progress) async throws -> MoveJournal {
-        journal.problem = reason
+        (journal.problem, journal.notes) = (reason, notes.isEmpty ? nil : notes)
         try? enter(.returning, &journal, progress)
         // The copy may be up and stuck: it goes first. It is this move's own, by its run.
         // By its start as well: whatever ran there before the session was asked to end is not.

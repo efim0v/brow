@@ -445,6 +445,18 @@ final class SessionMoverTests: XCTestCase {
         terminal.wait(for: "heard ahoy")
     }
 
+    /// It has all it had. What its end has cut off is another matter.
+    func testASessionThatComesBackIsNotToldWhatTheCopyLacked() async throws {
+        for mark in ["broken", "from-outside"] { try self.mark(mark, second) }
+        let terminal = try start()
+        _ = try current()
+        try add([#"{"type":"attachment","timestamp":"\#(now)","attachment":{"type":"goal_status","met":false,"condition":"all is painted"}}"#,
+                 #"{"type":"queue-operation","operation":"enqueue","timestamp":"\#(now)","content":"/deploy harbor"}"#], to: session, first)
+        let journal = try await move(mover(terminal))
+        XCTAssertEqual(journal.step, .returned)
+        XCTAssertEqual(journal.notes, ["/deploy, which you had typed ahead, did not run. Type it again."])
+    }
+
     func testWhenThereIsNoCopyTheSessionComesBack() async throws {
         try mark("no-copy", second)
         let terminal = try start()

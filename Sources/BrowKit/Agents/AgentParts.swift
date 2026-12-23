@@ -81,6 +81,13 @@ extension View {
     }
 }
 
+extension Text {
+    /// A name, bright, and quiet words after it.
+    static func named(_ name: String, _ rest: String) -> Text {
+        Text("\(Text(name).fontWeight(.semibold).foregroundStyle(NotchTheme.primary()))\(Text(rest).foregroundStyle(NotchTheme.secondary()))")
+    }
+}
+
 /// Quiet words with the names in them bright: what stands between `**`.
 struct MarkedText: View {
     let words: String
@@ -96,10 +103,11 @@ struct MarkedText: View {
     var plain: String { [warning, words.replacingOccurrences(of: "**", with: "")].compactMap { $0 }.joined(separator: " · ") }
 
     var body: some View {
-        let start = warning.map { Text($0).fontWeight(.medium).foregroundStyle(AgentMotion.warn) + Text(" · ").foregroundStyle(NotchTheme.secondary()) }
+        let quiet = NotchTheme.secondary()
+        let start = warning.map { Text("\(Text($0).fontWeight(.medium).foregroundStyle(AgentMotion.warn))\(Text(" · ").foregroundStyle(quiet))") }
         return words.components(separatedBy: "**").enumerated().reduce(start ?? Text("")) { text, part in
-            text + (part.offset % 2 == 1 ? Text(part.element).fontWeight(.semibold).foregroundStyle(NotchTheme.primary())
-                    : Text(part.element).foregroundStyle(NotchTheme.secondary()))
+            let isName = part.offset % 2 == 1
+            return Text("\(text)\(Text(part.element).fontWeight(isName ? .semibold : nil).foregroundStyle(isName ? NotchTheme.primary() : quiet))")
         }
     }
 }

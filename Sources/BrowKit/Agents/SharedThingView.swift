@@ -309,8 +309,7 @@ private struct PastRow: View {
         Button(action: perform) {
             HStack(spacing: 9) {
                 Text(AgentsWords.range(past.from, past.to, at: now)).monospacedDigit().foregroundStyle(NotchTheme.secondary()).frame(minWidth: 86, alignment: .leading).layoutPriority(2)
-                (Text(past.who.name == "you" ? "You" : past.who.name).fontWeight(.semibold).foregroundStyle(NotchTheme.primary())
-                    + Text(detail).foregroundStyle(NotchTheme.secondary())).help(past.who.name + detail)
+                Text.named(past.who.name == "you" ? "You" : past.who.name, detail).help(past.who.name + detail)
                 Spacer(minLength: 8)
                 Text(AgentsWords.how(past)).font(.system(size: 11.5)).foregroundStyle(NotchTheme.secondary()).layoutPriority(1)
             }

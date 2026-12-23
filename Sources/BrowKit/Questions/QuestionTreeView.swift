@@ -24,9 +24,9 @@ struct QuestionTreeView: View {
             QuestionTroubles(model: model) { section.lookAgain($0) }
             LeavingStrip(model: model) { section.cameBack($0) }
         }
-        .onAppear {
+        .onAppear { [weak section] in
             canvas.onSession = { [weak section] in section?.open(.session($0)) }
-            section.takesKeys(on: .tree(at: nil), { [weak section] key in
+            section?.takesKeys(on: .tree(at: nil), { [weak section] key in
                 guard let section else { return false }
                 return section.canvas.press(key, form: section.canvas.question.map(section.form(for:)))
             }, escape: canvas.escape)

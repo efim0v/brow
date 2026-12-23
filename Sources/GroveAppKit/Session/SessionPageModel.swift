@@ -203,11 +203,11 @@ public final class SessionPageModel: ObservableObject {
                 self?.counted(id, 0)
             }
             do {
-                let outline: @Sendable (SessionOutline) -> Void = { found in
+                let outline: @Sendable (SessionOutline) -> Void = { [weak self] found in
                     Task { @MainActor [weak self] in self?.outlined(id, found) }
                 }
                 result = try await reader.usage(runningSince: process.map { $0.startedAt ?? .distantPast },
-                                                outline: hasNumbers(id) ? nil : outline) { part in
+                                                outline: hasNumbers(id) ? nil : outline) { [weak self] part in
                     Task { @MainActor [weak self] in self?.counted(id, part) }
                 }
             } catch { result = nil }

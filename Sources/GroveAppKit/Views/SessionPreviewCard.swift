@@ -44,7 +44,6 @@ struct SessionPreviewCard: View {
     @Environment(\.colorSchemeContrast) private var systemContrast
     @Environment(\.renderContrast) private var renderContrast
     private var contrast: ColorSchemeContrast { renderContrast ?? systemContrast }
-    @Environment(\.isSnapshotRender) private var isSnapshotRender
     @Environment(\.renderHoveredSession) private var renderHovered
     @Environment(\.hostHoveredSession) private var hostHovered
 

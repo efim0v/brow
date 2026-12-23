@@ -36,7 +36,6 @@ public struct WorkspacesNotice {
 /// replaces the projects.
 public struct WorkspacesNoticeView: View {
     let notice: WorkspacesNotice
-    @Environment(\.isSnapshotRender) private var isSnapshotRender
     @Environment(\.groveAccent) private var accent
 
     public init(notice: WorkspacesNotice) { self.notice = notice }

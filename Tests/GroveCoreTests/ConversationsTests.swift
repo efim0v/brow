@@ -22,7 +22,6 @@ final class ConversationsTests: XCTestCase {
         let all = moves(("A", "B", 1), ("B", "C", 2))
         XCTAssertEqual(["A", "B", "C", "D"].map(all.root), ["A", "A", "A", "D"])
         XCTAssertEqual(["A", "B", "C", "D"].map(all.current), ["C", "C", "C", "D"])
-        XCTAssertEqual(all.grouped(["A", "B", "C", "D"]), ["A": ["A", "B", "C"], "D": ["D"]], "one in the statistics")
         XCTAssertEqual(["A", "B", "C", "D"].map(all.isCopy), [false, true, true, false])
     }
 

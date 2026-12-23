@@ -11,7 +11,6 @@ import Foundation
 /// silhouette (puffed up, slumped, thrown up), one big shape on the face (gritted teeth, a wail), one
 /// colour nothing else has (a flush, blue tears, the account's own light), and only then by the brows.
 enum PetRigFeelings {
-    typealias F = PetTuning.Feelings
     typealias Root = (dx: Double, lift: Double, squash: Double)
 
     // MARK: - Postures

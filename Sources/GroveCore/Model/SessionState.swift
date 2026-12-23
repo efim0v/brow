@@ -25,8 +25,6 @@ public enum SessionState: String, Sendable, Equatable, Hashable, CaseIterable {
     /// What `waitingFor` holds while a session waits on a permission of some kind.
     public static let permissionReasons: Set<String> = ["permission prompt", "sandbox request", "worker request",
                                                         "goal proposal"]
-    /// … and while it waits on an answer.
-    public static let inputReasons: Set<String> = ["input needed", "dialog open"]
 
     /// The state of a session whose live process is `live` (nil: none runs), its
     /// transcript ending at `turn`.

@@ -220,7 +220,6 @@ final class FakeNotch: NotchPresenting {
 
     func open(_ place: PanelPlace) -> Bool { places.append(place); return false }
     func goBack(from place: PanelPlace) -> Bool { false }
-    func isShowing(_ tab: NotchTab) -> Bool { showing == tab }
     func pin() {}
     func endWriting() -> Bool { false }
 

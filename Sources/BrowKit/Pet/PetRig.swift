@@ -261,13 +261,6 @@ struct PetRigBeat {
         }
         elapsed = start.isFinite ? t - start : .infinity
     }
-
-    /// How long this segment lasts: its planned duration, cut short by the next segment.
-    var length: Double? {
-        let own = behaviour.duration
-        if let end, start.isFinite { return min(own ?? .infinity, end - start) }
-        return own
-    }
 }
 
 extension PetBehaviour {
@@ -316,13 +309,6 @@ enum PetRigMeter {
         }
         let k = keys[lo]
         return k.value + k.rate * (t - k.t)
-    }
-
-    /// How much light the pet holds: 1 fed to the crown at H = 0, a little overfull below it, a low glow
-    /// at H = 100. A meal's drop (keyed at its swallow) is eased in as the swallowed light splashes into
-    /// the belly, rather than cut; any other jump eases over 0.6 s; Reduce Motion takes it at once.
-    static func fullness(_ keys: [PetMeterKey], segments: [PetSegment], at t: Double, reduceMotion: Bool) -> Double {
-        light(eased(keys, segments: segments, at: t, reduceMotion: reduceMotion))
     }
 
     /// The meter as the body holds it at `t`: a meal's drop eased in at its splash, any other jump over

@@ -67,25 +67,6 @@ public enum RateLimitModel {
         }
     }
 
-    /// One window's derived status. remainingFraction = 1 - used%/100.
-    public struct WindowStatus: Sendable, Equatable {
-        public let usedPercentage: Double
-        public let remainingFraction: Double
-        public let resetsIn: TimeInterval?   // nil when resets_at absent/unparseable
-        public let isExpired: Bool           // resets_at already in the past
-    }
-
-    public static func window(usedPercentage: Double, resetsAt: String?, now: Date) -> WindowStatus {
-        let remainingFraction = max(0, 1 - usedPercentage / 100)
-        let resetDate = resetsAt.flatMap(gitISODate)
-        let resetsIn = resetDate.map { $0.timeIntervalSince(now) }
-        let isExpired = resetDate.map { $0 <= now } ?? false
-        return WindowStatus(usedPercentage: usedPercentage,
-                            remainingFraction: remainingFraction,
-                            resetsIn: resetsIn,
-                            isExpired: isExpired)
-    }
-
     /// One account's contribution to an aggregate window.
     public struct AccountWindow: Sendable, Equatable {
         public let tier: String?

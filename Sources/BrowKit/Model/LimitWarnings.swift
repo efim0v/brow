@@ -69,9 +69,6 @@ public struct LimitWarnings: Sendable {
 
     public init() {}
 
-    /// The next fresh reading of every window is a baseline.
-    public mutating func reset() { seen.removeAll() }
-
     public mutating func evaluate(rows: [AccountRow], settings: BrowSettings,
                                   now: Date, timeZone: TimeZone = .current) -> [LimitNotice] {
         let levels = Self.sanitized(settings.notifyThresholds)

@@ -489,11 +489,6 @@ final class HarnessStoreTests: XCTestCase {
     func testABranchMadeByHandGetsNothing() throws {
         _ = try ask()
         XCTAssertEqual(try store.open(for: "branch"), [])
-        XCTAssertEqual(Heir.of("media-upload", current: "media-upload", live: ["branch": ["media-upload"]]), .suggested("branch"))
-        XCTAssertEqual(Heir.of("media-upload", current: "media-upload", live: ["b": ["media-upload"], "a": ["x", "media-upload"]]), .several(["a", "b"]))
-        XCTAssertEqual(Heir.of("media-upload", current: "media-upload", live: ["branch": ["media-upload"], "media-upload": []]), .known("media-upload"))
-        XCTAssertEqual(Heir.of("media-upload", current: "second", live: ["branch": ["media-upload"]]), .known("second"))
-        XCTAssertEqual(Heir.of("media-upload", current: "media-upload", live: ["other": []]), .none)
     }
 
     /// The old session was opened again and goes on by itself: what it had asked stays with

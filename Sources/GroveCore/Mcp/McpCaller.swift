@@ -17,6 +17,8 @@ public struct McpContext {
     public var now: () -> Date
     public var timeZone: TimeZone
     public var captures: StatuslineCaptures
+    /// The call comes from an agent the session has started, as the plugin's hook says.
+    var isAgent = false
     /// The config folder of the account the calling session goes to next; nil when it has
     /// no queue, or nowhere to go.
     public var nextInQueue: (McpCaller) -> String?

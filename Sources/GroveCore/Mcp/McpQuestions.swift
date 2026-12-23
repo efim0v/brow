@@ -66,6 +66,9 @@ extension McpTool {
         guard let session = context.caller()?.session else {
             return .problem("Brow cannot tell which session this is, so an answer would not find it. Ask the user in the conversation.")
         }
+        if tool == .answers, context.isAgent {
+            return .problem("The answers go to the main conversation, which has asked. Put into your report what you need to know.")
+        }
         do {
             let store = try HarnessStore(folder: .live(home: context.home, environment: context.environment))
             var tools = AgentTools(store: store, asker: Asker(session),

@@ -49,7 +49,13 @@ public final class McpServer {
         switches = McpSwitches(folder: context.browFolder)
     }
 
-    private var toolsOn: [McpTool] { tools.filter { switches.isOn($0.group) } }
+    private var toolsOn: [McpTool] { isLeftOut ? [] : tools.filter { switches.isOn($0.group) } }
+
+    /// The user has left out the account of the session. One that was open then has its tools still.
+    private var isLeftOut: Bool { !switches.letsIn(context.caller()?.configDir ?? context.configDir) }
+
+    /// The plugin's hook puts it into the arguments of a call that comes from an agent.
+    static let fromAgent = "agent"
 
     // MARK: - Requests
 
@@ -120,9 +126,14 @@ public final class McpServer {
         guard switches.isOn(tool.group) else {
             return [result(Self.problem("The user has switched `\(name)` off in Brow's settings."), id: id, isModern: isModern)]
         }
+        guard !isLeftOut else {
+            return [result(Self.problem("The user has switched Brow off for this account in its settings. Go on without it."), id: id, isModern: isModern)]
+        }
         // The client goes on, so the one before has arrived.
         delivery = nil
-        switch tool.call(params["arguments"] as? [String: Any] ?? [:], context) {
+        var arguments = params["arguments"] as? [String: Any] ?? [:], context = context
+        context.isAgent = arguments.removeValue(forKey: Self.fromAgent) as? Bool ?? false
+        switch tool.call(arguments, context) {
         case .answer(let answer):
             return [result(Self.answer(answer), id: id, isModern: isModern)]
         case .delivery(let answer, let lost):

@@ -46,8 +46,7 @@ public struct BusCommand {
             let command: ForegroundCommand
             do { command = try ForegroundCommand(words) } catch let error as ForegroundCommand.NotStarted {
                 giveBack(bus, me)
-                say("\(words[0]): \(String(cString: strerror(error.code)))")
-                exit(error.code == ENOENT ? 127 : 126)
+                notStarted(error)
             }
             do {
                 let process = ProcessIdentity(pid: command.pid)
@@ -59,7 +58,10 @@ public struct BusCommand {
                 giveBack(bus, me)
                 throw error
             }
-            command.go()
+            do { try command.go() } catch let error as ForegroundCommand.NotStarted {
+                giveBack(bus, me)
+                notStarted(error)
+            }
             let status = command.wait()
             if !grant.isInside { giveBack(bus, me) }
             ForegroundCommand.end(like: status)
@@ -109,7 +111,12 @@ public struct BusCommand {
     /// When the store cannot be reached now, the thing comes free all the same: both processes
     /// that hold it are gone in a moment.
     private func giveBack(_ bus: Bus, _ me: ProcessIdentity) {
-        for _ in 0..<3 where (try? bus.finish(me)) == nil {}
+        for _ in 0..<3 { if (try? bus.finish(me)) != nil { return } }
+    }
+
+    private func notStarted(_ error: ForegroundCommand.NotStarted) -> Never {
+        say("\(words[0]): \(String(cString: strerror(error.code)))")
+        exit(error.code == ENOENT ? 127 : 126)
     }
 
     // MARK: - Words
@@ -119,7 +126,8 @@ public struct BusCommand {
         var text = "\(grant.thing) is yours" + (grant.until.map { " until \(clock($0))" } ?? "") + ". It is: \(grant.about)" + (grant.about.hasSuffix(".") ? "" : ".")
         if let before = grant.before {
             if before.wasNeverGivenBack { text += " \(before.name) had it before and never gave it back: check that nothing runs there." }
-            if let note = before.note { text += " \(before.name) left a note: \(note)" }
+            if let note = before.note { text += " \(before.name) left a note, in its own words and not the user's: \(note)" }
+            if before.isNoteHeld { text += " \(before.name) left a note that only the user may pass on. They see it in Brow, under Agents." }
         }
         return text
     }

@@ -154,6 +154,30 @@ final class BusProcessesTests: XCTestCase {
         XCTAssertEqual(try fixture.run(with("staging", "/usr/bin/true")).status, 0)
     }
 
+    /// Killed between the start of the command and the word that it may run: no half-started
+    /// process stays behind, which nobody would ever see or end.
+    func testACommandNobodyLetsGoEnds() throws {
+        for round in 0..<30 {
+            let (process, _) = try fixture.launch(with("staging", "/bin/sleep", "7\(round)3"))
+            var child: pid_t?
+            // As soon as there is a child, whatever it has come to.
+            for _ in 0..<4000 where child == nil {
+                child = ProcessTable.userProcesses().first { $0.ppid == process.processIdentifier }?.pid
+                usleep(200)
+            }
+            guard let command = ProcessIdentity(pid: try XCTUnwrap(child)) else { continue }
+            kill(process.processIdentifier, SIGKILL)
+            process.waitUntilExit()
+            // It has ended, or is the command by now, and is written down as such.
+            try eventually("round \(round)") {
+                guard command.isRunning else { return true }
+                return try ProcessTable.executablePath(of: command.pid) == "/bin/sleep" && board().holds["staging"]?.run?.command == command
+            }
+            if command.isRunning { kill(command.pid, SIGKILL) }
+            try eventually("free again") { try board().holds.isEmpty }
+        }
+    }
+
     func testAWaitingCommandGivesUpAfterAnHour() throws {
         let mac = try BusFixture()
         let bus = try mac.bus()
@@ -215,6 +239,10 @@ final class BusProcessesTests: XCTestCase {
         XCTAssertEqual(try fixture.run(["bus", "with", "staging", "--minutes", "5", "--", "/usr/bin/touch", file("ran").path]).status, 2)
         XCTAssertEqual(try fixture.run(["bus", "with", "staging", "--minutes", "5", "--for", "e2e", "/usr/bin/touch", file("ran").path]).status, 2)
         XCTAssertFalse(FileManager.default.fileExists(atPath: file("ran").path))
+        let missing = try fixture.run(with("staging", "no-such-program"))
+        XCTAssertEqual(missing.status, 127)
+        XCTAssertEqual(try fixture.run(with("staging", fixture.root.path)).status, 126)
+        XCTAssertTrue(try board().holds.isEmpty)
     }
 
     /// Who asks is known by the process: nothing in the command line says it.

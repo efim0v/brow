@@ -212,6 +212,33 @@ struct TranscriptState: Equatable {
         self.now = now
     }
 
+    /// The last prompt a person typed: the mode it was typed in, and when.
+    static func lastPrompt(path: String) -> HarnessContext.Prompted? {
+        var size = TranscriptTail.window, found: HarnessContext.Prompted?
+        while found == nil, let tail = TranscriptTail.read(path: path, bytes: size) {
+            TranscriptTail.forEachLineFromTheEnd(of: tail.data, startsMidFile: tail.offset > 0) { line in
+                guard isOfAPerson(line), let object = (try? JSONSerialization.jsonObject(with: Data(buffer: line))) as? [String: Any], isPrompt(object),
+                      let mode = object["permissionMode"] as? String, let at = (object["timestamp"] as? String).flatMap(parseISODate) else { return true }
+                found = .init(mode: mode, at: at)
+                return false
+            }
+            if tail.offset == 0 || size >= TranscriptTail.maxWindow { break }
+            size *= 4
+        }
+        return found
+    }
+
+    /// Quickly, before a line is read: most are not.
+    private static func isOfAPerson(_ line: UnsafeBufferPointer<UInt8>) -> Bool { has(line, #""type":"user""#) && has(line, #""kind":"human""#) }
+
+    private static func isPrompt(_ object: [String: Any]) -> Bool {
+        object["type"] as? String == "user" && object["isSidechain"] as? Bool != true && (object["origin"] as? [String: Any])?["kind"] as? String == "human"
+    }
+
+    private static func has(_ line: UnsafeBufferPointer<UInt8>, _ text: StaticString) -> Bool {
+        memmem(line.baseAddress, line.count, text.utf8Start, text.utf8CodeUnitCount) != nil
+    }
+
     /// The commands among `running` that the session itself has put in the background, and its
     /// monitors, in the words it started them with. `running`: the command lines of the shells
     /// under a session that still runs. A command a subagent started, or one the session waits

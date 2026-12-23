@@ -133,7 +133,8 @@ public final class HarnessDatabase: @unchecked Sendable {
         ("session", [("id", "TEXT PRIMARY KEY"), ("moved_to", "TEXT"), ("moved_at", "INTEGER"),
                      ("arrived_at", "INTEGER"), ("config_dir", "TEXT"), ("cwd", "TEXT"), ("seen_at", "INTEGER"),
                      ("moved_from", "TEXT"), ("name", "TEXT"), ("name_given", "TEXT"), ("pid", "INTEGER"), ("pid_started", "INTEGER"),
-                     ("moving_awake", "INTEGER"), ("moving_boot", "TEXT")], ""),
+                     // `mode`: how it asked for permission when its last turn ended.
+                     ("moving_awake", "INTEGER"), ("moving_boot", "TEXT"), ("mode", "TEXT")], ""),
         ("question", [("id", "TEXT PRIMARY KEY"), ("session", "TEXT"), ("topic", "TEXT"), ("kind", "TEXT"),
                       ("title", "TEXT"), ("why", "TEXT"), ("parts", "TEXT"), ("steps", "TEXT"), ("expect", "TEXT"),
                       ("build", "TEXT"), ("link", "TEXT"), ("holds", "INTEGER"), ("minutes", "INTEGER"),
@@ -143,8 +144,9 @@ public final class HarnessDatabase: @unchecked Sendable {
                     ("words", "TEXT"), ("note", "TEXT"), ("by", "TEXT"), ("given_at", "INTEGER"),
                     ("release_at", "INTEGER"), ("sent_at", "INTEGER"), ("read_at", "INTEGER"),
                     ("knocks", "INTEGER"), ("seen_at", "INTEGER")], ", PRIMARY KEY(question, n)"),
+        // `revision`: of the question the user had in front of them when they began.
         ("draft", [("ref", "TEXT PRIMARY KEY"), ("value", "TEXT"), ("later_until", "INTEGER"), ("at", "INTEGER"),
-                   ("came_back", "TEXT")], ""),
+                   ("came_back", "TEXT"), ("revision", "TEXT")], ""),
         ("progress", [("session", "TEXT"), ("key", "TEXT"), ("topic", "TEXT"), ("title", "TEXT"),
                       ("percent", "INTEGER"), ("done", "INTEGER"), ("note", "TEXT"), ("said_at", "INTEGER")],
          ", PRIMARY KEY(session, key)"),
@@ -174,7 +176,12 @@ public final class HarnessDatabase: @unchecked Sendable {
                    ("told", "INTEGER")], ""),
         ("message", [("id", "TEXT PRIMARY KEY"), ("sender", "TEXT"), ("receiver", "TEXT"), ("text", "TEXT"),
                      ("asks", "INTEGER"), ("answers", "TEXT"), ("boot", "TEXT"), ("due_awake", "INTEGER"), ("state", "TEXT"),
-                     ("sent_at", "INTEGER"), ("read_at", "INTEGER")], ""),
+                     ("sent_at", "INTEGER"), ("read_at", "INTEGER"), ("why", "TEXT"), ("minutes", "INTEGER"), ("wakes", "INTEGER"),
+                     ("told", "INTEGER"), ("told_awake", "INTEGER"), ("outcome", "TEXT"), ("outcome_told", "INTEGER")], ""),
+        // Who sits by a session to wake it (`BusWaiter`): two for each Claude Code process, one
+        // awake (slot 0) and one behind it.
+        ("waiter", [("pid", "INTEGER"), ("pid_started", "INTEGER"), ("slot", "INTEGER"), ("waiter_pid", "INTEGER"),
+                    ("waiter_started", "INTEGER")], ", PRIMARY KEY(pid, slot)"),
         ("past", [("n", "INTEGER PRIMARY KEY"), ("thing", "TEXT"), ("session", "TEXT"), ("purpose", "TEXT"),
                   ("from_at", "INTEGER"), ("to_at", "INTEGER"), ("how", "TEXT"), ("note", "TEXT"),
                   ("command_pid", "INTEGER"), ("command_started", "INTEGER"), ("told", "INTEGER")], ""),
@@ -268,6 +275,10 @@ public final class HarnessDatabase: @unchecked Sendable {
     }
 
     func run(_ sql: String, _ arguments: [SQLValue] = []) throws { _ = try writer.rows(sql, arguments) }
+
+    /// What was deleted still stands in the file of the last changes (`-wal`) until those are in
+    /// the database. Not inside a change. Another process that reads just now keeps it there.
+    func emptyLog() { _ = try? writer.rows("PRAGMA wal_checkpoint(TRUNCATE)") }
 
     /// What a query finds. Inside a change it sees the change, else the last commit.
     func rows(_ sql: String, _ arguments: [SQLValue] = []) throws -> [SQLRow] {
@@ -364,8 +375,9 @@ private final class Connection {
     }
 }
 
-/// Wakes up when a file is touched or a folder's files change, from the kernel and without
-/// polling: the signal file of the questions, the folders of a connected tree.
+/// Wakes up when a file is written or touched, or a file is added to a folder, taken out of it or
+/// replaced there, from the kernel and without polling. What is written into a file in place its
+/// folder does not say: whoever needs that names the file too.
 public final class HarnessWatch: @unchecked Sendable {
     private var sources: [DispatchSourceFileSystemObject] = []
 
@@ -384,4 +396,11 @@ public final class HarnessWatch: @unchecked Sendable {
     }
 
     deinit { sources.forEach { $0.cancel() } }
+
+    /// What `path` is now. A file put in the place of another has another mark, and the watch
+    /// still sees the old one.
+    public static func mark(_ path: String) -> String {
+        var info = stat()
+        return stat(path, &info) == 0 ? "\(path) \(info.st_ino)" : path
+    }
 }

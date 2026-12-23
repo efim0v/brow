@@ -41,7 +41,7 @@ final class QuestionPagesTests: XCTestCase {
         XCTAssertTrue(section.handleKey(.open))
         XCTAssertEqual(section.page, .question("q-video"))
         settle()
-        XCTAssertEqual(host.model.place(of: "q-video")?.of, host.model.home.all.count)
+        XCTAssertEqual(host.model.place(of: "q-video")?.of, host.model.home.standingQuestions, "as many as the button promised")
         XCTAssertTrue(section.handleKey(.right))
         XCTAssertEqual(section.page, .question("q-breaks"))
         XCTAssertFalse(section.forward == false)
@@ -137,13 +137,18 @@ final class QuestionPagesTests: XCTestCase {
         let out = try QuestionPictures.folder()
         let (host, notch, section, world) = try open()
         _ = world
-        func shoot(_ name: String) throws {
+        /// The picture is of a view of its own, so the keys whose traces it shows are pressed in it.
+        func shoot(_ name: String, _ keys: [NotchKey] = []) throws {
+            var keys = keys
             settle(0.4)
             notch.pose(expanded: false)
             let panel = notch.controller, size = panel.model.frames.expanded.size
             try PanelPages.shoot(NotchRootView(model: panel.model).environment(\.colorScheme, .dark).padding(.horizontal, 20)
                                     .background(Color(red: 0xF3 / 255, green: 0xE8 / 255, blue: 0xD2 / 255)),
-                                 size: CGSize(width: size.width + 40, height: size.height), settle: { self.settle(0.3) },
+                                 size: CGSize(width: size.width + 40, height: size.height), settle: {
+                                     self.settle(0.3)
+                                     while !keys.isEmpty { XCTAssertTrue(section.handleKey(keys.removeFirst())); self.settle(0.15) }
+                                 },
                                  to: out.appendingPathComponent("tab-\(name).png"))
         }
         try shoot("home")
@@ -151,10 +156,29 @@ final class QuestionPagesTests: XCTestCase {
         try shoot("card")
         section.turn(to: .review("s-trail"))
         try shoot("review")
+        try shoot("review-unticked", [.down, .right, .down, .down, .text(" ")])
+        section.start(["c-0"])
+        try shoot("check")
+        var old = MadeUpQuestions.reading(now: now)
+        for (id, name, days) in [("s-old", "lease-reader", 9.0), ("s-older", "photo-import", 16)] {
+            old.state.asked += ["Which names do the files get?", "Keep the empty folders?"].enumerated().map {
+                MadeUpQuestions.question("\(id)-\($0.offset)", $0.element, session: id, topic: name, options: ["As they are", "By date"])
+            }
+            old.facts[id] = SessionFacts(AskingSession(id: id, state: .closed, closedSince: now.addingTimeInterval(-days * 86_400)), name: name,
+                                         project: "field-notes", since: now.addingTimeInterval(-days * 86_400))
+        }
+        host.model.show(MadeUpQuestions.reading(old.state, sessions: Array(old.facts.values), working: 2, now: now))
+        section.turn(to: .closed)
+        try shoot("closed", [.down])
         section.turn(to: .decided)
         try shoot("decided")
+        // What stood still is answered, the rest can wait.
+        var later = MadeUpQuestions.reading(now: now)
+        later.state.asked.removeAll { ["q-video", "q-breaks", "q-edits"].contains($0.id) }
+        host.model.show(MadeUpQuestions.reading(later.state, sessions: Array(later.facts.values), working: 2, now: now))
         section.turn(to: .done)
         try shoot("done")
+        host.model.show(MadeUpQuestions.reading(now: now))
         section.turn(to: .home)
         section.search.open()
         section.search.words = "map"
@@ -169,6 +193,10 @@ final class QuestionPagesTests: XCTestCase {
         reading.home = QuestionsHome.make(reading.state, facts: reading.facts, inTerminal: [], working: 2, now: now)
         host.model.show(reading)
         try shoot("home-answered")
+        section.start(["q-filters"])
+        try shoot("card-strip")
+        section.turn(to: .home)
+        try shootTheUnusual(host.model, section) { try shoot($0) }
         host.model.surroundings.mayAsk = true
         let working = [("media-upload", "Edit · upload.ts", "acme-shop"), ("offline-sync", "Edit · merge.ts", "field-notes"),
                        ("search-filters", "Bash · npm test", "acme-shop")].map {
@@ -176,6 +204,46 @@ final class QuestionPagesTests: XCTestCase {
         }
         host.model.show(MadeUpQuestions.reading(QuestionsState(), sessions: working, working: 3, now: now))
         try shoot("empty")
+    }
+
+    /// Pages that few see: long names, a tree nobody keeps, an answer that did not go, a store that
+    /// cannot be read, and a question that needs a yes.
+    private func shootTheUnusual(_ model: QuestionsModel, _ section: QuestionsSection, _ shoot: (String) throws -> Void) throws {
+        let names = [PanelPages.longBranch, "offline-sync-for-notes-with-pictures-and-voice-recordings", "checkout-redesign"]
+            + (1...12).map { "field-notes-\($0)" }
+        var state = QuestionsState()
+        state.asked = names.enumerated().flatMap { index, name in
+            (0...(index % 3)).map { number in
+                MadeUpQuestions.question("l-\(index)-\(number)", "Should the \(name) export keep every picture at its full size, or make them smaller first?", session: name,
+                                         topic: "Export", options: ["Keep them", "Smaller"]) { $0.holds = index < 4; $0.minutes = 3 }
+            }
+        }
+        var approval = Question(id: "a-1", session: names[2], kind: .approval, title: "Publish the search beta to 40 testers?", revision: "1")
+        approval.why = "All tests pass. The testers get an email at once, it cannot be called back."
+        approval.holds = true
+        state.asked.append(approval)
+        let sessions = names.enumerated().map { index, name in
+            SessionFacts(AskingSession(id: name, state: index < 4 ? .yourTurn : .working), name: name,
+                         project: index == 0 ? PanelPages.repositories[0] : "acme-shop", since: now.addingTimeInterval(-3600 * Double(index + 1)))
+        }
+        var reading = MadeUpQuestions.reading(state, sessions: sessions, working: 11, now: now)
+        reading.home.keeperless = [.init(folder: "/tmp/trail-guide/pages", source: "guide", title: "Trail guide", questions: 4)]
+        reading.home.candidates = Array(sessions.prefix(3))
+        model.show(reading)
+        try shoot("home-long")
+        section.start(["a-1"])
+        try shoot("approval")
+        section.turn(to: .home)
+        reading.refused = ["l-0-0": "This question has changed. Look at it again."]
+        model.show(reading)
+        try shoot("refused")
+        model.forget("l-0-0")
+        reading.refused = [:]
+        reading.problem = "The database disk image is malformed."
+        model.show(reading)
+        try shoot("problem")
+        reading.problem = nil
+        model.show(reading)
     }
 
     /// The panel's own window while things move: an answered card and the next one, and a row that

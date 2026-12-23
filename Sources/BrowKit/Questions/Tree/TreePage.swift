@@ -40,7 +40,7 @@ struct TreePage<Answer: View, Strip: View>: View {
                             .padding(.trailing, covered + 6).padding(.bottom, 8)
                             // The tree goes out before it reaches the buttons.
                             .background(alignment: .bottomTrailing) { TreeButtonShade().padding(.trailing, covered) }
-                        strip().frame(maxWidth: 460)
+                        VStack(spacing: 0) { strip() }.frame(maxWidth: 460)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                             .padding(.trailing, covered).padding(.bottom, 46)
                         if let problem {

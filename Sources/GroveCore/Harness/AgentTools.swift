@@ -188,7 +188,7 @@ public struct AgentTools {
 
 /// The fields of one JSON object, each read as what it has to be. A field nobody knows is
 /// refused: it is a misspelled one, and what it meant would be lost without a word.
-private struct Fields {
+struct Fields {
     let values: [String: Any]
     let name: String
 

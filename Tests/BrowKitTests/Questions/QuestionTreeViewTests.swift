@@ -75,7 +75,7 @@ final class QuestionTreeViewTests: XCTestCase {
         // Published anew in the meantime, with other words.
         try world.publish(title: "Keep the paper map for a year?")
         form.answer()
-        try await world.eventually("a reason") { world.model.problem != nil }
+        try await world.eventually("a reason") { world.model.troubles.map(\.id) == ["tree/guide-map"] }
         try await world.eventually("open again") { self.state("tree/guide-map", section) == .ask && section.canvas.tree.node("tree/guide-map")?.name == "Keep the paper map for a year?" }
     }
 
@@ -93,6 +93,7 @@ final class QuestionTreeViewTests: XCTestCase {
         XCTAssertEqual(form.chosen(), .option("2"))
         XCTAssertTrue(section.canvas.press(.text("t"), form: form))
         XCTAssertEqual(form.draft.note, "t")
+        form.stopWriting()
         XCTAssertTrue(section.canvas.press(.text("0"), form: form))
         XCTAssertEqual(form.draft.note, "t", "0 shows the whole tree")
         XCTAssertTrue(section.canvas.press(.left, form: form))

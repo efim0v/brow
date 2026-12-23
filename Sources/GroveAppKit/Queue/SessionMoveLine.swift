@@ -13,6 +13,8 @@ struct SessionAccounts<Trailing: View>: View {
     let models: Set<ModelFamily>
     /// "add a queue", beside the account of a session that has none.
     var offersQueue = false
+    /// The head above says what it waits for.
+    var waitIsSaid = false
     /// At the end of the accounts' own line: a card's questions.
     @ViewBuilder let trailing: () -> Trailing
 
@@ -23,14 +25,14 @@ struct SessionAccounts<Trailing: View>: View {
                 Spacer(minLength: 0)
                 trailing()
             }
-            SessionMoveLine(state: state, ref: ref, models: models)
+            SessionMoveLine(state: state, ref: ref, models: models, waitIsSaid: waitIsSaid)
         }
     }
 }
 
 extension SessionAccounts where Trailing == EmptyView {
-    init(state: AppState, ref: SessionRef, models: Set<ModelFamily>, offersQueue: Bool = false) {
-        self.init(state: state, ref: ref, models: models, offersQueue: offersQueue) { EmptyView() }
+    init(state: AppState, ref: SessionRef, models: Set<ModelFamily>, offersQueue: Bool = false, waitIsSaid: Bool = false) {
+        self.init(state: state, ref: ref, models: models, offersQueue: offersQueue, waitIsSaid: waitIsSaid) { EmptyView() }
     }
 }
 
@@ -42,14 +44,16 @@ struct SessionMoveLine: View {
     @ObservedObject var queues: SessionQueues
     let ref: SessionRef
     let models: Set<ModelFamily>
+    let waitIsSaid: Bool
     @Environment(\.groveAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(state: AppState, ref: SessionRef, models: Set<ModelFamily>) {
+    init(state: AppState, ref: SessionRef, models: Set<ModelFamily>, waitIsSaid: Bool = false) {
         _state = ObservedObject(wrappedValue: state)
         _queues = ObservedObject(wrappedValue: state.queues)
         self.ref = ref
         self.models = models
+        self.waitIsSaid = waitIsSaid
     }
 
     private var card: String { queues.card(of: ref.sessionId) }
@@ -61,11 +65,19 @@ struct SessionMoveLine: View {
                 content(kind)
                     .padding(.top, 4)
                     .id(kind.identity)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: -4)))
+                    .transition(transition(kind))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .animation(QueueStyle.motion(reduced: reduceMotion), value: kind)
+    }
+
+    /// The words before leave first. What came of a move waits for the names to change places.
+    private func transition(_ kind: Kind) -> AnyTransition {
+        let away = AnyTransition.opacity.animation(.easeOut(duration: 0.1))
+        let delay = kind.identity == "moved" ? 0.3 : 0.12
+        guard !reduceMotion else { return .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.15).delay(0.1)), removal: away) }
+        return .asymmetric(insertion: .opacity.combined(with: .offset(y: -4)).animation(QueueStyle.slide.delay(delay)), removal: away)
     }
 
     enum Kind: Equatable {
@@ -78,7 +90,7 @@ struct SessionMoveLine: View {
             case .move(let move):
                 switch move.phase {
                 case .asking: return "asking"
-                case .running: return "running"
+                case .running, .arrived: return "running"
                 case .returning: return "returning"
                 case .moved: return "moved"
                 case .failed, .lost: return "failed"
@@ -90,7 +102,8 @@ struct SessionMoveLine: View {
 
     private var kind: Kind? {
         if let move = queues.moves[card], !(move.isMoved && (queues.hiddenNotes.contains(card) || isOld(move))) { return .move(move) }
-        let advice = queues.advice(for: ref.sessionId, runningAs: ref.accountName, isLive: ref.isLive, models: models)
+        let advice = queues.advice(for: ref, models: models)
+        if waitIsSaid, case .waits = advice { return nil }
         return advice == .none ? nil : .advice(advice)
     }
 
@@ -109,13 +122,14 @@ struct SessionMoveLine: View {
                 VStack(alignment: .leading, spacing: 6) {
                     sentence(question)
                     HStack(spacing: 8) {
-                        button("Move to \(name(move.to))", isMain: true) { queues.confirm(card) }
-                        button("Cancel") { queues.dismiss(card) }
+                        button("Move to \(name(move.to))", isMain: true) { queues.confirm(card) }.help("Move it (↩)")
+                        button("Cancel") { queues.dismiss(card) }.help("Leave it where it is (Esc)")
                     }
                 }
                 .accessibilityElement(children: .contain)
-            case .running(let step):
-                MoveSteps(steps: move.steps, step: step, from: name(move.from), to: name(move.to))
+            case .running, .arrived:
+                // One view for both: the last step gets its tick in place.
+                MoveSteps(steps: move.steps, step: move.step, from: name(move.from), to: name(move.to))
             case .returning:
                 note("Going back to \(name(move.from))…", color: accent)
             case .moved(let at, let pause, let left):
@@ -144,12 +158,25 @@ struct SessionMoveLine: View {
                     note(fullness, color: PanelWhite.secondary(false))
                     Spacer(minLength: 4)
                     button("Move to \(name(account))", isMain: true) { queues.move(ref, to: account) }
-                        .help("Ends the session on \(name(ref.accountName)) and goes on with it on \(name(account)), in the same place")
+                        .help("Ends the session on \(name(ref.accountName)) and goes on with it on \(name(account)), in the same place (⌘↩)")
                 }
+            case .credits(let step):
+                VStack(alignment: .leading, spacing: 6) {
+                    sentence(QueueWords.credits(step, on: name(step.account)))
+                    HStack(spacing: 8) {
+                        button("Move to \(name(step.account)), on credits", isMain: true) { queues.move(ref, to: step.account, onCredits: true) }
+                            .help("Goes on with the session on \(name(step.account)), where Anthropic charges for each token (⌘↩)")
+                        if let first = step.firstFree, let at = step.freeAt {
+                            note("or wait for \(name(first)), \(QueueClock.time(at, now: queues.now()))", color: PanelWhite.secondary(false))
+                        }
+                    }
+                }
+                .accessibilityElement(children: .contain)
             case .waits(let account, let until):
                 note("Waits for \(name(account)), \(QueueClock.time(until, now: queues.now()))", color: PanelWhite.secondary(false))
-            case .spendsCredits:
-                note("\(name(ref.accountName)) is full: from here on usage credits are spent", color: PanelWhite.secondary(false))
+            case .spendsCredits(let areOn):
+                note("\(name(ref.accountName)) is full: from here on it spends usage credits" + (areOn ? "" : ", if they are on"),
+                     color: PanelWhite.secondary(false))
             case .stuck:
                 note(fullness + ", and no other account has room", color: PanelWhite.secondary(false))
             }
@@ -174,7 +201,7 @@ struct SessionMoveLine: View {
 
     private func sentence(_ text: String) -> some View {
         Text(text).font(.system(size: 11.5)).foregroundStyle(Color.white.opacity(0.9))
-            .lineLimit(3).fixedSize(horizontal: false, vertical: true).help(text)
+            .lineLimit(4).fixedSize(horizontal: false, vertical: true).help(text)
     }
 
     private func problem<Fix: View>(_ text: String, @ViewBuilder fix: () -> Fix) -> some View {
@@ -215,7 +242,8 @@ struct SessionMoveLine: View {
 /// behind it ticked.
 private struct MoveSteps: View {
     let steps: [SessionMove.Step]
-    let step: SessionMove.Step
+    /// nil: all of them are behind it.
+    let step: SessionMove.Step?
     let from: String
     let to: String
     @Environment(\.groveAccent) private var accent
@@ -224,7 +252,7 @@ private struct MoveSteps: View {
     var body: some View {
         HStack(spacing: 5) {
             ForEach(steps, id: \.self) { item in
-                let isDone = item.rawValue < step.rawValue, isNow = item == step
+                let isDone = step.map { item.rawValue < $0.rawValue } ?? true, isNow = item == step
                 if item != .checking { Text("›").foregroundStyle(Color.white.opacity(0.36)).fixedSize() }
                 HStack(spacing: 3) {
                     if isDone {
@@ -244,6 +272,6 @@ private struct MoveSteps: View {
         .animation(QueueStyle.motion(reduced: reduceMotion), value: step)
         .geometryGroup()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Moving to \(to): \(SessionMove.words(step, from: from, to: to))")
+        .accessibilityLabel("Moving to \(to): \(step.map { SessionMove.words($0, from: from, to: to) } ?? "done")")
     }
 }

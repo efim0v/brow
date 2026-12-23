@@ -49,6 +49,113 @@ final class SessionPageNotchTests: XCTestCase {
         withExtendedLifetime(world) {}
     }
 
+    /// ↩ on a line that opens the rest of a list, and ↩ again: the second opens a question. It
+    /// never starts the session, which has nothing to do with the line that was there.
+    func testReturnAfterTheLineHasGoneStartsNothing() throws {
+        let (state, section, world) = try open("s-promo") { id, now in
+            var page = MadeUpSessionPages.waits(id, now)
+            page.questions = (1...12).map { MadeUpSessionPages.question("q-\($0)", "Question \($0)") }
+            return page
+        }
+        let model = state.sessionPage
+        var asked: [PanelPlace] = []
+        state.openPlace = { asked.append($0); return true }
+        XCTAssertTrue(section.handleKey(.up))
+        XCTAssertEqual(model.focus, .allQuestions)
+        _ = section.handleKey(.open)
+        XCTAssertEqual(model.focus, .question("q-6"))
+        _ = section.handleKey(.open)
+        XCTAssertEqual(asked, [.question("q-6")])
+
+        // It is answered somewhere else before the key comes.
+        var page = try XCTUnwrap(model.page)
+        page.questions.removeAll { $0.id == "q-6" }
+        model.show(page, now: now, focus: model.focus)
+        _ = section.handleKey(.open)
+        XCTAssertEqual(asked.count, 1)
+        XCTAssertEqual(model.focus, .question("q-7"))
+        XCTAssertNil(state.actionError, "nothing was started")
+        withExtendedLifetime(world) {}
+    }
+
+    /// A question opened far down the page, and Back: the page is where it was.
+    func testThePageKeepsItsPlace() async throws {
+        let world = try SessionsWorld.make(now: now)
+        let notch = try NotchRender.open(store: world.store, clock: PanelClock(now: { [now] in now }), tab: .projects,
+                                         screen: MadeUpLimits.screen14, host: world.host, pinned: true)
+        let panel = notch.controller
+        PanelPages.addRooms(to: panel)
+        panel.openPinned(on: .projects)
+        addTeardownBlock { @MainActor in
+            panel.hide()
+            withExtendedLifetime(world) {}
+        }
+        world.state.pageReaderOverride = { [now] in StillReader(page: MadeUpSessionPages.crowded($0.ref.sessionId, now)) }
+        // The panel's own look at the disk finds none of the made-up sessions: the page keeps its own.
+        world.state.allLiveProcessesOverride = []
+        world.state.openedSession = try XCTUnwrap(world.state.pageHead(of: "s-webhooks")).ref
+        world.state.go(to: .session("s-webhooks"))
+        func list() throws -> NSScrollView {
+            func find(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(find) }
+            return try XCTUnwrap(find(panel.host).max { $0.frame.height < $1.frame.height })
+        }
+        func until(_ what: String, _ isSo: () throws -> Bool) async throws {
+            let deadline = Date().addingTimeInterval(30)
+            while Date() < deadline {
+                panel.host.layoutSubtreeIfNeeded()
+                if try isSo() { return }
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+            XCTFail(what)
+        }
+        let route = Route.session("s-webhooks")
+        try await until("the page is longer than the panel") {
+            let view = try list()
+            return world.state.sessionPage.page?.usage != nil && view.documentView!.frame.height > view.contentSize.height + 100
+        }
+        // The list of the page before may be there still, on its way out.
+        try await until("it was scrolled") {
+            let view = try list()
+            view.contentView.scroll(to: NSPoint(x: 0, y: 90))
+            view.reflectScrolledClipView(view.contentView)
+            return panel.model.scrolls[route] == 90
+        }
+        world.state.go(to: .question("q-1"))
+        try await until("the question is open") { panel.model.tab == .questions }
+        try await Task.sleep(nanoseconds: 600_000_000)
+        XCTAssertTrue(panel.handle(NotchKeyPress(command: .escape)))
+        XCTAssertEqual(world.state.route, route)
+        try await until("the page is where it was") {
+            let top = try list().documentVisibleRect.minY
+            return panel.model.tab == .projects && abs(top - 90) < 1
+        }
+    }
+
+    /// Opened by its id alone, from a question, for a session of an account Brow does not have.
+    func testASessionNoListHasIsLookedForOnTheDisk() async throws {
+        let id = "0b1c2d3e-0000-4000-8000-00000000000c"
+        let world = try SessionsWorld.make(now: now), state = world.state
+        let folder = try Fixture.tempDir("session-elsewhere"), projects = folder.appendingPathComponent("somebody/projects/-Users-demo-field-notes")
+        state.folders.home = folder.path
+        try FileManager.default.createDirectory(at: projects, withIntermediateDirectories: true)
+        let line = #"{"type":"user","uuid":"u1","sessionId":"\#(id)","timestamp":"2026-12-01T10:00:00.000Z","cwd":"/Users/demo/field-notes","message":{"role":"user","content":"sort the notes"}}"#
+        try Data((line + "\n").utf8).write(to: projects.appendingPathComponent(id + ".jsonl"))
+
+        XCTAssertNil(state.pageHead(of: id))
+        let none = await state.findSession(id)
+        XCTAssertFalse(none, "nobody has said where it is")
+        _ = try HarnessStore(folder: state.harness).ask([NewQuestion(title: "By date?", why: "They have none.", parts: [.init(options: [.init(key: "1", text: "Yes"), .init(key: "2", text: "No")])])],
+                                                        from: Asker(id: id, configDir: folder.appendingPathComponent("somebody").path))
+        let found = await state.findSession(id)
+        XCTAssertTrue(found)
+        let head = try XCTUnwrap(state.pageHead(of: id))
+        XCTAssertEqual(head.project, "field-notes")
+        XCTAssertEqual(head.state, .closed)
+        let talk = await state.pageReader(of: head).talk()
+        XCTAssertEqual(talk?.messages.ownPrompt?.text, "sort the notes")
+        withExtendedLifetime(world) {}
+    }
+
     func testTheFooterSaysTheContextAndTheStart() throws {
         let (state, _, world) = try open("s-checkout", MadeUpSessionPages.working)
         XCTAssertTrue(ProjectsFooterStatus.line(host: world.host, state: state, now: now).hasPrefix("context 412K · started "))
@@ -114,4 +221,18 @@ final class SessionPageNotchTests: XCTestCase {
         XCTAssertEqual(state.session(id: "s-old")?.isLive, false)
         withExtendedLifetime(world) {}
     }
+}
+
+/// Reads one made-up page, the same every time.
+struct StillReader: SessionPageReading {
+    let page: SessionPage
+
+    func talk() async -> SessionTalk? { SessionTalk(messages: page.messages, path: "/nowhere/\(page.id).jsonl") }
+    func questions() async -> SessionQuestions? { SessionQuestions(open: page.questions, answersWaiting: page.answersWaiting) }
+    func usage(runningSince: Date?, outline: (@Sendable (SessionOutline) -> Void)?, progress: @escaping @Sendable (Double) -> Void) async throws -> SessionUsage {
+        guard let usage = page.usage else { throw GroveError.io("nothing to count") }
+        return usage
+    }
+    func questionFiles() async -> [String] { [] }
+    func close() async {}
 }

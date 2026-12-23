@@ -108,6 +108,8 @@ final class AccountQueueTests: XCTestCase {
         for credits in [Reading.Credits.on, nil] {
             let readings = ["/a": full, "/b": full, "/c": reading(week: 97, resets: 40, credits: credits)]
             XCTAssertEqual(next("/c", readings, queue: paying), .spendCredits)
+            let room = ["/a": full, "/b": reading(week: 5), "/c": reading(week: 97, resets: 40, credits: credits)]
+            XCTAssertEqual(next("/c", room, queue: paying), credits == nil ? .move("/b") : .spendCredits, "free before a guess")
         }
         XCTAssertEqual(next("/c", ["/a": full, "/b": full, "/c": full]), .wait(until: at(30), account: "/c"), "not without the step")
         XCTAssertEqual(next("/a", ["/a": full], queue: AccountQueue(["/a"], endsOnCredits: true)), .spendCredits)
@@ -132,6 +134,8 @@ final class AccountQueueTests: XCTestCase {
         XCTAssertEqual(next("/a", ["/a": full, "/b": full, "/c": last], queue: paying), .move("/c"), "for its credits")
         XCTAssertEqual(next("/b", ["/a": reading(week: 5), "/b": full, "/c": last], queue: paying), .move("/a"), "free before paid")
         XCTAssertEqual(next("/a", ["/a": full, "/b": full], queue: paying), .wait(until: at(30), account: "/a"), "the last was never read")
+        // Were they off, it would stand still there, and nobody would look at the first reset.
+        XCTAssertEqual(next("/a", ["/a": full, "/b": full, "/c": reading(week: 100, resets: 40)], queue: paying), .wait(until: at(30), account: "/a"))
     }
 
     func testCreditsThatAreOnTooEarlyAreNamed() {
@@ -172,5 +176,18 @@ final class AccountQueueTests: XCTestCase {
         try store.follow(from: "B", to: "B2", now: at(100 * 24))
         try store.set(queue, for: "C", now: at(190 * 24))
         XCTAssertEqual(Set(store.all().keys), ["B2", "C"])
+    }
+
+    func testAChangeIsMadeOnWhatIsOnDisk() throws {
+        let root = try Fixture.tempDir("queue-update")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = AccountQueueStore(folders: SessionFolders(root: root))
+        XCTAssertNil(try store.update("s") { $0 })
+        try store.set(AccountQueue(["/a", "/b"], endsOnCredits: true), for: "s")
+        let changed = try store.update("s") { old in old.map { AccountQueue($0.accounts + ["/c"], endsOnCredits: $0.endsOnCredits) } }
+        XCTAssertEqual(changed, AccountQueue(["/a", "/b", "/c"], endsOnCredits: true))
+        XCTAssertEqual(store.queue(for: "s"), changed)
+        XCTAssertNil(try store.update("s") { _ in AccountQueue([]) })
+        XCTAssertEqual(store.all(), [:])
     }
 }

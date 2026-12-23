@@ -125,13 +125,11 @@ extension SessionMover {
         // Under its own account any question that is left is the user's to answer there.
         if !isOwn, let obstacle = readiness.obstacles.first { throw MoveProblem.notReady(target.name, obstacle) }
         let record = RegisteredSession(pid: 0, sessionId: session.id, cwd: session.cwd, status: nil, configDir: session.configDir)
-        var carried: [String: String] = [:]
-        carried[Self.taskListVariable] = Self.taskList(of: session.id, in: session.configDir, moved: moved)
         let plan = Plan(session: record, from: isOwn ? target : from, to: target, root: moved.root(of: session.id), process: .none,
-                        transcript: session.transcript, cwd: cwd, flags: flags,
-                        title: state.title ?? (cwd as NSString).lastPathComponent, place: nil, run: nil, carried: carried,
-                        hasCmuxHooks: false, asksAboutChrome: readiness.asksAboutChrome,
-                        isQueued: queues.queue(for: session.id) != nil, app: nil)
+                         transcript: session.transcript, cwd: cwd, flags: flags,
+                         title: state.title ?? (cwd as NSString).lastPathComponent, place: nil, run: nil, carried: [:],
+                         hasCmuxHooks: false, asksAboutChrome: readiness.asksAboutChrome,
+                         isQueued: queues.queue(for: session.id) != nil, app: nil)
         async let login = signedIn(target)
         async let rehearsal = isOwn ? nil : copy(plan, as: nil)
         guard try await login else { throw MoveProblem.signedOut(target.name) }
@@ -175,7 +173,7 @@ extension SessionMover {
         let failure = await copy(plan, from: lend(journal), as: newSession)
         takeBack(&journal)
         if let failure {
-            try await giveUp(&journal, because: "Claude Code did not copy the conversation: \(failure)", progress)
+            await giveUp(&journal, because: "Claude Code did not copy the conversation: \(failure)", progress)
             return journal
         }
         do {
@@ -184,17 +182,18 @@ extension SessionMover {
             try record(journal)
             try enter(.starting, &journal, progress)
         } catch {
-            try await giveUp(&journal, because: String(describing: error), progress)
+            await giveUp(&journal, because: String(describing: error), progress)
             return journal
         }
         // What was under way when it was closed, its last day's: which of its processes that was
         // nobody knows any more.
-        let work = goesOn ? OpenWork.read(transcript: plan.transcript, since: lastWord(plan).addingTimeInterval(-24 * 3600)) : OpenWork()
-        let prompt = [goesOn ? ContinuePrompt(moved: true, work: work).text : nil, resumed.prompt].compactMap { $0 }.joined(separator: "\n\n")
+        var stopped = ContinuePrompt(moved: true, work: OpenWork.read(transcript: plan.transcript, since: lastWord(plan).addingTimeInterval(-24 * 3600)))
+        look(at: &journal, telling: &stopped)
+        let prompt = [goesOn ? stopped.text : nil, resumed.prompt].compactMap { $0 }.joined(separator: "\n\n")
         if let failure = await open(Self.prompted(journal.copy!, prompt.isEmpty ? nil : prompt), session: newSession, in: journal.to, plan, run: run, opening) {
-            try await giveUp(&journal, because: failure, progress)
+            await giveUp(&journal, because: failure, progress)
         } else {
-            try finish(.moved, &journal, progress)
+            finish(.moved, &journal, progress)
         }
         return journal
     }
@@ -228,13 +227,13 @@ extension SessionMover {
     }
 
     /// The end of a start that did not work out: whatever has come up goes, and the copy with it.
-    func giveUp(_ journal: inout MoveJournal, because reason: String, _ progress: Progress) async throws {
+    func giveUp(_ journal: inout MoveJournal, because reason: String, _ progress: Progress) async {
         journal.problem = reason
         // This start's own, by its run.
         if let copy = runs.run(journal.run)?.child { _ = await end(copy, writing: copyPath(journal)) }
         unrecord(journal)
         discardCopy(journal)
-        try finish(.kept, &journal, progress)
+        finish(.kept, &journal, progress)
     }
 
     private func lastWord(_ plan: Plan) -> Date {
@@ -246,25 +245,5 @@ extension SessionMover {
         Set(accounts.flatMap(\.allConfigDirs).map(AccountQueue.key)).contains { dir in
             SessionRegistry.sessions(configDir: dir).contains { $0.sessionId == session }
         }
-    }
-
-    // MARK: - The task list
-
-    static let taskListVariable = "CLAUDE_CODE_TASK_LIST_ID"
-
-    /// The id a conversation's task list is kept under: the session's that made it, which a copy
-    /// goes on with only while it is told to. Opened by hand without that, a copy begins a list
-    /// of its own, and the one written to last is the conversation's.
-    static func taskList(of session: String, in configDir: String, moved: Conversations) -> String {
-        let root = moved.root(of: session)
-        func changed(_ id: String) -> Date { FileStat("\(AccountQueue.key(configDir))/tasks/\(id)")?.mtime ?? .distantPast }
-        return changed(session) > changed(root) ? session : root
-    }
-
-    /// The assignment a session that is a copy needs in front of its command to find its tasks;
-    /// nil: it finds them by itself.
-    public static func taskListAssignment(of session: String, in configDir: String, moved: Conversations) -> String? {
-        let list = taskList(of: session, in: configDir, moved: moved)
-        return list == session ? nil : "\(taskListVariable)=\(shellQuote(list))"
     }
 }

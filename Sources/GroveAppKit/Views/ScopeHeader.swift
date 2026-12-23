@@ -73,6 +73,7 @@ public struct ScopeHeader<Actions: View>: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .help(subtitle)
                 }
             }
             Spacer(minLength: 8)

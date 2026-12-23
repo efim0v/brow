@@ -78,13 +78,21 @@ final class FileLock: @unchecked Sendable {
     /// nil when another process, or another part of this one, holds it.
     init?(_ url: URL) throws {
         try PrivateFile.makeFolder(url.deletingLastPathComponent())
-        let fd = open(url.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
-        guard fd >= 0 else { throw GroveError.io("cannot open \(url.path): \(String(cString: strerror(errno)))") }
-        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+        while true {
+            let fd = open(url.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+            guard fd >= 0 else { throw GroveError.io("cannot open \(url.path): \(String(cString: strerror(errno)))") }
+            guard flock(fd, LOCK_EX | LOCK_NB) == 0 else {
+                close(fd)
+                return nil
+            }
+            // Deleted between the two calls, it is no lock: the next one to come makes a new file.
+            var mine = stat()
+            if fstat(fd, &mine) == 0, FileStat(url.path)?.inode == UInt64(mine.st_ino) {
+                descriptor = fd
+                return
+            }
             close(fd)
-            return nil
         }
-        descriptor = fd
     }
 
     deinit { close(descriptor) }

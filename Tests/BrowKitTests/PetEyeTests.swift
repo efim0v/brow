@@ -45,27 +45,49 @@ final class PetEyeTests: XCTestCase {
         for seed in Self.seeds {
             for scan in Self.scans {
                 let rig = PetRig()
-                var happyRun = 0, lidRun = 0
+                let count = Int(scan.length * 30)
+                func time(_ n: Int) -> Double { 5 + Double(n) / 30 }
+                func pet(_ n: Int) -> PetBody { scan.script.pet(rig, at: time(n), zones: zones, seed: seed).body }
+                func isAwake(_ n: Int) -> Bool {
+                    Self.isOpenAndAwake(scan.script.timeline.segments.last { $0.start <= time(n) }?.behaviour)
+                }
+                // Each eye as drawn: a wink takes one eye to the arc alone.
+                func isGhost(_ n: Int, _ p: PetBody) -> Bool {
+                    [max(p.happy, p.winkL), max(p.happy, p.winkR)].contains {
+                        $0 > band.lowerBound + 1e-6 && $0 < band.upperBound - 1e-6
+                    }
+                }
+                func isHalfShut(_ n: Int, _ p: PetBody) -> Bool {
+                    let lid = min(p.lidL, p.lidR)
+                    return lid > 0.1 && lid < 0.24 && isAwake(n) && PetRigIdle.blinkOpen(at: time(n), seed: seed) > 0.999
+                }
+                // Of any three frames in a row one has a number that three divides: a run of three or more shows
+                // there, and is then counted to its two ends. Shorter ones, which are allowed, may pass unseen.
+                func run(through n: Int, _ held: (Int, PetBody) -> Bool) -> (Int, Double) {
+                    var first = n, last = n
+                    while first > 0, held(first - 1, pet(first - 1)) { first -= 1 }
+                    while last + 1 < count, held(last + 1, pet(last + 1)) { last += 1 }
+                    return (last - first + 1, time(last))
+                }
                 var worst = (happy: (0, 0.0), lid: (0, 0.0), slant: (0.0, 0.0))
-                for n in 0..<Int(scan.length * 30) {
-                    let t = 5 + Double(n) / 30
-                    let p = scan.script.pose(rig, at: t, zones: zones, seed: seed).pet
-                    // Each eye as drawn: a wink takes one eye to the arc alone.
-                    let eyes = [max(p.happy, p.winkL), max(p.happy, p.winkR)]
-                    let ghost = eyes.contains { $0 > band.lowerBound + 1e-6 && $0 < band.upperBound - 1e-6 }
-                    happyRun = ghost ? happyRun + 1 : 0
-                    if happyRun > worst.happy.0 { worst.happy = (happyRun, t) }
-                    let behaviour = scan.script.timeline.segments.last { $0.start <= t }?.behaviour
-                    let blink = PetRigIdle.blinkOpen(at: t, seed: seed)
-                    if Self.isOpenAndAwake(behaviour) {
-                        let lid = min(p.lidL, p.lidR)
-                        lidRun = lid > 0.1 && lid < 0.24 && blink > 0.999 ? lidRun + 1 : 0
-                        if lidRun > worst.lid.0 { worst.lid = (lidRun, t) }
-                        if blink < 0.5, min(p.lidL, p.lidR) < 0.5, abs(p.lidSlant) > worst.slant.0 {
-                            worst.slant = (abs(p.lidSlant), t)
-                        }
-                    } else {
-                        lidRun = 0
+                var counted = (happy: -1.0, lid: -1.0)
+                for n in 0..<count {
+                    let isThird = n % 3 == 0, isBlink = PetRigIdle.blinkOpen(at: time(n), seed: seed) < 0.5
+                    guard isThird || isBlink else { continue }
+                    let p = pet(n)
+                    if isBlink, isAwake(n), min(p.lidL, p.lidR) < 0.5, abs(p.lidSlant) > worst.slant.0 {
+                        worst.slant = (abs(p.lidSlant), time(n))
+                    }
+                    guard isThird else { continue }
+                    if time(n) > counted.happy, isGhost(n, p) {
+                        let held = run(through: n, isGhost)
+                        counted.happy = held.1
+                        if held.0 > worst.happy.0 { worst.happy = held }
+                    }
+                    if time(n) > counted.lid, isHalfShut(n, p) {
+                        let held = run(through: n, isHalfShut)
+                        counted.lid = held.1
+                        if held.0 > worst.lid.0 { worst.lid = held }
                     }
                 }
                 let line = String(format: "seed %llu, %@: happy run %d (at %.2f s), lid run %d (at %.2f s), mid-blink slant %.3f (at %.2f s)",

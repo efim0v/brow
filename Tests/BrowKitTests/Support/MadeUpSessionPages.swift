@@ -30,6 +30,28 @@ enum MadeUpSessionPages {
                           models: models.map { .init(id: $0.0, tokens: TokenCount(), share: $0.1) })
     }
 
+    /// Longer than a line, shorter than what is kept of it.
+    static let longReply = "9 of 12 checkout tests pass. The three that fail are all about ZIP+4: the old form took nine figures without a dash, the new one asks for it. "
+        + "I would take both and write the dash myself, since saved carts have it either way. Fixing the rule next, then the error texts, which still name the old field."
+
+    /// What a list knows of the working session: its newest entry is a tool's result.
+    static func preview(_ now: Date, reply: String = "9 of 12 checkout tests pass. Fixing the ZIP+4 rule next.") -> SessionPreview {
+        SessionPreview(prompt: "make the address step validate inline, with errors under each field", reply: reply,
+                       tool: nil, title: nil, turn: .working, at: now, promptAt: now.addingTimeInterval(-6 * 60), replyAt: now.addingTimeInterval(-30))
+    }
+
+    /// Its first count: all but the tokens is there.
+    static func counting(_ id: String, _ now: Date) -> SessionPage {
+        var page = working(id, now)
+        guard case .done(var usage) = page.count else { return page }
+        usage.subagents.working = usage.subagents.working.map {
+            WorkingSubagent(id: $0.id, description: $0.description, model: $0.model, startedAt: $0.startedAt, tokens: TokenCount(), startedByWorkflow: false)
+        }
+        page.outline = usage.outline
+        page.count = .counting(0.42)
+        return page
+    }
+
     /// A long session at work, with subagents and one question.
     static func working(_ id: String, _ now: Date) -> SessionPage {
         SessionPage(id: id, messages: messages(now, [

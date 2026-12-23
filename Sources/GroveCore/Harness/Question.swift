@@ -113,6 +113,8 @@ public struct Question: Sendable, Equatable, Identifiable {
     public enum CameBack: String, Sendable {
         /// The agent changed the question before the answer had left.
         case changed
+        /// The agent changed the question while an answer was only begun.
+        case rewritten
         /// It is not in the tree's file any more. The user may have taken it back on the page.
         case page
     }
@@ -139,10 +141,14 @@ public struct Question: Sendable, Equatable, Identifiable {
         }
     }
 
+    /// It asks for leave, whatever its agent called it: to publish, to pay or to delete. Nothing is
+    /// chosen for the user here, and nothing accepted together with others.
+    public var needsOwnYes: Bool { kind == .approval || NeedsAYes.isNamed(in: self, action: "") }
+
     /// Every part has a recommendation, and nothing in it needs the user's own yes, hands or
     /// eyes: it can be accepted together with others.
     public var canBeAcceptedAsAdvised: Bool {
-        kind == .choice && !holds && !parts.isEmpty && (advice != nil || parts.allSatisfy { $0.adviceText != nil })
+        kind == .choice && !holds && !parts.isEmpty && (advice != nil || parts.allSatisfy { $0.adviceText != nil }) && !needsOwnYes
     }
 }
 

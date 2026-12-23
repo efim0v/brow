@@ -3,37 +3,19 @@
 
 import Foundation
 
-/// The line a session is sent when answers wait for it. It never holds an answer: those come
-/// out of the `answers` tool, which hands each one out once.
+/// That answers wait for a session, for whoever sits by it (`BusWaiter`). It never holds an
+/// answer: those come out of the `answers` tool, which hands each one out once.
 public struct Knock: Sendable, Equatable {
     public let answers: Int
-    public let number: Int
     public let at: Date
     /// It was told before and has not read them.
     public let again: Bool
 
-    /// One line, different every time.
-    public func text(timeZone: TimeZone = .current) -> String {
-        let time = DateFormatter()
-        time.locale = Locale(identifier: "en_US_POSIX")
-        time.timeZone = timeZone
-        time.dateFormat = "HH:mm"
-        let count = answers == 1 ? "1 answer" : "\(answers) answers"
-        let when = "(\(time.string(from: at)), no. \(number))"
-        return again
-            ? "Brow: \(count) from the user still wait\(answers == 1 ? "s" : "") for you \(when). Please call the \"answers\" tool now and continue."
-            : "Brow: \(count) from the user \(answers == 1 ? "is" : "are") waiting \(when). Call the \"answers\" tool, then go on."
+    /// The line that wakes the session.
+    public var text: String {
+        let (count, verb) = answers == 1 ? ("1 answer", "waits") : ("\(answers) answers", "wait")
+        return "Brow: \(count) from the user \(again ? "still " : "")\(verb). Call \"answers\"."
     }
-}
-
-/// The one way into a running session. Brow's own tool server has one, a terminal is another;
-/// tests have their own. What it is, and whether it can be used now, is for it to know.
-public protocol SessionTerminal: Sendable {
-    /// Whether a line put into this session now reaches Claude as a message: the prompt is
-    /// free, or Claude reads it between two steps. False for a dialog, where a line would be an
-    /// answer to something else.
-    func canTakeLine(session: String) -> Bool
-    func put(line: String, session: String) throws
 }
 
 /// The session answers are for, as it stands now.
@@ -42,73 +24,75 @@ public struct Recipient: Sendable, Equatable {
     public var state: SessionState
     /// One of its tool calls waits for answers right now.
     public var hasWaitingCall: Bool
+    /// Somebody sits by it who can wake it: `HarnessStore.hearing`.
+    public var hears: Bool
     /// Its account has reached a limit, until then.
     public var fullUntil: Date?
 
-    public init(id: String, state: SessionState, hasWaitingCall: Bool = false, fullUntil: Date? = nil) {
+    public init(id: String, state: SessionState, hasWaitingCall: Bool = false, hears: Bool = false, fullUntil: Date? = nil) {
         self.id = id
         self.state = state
         self.hasWaitingCall = hasWaitingCall
+        self.hears = hears
         self.fullUntil = fullUntil
     }
 }
 
-/// How an answer reaches its session.
+/// How an answer reaches its session. Nobody has to send it: the store says that it is there, and
+/// whoever sits by the session or waits in it is told by the kernel.
 public enum AnswerRoute: Sendable, Equatable {
     /// A tool call waits for it and returns with it. Nothing to send.
     case waitingCall
-    /// A line that says how many answers wait. An idle session starts by itself, a working one
-    /// reads it at its next step.
+    /// It is told how many answers wait. An idle session starts by itself, a working one reads it at
+    /// its next step.
     case message
     /// It works and cannot be told: it finds the answer at its next call of `answers`.
     case nextCall
     /// It is idle and cannot be told: `Wake it`, which is the user's click and never Brow's.
     case wake
-    /// It stopped on a dialog. A line now would answer that.
+    /// It stopped on a dialog, and hears of the answer when that is over.
     case afterDialog
     /// Its account is full. A turn would fail, so it is told at the reset.
     case atReset(Date)
     /// It is closed. The next start carries the answers.
     case nextStart
 
-    /// Which way, from what is seen of the session and what its terminal says. Only decides.
-    public static func decide(for recipient: Recipient, terminal: SessionTerminal?, now: Date = Date()) -> AnswerRoute {
+    /// Which way, from what is seen of the session.
+    public static func decide(for recipient: Recipient, now: Date = Date()) -> AnswerRoute {
         guard recipient.state.isLive else { return .nextStart }
         // A call that waits costs no turn of its own, so not even a full account matters.
         if recipient.hasWaitingCall { return .waitingCall }
         if recipient.state.needsYou { return .afterDialog }
         if let until = recipient.fullUntil, until > now { return .atReset(until) }
-        if let terminal, terminal.canTakeLine(session: recipient.id) { return .message }
+        if recipient.hears { return .message }
         return recipient.state == .working ? .nextCall : .wake
     }
 }
 
 extension HarnessStore {
-    /// Lets the session know that answers wait, in the way `decide` says. Two processes may try
-    /// at once: one of them sends. Returns the way; nil when nothing had to be told.
-    @discardableResult
-    public func tell(_ recipient: Recipient, through terminal: SessionTerminal?, now: Date = Date()) throws -> AnswerRoute? {
-        guard try waitingAnswers(for: recipient.id, now: now) > 0 else { return nil }
-        let route = AnswerRoute.decide(for: recipient, terminal: terminal, now: now)
-        guard route == .message, let terminal else { return route }
-        guard let knock = try claimKnock(for: recipient.id, now: now) else { return nil }
-        do { try terminal.put(line: knock.text(), session: recipient.id) } catch {
-            try returnKnock(for: recipient.id, knock)
-            throw error
-        }
-        return .message
-    }
-
     /// The prompt a session is started with, so that its answers come along: after `Wake it`,
-    /// `Resume and send`, or a move. nil when none wait. Take it at the start itself: a session
-    /// without Brow's tools counts as having read them from then on.
-    public func startPrompt(for asker: Asker, hasTools: Bool, now: Date = Date()) throws -> String? {
+    /// `Resume and send`, or a move. nil when none wait. It takes nothing: a start can fail, and
+    /// then the answers wait as before. Once the session has it, say so (`started`).
+    public func startPrompt(for asker: Asker, hasTools: Bool, now: Date = Date()) throws -> StartPrompt? {
         let waiting = try waitingAnswers(for: asker.id, now: now)
         guard waiting > 0 else { return nil }
         let intro = waiting == 1 ? "The user has answered 1 question you left in Brow." : "The user has answered \(waiting) questions you left in Brow."
-        if hasTools { return intro + " Call the \"answers\" tool, then go on with the work." }
-        return intro + " Go on with the work.\n\n" + (try takeAnswers(for: asker, now: now)).map(\.sentence).joined(separator: "\n")
+        if hasTools { return StartPrompt(text: intro + " Call the \"answers\" tool, then go on with the work.", answers: []) }
+        let answers = try unreadAnswers(for: asker.id, now: now)
+        return StartPrompt(text: intro + " Go on with the work.\n\n" + answers.map(\.sentence).joined(separator: "\n"), answers: answers)
     }
+
+    /// The session was started with `prompt`: the answers in it are read.
+    public func started(with prompt: StartPrompt, now: Date = Date()) throws {
+        try handedOver(prompt.answers, now: now)
+    }
+}
+
+/// The first words of a session that is started with the user's answers.
+public struct StartPrompt: Sendable, Equatable {
+    public let text: String
+    /// The answers the text holds. None for a session that has Brow's tools: it fetches them.
+    let answers: [DeliveredAnswer]
 }
 
 extension DeliveredAnswer {

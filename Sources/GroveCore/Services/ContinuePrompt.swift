@@ -15,6 +15,19 @@ struct ContinuePrompt: Sendable, Equatable {
     /// The commands it had running in the background, and what they started that runs still.
     var stoppedCommands: [String] = []
     var leftRunning: [LeftProcess] = []
+    /// Commands of the user's own, started with "!".
+    var usersCommands: [String] = []
+    /// What the user had typed ahead, whole.
+    var messages: [String] = []
+    /// The user's pictures for `messages`, by their number: `[Image #1]` is all the text says.
+    var images: [Int: String] = [:]
+    /// Its scheduled jobs are there again. Claude took them for lost, and made them a second time.
+    var hasJobs = false
+    /// Where the files beside the conversation are now (long outputs, a workflow's script). The
+    /// paths it knows lead to the old account, and are refused.
+    var filesFolder: String?
+    /// It was in the middle of something. false: it is only told what its user has to know.
+    var isWorking = true
 
     /// A process that has outlived the session: started with `nohup`, or as a daemon.
     struct LeftProcess: Sendable, Equatable {
@@ -23,7 +36,7 @@ struct ContinuePrompt: Sendable, Equatable {
     }
 
     var text: String {
-        var parts = [Self.opening(moved: moved) + " Everything that was running was stopped, and nothing of it starts again by itself."]
+        var parts = [Self.opening(moved: moved) + " Everything that was running was stopped."]
         if !work.agents.isEmpty {
             let named = work.agents.prefix(Self.most).map { agent in
                 "\"\(Self.line(agent.what, 80))\" (\(agent.id)" + (agent.parent.map { ", started by agent \($0)" } ?? "") + ")"
@@ -47,6 +60,13 @@ struct ContinuePrompt: Sendable, Equatable {
                          + Self.list(leftRunning.prefix(Self.most).map { "`\(Self.line($0.command))` (pid \($0.pid))" }, of: leftRunning.count)
                          + ". Do not start them a second time.")
         }
+        if !usersCommands.isEmpty {
+            // Whether to run it is the user's own business, and maybe it was half through.
+            let named = Self.list(usersCommands.prefix(Self.most).map { "`\(Self.line($0))`" }, of: usersCommands.count)
+            parts.append(usersCommands.count == 1
+                         ? "A command the user had started with \"!\" was stopped before it ended: \(named). Do not run it; tell the user in one line that it was stopped and has to be started again."
+                         : "Commands the user had started with \"!\" were stopped before they ended: \(named). Do not run them; tell the user in one line that they were stopped and have to be started again.")
+        }
         if work.hasWakeup {
             parts.append("Your /loop was waiting for its next wakeup, which is gone: call ScheduleWakeup again as you did last.")
         }
@@ -54,18 +74,33 @@ struct ContinuePrompt: Sendable, Equatable {
             parts.append("Your wait for a limit or a time is gone too, and this may be another account: call `limits` first,"
                          + " and `wait` again if you still have to.")
         }
+        if hasJobs { parts.append("Your scheduled jobs are still set: do not create them again.") }
         if let goal = work.goal { parts.append("The goal set for this session still stands: \"\(Self.line(goal, 1000))\".") }
+        if let filesFolder {
+            parts.append("The files kept beside this conversation are now under \(filesFolder); paths under the old folder are refused.")
+        }
+        guard isWorking || !messages.isEmpty else { return parts.joined(separator: " ") }
         // This turn begins with the session, and its servers connect behind it. Told only that their
         // tools were gone, a session gave up the wait it was to begin again. (Claude Code has a
         // variable to wait for them, MCP_CONNECTION_NONBLOCKING=0; a session in a terminal does not.)
         parts.append("MCP servers are still connecting as you read this: when one of their tools is missing, look for it again"
                      + " with ToolSearch, for up to a minute, before you do without it.")
-        parts.append("Then go on with the task you were on.")
-        return parts.joined(separator: " ")
+        if isWorking { parts.append("Then go on with the task you were on.") }
+        guard !messages.isEmpty else { return parts.joined(separator: " ") }
+        parts.append("The user had typed this and you have not seen it yet. Do it as well:")
+        let whole = messages.map { message in
+            let numbers = images.keys.sorted().filter { message.contains("[Image #\($0)]") }
+            // The command line of a process holds a megabyte, with everything in its environment.
+            let cut = message.count > Self.longest ? message.prefix(Self.longest) + "… (the rest was too long to be passed on)" : message
+            return cut + numbers.map { "\n([Image #\($0)] is the file \(images[$0] ?? ""))" }.joined()
+        }
+        return parts.joined(separator: " ") + "\n\n" + whole.joined(separator: "\n\n")
     }
 
     /// How many of a kind are named.
     private static let most = 12
+    /// How long a message may be, in characters.
+    private static let longest = 100_000
 
     private static func list(_ named: [String], of count: Int) -> String {
         named.joined(separator: ", ") + (count > named.count ? " and \(count - named.count) more" : "")

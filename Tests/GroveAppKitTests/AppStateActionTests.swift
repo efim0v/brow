@@ -163,10 +163,27 @@ final class AppStateActionTests: XCTestCase {
         for (words, end) in [("The user's answers.", "--resume 's1' 'The user'\\''s answers.'"), (nil, "--resume 's1'")] as [(String?, String)] {
             let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
             let state = makeState(runner: runner)
-            await state.resume(ref("s1", "work"), saying: { _ in words })
+            await state.resume(ref("s1", "work"), saying: { _ in words.map { StartWords(text: $0, started: {}) } })
             let call = try XCTUnwrap(runner.calls(startingWith: "new-workspace").first)
             let commandIndex = try XCTUnwrap(call.args.firstIndex(of: "--command"))
             XCTAssertTrue(call.args[commandIndex + 1].hasSuffix(end), call.args[commandIndex + 1])
+        }
+    }
+
+    /// The user's answers count as read once the session is on its way with them, and not when it
+    /// did not start: then the next Resume has them still.
+    func testTheAnswersAreTakenOnlyByAStart() async throws {
+        try ConfigStore(url: configURL).save(GroveConfig(
+            version: 1, workspacesRootTemplate: "~/Workspaces/{project}", projects: [], accounts: [account]))
+        for starts in [false, true] {
+            let runner = ScriptedRunner(responses: ["ping": .ok("PONG"), "new-workspace": starts ? .ok() : .fail("no window")])
+            let state = makeState(runner: runner)
+            let taken = expectation(description: "taken")
+            taken.isInverted = !starts
+            await state.resume(ref("s1", "work"), saying: { _ in StartWords(text: "Answers.", started: { taken.fulfill() }) })
+            XCTAssertEqual(runner.calls(startingWith: "new-workspace").count, 1)
+            XCTAssertEqual(state.actionError == nil, starts)
+            await fulfillment(of: [taken], timeout: 0.1)
         }
     }
 

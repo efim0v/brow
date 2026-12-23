@@ -19,6 +19,21 @@ final class ClaudeLaunchFlagsTests: XCTestCase {
                        ["--resume", "NEW", "--model", "opus[1m]", "--effort", "high"] + flags.kept)
     }
 
+    /// It is started again from another folder than the shell its user typed them in.
+    func testPathsAreWrittenOutAndTheMissingOnesNamed() throws {
+        let (shell, project) = (try Fixture.tempDir("shell"), try Fixture.tempDir("project"))
+        for file in [shell.appendingPathComponent("servers.json"), project.appendingPathComponent("rules.md")] { try Data("{}".utf8).write(to: file) }
+        var flags = ClaudeLaunchFlags(arguments: ["--mcp-config", "servers.json", #"{"mcpServers":{}}"#, "../gone.json", "--settings=./servers.json",
+                                                  "--append-system-prompt-file", "rules.md", "--agents", #"{"a":{}}"#, "--agent", "reviewer",
+                                                  "--append-system-prompt", "servers.json", "--plugin-dir", "/nowhere"])
+        let gone = flags.resolveFiles(in: [shell.path, project.path])
+        XCTAssertEqual(gone, ["../gone.json", "/nowhere"])
+        let servers = shell.path + "/servers.json"
+        XCTAssertEqual(flags.kept, ["--mcp-config", servers, #"{"mcpServers":{}}"#, "../gone.json", "--settings=" + servers,
+                                    "--append-system-prompt-file", project.path + "/rules.md", "--agents", #"{"a":{}}"#, "--agent", "reviewer",
+                                    "--append-system-prompt", "servers.json", "--plugin-dir", "/nowhere"])
+    }
+
     func testAResumedSessionIsNotResumedTwiceNorItsPromptSaidAgain() {
         for old in [["--resume", "OLD", "Go on"], ["-r", "OLD", "--fork-session"], ["--resume"], ["--resume=OLD"],
                     ["--", "--model", "haiku"], ["Go on"]] {
@@ -66,6 +81,37 @@ final class ClaudeLaunchFlagsTests: XCTestCase {
         XCTAssertEqual(model("claude-opus-5-5[1m]", now: "claude-opus-5-5"), "claude-opus-5-5[1m]")
         XCTAssertEqual(model("opus[1m]", now: "claude-opus-5-6"), "opus[1m]")
         XCTAssertEqual(model("opus", now: "claude-haiku-5-5"), "claude-haiku-5-5")
+    }
+
+    /// The session's own record says more than an answer: a version, and the window.
+    func testTheModelInFullTakesThePlaceOfAnAlias() {
+        func model(_ asked: String?, _ current: String, isChosen: Bool = false) -> String? {
+            var now = ClaudeLaunchFlags.Now(model: current)
+            (now.isModelExact, now.isModelChosen) = (true, isChosen)
+            let arguments = ClaudeLaunchFlags(arguments: asked.map { ["--model", $0] } ?? []).arguments(resuming: "NEW", now: now)
+            return arguments.count > 2 ? arguments.last : nil
+        }
+        XCTAssertEqual(model("sonnet", "claude-sonnet-5-5"), "claude-sonnet-5-5", "the alias may be a newer one")
+        XCTAssertEqual(model("claude-opus-5-5[1m]", "claude-opus-5-5"), "claude-opus-5-5")
+        XCTAssertEqual(model("opusplan", "claude-sonnet-5-6"), "opusplan", "it plans on another")
+        XCTAssertEqual(model("opusplan", "claude-haiku-5-5"), "claude-haiku-5-5")
+        XCTAssertNil(model(nil, "claude-haiku-5-5"), "a conversation keeps its own")
+        XCTAssertEqual(model(nil, "claude-haiku-5-5", isChosen: true), "claude-haiku-5-5", "no answer has come from it yet")
+    }
+
+    func testTheEffortOfTheStartIsLaterThanThatOfOlderAnswers() {
+        var now = ClaudeLaunchFlags.Now()
+        now.earlierEffort = "low"
+        XCTAssertEqual(ClaudeLaunchFlags(arguments: ["--effort", "high"]).arguments(resuming: "NEW", now: now).last, "high")
+        XCTAssertEqual(ClaudeLaunchFlags(arguments: []).arguments(resuming: "NEW", now: now).last, "low")
+    }
+
+    /// Moved twice before it has said a word, a session has no answer that says what it runs on.
+    func testWhatWasChosenIsTheStartsOwnForTheNextMove() {
+        var now = ClaudeLaunchFlags.Now(model: "claude-opus-5-5", effort: "max")
+        now.isModelChosen = true
+        let flags = ClaudeLaunchFlags(arguments: ["--model", "haiku", "--effort", "low", "--verbose"]).brought(to: now)
+        XCTAssertEqual(flags.arguments(resuming: "NEW"), ["--resume", "NEW", "--model", "claude-opus-5-5", "--effort", "max", "--verbose"])
     }
 
     func testEveryValueOfAListGoesAlong() {

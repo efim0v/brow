@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Artem Efimov
 
 import XCTest
+@testable import GroveAppKit
 @testable import BrowKit
 @testable import GroveCore
 
@@ -61,11 +62,12 @@ final class QuestionsWorld {
         try JSONSerialization.data(withJSONObject: source).write(to: URL(fileURLWithPath: tree + "/sources/guide.json"), options: .atomic)
     }
 
-    func session(_ id: String, name: String, status: String, pid: Int32, since: TimeInterval = 300) throws {
+    /// `inPlace`, as Claude Code writes it: over the old one, so that its folder has nothing to say.
+    func session(_ id: String, name: String, status: String, pid: Int32, since: TimeInterval = 300, inPlace: Bool = false) throws {
         let cwd = root.path + "/acme-shop"
         let record: [String: Any] = ["pid": Int(pid), "sessionId": id, "cwd": cwd, "status": status, "kind": "interactive", "name": name,
                                      "statusUpdatedAt": Int(clock.now.addingTimeInterval(-since).timeIntervalSince1970 * 1000)]
-        try JSONSerialization.data(withJSONObject: record).write(to: URL(fileURLWithPath: account + "/sessions/\(pid).json"), options: .atomic)
+        try JSONSerialization.data(withJSONObject: record).write(to: URL(fileURLWithPath: account + "/sessions/\(pid).json"), options: inPlace ? [] : .atomic)
     }
 
     @discardableResult
@@ -306,6 +308,189 @@ final class QuestionsModelTests: XCTestCase {
         XCTAssertEqual(world.model.standing, 0)
         try world.session("media", name: "media-upload", status: "idle", pid: 11)
         try await world.eventually("the session stands still") { world.model.standing == 1 }
+    }
+
+    /// Claude Code writes the state into the same file. Closed and open, the panel sees it.
+    func testAStateWrittenInPlaceIsSeen() async throws {
+        let world = try QuestionsWorld()
+        try world.session("media", name: "media-upload", status: "busy", pid: 11)
+        try world.ask("Raise the limit?", from: "media")
+        try await world.eventually("the question is read") { world.model.open.count == 1 }
+        try world.session("media", name: "media-upload", status: "idle", pid: 11, inPlace: true)
+        try await world.eventually("it stands still") { world.model.standing == 1 }
+        world.model.isInView(true)
+        await world.model.caughtUp()
+        try world.session("media", name: "media-upload", status: "busy", pid: 11, since: 0, inPlace: true)
+        try await world.eventually("it works again") { world.model.standing == 0 }
+    }
+
+    /// Fourteen sessions change their records all day. With the panel closed only the one that a
+    /// question holds up matters, and nothing is read for the others.
+    func testOtherSessionsCostNothingWhileThePanelIsClosed() async throws {
+        let world = try QuestionsWorld()
+        try world.session("media", name: "media-upload", status: "idle", pid: 11)
+        try world.session("search", name: "search-filters", status: "busy", pid: 12)
+        try world.ask("Raise the limit?", from: "media")
+        try await world.eventually("the question is read") { world.model.standing == 1 }
+        // The look that follows a new watch.
+        try await Task.sleep(nanoseconds: 3_500_000_000)
+        await world.model.caughtUp()
+        let reads = world.model.reads
+        for round in 0..<20 {
+            try world.session("search", name: "search-filters", status: round % 2 == 0 ? "idle" : "busy", pid: 12, since: 0, inPlace: round % 4 < 2)
+            try world.session("extra-\(round)", name: "field-notes", status: "busy", pid: Int32(20 + round), since: 0)
+            try await Task.sleep(nanoseconds: 200_000_000)
+        }
+        await world.model.caughtUp()
+        XCTAssertEqual(world.model.reads, reads)
+    }
+
+    /// The store cannot be read, and something in it has long been due: it is not tried again
+    /// and again, the page says why it shows nothing newer, and it goes on by itself afterwards.
+    func testAStoreThatCannotBeReadIsNotReadOverAndOver() async throws {
+        let world = try QuestionsWorld()
+        try world.ask("Raise the limit?", from: "media")
+        let due = try world.ask("Tab order?", from: "media", holds: false, default: .init(after: 3600, action: "Yes", canBeUndone: true))
+        await world.read()
+        XCTAssertNil(world.model.problem)
+        try world.agent.db.write { try $0.run("ALTER TABLE question RENAME TO gone") }
+        world.clock.pass(3601)
+        await world.read()
+        XCTAssertNotNil(world.model.problem)
+        XCTAssertEqual(world.model.open.count, 2, "what was read last stays")
+        try await Task.sleep(nanoseconds: 500_000_000)
+        await world.model.caughtUp()
+        let reads = world.model.reads
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertLessThanOrEqual(world.model.reads - reads, 1)
+        try world.agent.db.write { try $0.run("ALTER TABLE gone RENAME TO question") }
+        await world.read()
+        XCTAssertNil(world.model.problem)
+        XCTAssertEqual(world.model.decided.map(\.question.id), [due])
+    }
+
+    /// A check that keeps its session waiting stands with the session's questions, and the number on
+    /// the page is the number of cards.
+    func testACheckThatHoldsItsSessionUpIsCounted() async throws {
+        let world = try QuestionsWorld()
+        try world.session("media", name: "media-upload", status: "idle", pid: 11)
+        let question = try world.ask("Raise the limit?", from: "media")
+        let holding = try world.ask("Does the upload finish?", from: "media", kind: .check, build: "101")
+        let other = try world.ask("Does it open?", from: "media", holds: false, kind: .check, build: "101")
+        await world.read()
+        XCTAssertEqual(Set(try XCTUnwrap(world.model.home.standing.first).questions), [question, holding])
+        XCTAssertEqual(world.model.home.checks.flatMap(\.questions), [other])
+        XCTAssertEqual(Set(world.model.questions(of: "media")), [question, holding, other])
+        XCTAssertEqual(world.model.questionsBySession["media"], SessionQuestionCount(count: 3, holdsUp: true))
+    }
+
+    // MARK: - An answer that did not go
+
+    /// The session's last question was rewritten in the very moment. He is told, and turning the
+    /// page or typing elsewhere does not take the line away.
+    func testARefusedAnswerIsSaidUntilItIsLookedAt() async throws {
+        let world = try QuestionsWorld()
+        let id = try world.ask("Raise the limit?", from: "media")
+        let other = try world.ask("Which court?", from: "lease")
+        await world.read()
+        world.model.begin([id, other])
+        world.model.turned(to: id)
+        let old = try world.question(id)
+        try world.agent.db.write { try $0.run("UPDATE question SET revision = 'newer' WHERE id = '\(id)'") }
+        world.model.answer(old, with: .advised(for: old))
+        world.model.turned(to: other)
+        world.model.form(for: try world.question(other)) { _ in }.write("the clay one", in: nil)
+        await world.model.caughtUp()
+        await world.read()
+        XCTAssertEqual(world.model.troubles.map(\.id), [id])
+        XCTAssertEqual(world.model.troubles.first?.text, "Your answer to “Raise the limit?” did not go out. This question has changed. Look at it again.")
+        XCTAssertEqual(world.model.troubles.first?.action, "Look again")
+        XCTAssertTrue(world.model.open.contains { $0.id == id })
+        world.model.turned(to: id)
+        XCTAssertEqual(world.model.troubles, [])
+    }
+
+    /// The strip still says "Undo", but a call has just taken the answer.
+    func testAnUndoThatComesTooLateSaysSo() async throws {
+        let world = try QuestionsWorld()
+        try world.session("media", name: "media-upload", status: "idle", pid: 11)
+        let id = try world.ask("Raise the limit?", from: "media")
+        await world.read()
+        world.model.answer(try world.question(id), with: .advised(for: try world.question(id)))
+        await world.model.caughtUp()
+        world.clock.pass(11)
+        XCTAssertEqual(try world.answers(to: "media"), ["Yes"])
+        let back = await world.model.undo("media")
+        XCTAssertNil(back)
+        let trouble = try XCTUnwrap(world.model.troubles.first)
+        XCTAssertEqual(trouble.text, "Too late: media-upload has your answer to “Raise the limit?”.")
+        XCTAssertEqual(trouble.action, "Correct it")
+        // It can be corrected: the answer he gave is in the form, and a new one goes after it.
+        let form = world.model.form(for: try world.question(id)) { _ in }
+        XCTAssertEqual(form.taken?.words, "Yes")
+        XCTAssertEqual(form.taken?.isYours, true)
+        XCTAssertEqual(form.chosen(), .option("1"))
+        form.choose(.option("2"))
+        form.answer()
+        await world.model.caughtUp()
+        world.clock.pass(11)
+        XCTAssertEqual(try world.answers(to: "media"), ["No"])
+    }
+
+    /// The panel was closed on a card and opened again: the answers of its session still wait for
+    /// each other.
+    func testAnswersWaitForEachOtherAfterReopening() async throws {
+        let world = try QuestionsWorld()
+        for title in ["One?", "Two?", "Three?"] { try world.ask(title, from: "media") }
+        await world.read()
+        let ids = world.model.home.all
+        let section = QuestionsSection(model: world.model)
+        section.visibilityChanged(true)
+        section.start(ids)
+        section.visibilityChanged(false)
+        world.model.panelClosed()
+        section.visibilityChanged(true)
+        world.model.answer(try world.question(ids[0]), with: .advised(for: try world.question(ids[0])))
+        await world.model.caughtUp()
+        world.clock.pass(30)
+        XCTAssertEqual(try world.answers(to: "media"), [], "two cards of it are still in front")
+    }
+
+    // MARK: - A question that was rewritten
+
+    /// He chose on it, Brow was quit, and its author rewrote it: his choice is not taken for the new one.
+    func testAChoiceForAnOlderQuestionIsNotTakenAfterARestart() async throws {
+        let world = try QuestionsWorld(tree: true)
+        await world.read()
+        let form = world.model.form(for: try world.question("tree/guide-map")) { _ in }
+        form.choose(.option("2"))
+        form.write("too heavy", in: nil)
+        world.model.finish()
+        try world.publish(title: "Print the map on both sides?")
+        let next = QuestionsModel(folder: world.agent.db.folder, isLive: { _ in true }, clock: { [clock = world.clock] in clock.now })
+        next.start()
+        await next.caughtUp()
+        let again = next.form(for: try XCTUnwrap(next.question("tree/guide-map"))) { _ in }
+        XCTAssertNil(again.chosen())
+        XCTAssertEqual(again.draft.note, "too heavy", "his words are his")
+        XCTAssertEqual(again.notice, "This question has changed.")
+    }
+
+    // MARK: - What needs a yes
+
+    /// Publishing and deleting are answered one by one, whoever asks and whatever is suggested.
+    func testNothingThatNeedsAYesIsAcceptedTogether() async throws {
+        let world = try QuestionsWorld()
+        for title in ["Publish the beta to 40 testers?", "Delete the old uploads?", "Colour of a route?", "Metres or feet?", "How many maps?"] {
+            try world.ask(title, from: "media", holds: false)
+        }
+        await world.read()
+        let review = try XCTUnwrap(world.model.home.reviews.first)
+        XCTAssertEqual(Set(review.questions.compactMap(world.model.question).map(\.title)), ["Colour of a route?", "Metres or feet?", "How many maps?"])
+        let publish = try XCTUnwrap(world.model.open.first { $0.title.hasPrefix("Publish") })
+        XCTAssertNil(world.model.form(for: publish) { _ in }.chosen(), "nor is it chosen beforehand")
+        world.model.acceptAdvice(world.model.open.map(\.id))
+        XCTAssertEqual(world.model.open.count, 2)
     }
 
     func testNotNowBringsThemBackLater() async throws {

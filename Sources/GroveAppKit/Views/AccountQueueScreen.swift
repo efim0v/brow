@@ -49,7 +49,8 @@ struct AccountQueueScreen: View {
         let order = queues.order(of: ref.sessionId, runningAs: ref.accountName)
         return VStack(alignment: .leading, spacing: 0) {
             QueueList(order: order, isSplit: true, focus: queues.focus, rows: { rows($0, ref) },
-                      toggle: { queues.toggle($0, in: ref) }, change: { queues.save($0, for: ref.sessionId) })
+                      toggle: { queues.toggle($0, in: ref) },
+                      move: { queues.edit(.move($0, to: $1), of: ref.sessionId, runningAs: ref.accountName) })
             notes(order, ref)
             HStack(spacing: 8) {
                 Spacer()
@@ -117,11 +118,13 @@ struct AccountQueueScreen: View {
     @ViewBuilder private func notes(_ order: QueueOrder, _ ref: SessionRef) -> some View {
         let last = order.accounts.last.map { state.displayName(forAccountNamed: $0) } ?? ""
         VStack(alignment: .leading, spacing: 8) {
-            Text(order.accounts.count > 1 ? QueueWords.whatHappens : QueueWords.withoutQueue(on: state.displayName(forAccountNamed: ref.accountName)))
+            Text(order.accounts.count > 1 ? QueueWords.whatHappens(endsOnCredits: order.endsOnCredits, last: last)
+                 : QueueWords.withoutQueue(on: state.displayName(forAccountNamed: ref.accountName)))
                 .foregroundStyle(.secondary)
+                .contentTransition(.opacity)
             if order.endsOnCredits {
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text("Once \(last) is full, the session stays there and Anthropic charges for each token, if usage credits are on. Brow never turns them on. \(Text("[See them at Anthropic](\(Self.creditsPage.absoluteString))"))")
+                    Text("There Anthropic charges for each token, if usage credits are on. Brow never turns them on. \(Text("[See them at Anthropic](\(Self.creditsPage.absoluteString))"))")
                         .foregroundStyle(.secondary).tint(accent)
                 }
                 .transition(.opacity)
@@ -138,13 +141,5 @@ struct AccountQueueScreen: View {
         .font(.system(size: 11.5))
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 3).padding(.top, 9)
-    }
-}
-
-/// What the queue does, in words: the one place that says Brow only tells.
-enum QueueWords {
-    static let whatHappens = "At 95% Brow tells you, and one click moves the session to the next account. When all are full, it waits for the first reset."
-    static func withoutQueue(on account: String) -> String {
-        "Click the accounts this session may go on with after \(account), in the order to use them."
     }
 }

@@ -110,7 +110,7 @@ final class SessionResumeTests: XCTestCase {
         XCTAssertTrue(exists(transcript(session, first)), "never taken away")
         XCTAssertFalse(exists(transcript(session, second)), "the name lent for the copy is gone")
         XCTAssertTrue(exists("\(project(second))/\(new)/subagents/agent-1.jsonl"))
-        XCTAssertTrue(exists("\(second.configDir)/tasks/\(session)/1.json"))
+        XCTAssertTrue(exists("\(second.configDir)/tasks/\(new)/1.json"), "the list is the copy's own")
         XCTAssertEqual(try store.currentSession(of: session), new)
         XCTAssertNotNil(AccountQueueStore(folders: folders).queue(for: new))
         let screen = try XCTUnwrap(screens.last)
@@ -246,18 +246,5 @@ final class SessionResumeTests: XCTestCase {
         let settled = await mover.recover()
         XCTAssertEqual(settled.map(\.step), [.kept])
         try assertUntouched()
-    }
-
-    // MARK: - The task list
-
-    func testACopyFindsTheTasksOfTheSessionItCameFrom() throws {
-        let copy = "bbbbbbbb-0000-4000-8000-000000000002"
-        try store.recordMove(from: session, to: copy)
-        let moved = try store.conversations()
-        XCTAssertNil(SessionMover.taskListAssignment(of: session, in: second.configDir, moved: moved))
-        XCTAssertEqual(SessionMover.taskListAssignment(of: copy, in: second.configDir, moved: moved), "CLAUDE_CODE_TASK_LIST_ID='\(session)'")
-        // Opened by hand since, it has begun a list of its own.
-        try FileManager.default.createDirectory(atPath: "\(second.configDir)/tasks/\(copy)", withIntermediateDirectories: true)
-        XCTAssertNil(SessionMover.taskListAssignment(of: copy, in: second.configDir, moved: moved))
     }
 }

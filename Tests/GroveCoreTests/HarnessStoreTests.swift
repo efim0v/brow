@@ -254,7 +254,7 @@ final class HarnessStoreTests: XCTestCase {
         reason.why = "Step 3 deletes the old backups."
         assertRefused("publishing, paying or deleting") { _ = try ask(reason) }
 
-        for title in ["Raise the upload limit for video?", "Where does the reset button go?", "Which order for the tabs?", "Post layout in the feed?",
+        for title in ["Raise the upload limit for video?", "What happens to an upload that breaks off?", "Where does the reset button go?", "Which order for the tabs?", "Post layout in the feed?",
                       "Clear or frosted glass?", "Drop shadow on cards?", "Порядок вкладок?", "Как назвать папку?"] {
             _ = try ask(HarnessFixture.choice(title, options: ["A", "B"], default: mild))
         }
@@ -615,20 +615,6 @@ final class HarnessStoreTests: XCTestCase {
         XCTAssertEqual(try store.nextMoment(after: fixture.at(20)), fixture.at(620), "the second knock")
         XCTAssertNotNil(try store.claimKnock(for: media.id, now: fixture.at(620)))
         XCTAssertEqual(try store.nextMoment(after: fixture.at(620)), fixture.at(4000), "there is no third")
-    }
-
-    func testWhatToTellASessionAndWhenToLookAgain() throws {
-        XCTAssertEqual(try store.turn(for: media.id, now: fixture.at(0)), .init(knock: nil, next: nil))
-        let id = try ask()
-        try store.answer(id, with: Reply(.picks([.option("1")])), pause: 10, now: fixture.at(0))
-        XCTAssertEqual(try store.turn(for: media.id, now: fixture.at(1)), .init(knock: nil, next: fixture.at(10)))
-        let first = try store.turn(for: media.id, now: fixture.at(10))
-        XCTAssertEqual(first.knock?.answers, 1)
-        XCTAssertEqual(first.next, fixture.at(610))
-        XCTAssertEqual(try store.turn(for: media.id, now: fixture.at(11)), .init(knock: nil, next: fixture.at(610)))
-        let second = try store.turn(for: media.id, now: fixture.at(610))
-        XCTAssertEqual(second.knock?.again, true)
-        XCTAssertNil(second.next)
     }
 
     /// Told twice, then closed: the one that is started next has heard nothing.

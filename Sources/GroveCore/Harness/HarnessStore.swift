@@ -69,6 +69,8 @@ public final class HarnessStore: @unchecked Sendable {
     /// How long a move is remembered: forgotten while its two transcripts are there, one
     /// conversation would be two in every list.
     static let keepMoves: TimeInterval = 400 * 86_400
+    /// How long what sessions wrote to each other is kept.
+    public static let keepMessages: TimeInterval = 7 * 86_400
     /// How long after the first knock a second one is due, and that there are two.
     public static let knockAgain: TimeInterval = 600
     public static let knocks = 2
@@ -141,8 +143,9 @@ public final class HarnessStore: @unchecked Sendable {
             for other in others.compactMap({ $0.text("id") }) {
                 try handOverTurns(family(of: other), to: session.id)
                 try db.run("""
-                    INSERT INTO session(id, name, name_given) SELECT ?, name, name_given FROM session WHERE id=?
-                    ON CONFLICT(id) DO UPDATE SET name=COALESCE(excluded.name, name), name_given=COALESCE(excluded.name_given, name_given)
+                    INSERT INTO session(id, name, name_given, mode, pid, pid_started) SELECT ?, name, name_given, mode, pid, pid_started FROM session WHERE id=?
+                    ON CONFLICT(id) DO UPDATE SET name=COALESCE(excluded.name, name), name_given=COALESCE(excluded.name_given, name_given),
+                      mode=excluded.mode, pid=excluded.pid, pid_started=excluded.pid_started
                     """, [.text(session.id), .text(other)])
                 try db.run("UPDATE session SET pid=NULL, pid_started=NULL, name=NULL, name_given=NULL WHERE id=?", [.text(other)])
             }
@@ -151,6 +154,7 @@ public final class HarnessStore: @unchecked Sendable {
         try db.run("""
             INSERT INTO session(id, config_dir, cwd, seen_at, pid, pid_started, name, name_given) VALUES(?,?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET moved_to=NULL, moved_at=NULL, arrived_at=NULL, seen_at=excluded.seen_at,
+              mode=CASE WHEN excluded.pid IS NULL OR (excluded.pid IS pid AND excluded.pid_started IS pid_started) THEN mode END,
               config_dir=COALESCE(excluded.config_dir, config_dir), cwd=COALESCE(excluded.cwd, cwd),
               pid=COALESCE(excluded.pid, pid), pid_started=COALESCE(excluded.pid_started, pid_started),
               name=excluded.name, name_given=excluded.name_given
@@ -192,9 +196,9 @@ public final class HarnessStore: @unchecked Sendable {
         try db.run("UPDATE session SET moved_to=? WHERE moved_to=?", [.text(next), .text(old)])
     }
 
-    /// What the sessions `from` hold and wait for, and their unread mail, is `to`'s.
+    /// What the sessions `from` hold and wait for, and their mail, is `to`'s.
     private func handOverTurns(_ from: [String], to: String) throws {
-        for (table, column) in [("hold", "session"), ("queue", "session"), ("message", "receiver")] {
+        for (table, column) in [("hold", "session"), ("queue", "session"), ("message", "receiver"), ("message", "sender")] {
             for id in from { try db.run("UPDATE \(table) SET \(column)=? WHERE \(column)=?", [.text(to), .text(id)]) }
         }
     }
@@ -388,10 +392,7 @@ public final class HarnessStore: @unchecked Sendable {
                     question.askedAt = old.askedAt
                     if !changed { question.defaultAt = old.defaultAt }
                     try save(question, isNewRevision: changed, now: now)
-                    // What the user had begun to choose was about the old options. Their words stay.
-                    if changed, let draft = try draft(old.id)?.wordsOnly {
-                        try setDraft(draft.isEmpty ? nil : draft, for: old.id, now: now)
-                    }
+                    if changed { try rewritten(old.id, now: now) }
                 } else {
                     question = new.question(id: try freshID(), session: asker.id, now: now)
                     try save(question, isNewRevision: true, now: now)
@@ -453,6 +454,17 @@ public final class HarnessStore: @unchecked Sendable {
     public func folders() throws -> [String: String] {
         Dictionary(uniqueKeysWithValues: try db.rows("SELECT id, cwd FROM session WHERE cwd IS NOT NULL")
             .compactMap { row in row.text("id").flatMap { id in row.text("cwd").map { (id, $0) } } })
+    }
+
+    /// The config folders `session` was seen in, and the sessions it goes on from: one Brow has no
+    /// account for is found by them.
+    public func configDirs(of session: String) throws -> [String] {
+        try db.read { db in
+            let family = try family(of: session)
+            return try db.rows("""
+                SELECT DISTINCT config_dir FROM session WHERE config_dir IS NOT NULL AND id IN (\(family.map { _ in "?" }.joined(separator: ",")))
+                """, family.map { .text($0) }).compactMap { $0.text("config_dir") }
+        }
     }
 
     /// When sessions last said something to Brow, by their id: for one that is closed, the best
@@ -557,14 +569,33 @@ public final class HarnessStore: @unchecked Sendable {
 
     /// Keeps an answer that is only begun. nil forgets it. While there is one, the question
     /// waits for the user, whatever its agent said it would do without an answer.
-    public func setDraft(_ draft: ReplyDraft?, for ref: String, now: Date = Date()) throws {
+    /// `revision`: of the question it answers.
+    public func setDraft(_ draft: ReplyDraft?, for ref: String, revision: String? = nil, now: Date = Date()) throws {
         try db.write { db in
             try db.run("""
-                INSERT INTO draft(ref, value, at) VALUES(?,?,?) ON CONFLICT(ref) DO UPDATE SET value=excluded.value, at=excluded.at
-                """, [.text(ref), SQLValue(draft?.isEmpty == false ? draft?.jsonText() : nil), SQLValue(now)])
+                INSERT INTO draft(ref, value, revision, at) VALUES(?,?,?,?)
+                ON CONFLICT(ref) DO UPDATE SET value=excluded.value, revision=excluded.revision, at=excluded.at
+                """, [.text(ref), SQLValue(draft?.isEmpty == false ? draft?.jsonText() : nil), SQLValue(revision), SQLValue(now)])
             try forgetEmptyDraft(ref)
             try giveTime(ref, now)
         }
+    }
+
+    /// The question is another one than the draft was begun for, and the user should hear of it.
+    /// What they had begun to choose was about the old options; their words stay.
+    func rewritten(_ ref: String, now: Date) throws {
+        try db.write { db in
+            guard let draft = try draft(ref) else { return }
+            // An answer that did not leave says more.
+            if try cameBack()[ref] == nil { try cameBack(ref, .rewritten, now) }
+            try setDraft(draft.wordsOnly, for: ref, now: now)
+        }
+    }
+
+    /// Of which revisions the drafts are, by the question's id.
+    func draftRevisions() throws -> [String: String] {
+        Dictionary(uniqueKeysWithValues: try db.rows("SELECT ref, revision FROM draft WHERE value IS NOT NULL AND revision IS NOT NULL")
+            .compactMap { row in row.text("ref").flatMap { ref in row.text("revision").map { (ref, $0) } } })
     }
 
     private func forgetEmptyDraft(_ ref: String) throws {
@@ -630,6 +661,8 @@ public final class HarnessStore: @unchecked Sendable {
         let due = "state='open' AND default_at<=? AND question.id NOT IN (SELECT ref FROM draft WHERE value IS NOT NULL)"
         guard try db.rows("SELECT 1 AS n FROM question WHERE \(due) LIMIT 1", [SQLValue(now)]).first != nil
             || !endedWaits().isEmpty || cleaningIsDue(now) else { return [] }
+        var hasCleaned = false
+        defer { if hasCleaned { db.emptyLog() } }
         return try db.write { db in
             var settled: [String] = []
             for question in try load(due, [SQLValue(now)], family: nil) {
@@ -646,7 +679,10 @@ public final class HarnessStore: @unchecked Sendable {
                 settled.append(question.id)
             }
             for id in try endedWaits() { try endWait(id) }
-            if try cleaningIsDue(now) { try clean(now) }
+            if try cleaningIsDue(now) {
+                try clean(now)
+                hasCleaned = true
+            }
             return settled
         }
     }
@@ -672,8 +708,8 @@ public final class HarnessStore: @unchecked Sendable {
         (try db.rows("SELECT value FROM meta WHERE key='cleaned_at'").first?.date("value") ?? .distantPast) < now.addingTimeInterval(-86_400)
     }
 
-    /// Deletes what is closed for 30 days, progress that is done as long, and what hangs in the
-    /// air. A question that is open is never deleted by time.
+    /// Deletes what is closed for 30 days, progress that is done as long, messages after seven,
+    /// and what hangs in the air. A question that is open is never deleted by time.
     private func clean(_ now: Date) throws {
         let old = SQLValue(now.addingTimeInterval(-Self.keep))
         // An answer its session never read stays longer: it was closed, and may come back.
@@ -687,6 +723,7 @@ public final class HarnessStore: @unchecked Sendable {
         try db.run("DELETE FROM progress WHERE said_at<? AND (done=1 OR said_at<?)",
                    [old, veryOld])
         try db.run("DELETE FROM past WHERE to_at<?", [old])
+        try db.run("DELETE FROM message WHERE sent_at<?", [SQLValue(now.addingTimeInterval(-Self.keepMessages))])
         // The session a tree was given to may be several moves back, and those are forgotten.
         for id in try db.rows("SELECT DISTINCT session FROM tree WHERE session IS NOT NULL").compactMap({ $0.text("session") }) {
             let current = try currentSession(of: id)
@@ -741,22 +778,45 @@ public final class HarnessStore: @unchecked Sendable {
         try db.write { db in
             try seen(asker, now)
             guard try moved(asker.id) == nil else { return [] }
-            let family = try family(of: asker.id)
-            let ids = family.map { SQLValue.text($0) }
-            let mine = "question IN (SELECT id FROM question WHERE session IN (\(family.map { _ in "?" }.joined(separator: ","))))"
-            var result: [DeliveredAnswer] = []
-            let since = now.addingTimeInterval(-86_400)
-            let rows = try db.rows("""
-                SELECT * FROM answer WHERE \(mine) AND release_at<=? AND (read_at IS NULL OR (?=1 AND read_at>?)) ORDER BY given_at, question, n
-                """, ids + [SQLValue(now), SQLValue(again), SQLValue(since)])
-            let released = rows.map(Answer.init(row:))
-            for answer in released where !released.contains(where: { $0.question == answer.question && $0.number > answer.number }) {
-                guard let question = try load("id=?", [.text(answer.question)], family: nil).first else { continue }
-                let corrects = try answers(to: answer.question).contains { $0.number < answer.number && $0.readAt != nil }
-                result.append(DeliveredAnswer(question: question, answer: answer, corrects: corrects))
-            }
-            try db.run("UPDATE answer SET read_at=? WHERE \(mine) AND release_at<=? AND read_at IS NULL", [SQLValue(now)] + ids + [SQLValue(now)])
+            let result = try released(to: asker.id, again: again, now)
+            try markRead(result, now)
             return result
+        }
+    }
+
+    /// The answers `takeAnswers` would hand over now. Looking takes none of them: whoever then
+    /// brings them to the session says so with `handedOver`.
+    func unreadAnswers(for session: String, now: Date = Date()) throws -> [DeliveredAnswer] {
+        try db.read { _ in try moved(session) == nil ? released(to: session, again: false, now) : [] }
+    }
+
+    /// `given`, and no answer that came since, has reached the session.
+    func handedOver(_ given: [DeliveredAnswer], now: Date = Date()) throws {
+        guard !given.isEmpty else { return }
+        try db.write { _ in try markRead(given, now) }
+    }
+
+    private func released(to session: String, again: Bool, _ now: Date) throws -> [DeliveredAnswer] {
+        let family = try family(of: session)
+        let rows = try db.rows("""
+            SELECT * FROM answer WHERE question IN (SELECT id FROM question WHERE session IN (\(family.map { _ in "?" }.joined(separator: ","))))
+              AND release_at<=? AND (read_at IS NULL OR (?=1 AND read_at>?)) ORDER BY given_at, question, n
+            """, family.map { .text($0) } + [SQLValue(now), SQLValue(again), SQLValue(now.addingTimeInterval(-86_400))])
+        let released = rows.map(Answer.init(row:))
+        var result: [DeliveredAnswer] = []
+        for answer in released where !released.contains(where: { $0.question == answer.question && $0.number > answer.number }) {
+            guard let question = try load("id=?", [.text(answer.question)], family: nil).first else { continue }
+            let corrects = try answers(to: answer.question).contains { $0.number < answer.number && $0.readAt != nil }
+            result.append(DeliveredAnswer(question: question, answer: answer, corrects: corrects))
+        }
+        return result
+    }
+
+    /// With each, those it replaces.
+    private func markRead(_ given: [DeliveredAnswer], _ now: Date) throws {
+        for answer in given.map(\.answer) {
+            try db.run("UPDATE answer SET read_at=? WHERE question=? AND n<=? AND read_at IS NULL",
+                       [SQLValue(now), .text(answer.question), .int(Int64(answer.number))])
         }
     }
 
@@ -804,45 +864,7 @@ public final class HarnessStore: @unchecked Sendable {
             let rows = try db.rows("SELECT * FROM answer WHERE \(due)", arguments)
             guard !rows.isEmpty else { return nil }
             try db.run("UPDATE answer SET sent_at=?, knocks=COALESCE(knocks,0)+1 WHERE \(due)", [SQLValue(now)] + arguments)
-            // A number of its own for every knock: Claude Code drops a message that repeats another.
-            try db.run("INSERT INTO meta(key, value) VALUES('knock',1) ON CONFLICT(key) DO UPDATE SET value=value+1")
-            let number = try db.rows("SELECT value FROM meta WHERE key='knock'").first?.int("value") ?? 0
-            return Knock(answers: Set(rows.compactMap { $0.text("question") }).count, number: number, at: now,
-                         again: rows.contains { ($0.int("knocks") ?? 0) > 0 })
-        }
-    }
-
-    /// The knock could not be handed over: the next try is a first one again.
-    public func returnKnock(for session: String, _ knock: Knock) throws {
-        try db.write { db in
-            let family = try family(of: session)
-            try db.run("""
-                UPDATE answer SET sent_at=NULL, knocks=knocks-1 WHERE read_at IS NULL AND sent_at=?
-                  AND question IN (SELECT id FROM question WHERE session IN (\(family.map { _ in "?" }.joined(separator: ","))))
-                """, [SQLValue(knock.at)] + family.map { .text($0) })
-        }
-    }
-
-    /// What there is to tell a session at this moment.
-    public struct Turn: Sendable, Equatable {
-        /// Say this now; nobody else will.
-        public let knock: Knock?
-        /// Ask again then. nil: not before something changes.
-        public let next: Date?
-    }
-
-    /// `claimKnock`, and when to come again: for whoever sits by one session and has a timer.
-    public func turn(for session: String, now: Date = Date()) throws -> Turn {
-        try db.write { db in
-            let knock = try claimKnock(for: session, now: now)
-            guard try moved(session) == nil else { return Turn(knock: nil, next: nil) }
-            let family = try family(of: session)
-            let again = Int(Self.knockAgain * 1000)
-            let next = try db.rows("""
-                SELECT MIN(CASE WHEN release_at>? THEN release_at WHEN knocks<\(Self.knocks) THEN sent_at+\(again) END) AS t FROM answer
-                  WHERE read_at IS NULL AND question IN (SELECT id FROM question WHERE session IN (\(family.map { _ in "?" }.joined(separator: ","))))
-                """, [SQLValue(now)] + family.map { .text($0) }).first?.date("t")
-            return Turn(knock: knock, next: next)
+            return Knock(answers: Set(rows.compactMap { $0.text("question") }).count, at: now, again: rows.contains { ($0.int("knocks") ?? 0) > 0 })
         }
     }
 

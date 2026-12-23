@@ -32,21 +32,24 @@ struct SessionScreen: View {
 
     /// Rows, cards and numbers move together, with the panel's kind of spring.
     static func motion(_ reduceMotion: Bool) -> Animation {
-        reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.36, dampingFraction: 0.86)
+        (reduceMotion ? Animation.easeOut(duration: 0.15) : .spring(response: 0.36, dampingFraction: 0.86)).speed(1 / pace)
     }
+
+    /// How much slower than life the page moves: a render takes its frames from it.
+    static var pace = 1.0
 
     var body: some View {
         let head = state.pageHead(of: sessionID)
         // The page that slides in may still be drawn with the last one's in the model.
         let page = model.page?.id == sessionID ? model.page : nil
         VStack(alignment: .leading, spacing: 0) {
-            SessionPageHeader(state: state, head: head, content: head.map(content))
+            SessionPageHeader(state: state, head: head, content: head.map(content), queues: state.queues)
             ScrollViewReader { proxy in
-                FadingScrollView {
+                FadingScrollView(remembersPlace: true) {
                     VStack(alignment: .leading, spacing: 0) {
                         if let head {
                             sections(head, page ?? SessionPage(id: sessionID))
-                        } else {
+                        } else if model.isGone {
                             SessionPageNote("This session is not here any more.").padding(.top, 10)
                         }
                     }
@@ -69,7 +72,13 @@ struct SessionScreen: View {
         }
         // While it is in view, and no longer: the panel keeps this view when it closes.
         .task(id: Following(id: head?.ref.sessionId, isOpen: state.isPanelOpen)) {
-            guard !isSnapshotRender, state.isPanelOpen, let head else { return }
+            guard !isSnapshotRender, state.isPanelOpen else { return }
+            guard let head else {
+                // Opened by its id, from a question it left: found, it has a head, and this runs again.
+                model.show(sessionID)
+                if await !state.findSession(sessionID), !Task.isCancelled { model.notFound(sessionID) }
+                return
+            }
             model.show(sessionID, preview: head.preview)
             let session = head.ref.sessionId
             await model.follow(sessionID, reader: state.pageReader(of: head)) { [weak state] in
@@ -77,6 +86,7 @@ struct SessionScreen: View {
             }
         }
         .onChange(of: head?.state) { model.stateChanged() }
+        .onChange(of: model.focus == nil ? [] : state.pageRows) { _, rows in model.keepFocus(in: rows) }
     }
 
     /// A session Brow moves to another account goes on under a new id: the page stays, and
@@ -97,10 +107,10 @@ struct SessionScreen: View {
         }
         // A session that has written nothing has used nothing anybody could show.
         if page.hasTranscript != false {
-            SessionPageSection { SessionPageTokens(count: page.count) }
-            if let usage = page.counted {
+            SessionPageSection { SessionPageTokens(count: page.count, now: model.now) }
+            if let known = page.known {
                 SessionPageSection {
-                    SessionPageSubagents(usage: usage, now: model.now, showsNames: state.showsMessagePreviews)
+                    SessionPageSubagents(subagents: known.subagents, now: model.now, showsNames: state.showsMessagePreviews)
                 }
             }
         }
@@ -114,6 +124,9 @@ private struct SessionPageHeader: View {
     @ObservedObject var state: AppState
     let head: SessionPageHead?
     let content: SessionCardContent?
+    /// Its moves are the queues', and the page's name and buttons follow them.
+    @ObservedObject var queues: SessionQueues
+    private var isMoving: Bool { head.map { queues.moveUnderWay(of: $0.ref.sessionId) != nil } ?? false }
     @Environment(\.groveAccent) private var accent
     @Environment(\.groveHost) private var host
     @Environment(\.colorSchemeContrast) private var systemContrast
@@ -133,7 +146,8 @@ private struct SessionPageHeader: View {
                     if let head { status(head) }
                 }
                 Spacer(minLength: 8)
-                if let head { actions(head.ref) }
+                // Nothing can be done to a session on its way.
+                if let head { actions(head.ref).opacity(isMoving ? 0 : 1).allowsHitTesting(!isMoving).accessibilityHidden(isMoving) }
             }
             if let head {
                 Group {
@@ -143,8 +157,10 @@ private struct SessionPageHeader: View {
                             SessionMenu.delete(head.ref, state: state)
                             if state.actionError == nil { state.goBack() }
                         }, onCancel: { state.confirmingDelete = nil })
-                    } else {
-                        SessionAccounts(state: state, ref: head.ref, models: state.models(of: head.ref.sessionId), offersQueue: true)
+                    } else if !head.ref.accountName.isEmpty {
+                        let models = state.models(of: head.ref.sessionId)
+                        SessionAccounts(state: state, ref: head.ref, models: models, offersQueue: true,
+                                        waitIsSaid: queues.headline(for: head.ref, state: head.state, models: models) != nil)
                     }
                 }
                 .padding(.leading, 32)
@@ -157,19 +173,23 @@ private struct SessionPageHeader: View {
 
     private func status(_ head: SessionPageHead) -> some View {
         HStack(spacing: 8) {
-            SessionStatusGlyph(status: head.state, size: 12)
-            line(head).font(.system(size: 11)).lineLimit(1).truncationMode(.tail)
+            let headline = state.queues.headline(for: head.ref, state: head.state, models: state.models(of: head.ref.sessionId))
+            SessionHeadGlyph(state: head.state, headline: headline)
+            line(head, headline).font(.system(size: 11)).lineLimit(1).truncationMode(.tail)
                 .contentTransition(.opacity)
         }
+        .animation(.easeOut(duration: 0.2), value: queues.moves)
         .help(state.displayPath(head.ref.cwd))
         .accessibilityElement(children: .combine)
     }
 
     /// "Working · Bash · npm test · acme-shop".
-    private func line(_ head: SessionPageHead) -> Text {
+    private func line(_ head: SessionPageHead, _ headline: SessionHeadline?) -> Text {
         let quiet = PanelWhite.tertiary(increased)
-        var parts = [Text(head.state.word).foregroundStyle(head.state.color(accent: accent, increased: increased)).fontWeight(.semibold)]
-        if let step = content?.step { parts.append(Text(" · " + step).foregroundStyle(PanelWhite.secondary(increased))) }
+        let said = headline?.words(now: state.queues.now())
+        var parts = [Text(said?.state ?? head.state.word)
+            .foregroundStyle(headline?.color(accent) ?? head.state.color(accent: accent, increased: increased)).fontWeight(.semibold)]
+        if let step = said.map(\.detail) ?? content?.step { parts.append(Text(" · " + step).foregroundStyle(PanelWhite.secondary(increased))) }
         parts.append(Text(" · " + head.project).foregroundStyle(quiet))
         return Text.joined(parts)
     }

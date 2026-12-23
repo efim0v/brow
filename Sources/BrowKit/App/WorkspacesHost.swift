@@ -469,6 +469,10 @@ public final class WorkspacesHost: ObservableObject {
                                       claude: path ?? ClaudeService.claudeExecutable(), tool: try SupervisorTool.install(shipped, in: sessions),
                                       environment: { _ in browser.map { ["BROWSER": $0] } ?? [:] }))
         }
+        state.queues.supervise = { command in
+            guard let shipped = SupervisorTool.shipped() else { return command }
+            return SupervisorTool.supervised(command, tool: try SupervisorTool.install(shipped, in: sessions))
+        }
         if let poster { queueWatch = QueueWatch(state: state, poster: poster, open: { [weak self] in _ = self?.notch?.open($0) }) }
         // What a quit in the middle of a move left behind, before anything is moved again.
         Task { await state.queues.recover() }

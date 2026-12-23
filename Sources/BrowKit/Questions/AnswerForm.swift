@@ -25,7 +25,8 @@ import SwiftUI
 ///         .onChange(of: question) { form.update($1) }        // "This question has changed."
 ///
 /// Keys come to a page from the panel, and the page hands them on: `form.press(.digit(2))`,
-/// `.up`, `.down`, `.text("a")`, and `.answer` for ↩ as well as for ⌘↩ out of the note.
+/// `.up`, `.down`, `.text("a")`, and `.answer` for ↩, which the field leaves to the page too
+/// (`NotchSection.handleKeyWhileWriting`); ⇧↩ is a new line in it.
 struct AnswerForm: View {
     struct Later: Identifiable {
         let title: String
@@ -47,9 +48,17 @@ struct AnswerForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            FadingScrollView {
-                question
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+            ScrollViewReader { proxy in
+                FadingScrollView {
+                    question
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                }
+                // The keys go on to the next part, and to answers the page has no room for.
+                .onChange(of: InFront(part: model.part, row: model.chosen(model.part), attention: model.attention)) { old, now in
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86)) {
+                        if model.hasSeveralParts { proxy.scrollTo(Self.place(now.part)) } else if old.row != now.row, let row = now.row { proxy.scrollTo(Self.place(row)) }
+                    }
+                }
             }
             .frame(maxHeight: height)
             .layoutPriority(1)
@@ -58,6 +67,15 @@ struct AnswerForm: View {
         }
         .animation(.spring(response: 0.32, dampingFraction: reduceMotion ? 1 : 0.86), value: model.notice)
     }
+
+    private struct InFront: Equatable {
+        let part: Int
+        let row: AnswerFormModel.Row.Value?
+        let attention: Int
+    }
+
+    fileprivate static func place(_ part: Int) -> String { "part \(part)" }
+    fileprivate static func place(_ row: AnswerFormModel.Row.Value) -> String { "row \(row)" }
 
     private var question: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -78,7 +96,8 @@ struct AnswerForm: View {
             }
             NoteField(placeholder: placeholder, label: model.mainField == nil ? "Note" : "Your answer", text: model.words(model.mainField),
                       onChange: { model.write($0, in: model.mainField) },
-                      focusRequest: model.field.part == nil || !model.hasSeveralParts ? model.field.request : 0)
+                      focusRequest: model.field.part == nil || !model.hasSeveralParts ? model.field.request : 0,
+                      mayTakeKeys: { model.isInFront }, onFocus: focused)
                 .padding(.top, 8)
             if let fine {
                 Text(fine)
@@ -102,13 +121,17 @@ struct AnswerForm: View {
             if model.isWritten(part) {
                 NoteField(placeholder: "Write your answer", label: "Your answer", text: model.words(part),
                           onChange: { model.write($0, in: part) },
-                          focusRequest: model.field.part == part ? model.field.request : 0)
+                          focusRequest: model.field.part == part ? model.field.request : 0,
+                          mayTakeKeys: { model.isInFront }, onFocus: focused)
                     .transition(.opacity)
             }
         }
         .padding(.top, part == 0 ? 0 : 12)
+        .id(Self.place(part))
         .animation(.easeOut(duration: 0.15), value: model.part)
     }
+
+    private func focused(_ isWriting: Bool) { if isWriting { model.isWriting = true } else { model.stopWriting() } }
 
     private var placeholder: String {
         if model.mainField != nil { return "Write your answer" }
@@ -122,6 +145,9 @@ struct AnswerForm: View {
     /// What happens without an answer, or besides it.
     private var fine: String? {
         let question = model.question
+        if let taken = model.taken, taken.isYours {
+            return "Your answer went out \(QuestionTime.when(taken.at)). Another one goes out as a correction."
+        }
         if let taken = model.taken {
             return "Claude took this \(QuestionTime.when(taken.at)). Another answer goes out as a correction."
         }
@@ -226,6 +252,7 @@ private struct AnswerRows: View {
             ForEach(rows) { row in
                 if row.id != rows.first?.id { RowDivider() }
                 AnswerRow(id: "answer \(model.question.id) \(part) \(row.id)", row: row, isOn: model.chosen(part) == row.value, tag: tag(row)) { model.choose(row.value, in: part) }
+                    .id(model.hasSeveralParts ? "\(part) \(row.value)" : AnswerForm.place(row.value))
             }
         }
         .accessibilityElement(children: .contain)
@@ -233,7 +260,7 @@ private struct AnswerRows: View {
     }
 
     private func tag(_ row: AnswerFormModel.Row) -> String? {
-        if let taken = model.taken { return row.text == taken.words ? "taken" : nil }
+        if let taken = model.taken { return row.text == taken.words ? (taken.isYours ? "your answer" : "taken") : nil }
         return row.suggested ? "Claude suggests" : nil
     }
 }
@@ -302,7 +329,7 @@ private struct AnswerFormButtons: View {
             if model.taken == nil {
                 Button("Not needed") { model.drop() }
                     .buttonStyle(QuestionButtonStyle())
-                    .help("Tells Claude to drop the question")
+                    .help("Tells Claude to drop the question (⌘⌫)")
             }
             Spacer(minLength: 0)
             if showsHint, let hint = model.hint, hint != label {
@@ -365,6 +392,7 @@ enum QuestionTime {
     struct Later: Identifiable, Equatable {
         let title: String
         let date: Date
+        var isTomorrow = false
         var id: String { title }
     }
 
@@ -375,7 +403,7 @@ enum QuestionTime {
         // On a Sunday that is the Monday after tomorrow's.
         let monday = calendar.nextDate(after: tomorrow ?? now, matching: DateComponents(weekday: 2), matchingPolicy: .nextTime)
         return [Later(title: "In 3 hours", date: now.addingTimeInterval(3 * 3600))]
-            + [tomorrow.map { Later(title: "Tomorrow at 09:00", date: $0) },
+            + [tomorrow.map { Later(title: "Tomorrow at 09:00", date: $0, isTomorrow: true) },
                nine(monday).map { Later(title: "Next week", date: $0) }].compactMap { $0 }
     }
 }

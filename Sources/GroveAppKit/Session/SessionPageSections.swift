@@ -42,7 +42,7 @@ struct SessionPageMessages: View {
                             }
                         }
                     }
-                    .transition(.opacity.combined(with: .offset(y: -6)))
+                    .transition(.sessionPageRow)
                 }
                 if model.hasEarlier {
                     Button { state.open(.earlier, of: head.ref) } label: {
@@ -58,6 +58,8 @@ struct SessionPageMessages: View {
             .padding(.horizontal, 10).padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .glassCard()
+            // Its lines are at their places at once; the card is still growing to them.
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
     }
 
@@ -65,10 +67,14 @@ struct SessionPageMessages: View {
         switch page.hasTranscript {
         case nil: return " "
         case true?: return "No messages yet."
+        // Neither an account nor its process says where it writes.
+        case false? where head.state.isLive && !knowsFolder: return "Brow does not know the account it runs on, so its messages can't be shown."
         case false?: return head.state.isLive ? "Nothing is written yet: it starts with your first message."
             : "Its transcript is not there any more."
         }
     }
+
+    private var knowsFolder: Bool { head.configDir != nil || state.config.accounts.contains { $0.name == head.ref.accountName } }
 
     /// Wider while another session's name stands among them: it must be readable.
     private func labelWidth(_ exchanges: [SessionExchange]) -> CGFloat {
@@ -81,7 +87,7 @@ struct SessionPageMessages: View {
         return Button { state.open(id, of: head.ref) } label: {
             row(label: speaker, width: labelWidth) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(message.text)
+                    Text(isOpen ? message.whole ?? message.text : message.text)
                         .font(.system(size: message.author == .claude ? 12.5 : 12))
                         .foregroundStyle(Color.white.opacity(message.author == .claude ? 0.94 : increased ? 0.85 : 0.7))
                         .lineLimit(isOpen ? nil : 1).truncationMode(.tail)
@@ -96,14 +102,15 @@ struct SessionPageMessages: View {
                     }
                 }
             }
+            .clipped()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .modifier(RowFocus(isOn: model.focus == id))
         .help(isOpen ? "" : message.text)
         .id(id)
-        .accessibilityLabel(Self.spoken(message, now: model.now))
-        .accessibilityHint(isOpen ? "Folds it again" : "Opens the whole text")
+        .accessibilityLabel(Self.spoken(message, now: model.now, isOpen: isOpen))
+        .accessibilityHint(isOpen ? "Folds it again" : "Shows more of it")
     }
 
     private func row<Content: View>(label: String, width: CGFloat, @ViewBuilder _ content: () -> Content) -> some View {
@@ -126,10 +133,10 @@ struct SessionPageMessages: View {
         }
     }
 
-    static func spoken(_ message: SessionMessage, now: Date) -> String {
+    static func spoken(_ message: SessionMessage, now: Date, isOpen: Bool = false) -> String {
         let name = message.author == .you ? "You" : message.author == .claude ? "Claude" : "The session " + speaker(message)
         let age = message.at.map { ", \(SessionPreviewCard.age($0, now: now))" } ?? ""
-        return "\(name)\(age): \(message.text)"
+        return "\(name)\(age): \(isOpen ? message.whole ?? message.text : message.text)"
     }
 }
 
@@ -216,6 +223,7 @@ struct SessionPageWaits: View {
 
 struct SessionPageTokens: View {
     let count: SessionPage.Count
+    let now: Date
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.groveAccent) private var accent
     @Environment(\.colorSchemeContrast) private var systemContrast
@@ -229,6 +237,13 @@ struct SessionPageTokens: View {
     ]
 
     private var usage: SessionUsage? { if case .done(let usage) = count { usage } else { nil } }
+
+    /// today, 7 days, all. Of a count made on another day only the last still holds: the others
+    /// are counted anew.
+    private func spans(_ usage: SessionUsage) -> [SessionUsage.Span?] {
+        let isOfToday = usage.day.map { Calendar.current.isDate($0, inSameDayAs: now) } ?? true
+        return [isOfToday ? usage.today : nil, isOfToday ? usage.sevenDays : nil, usage.all]
+    }
 
     var body: some View {
         SessionPageCaption(title: "TOKENS", detail: usage.flatMap { SessionPageText.mix($0.all.models) },
@@ -259,8 +274,8 @@ struct SessionPageTokens: View {
                     Spacer(minLength: 8)
                     if row.name == "Written", case .counting(let part) = count { counting(part) }
                     if let usage {
-                        ForEach([usage.today, usage.sevenDays, usage.all].indices, id: \.self) { index in
-                            number(row.value([usage.today, usage.sevenDays, usage.all][index]), isPart: row.isPart)
+                        ForEach(Array(spans(usage).enumerated()), id: \.offset) { _, span in
+                            number(span.map(row.value), isPart: row.isPart)
                         }
                     }
                 }
@@ -269,7 +284,9 @@ struct SessionPageTokens: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(row.isPart ? "Written by subagents" : row.name)
                 .accessibilityValue(usage.map { usage in
-                    "today \(SessionPageText.tokens(row.value(usage.today))), 7 days \(SessionPageText.tokens(row.value(usage.sevenDays))), all \(SessionPageText.tokens(row.value(usage.all)))"
+                    zip(["today", "7 days", "all"], spans(usage)).map { name, span in
+                        "\(name) \(span.map { SessionPageText.tokens(row.value($0)) } ?? "counting")"
+                    }.joined(separator: ", ")
                 } ?? "counting")
             }
         }
@@ -279,13 +296,14 @@ struct SessionPageTokens: View {
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
-    private func number(_ value: Int, isPart: Bool) -> some View {
-        Text(SessionPageText.tokens(value))
+    /// nil: not known yet.
+    private func number(_ value: Int?, isPart: Bool) -> some View {
+        Text(value.map(SessionPageText.tokens) ?? "…")
             .font(.system(size: 12.5, weight: isPart ? .regular : .semibold)).monospacedDigit()
-            .foregroundStyle(value == 0 ? PanelWhite.tertiary(increased) : isPart ? PanelWhite.secondary(increased) : Color.white.opacity(0.94))
-            .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(value)))
+            .foregroundStyle(value ?? 0 == 0 ? PanelWhite.tertiary(increased) : isPart ? PanelWhite.secondary(increased) : Color.white.opacity(0.94))
+            .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(value ?? 0)))
             .frame(width: Self.column, alignment: .trailing)
-            .help(SessionPageText.whole(value))
+            .help(value.map(SessionPageText.whole) ?? "")
             .transition(.opacity)
     }
 
@@ -293,7 +311,7 @@ struct SessionPageTokens: View {
         Text(part > 0 ? "counting… \(Int(part * 100))%" : "counting…")
             .font(.system(size: 12)).monospacedDigit().foregroundStyle(PanelWhite.secondary(increased))
             .contentTransition(reduceMotion ? .opacity : .numericText(value: part))
-            .transition(.opacity.animation(.easeOut(duration: 0.12)))
+            .transition(.opacity.animation(Animation.easeOut(duration: 0.12).speed(1 / SessionScreen.pace)))
             .accessibilityHidden(true)
     }
 
@@ -313,7 +331,7 @@ struct SessionPageTokens: View {
 // MARK: - Subagents
 
 struct SessionPageSubagents: View {
-    let usage: SessionUsage
+    let subagents: SessionUsage.Subagents
     let now: Date
     let showsNames: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -324,12 +342,11 @@ struct SessionPageSubagents: View {
     private static let shown = 5
 
     var body: some View {
-        let subagents = usage.subagents
         // One more is as long as the line that would stand for it.
         let few = subagents.working.count <= Self.shown + 1 ? subagents.working : Array(subagents.working.prefix(Self.shown))
         SessionPageCaption(title: "SUBAGENTS", detail: SessionPageText.subagents(subagents))
         if few.isEmpty {
-            SessionPageNote(subagents.started == 0 ? "No subagents." : "None is working now.")
+            SessionPageNote(subagents.started == 0 ? "No subagents." : "None is working now.").transition(.sessionPageRow)
         } else {
             SessionPageList {
                 ForEach(few) { agent in
@@ -344,6 +361,7 @@ struct SessionPageSubagents: View {
                         .overlay(alignment: .top) { SessionPageHairline() }
                 }
             }
+            .transition(.sessionPageRow)
         }
         if let starters = SessionPageText.starters(subagents) {
             SessionPageNote(starters).padding(.top, 6)
@@ -353,7 +371,7 @@ struct SessionPageSubagents: View {
     private func row(_ agent: WorkingSubagent) -> some View {
         let name = showsNames ? agent.description ?? "Subagent" : "Subagent"
         let parts = [agent.model.map(SessionPageText.family), agent.startedAt.map { SessionPageText.duration(now.timeIntervalSince($0)) },
-                     usage.isTrustworthy && agent.tokens.written > 0 ? SessionPageText.tokens(agent.tokens.written) : nil].compactMap { $0 }
+                     agent.tokens.written > 0 ? SessionPageText.tokens(agent.tokens.written) : nil].compactMap { $0 }
         return HStack(spacing: 9) {
             SessionStatusGlyph(status: .working, size: 12)
             Text(name).font(.system(size: 12.5)).foregroundStyle(Color.white.opacity(0.94)).lineLimit(1).truncationMode(.tail)
@@ -384,11 +402,12 @@ struct SessionPageSection<Content: View>: View {
     }
 }
 
+@MainActor
 extension AnyTransition {
     /// In after the others have made room, out before they close it.
     static var sessionPageRow: AnyTransition {
-        .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.14)),
-                    removal: .opacity.animation(.easeOut(duration: 0.1)))
+        .asymmetric(insertion: .opacity.animation(Animation.easeOut(duration: 0.2).delay(0.14).speed(1 / SessionScreen.pace)),
+                    removal: .opacity.animation(Animation.easeOut(duration: 0.1).speed(1 / SessionScreen.pace)))
     }
 }
 

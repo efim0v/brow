@@ -61,7 +61,9 @@ struct QuestionList<Content: View>: View {
     var body: some View {
         let increased = (renderContrast ?? systemContrast) == .increased
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        VStack(spacing: 0, content: content)
+        VStack(alignment: .leading, spacing: 0, content: content)
+            // As wide as the page, however little it says.
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(shape.fill(NotchTheme.card(increased)))
             .clipShape(shape)
             .overlay(shape.strokeBorder(NotchTheme.cardEdge(increased), lineWidth: 1))
@@ -136,7 +138,7 @@ struct FoldingText: View {
 }
 
 /// A field for a note or an answer: one line that grows with its words, up to `maxLines`.
-/// ↩ is a new line in it; ⌘↩ is the panel's (`NotchKey.openWithOptions`).
+/// ⇧↩ is a new line in it; ↩ is the page's (`NotchSection.handleKeyWhileWriting`).
 struct NoteField: View {
     let placeholder: String
     let label: String
@@ -144,6 +146,10 @@ struct NoteField: View {
     let onChange: (String) -> Void
     /// Counts the times the field is asked to take the keyboard.
     let focusRequest: Int
+    /// Asked at the moment it would take it: its page may be gone by then.
+    var mayTakeKeys: () -> Bool = { true }
+    /// It has the keyboard, or gave it back.
+    var onFocus: (Bool) -> Void = { _ in }
     @State private var isFocused = false
     @Environment(\.isSnapshotRender) private var isSnapshotRender
 
@@ -157,7 +163,7 @@ struct NoteField: View {
             if isSnapshotRender {
                 Text(text).font(.system(size: 13)).foregroundStyle(NotchTheme.primary()).frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                NoteTextView(text: text, label: label, onChange: onChange, focusRequest: focusRequest, isFocused: $isFocused)
+                NoteTextView(text: text, label: label, onChange: onChange, focusRequest: focusRequest, mayTakeKeys: mayTakeKeys, isFocused: $isFocused)
             }
         }
         .padding(.horizontal, 11).padding(.vertical, 9.5)
@@ -165,6 +171,7 @@ struct NoteField: View {
         .background(shape.fill(NotchTheme.card()))
         .overlay(shape.strokeBorder(isFocused ? NotchTheme.cream.opacity(0.55) : NotchTheme.cardEdge(), lineWidth: 1))
         .animation(.easeOut(duration: 0.15), value: isFocused)
+        .onChange(of: isFocused) { _, now in onFocus(now) }
     }
 }
 
@@ -173,6 +180,7 @@ private struct NoteTextView: NSViewRepresentable {
     let label: String
     let onChange: (String) -> Void
     let focusRequest: Int
+    let mayTakeKeys: () -> Bool
     @Binding var isFocused: Bool
     static let maxHeight: CGFloat = 112
 
@@ -239,7 +247,7 @@ private struct NoteTextView: NSViewRepresentable {
         defer { context.coordinator.request = focusRequest }
         guard let last = context.coordinator.request, last != focusRequest else { return }
         DispatchQueue.main.async {
-            guard let window = view.window, window.firstResponder !== view else { return }
+            guard mayTakeKeys(), let window = view.window, window.firstResponder !== view else { return }
             window.makeFirstResponder(view)
             view.setSelectedRange(NSRange(location: (view.string as NSString).length, length: 0))
         }

@@ -84,10 +84,12 @@ public struct LiveProcess: Sendable, Equatable {
     public let kind: String?
     /// What started it: "cli", an editor, the desktop app, an SDK ("sdk-ts", …).
     public let entrypoint: String?
+    /// The config folder it runs in, which need not be an account's; nil when not known.
+    public let configDir: String?
 
     public init(pid: Int32, sessionId: String, cwd: String, status: String,
                 accountName: String, startedAt: Date? = nil, waitingFor: String? = nil,
-                name: String? = nil, kind: String? = nil, entrypoint: String? = nil) {
+                name: String? = nil, kind: String? = nil, entrypoint: String? = nil, configDir: String? = nil) {
         self.pid = pid
         self.sessionId = sessionId
         self.cwd = cwd
@@ -98,6 +100,7 @@ public struct LiveProcess: Sendable, Equatable {
         self.name = name
         self.kind = kind
         self.entrypoint = entrypoint
+        self.configDir = configDir
     }
 
     /// A record, as the session wrote it, under the account it was found in.
@@ -105,7 +108,7 @@ public struct LiveProcess: Sendable, Equatable {
         self.init(pid: record.pid, sessionId: record.sessionId, cwd: record.cwd,
                   status: record.status?.rawValue ?? "", accountName: accountName,
                   startedAt: record.startedAt, waitingFor: record.waitingFor, name: record.name,
-                  kind: record.kind, entrypoint: record.entrypoint)
+                  kind: record.kind, entrypoint: record.entrypoint, configDir: record.configDir)
     }
 
     /// Run by a program rather than a person: an SDK, or a background job or daemon.
@@ -420,11 +423,19 @@ public final class ClaudeService: @unchecked Sendable {
             .sorted { $0.lastActivity > $1.lastActivity }
     }
 
+    /// The session a file in a project's folder is the transcript of. Claude Code sets one it
+    /// cannot go on with aside as `<id>.orphaned-….jsonl`, and that is no session: no id has a dot.
+    public static func sessionID(ofFile name: String) -> String? {
+        guard name.hasSuffix(".jsonl") else { return nil }
+        let id = name.dropLast(".jsonl".count)
+        return id.isEmpty || id.contains(".") ? nil : String(id)
+    }
+
     /// The transcripts directly in `dir` (subdirectories — a session's subagents, its tool
     /// results — skipped), with their stamps.
     private static func transcripts(in dir: String) -> [(path: String, stamp: TranscriptStamp)] {
         ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).compactMap { name in
-            guard name.hasSuffix(".jsonl") else { return nil }
+            guard Self.sessionID(ofFile: name) != nil else { return nil }
             let path = dir + "/" + name
             return stamp(path).map { (path, $0) }
         }
@@ -673,9 +684,8 @@ public final class ClaudeService: @unchecked Sendable {
                 let since = (process.startedAt ?? .distantPast).addingTimeInterval(-2)
                 var best: (id: String, mtime: Date)?
                 for folder in spellings {
-                    for name in (try? fm.contentsOfDirectory(atPath: folder)) ?? [] where name.hasSuffix(".jsonl") {
-                        let id = String(name.dropLast(".jsonl".count))
-                        guard !taken.contains(id),
+                    for name in (try? fm.contentsOfDirectory(atPath: folder)) ?? [] {
+                        guard let id = sessionID(ofFile: name), !taken.contains(id),
                               let mtime = (try? fm.attributesOfItem(atPath: folder + "/" + name))?[.modificationDate] as? Date,
                               mtime >= since, mtime > (best?.mtime ?? .distantPast) else { continue }
                         best = (id, mtime)
@@ -685,7 +695,7 @@ public final class ClaudeService: @unchecked Sendable {
             }
             if !sessionId.isEmpty { taken.insert(sessionId) }
             result.append(LiveProcess(pid: process.pid, sessionId: sessionId, cwd: process.cwd, status: "",
-                                      accountName: account?.name ?? "", startedAt: process.startedAt))
+                                      accountName: account?.name ?? "", startedAt: process.startedAt, configDir: dir))
         }
         return result
     }

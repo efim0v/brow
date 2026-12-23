@@ -35,30 +35,34 @@ final class AnswerFormModel: ObservableObject {
     enum Key: Equatable {
         case digit(Int)
         case up, down
-        /// ↩, and ⌘↩ from the note.
+        /// ↩, from the note as well.
         case answer
         /// Any other character: it begins the note.
         case text(String)
     }
 
-    /// What Claude went on with when nobody answered. The form then corrects it.
+    /// The answer that is out already: what Claude went on with when nobody answered, or the user's
+    /// own. The form then corrects it.
     struct Taken: Equatable {
         let at: Date
         let words: String
+        var isYours = false
     }
 
     @Published private(set) var question: Question
     @Published private(set) var draft: ReplyDraft
     /// The agent changed the question while it was open here: the choice is gone, the words stay.
     @Published private(set) var hasChanged = false
-    /// What happened to it while the user was elsewhere.
-    var notice: String? {
-        switch question.cameBack {
-        case .changed?: return "This question has changed. Your answer did not go out."
-        case .page?: return "Your answer was taken back on the page."
-        case nil: return hasChanged ? "This question has changed." : nil
-        }
-    }
+    /// What happened to it while the user was elsewhere. It stays as long as the form does: a line
+    /// that goes when an answer is chosen would move the answers under the pointer.
+    @Published private(set) var notice: String?
+    /// The field has the keyboard (`NoteField`).
+    @Published var isWriting = false
+    /// Counts the times ↩ found something missing: the part it is missing in comes into view.
+    @Published private(set) var attention = 0
+    /// The page it is on is in front. A field that was asked to take the keyboard a moment before
+    /// the page went must not take it from the next one.
+    var isInFront = true
     /// Why ↩ did nothing. Said until the next key.
     @Published private(set) var hint: String?
     /// The part the keys choose in.
@@ -78,6 +82,7 @@ final class AnswerFormModel: ObservableObject {
         self.onDraft = onDraft
         self.onReply = onReply
         self.draft = draft.flatMap { $0.isEmpty ? nil : $0 } ?? ReplyDraft()
+        notice = Self.notice(question)
         if self.draft.isEmpty { preselect() } else { self.draft = settled(self.draft) }
         part = nextPart(after: -1) ?? 0
     }
@@ -136,7 +141,10 @@ final class AnswerFormModel: ObservableObject {
         switch draft.picks[part] {
         case .option(let key)?: return .option(key)
         case .text?: return .ownWords
-        case .advised?: return .advised
+        case .advised?:
+            // Accepted together with others and taken back: here it is the option that was suggested.
+            if case .option(let key)? = question.parts[part].advice { return .option(key) }
+            return .advised
         case nil: return nil
         }
     }
@@ -153,6 +161,7 @@ final class AnswerFormModel: ObservableObject {
 
     func choose(_ value: Row.Value, in part: Int = 0) {
         hint = nil
+        isTyping = false
         self.part = part
         var next = draft
         switch value {
@@ -215,7 +224,8 @@ final class AnswerFormModel: ObservableObject {
     var mainField: Int? { !hasSeveralParts && isWritten(0) ? 0 : nil }
 
     private func preselect() {
-        guard question.kind == .choice, !hasSeveralParts else { return }
+        // Not where it needs a real yes, and not where the user had chosen something else before.
+        guard question.kind == .choice, !hasSeveralParts, question.cameBack == nil, !question.needsOwnYes || taken != nil else { return }
         if let taken {
             if let option = question.parts.first?.options.first(where: { $0.text == taken.words }) { draft.picks[0] = .option(option.key) }
         } else if let row = rows().first(where: \.suggested) {
@@ -231,11 +241,23 @@ final class AnswerFormModel: ObservableObject {
         guard new.id == question.id, new != question else { return }
         let isOther = new.revision != question.revision
         question = new
+        if isOther { notice = "This question has changed." }
+        if let words = Self.notice(new) { notice = words }
         guard isOther else { return }
         hasChanged = true
         hint = nil
         part = 0
-        change(to: settled(draft.wordsOnly))
+        // Not told through `onDraft`: where drafts are kept the same is done (`HarnessStore.rewritten`).
+        draft = settled(draft.wordsOnly)
+    }
+
+    private static func notice(_ question: Question) -> String? {
+        switch question.cameBack {
+        case .changed?: return "This question has changed. Your answer did not go out."
+        case .rewritten?: return "This question has changed."
+        case .page?: return "Your answer was taken back on the page."
+        case nil: return nil
+        }
     }
 
     /// Where the field is the whole answer there is no note: the words are the answer.
@@ -269,7 +291,9 @@ final class AnswerFormModel: ObservableObject {
         }
         if hasSeveralParts, partsLeft > 0 { return "\(partsLeft) left" }
         if partsLeft > 0 { return isWritten(0) ? "Write your answer first" : "Pick an answer first" }
-        if let taken, !hasSeveralParts, Self.isBlank(draft.note), pickedText(0) == taken.words { return "Claude did that already" }
+        if let taken, !hasSeveralParts, Self.isBlank(draft.note), pickedText(0) == taken.words {
+            return taken.isYours ? "Claude has that answer" : "Claude did that already"
+        }
         return nil
     }
 
@@ -279,6 +303,9 @@ final class AnswerFormModel: ObservableObject {
     func answer() {
         if let missing {
             hint = missing
+            // What the user is at has its answer: on to a part that has none.
+            if hasSeveralParts, isAnswered(part), let next = nextPart(after: part) { part = next }
+            attention += 1
             if isWritten(part) { focus(part) } else if needsWords { focus(nil) }
             return
         }
@@ -295,13 +322,41 @@ final class AnswerFormModel: ObservableObject {
 
     // MARK: - Keys
 
+    /// The numbers there are to choose with, for the footer: "1–4"; nil: none.
+    var numbers: String? {
+        let numbers = rows(part).compactMap(\.number)
+        guard let first = numbers.min(), let last = numbers.max() else { return nil }
+        return first == last ? "\(first)" : "\(first)–\(last)"
+    }
+
+    /// The row a digit chooses. None while something is being written: the field takes the keyboard a
+    /// moment after the first letter, and until then the next ones come here.
+    private func row(_ digit: Int) -> Row? { isTyping ? nil : rows(part).first { ($0.number ?? 0) == digit } }
+    private(set) var isTyping = false
+
+    /// The field gave the keyboard back, and the digits choose again.
+    func stopWriting() {
+        isTyping = false
+        isWriting = false
+    }
+
+    /// Any character that chooses nothing begins the answer, or the note to it.
+    private func type(_ text: String) -> Bool {
+        let target = isWritten(part) ? part : nil
+        guard !Self.isBlank(text) || !words(target).isEmpty else { return false }
+        write(words(target) + text, in: target)
+        isTyping = true
+        focus(target)
+        return true
+    }
+
     /// True when the form had a use for the key.
     @discardableResult
     func press(_ key: Key) -> Bool {
         let rows = rows(part)
         switch key {
         case .digit(let number):
-            guard let row = rows.first(where: { ($0.number ?? 0) == number }) else { return false }
+            guard let row = row(number) else { return type(String(number)) }
             choose(row.value, in: part)
         case .up, .down:
             guard !rows.isEmpty else { return false }
@@ -315,11 +370,8 @@ final class AnswerFormModel: ObservableObject {
         case .answer: answer()
         case .text(let text):
             // The key 0 is a choice where there is a recommendation in words.
-            if let digit = Int(text), press(.digit(digit)) { return true }
-            guard !Self.isBlank(text) else { return false }
-            let target = isWritten(part) ? part : nil
-            write(words(target) + text, in: target)
-            focus(target)
+            guard let digit = Int(text), let row = row(digit) else { return type(text) }
+            choose(row.value, in: part)
         }
         return true
     }

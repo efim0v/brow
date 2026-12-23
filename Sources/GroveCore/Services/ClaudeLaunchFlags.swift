@@ -12,7 +12,7 @@ import Foundation
 /// the few flags its documentation has besides.
 public struct ClaudeLaunchFlags: Codable, Sendable, Equatable {
     /// Taken along as they were, in their order.
-    public private(set) var kept: [String] = []
+    public internal(set) var kept: [String] = []
     public private(set) var model: String?
     public private(set) var effort: String?
     public private(set) var permissionMode: String?
@@ -103,12 +103,51 @@ public struct ClaudeLaunchFlags: Codable, Sendable, Equatable {
         }
     }
 
+    /// A worktree Claude Code has made for a session, as its `worktree-state` record says.
+    public struct Worktree: Sendable, Equatable {
+        let path: String
+        /// Where the session was before, and where `ExitWorktree` takes it back to.
+        let origin: String
+
+        init?(_ record: [String: Any]) {
+            guard let path = record["worktreePath"] as? String, let origin = record["originalCwd"] as? String else { return nil }
+            self.path = path
+            self.origin = origin
+        }
+
+        /// What `--worktree` takes to come back to it: the name of its folder, with "/" for each
+        /// "+". nil for a worktree somewhere else, made by a hook or by hand, which the flag does
+        /// not find.
+        var name: String? {
+            let folder = path as NSString
+            guard folder.deletingLastPathComponent.hasSuffix("/.claude/worktrees") else { return nil }
+            return folder.lastPathComponent.replacingOccurrences(of: "+", with: "/")
+        }
+    }
+
     /// Where the conversation stands now, which its first flags may not say any more: the
     /// user changes the model, the effort and the permission mode as it goes.
     public struct Now: Sendable, Equatable {
         public var model: String?
         public var effort: String?
         public var permissionMode: String?
+        /// The effort of answers from before the session's process started. Claude Code does not
+        /// bring an effort back, so the flag of the start is the later word.
+        var earlierEffort: String?
+        /// `model` is the whole id, with "[1m]" when that is what the session runs on.
+        var isModelExact = false
+        /// `/model` was the last word on it: no answer has come from that model yet, and Claude
+        /// Code would go on with the one before.
+        var isModelChosen = false
+        /// `/effort ultracode`, which holds for one process. nil: the transcript does not say.
+        var ultracode: Bool?
+        /// The folders open besides the session's own, as Claude Code last wrote them down.
+        /// nil: it has not since the start.
+        var folders: [String]?
+        /// Those added with `/add-dir` after that.
+        var newFolders: [String] = []
+        /// The git worktree the session has made and is in.
+        var worktree: Worktree?
 
         public init(model: String? = nil, effort: String? = nil, permissionMode: String? = nil) {
             self.model = model
@@ -120,13 +159,13 @@ public struct ClaudeLaunchFlags: Codable, Sendable, Equatable {
     /// The arguments that open `sessionId` with these flags. `prompt` comes right after the
     /// session: a flag that takes a list would swallow it at the end.
     ///
-    /// Measured with 2.1.355: a resumed conversation keeps its own model without a flag, and
-    /// neither its effort nor its permission mode.
+    /// Measured with 2.1.356: a resumed conversation keeps its own model without a flag, also
+    /// after an answer on a skill's, and neither its effort nor its permission mode.
     public func arguments(resuming sessionId: String, prompt: String? = nil, now: Now = Now()) -> [String] {
         var arguments = ["--resume", sessionId]
         if let prompt, !prompt.isEmpty { arguments.append(prompt) }
-        if let model { arguments += ["--model", now.model.map { Self.isSame($0, as: model) ? model : $0 } ?? model] }
-        if let effort = now.effort ?? effort { arguments += ["--effort", effort] }
+        if let model = model(now: now) { arguments += ["--model", model] }
+        if let effort = effort(now: now) { arguments += ["--effort", effort] }
         let mode = now.permissionMode ?? permissionMode
         if skipsPermissions {
             // Left for another mode, with Shift-Tab still leading back to it.
@@ -141,7 +180,28 @@ public struct ClaudeLaunchFlags: Codable, Sendable, Equatable {
         return arguments + kept
     }
 
+    private func model(now: Now) -> String? {
+        guard let current = now.model else { return model }
+        if now.isModelChosen { return current }
+        return model.map { asked in Self.isSame(current, as: asked) && !(now.isModelExact && Self.isOneModel(asked)) ? asked : current }
+    }
+
+    private func effort(now: Now) -> String? { now.effort ?? effort ?? now.earlierEffort }
+
+    /// The flags as the user would give them today: a session that is started with these, and
+    /// moved again before it has said anything, is started with the same once more.
+    func brought(to now: Now) -> ClaudeLaunchFlags {
+        var flags = self
+        (flags.model, flags.effort) = (model(now: now), effort(now: now))
+        return flags
+    }
+
     static let bypass = "bypassPermissions"
+
+    /// For a claude Brow starts for itself. It is nobody's session: a hook and a tool server, those
+    /// of Brow's own plugin too, have nothing to tell it, their words would be paid for, and a hook
+    /// that waits (`BusWaiter`) would keep it from ending.
+    static let onItsOwn = ["--strict-mcp-config", "--settings", #"{"disableAllHooks":true}"#]
 
     /// Whether the session starts with permissions skipped, or can go there: by its flag, or by
     /// the mode it is in now. Claude Code asks an account once before it lets a session do that.
@@ -163,11 +223,17 @@ public struct ClaudeLaunchFlags: Codable, Sendable, Equatable {
     /// Whether `model`, as a transcript names it, is what the flag `asked` for. An alias
     /// ("opus", "opus[1m]") is any model of its family; a full name is that one.
     static func isSame(_ model: String, as asked: String) -> Bool {
-        let name = asked.lowercased().replacingOccurrences(of: "[1m]", with: "")
-        if name == model.lowercased() { return true }
+        let (name, model) = (bare(asked), bare(model))
+        if name == model { return true }
         guard !name.contains(where: \.isNumber), let one = ModelFamily(model), let other = ModelFamily(name) else { return false }
-        return one == other
+        return one == other || (!isOneModel(asked) && ["opus", "sonnet"].contains(one.name))
     }
+
+    /// false for "opusplan", which is Opus while it plans and Sonnet otherwise: no model it runs
+    /// on says the whole of it.
+    private static func isOneModel(_ asked: String) -> Bool { bare(asked) != "opusplan" }
+
+    private static func bare(_ model: String) -> String { model.lowercased().replacingOccurrences(of: "[1m]", with: "") }
 }
 
 /// The family a model belongs to, whatever it is written as: the alias a flag takes

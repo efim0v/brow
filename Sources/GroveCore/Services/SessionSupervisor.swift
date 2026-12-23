@@ -78,14 +78,16 @@ public struct SupervisorRuns: Sendable {
     func runFile(_ id: String) -> URL { folder.appendingPathComponent(id + ".json") }
     func holdFile(_ id: String) -> URL { folder.appendingPathComponent(id + ".hold.json") }
     func nextFile(_ id: String) -> URL { folder.appendingPathComponent(id + ".next.json") }
-    /// The settings of the session, for one whose own were in a file (`LaunchSettings`).
-    func settingsFile(_ id: String) -> URL { folder.appendingPathComponent(id + ".settings.json") }
+    /// The settings of a session, for one whose own were in a file (`LaunchSettings`). A move has
+    /// two of them at hand: the original's and the copy's.
+    func settingsFile(_ id: String, session: String) -> URL { folder.appendingPathComponent("\(id).\(session).settings.json") }
 
     public func run(_ id: String) -> Run? { PrivateFile.read(Run.self, from: runFile(id)) }
     public func hold(_ id: String) -> Hold? { PrivateFile.read(Hold.self, from: holdFile(id)) }
     public func setHold(_ hold: Hold, for id: String) throws { try PrivateFile.write(hold, to: holdFile(id)) }
     public func clearHold(_ id: String) { PrivateFile.remove(holdFile(id)) }
     public func setNext(_ command: SupervisedCommand, for id: String) throws { try PrivateFile.write(command, to: nextFile(id)) }
+    func clearNext(_ id: String) { PrivateFile.remove(nextFile(id)) }
     public func hasNext(_ id: String) -> Bool { access(nextFile(id).path, F_OK) == 0 }
 
     /// The next command, once: whoever renames the file has it.
@@ -93,13 +95,22 @@ public struct SupervisorRuns: Sendable {
         let taken = folder.appendingPathComponent(".\(id).taken-\(getpid())")
         guard rename(nextFile(id).path, taken.path) == 0 else { return nil }
         defer { unlink(taken.path) }
-        return PrivateFile.read(SupervisedCommand.self, from: taken)
+        return PrivateFile.read(SupervisedCommand.self, from: taken) ?? PrivateFile.read(Hold.self, from: taken)?.fallback
     }
+
+    /// Has the supervisor start the session as it was, at once. A new name for a file that is
+    /// there already: it works on a disk that takes no new one.
+    @discardableResult
+    func fallBack(_ id: String) -> Bool { rename(holdFile(id).path, nextFile(id).path) == 0 }
 
     func record(_ run: Run) { try? PrivateFile.write(run, to: runFile(run.id)) }
 
     func forget(_ id: String) {
-        for file in [runFile(id), holdFile(id), nextFile(id), settingsFile(id)] { PrivateFile.remove(file) }
+        for file in [runFile(id), holdFile(id), nextFile(id)] { PrivateFile.remove(file) }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        for name in names where name.hasPrefix(id + ".") && name.hasSuffix(".settings.json") {
+            PrivateFile.remove(folder.appendingPathComponent(name))
+        }
     }
 
     /// Every supervisor that runs now. What dead ones left behind is deleted on the way,
@@ -114,12 +125,18 @@ public struct SupervisorRuns: Sendable {
         }
     }
 
-    /// The supervisor `pid` runs under: its parent, or that one's, when a wrapper stands
-    /// between them.
+    /// The supervisor that runs `pid`: its parent, or that one's, when a wrapper stands between
+    /// them.
+    ///
+    /// Being further up is not enough. A session can have started another one, in a terminal of
+    /// its own (a script, tmux). That one is no concern of the supervisor's: ended, it would
+    /// have been waited for in vain, and the session around it taken for its copy, and ended too.
+    /// Whatever a supervisor runs is in its process group, and nothing in another terminal is.
     public func supervising(_ pid: pid_t) -> Run? {
         let runs = live()
-        guard !runs.isEmpty else { return nil }
+        guard !runs.isEmpty, let group = ProcessTable.kin(of: pid)?.group else { return nil }
         for ancestor in ProcessTable.ancestors(of: pid) {
+            guard ancestor.group == group else { return nil }
             if let run = runs.first(where: { $0.supervisor.pid == ancestor.pid }) { return run }
         }
         return nil
@@ -186,7 +203,7 @@ public final class SessionSupervisor {
                 state.lastExit = 127
                 runs.record(state)
                 // A move still under way may have something else to try.
-                if let other = afterExit(childStarted: started) { next = other; continue }
+                if let other = afterExit(childStarted: started, code: nil) { next = other; continue }
                 restoreTerminal()
                 complain("\(current.executable): \(String(cString: strerror(error)))")
                 return 127
@@ -198,7 +215,7 @@ public final class SessionSupervisor {
             state.child = nil
             state.lastExit = Self.shellCode(status)
             runs.record(state)
-            next = Self.stopSignal == 0 ? afterExit(childStarted: started) : nil
+            next = Self.stopSignal == 0 ? afterExit(childStarted: started, code: state.lastExit) : nil
             if next == nil {
                 restoreTerminal()
                 runs.forget(id)                 // the child's signal may end this process at once
@@ -307,14 +324,22 @@ public final class SessionSupervisor {
 
     // MARK: - Between two commands
 
-    /// What to run now that the child has ended; nil: nothing, this was the end.
-    private func afterExit(childStarted: Date) -> SupervisedCommand? {
+    /// How a session ends that a mover has ended (`SessionMover.end`), as a shell counts it.
+    static let ended: Set<Int32> = [128 + SIGTERM, 128 + SIGHUP, 128 + SIGKILL]
+
+    /// What to run now that the child has ended; nil: nothing, this was the end. `code`: how it
+    /// ended, nil when it did not even start.
+    private func afterExit(childStarted: Date, code: Int32?) -> SupervisedCommand? {
         guard let hold = runs.hold(id) else { return take() }
         let age = Date().timeIntervalSince1970 - hold.at
         guard age < Self.holdLimit else { return nil }
-        // A mover that died after its new session was up has left the hold behind. The child
-        // that ends now is not the one it was holding for.
-        if !hold.mover.isRunning, !runs.hasNext(id), childStarted.timeIntervalSince1970 > hold.at { return nil }
+        if let code, !hold.mover.isRunning, !runs.hasNext(id) {
+            // A mover that died after its new session was up has left the hold behind. The child
+            // that ends now is not the one it was holding for.
+            if childStarted.timeIntervalSince1970 > hold.at { return nil }
+            // And one that died before it had ended the session: its user has left it.
+            if !Self.ended.contains(code) { return nil }
+        }
         return wait(startedWaiting: Date())
     }
 

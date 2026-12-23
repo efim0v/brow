@@ -47,8 +47,11 @@ public struct SessionPreview: Sendable, Equatable, Codable {
     /// The session's name: one given with `/rename` or `--name`, else the generated one.
     public let title: String?
     public let turn: Turn
-    /// When the newest message was written.
+    /// When the newest message was written, a tool's call or result too.
     public let at: Date?
+    /// When `prompt` and `reply` were written; nil when only the text is known.
+    public let promptAt: Date?
+    public let replyAt: Date?
     /// What the pending tool call works on, in a line: a Bash command, the file an Edit or
     /// Write changes, the address WebFetch reads. With `turn` `.tool`.
     public let pendingInput: String?
@@ -74,7 +77,8 @@ public struct SessionPreview: Sendable, Equatable, Codable {
     public init(prompt: String?, reply: String?, tool: String?, title: String?, turn: Turn, at: Date?,
                 pendingInput: String? = nil, question: String? = nil, sender: Sender = .you,
                 gitBranch: String? = nil, model: String? = nil, replyIsCurrent: Bool = true,
-                owner: SessionLogin? = nil, peer: String? = nil, isSettled: Bool = true) {
+                owner: SessionLogin? = nil, peer: String? = nil, isSettled: Bool = true,
+                promptAt: Date? = nil, replyAt: Date? = nil) {
         self.prompt = prompt
         self.reply = reply
         self.tool = tool
@@ -90,6 +94,8 @@ public struct SessionPreview: Sendable, Equatable, Codable {
         self.owner = owner
         self.peer = peer
         self.isSettled = isSettled
+        self.promptAt = promptAt
+        self.replyAt = replyAt
     }
 
     /// This preview, or `shown` while this one is only the best that is known and `shown` was
@@ -117,7 +123,8 @@ public struct SessionPreview: Sendable, Equatable, Codable {
         return SessionPreview(prompt: shown?.text ?? prompt, reply: messages.reply?.text, tool: tool, title: title,
                               turn: turn, at: at, pendingInput: pendingInput, question: question, sender: sender,
                               gitBranch: gitBranch, model: model, replyIsCurrent: messages.replyIsCurrent,
-                              owner: owner, peer: messages.peerSinceOwnPrompt, isSettled: reading.isSettled)
+                              owner: owner, peer: messages.peerSinceOwnPrompt, isSettled: reading.isSettled,
+                              promptAt: shown?.at, replyAt: messages.reply?.at)
     }
 }
 
@@ -164,6 +171,8 @@ public enum TranscriptTail {
     public static let maxWindow = 4 << 20
     /// Claude Code's own limit for the prompt it shows for a session.
     public static let length = 200
+    /// How much of a message is kept for a page that opens it in place.
+    public static let longLength = 1_200
 
     /// `messages` remembers what it finds: pass the same one for the next read. With `.near` the
     /// prompt may be the best that is known (`isSettled`).
@@ -294,6 +303,8 @@ public enum TranscriptTail {
 
     /// Calls `body` with each complete line, the last one first, until it returns false.
     /// A window that starts mid-file starts mid-line: that first piece is not an entry.
+    /// Claude Code also writes down what it has sent to the API: the same messages and calls a
+    /// second time, without a date and long after they were news. Those lines are left out.
     static func forEachLineFromTheEnd(of data: Data, startsMidFile: Bool,
                                       _ body: (UnsafeBufferPointer<UInt8>) -> Bool) {
         data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
@@ -308,12 +319,14 @@ public enum TranscriptTail {
             while end > floor {
                 var start = end
                 while start > floor, base[start - 1] != 0x0A { start -= 1 }
-                if end - start > 2, !body(UnsafeBufferPointer(start: base + start, count: end - start)) { return }
+                let line = UnsafeBufferPointer(start: base + start, count: end - start)
+                if line.count > 2, !line.starts(with: sent), !body(line) { return }
                 end = start - 1
             }
         }
     }
 
+    private static let sent = Array(#"{"type":"api-request-blob""#.utf8)
     private static let assistantPattern = Array(#""type":"assistant""#.utf8)
     private static let patterns: [[UInt8]] = [assistantPattern] + [
         #""type":"user""#, #""type":"last-prompt""#,
@@ -440,7 +453,7 @@ public enum TranscriptTail {
             guard origin?["kind"] as? String != "human" else { return nil }
             for text in texts {
                 for envelope in AgentEnvelope.all(in: text) where envelope.kind != .agent {
-                    guard let body = TranscriptTail.oneLine(envelope.body) else { continue }
+                    guard let body = TranscriptTail.longLine(envelope.body) else { continue }
                     let name = envelope.senderName ?? (origin?["name"] as? String) ?? "another session"
                     return (body, .peer(name))
                 }
@@ -466,9 +479,9 @@ public enum TranscriptTail {
         if let command = command(words) {
             // Answered by Claude Code itself, and what makes a copy of a session (`SessionMover`).
             if command.hasPrefix("/rename ") { return nil }
-            return command.contains(" ") ? oneLine(command) : nil       // a bare one: /clear, /compact, /model
+            return command.contains(" ") ? longLine(command) : nil       // a bare one: /clear, /compact, /model
         }
-        if words.hasPrefix("<bash-input>"), let shell = tag("bash-input", in: words) { return oneLine("! " + shell) }
+        if words.hasPrefix("<bash-input>"), let shell = tag("bash-input", in: words) { return longLine("! " + shell) }
         if words.hasPrefix("[Request interrupted by user") { return nil }
         let (around, pasted) = withoutBlocks("pasted_content", in: words)
         var line = around.drop { $0.isWhitespace }
@@ -477,11 +490,11 @@ public enum TranscriptTail {
             hasImage = true
             line = line[line.index(after: close)...].drop { $0.isWhitespace }
         }
-        if line.allSatisfy(\.isWhitespace) { return pasted.lazy.compactMap(oneLine).first ?? (hasImage ? image : nil) }
+        if line.allSatisfy(\.isWhitespace) { return pasted.lazy.compactMap(longLine).first ?? (hasImage ? image : nil) }
         if !isTyped, line.first == "<", let second = line.dropFirst().first, second.isLetter, second.isLowercase {
             return nil                                  // <local-command-stdout>, <task-notification>, …
         }
-        return oneLine(String(line))
+        return longLine(String(line))
     }
 
     /// The command `text` stands for, as it was typed: `/name arguments`. Claude Code writes one as
@@ -513,7 +526,7 @@ public enum TranscriptTail {
 
     /// A reply that is only a block of code or a table, on one line.
     static func codeLine(_ text: String) -> String? {
-        oneLine(text.split(separator: "\n").filter { line in
+        longLine(text.split(separator: "\n").filter { line in
             let start = line.drop { $0 == " " || $0 == "\t" }
             return !start.hasPrefix("```") && !start.hasPrefix("~~~") && !line.allSatisfy { "-=*_| :".contains($0) }
         }.joined(separator: " "))
@@ -534,7 +547,7 @@ public enum TranscriptTail {
         }
         var line = kept.joined(separator: " ")
         for mark in ["**", "`"] { line = line.replacingOccurrences(of: mark, with: "") }
-        return oneLine(line)
+        return longLine(line)
     }
 
     /// What a tool call works on, in a line: the command a Bash call runs, the file an
@@ -576,7 +589,12 @@ public enum TranscriptTail {
 
     /// Newlines and runs of spaces become one space; longer than `length`, the text is
     /// cut at a character boundary and ends in an ellipsis.
-    static func oneLine(_ text: String) -> String? {
+    static func oneLine(_ text: String) -> String? { line(text, upTo: length) }
+
+    /// The same, with as much of a message as is kept (`SessionMessage.whole`).
+    static func longLine(_ text: String) -> String? { line(text, upTo: longLength) }
+
+    private static func line(_ text: String, upTo length: Int) -> String? {
         let words = text.split(whereSeparator: \.isWhitespace)
         guard !words.isEmpty else { return nil }
         let line = words.joined(separator: " ")

@@ -35,7 +35,7 @@ struct OpenWork: Sendable, Equatable {
     /// What the session of a move had under way when it was asked to end.
     static func left(by journal: MoveJournal) -> OpenWork {
         read(transcript: journal.transcript, since: journal.old.startDate,
-             until: journal.times[MoveJournal.Step.ending.rawValue].map(Date.init(timeIntervalSince1970:)) ?? .distantFuture)
+             until: journal.ending ?? .distantFuture)
     }
 
     /// `start`: when the session's process started. What stopped before that was not stopped by
@@ -100,7 +100,10 @@ struct OpenWork: Sendable, Equatable {
                    block["is_error"] as? Bool != true, let task = Self.task(in: block["content"]) { asTasks[id] = task }
                 guard block["type"] as? String == "tool_use", let name = block["name"] as? String,
                       let id = block["id"] as? String else { continue }
-                if name == "ScheduleWakeup", !sawWakeup { (sawWakeup, hasWakeup) = (true, true) }
+                if name == "ScheduleWakeup", !sawWakeup {
+                    // Its last call may be the one that ends the loop.
+                    (sawWakeup, hasWakeup) = (true, (block["input"] as? [String: Any])?["stop"] as? Bool != true)
+                }
                 if name == "TaskStop", let task = (block["input"] as? [String: Any])?["task_id"] as? String, ended[task] == nil { ended[task] = at }
                 if name == "Workflow", let task = asTasks[id], !endedCalls.contains(id), ended[task] == nil { hasWorkflows = true }
                 if name.hasPrefix("mcp__"), name.hasSuffix("__wait"), !sawWait {

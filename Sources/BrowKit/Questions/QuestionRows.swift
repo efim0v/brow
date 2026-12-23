@@ -116,6 +116,38 @@ struct QuestionGroupView<Content: View>: View {
     }
 }
 
+/// Which row the keys are on. ↑ and ↓ stop at the ends.
+struct RowFocus: Equatable {
+    var id: String?
+
+    /// True when the key moved it.
+    mutating func move(_ key: NotchKey, in ids: [String]) -> Bool {
+        guard key == .up || key == .down, !ids.isEmpty else { return false }
+        let now = id.flatMap(ids.firstIndex)
+        id = ids[now.map { min(max($0 + (key == .down ? 1 : -1), 0), ids.count - 1) } ?? 0]
+        return true
+    }
+}
+
+/// A page's list whose rows the keys go through: the one they are on comes into view. A row carries
+/// its `.id`.
+struct FocusedScroll<Content: View>: View {
+    let focus: String?
+    var remembersPlace = false
+    @ViewBuilder let content: () -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            FadingScrollView(remembersPlace: remembersPlace, content: content)
+                .onChange(of: focus) { _, id in
+                    guard let id else { return }
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.86)) { proxy.scrollTo(id) }
+                }
+        }
+    }
+}
+
 /// The head of a page: what it is about, and what is done about it.
 struct QuestionPageHead<Trailing: View>: View {
     let title: String
@@ -178,6 +210,44 @@ struct QuestionProblem: View {
     }
 }
 
+/// Answers that are not where the user believes they are, the newest at the bottom, each until he has
+/// looked at it or put it away.
+struct QuestionTroubles: View {
+    @ObservedObject var model: QuestionsModel
+    let look: (QuestionTrouble) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        // More than two would take the page: the older ones come when these are read.
+        let shown = model.troubles.suffix(2)
+        VStack(spacing: 0) {
+            ForEach(shown) { trouble in
+                row(trouble).transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.32, dampingFraction: 0.86), value: model.troubles)
+    }
+
+    private func row(_ trouble: QuestionTrouble) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(NotchTheme.needsYou).accessibilityHidden(true)
+            Text(trouble.text).font(.system(size: 12)).foregroundStyle(NotchTheme.primary()).lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true).help(trouble.text)
+            Spacer(minLength: 8)
+            if let action = trouble.action { Button(action) { look(trouble) }.buttonStyle(QuestionButtonStyle(small: true)).fixedSize() }
+            Button { model.forget(trouble.id) } label: {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(NotchTheme.secondary()).frame(width: 20, height: 22).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help("I know").accessibilityLabel("Put away")
+        }
+        .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 6)
+        .frame(minHeight: 34)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(NotchTheme.needsYou.opacity(0.13)))
+        .padding(.top, 6)
+        .accessibilityElement(children: .contain)
+    }
+}
+
 /// "media-upload gets 2 answers in 8 s": the answers that can still be taken back, on every page
 /// of the tab. The seconds are counted here and nowhere else, and only while they are seen.
 struct LeavingStrip: View {
@@ -185,6 +255,7 @@ struct LeavingStrip: View {
     /// Opens the first question that came back.
     let onUndo: (String) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.groveIsShowing) private var isShowing
 
     struct Leaving: Equatable {
         let group: String
@@ -213,7 +284,7 @@ struct LeavingStrip: View {
         let leaving = Self.next(model.leaving, name: model.name(of:))
         ZStack {
             if let leaving {
-                TimelineView(.periodic(from: leaving.releaseAt.addingTimeInterval(-3600), by: 1)) { context in
+                TimelineView(WhileShowing(every: 1, isShowing)) { context in
                     strip(leaving, left: leaving.releaseAt.timeIntervalSince(context.date))
                 }
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
@@ -287,7 +358,8 @@ enum QuestionWords {
         let it = sent.count == 1 ? "it" : "them"
         if sent.readAt != nil { return "Claude has your answer\(sent.count == 1 ? "" : "s")" }
         guard let facts, let state = facts.state else { return "your answer\(sent.count == 1 ? " is" : "s are") in the tree" }
-        switch AnswerRoute.decide(for: Recipient(id: facts.id, state: state, fullUntil: facts.standing.fullUntil), terminal: nil, now: now) {
+        switch AnswerRoute.decide(for: Recipient(id: facts.id, state: state, hears: facts.hears, fullUntil: facts.standing.fullUntil), now: now) {
+        case .message where !facts.standing.works: return "is being woken for \(it)"
         case .waitingCall, .message, .nextCall: return "reads \(it) at its next step"
         case .wake: return "has not read \(it) yet"
         case .afterDialog: return "gets \(it) after its own question"

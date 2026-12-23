@@ -57,14 +57,13 @@ enum QuestionsPage: Hashable {
         return false
     }
 
-    /// What the keys do here, for the footer.
+    /// What the keys do here, for the footer. A card says it itself: it depends on the question.
     var hint: String? {
         switch self {
-        case .home, .done: return nil
-        case .question: return "1–8 choose · ↩ answer · ← → other questions · esc back"
-        case .review: return "click a line to see the reason · ↩ accept · esc back"
-        case .decided: return "↩ all fine · esc back"
-        case .closed: return "esc back"
+        case .home, .done, .question: return nil
+        case .review: return "↑ ↓ choose · space untick · → why · ↩ accept · esc back"
+        case .decided: return "↑ ↓ choose · space fine · → change · ↩ all fine · esc back"
+        case .closed: return "↑ ↓ choose · ↩ open · esc back"
         case .tree: return "arrows move · space folds · 0 whole tree · ⌘F search · esc back"
         }
     }
@@ -90,10 +89,18 @@ final class QuestionsSection: ObservableObject, NotchSection {
     /// The questions whose cards were drawn: one that is answered is not open any more and still
     /// has to slide away.
     private var cards: [String: Question] = [:]
-    /// The page in front takes a key before the section does (`takesKeys`).
-    private var pageKeys: ((NotchKey) -> Bool)?
-    /// The page in front closes something of its own first on Esc: a side panel, a search.
-    private var pageEscape: (() -> Bool)?
+    /// What each page does with the keys and with Esc: a side panel or a search of its own closes
+    /// first. Kept when it is left, for a page turned back to while it still slides away is the same
+    /// view, and does not appear a second time.
+    private var pages: [QuestionsPage: (keys: (NotchKey) -> Bool, escape: () -> Bool)] = [:]
+    /// Since when the page is in front, and when the user last chose something on it by a key.
+    private var frontSince: TimeInterval = 0
+    private var chosenAt: TimeInterval = 0
+    /// Seconds that only go forward; a test has its own.
+    var uptime: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    /// How long a page has to be in front before ↩ says yes to it: the second half of a double
+    /// press answers nothing that nobody has read.
+    static let readable: TimeInterval = 0.3
 
     init(model: QuestionsModel) { self.model = model }
 
@@ -125,6 +132,13 @@ final class QuestionsSection: ObservableObject, NotchSection {
     /// The page only this section leads to.
     func openReview(_ id: String) { turn(to: .review(id)) }
 
+    /// "Answer": the sessions that stand still first, and only them. What can wait is offered
+    /// when nobody waits any more (`QuestionsDoneView`).
+    func answerAll() {
+        let standing = model.home.standing.flatMap(\.questions)
+        start(standing.isEmpty ? model.home.all : standing)
+    }
+
     /// Goes through these questions, card after card.
     func start(_ ids: [String]) {
         guard let first = model.begin(ids) else { return }
@@ -139,12 +153,30 @@ final class QuestionsSection: ObservableObject, NotchSection {
 
     /// The answer is on its way: the next card, or the end of them.
     func answered(_ question: Question) {
+        stopWriting()
+        frontSince = uptime()
         if wantsStage { canvas.answered(question.id, closing: model.onTheirWay) } else { leave(question.id) }
     }
 
-    func putOff(_ question: Question, until date: Date) {
-        model.putOff([question.id], until: date)
+    func putOff(_ question: Question, until date: Date) { putOff([question.id], on: question, until: date) }
+
+    private func putOff(_ ids: [String], on question: Question, until date: Date) {
+        stopWriting()
+        model.putOff(ids, until: date)
         if wantsStage { canvas.leave(question.id) } else { leave(question.id) }
+    }
+
+    /// The menu "Later" of a question, on its card and beside the tree.
+    func later(_ question: Question) -> [AnswerForm.Later] {
+        let choices = QuestionTime.later()
+        var later = choices.map { choice in AnswerForm.Later(title: choice.title) { [weak self] in self?.putOff(question, until: choice.date) } }
+        let own = question.session.map(model.questions(of:)) ?? []
+        if own.count > 1, let tomorrow = choices.first(where: \.isTomorrow) {
+            later.append(AnswerForm.Later(title: "All from \(model.name(of: question)) tomorrow") { [weak self] in
+                self?.putOff(own, on: question, until: tomorrow.date)
+            })
+        }
+        return later
     }
 
     private func leave(_ id: String) {
@@ -159,7 +191,20 @@ final class QuestionsSection: ObservableObject, NotchSection {
 
     func form(for question: Question) -> AnswerFormModel { model.form(for: question) { [weak self] in self?.answered($0) } }
 
-    /// The card's keys are not its view's: the next card can be answered while it still slides in.
+    /// The question that is in front to be answered, on its card or beside the tree.
+    private var answering: AnswerFormModel? {
+        if case .question(let id) = page { return card(id).map(form(for:)) }
+        return wantsStage ? canvas.question.map(form(for:)) : nil
+    }
+
+    /// The keyboard goes back to the page, before anything slides: the next key is the next page's.
+    @discardableResult
+    private func stopWriting() -> Bool {
+        answering?.stopWriting()
+        return notch?.endWriting() ?? false
+    }
+
+    /// The card's keys are not its view's: the next card can be chosen on while it still slides in.
     private func press(_ key: NotchKey, on question: Question) -> Bool {
         let form = form(for: question)
         switch key {
@@ -169,6 +214,8 @@ final class QuestionsSection: ObservableObject, NotchSection {
         case .down: return form.press(.down)
         case .digit(let number): return form.press(.digit(number))
         case .open, .openWithOptions: return form.press(.answer)
+        case .later: QuestionTime.later().first.map { putOff(question, until: $0.date) }
+        case .drop where form.taken == nil: form.drop()
         case .text(let text): return form.press(.text(text))
         default: return false
         }
@@ -184,14 +231,15 @@ final class QuestionsSection: ObservableObject, NotchSection {
     func turn(to next: QuestionsPage, forward: Bool? = nil) {
         guard next != page else { return }
         self.forward = forward ?? (next.depth >= page.depth)
-        // The canvas that only moves keeps them: it is the same page, and its view is not made again.
-        if next.view != page.view {
-            pageKeys = nil
-            pageEscape = nil
-        }
+        // Also a field that was only asked to take it.
+        stopWriting()
+        answering?.isInFront = false
+        frontSince = uptime()
+        if case .review(let id) = next { model.beginReview(id) }
         if !(next.wantsStage && page.wantsStage) { openedAs = nil }
         if case .question(let id) = next { model.turned(to: id) } else { model.turned(to: nil) }
         page = next
+        answering?.isInFront = true
         notch?.sections.pageChanged()
         // An answer takes a while, and the keys; so does the tree.
         switch next {
@@ -215,12 +263,9 @@ final class QuestionsSection: ObservableObject, NotchSection {
         if case .tree(at: .some) = page { page = .tree(at: nil) }
     }
 
-    /// A page says what it does with the keys and with Esc while it is in front; the next page
-    /// starts with none.
+    /// A page says what it does with the keys and with Esc while it is in front.
     func takesKeys(on page: QuestionsPage, _ keys: @escaping (NotchKey) -> Bool, escape: @escaping () -> Bool = { false }) {
-        guard page.view == self.page.view else { return }
-        pageKeys = keys
-        pageEscape = escape
+        pages[page.view] = (keys, escape)
     }
 
     /// The answers that wait come back, and the first of them is in front again.
@@ -232,6 +277,12 @@ final class QuestionsSection: ObservableObject, NotchSection {
     func cameBack(_ id: String) {
         guard page != .question(id) else { return }
         if wantsStage { canvas.go(to: id) } else { follow(with: .question(id), forward: false) }
+    }
+
+    /// Opens the question a line speaks of (`QuestionsModel.troubles`).
+    func lookAgain(_ trouble: QuestionTrouble) {
+        if wantsStage, model.isOpen(trouble.id) { canvas.go(to: trouble.id) } else if wantsStage { open(.question(trouble.id)) } else { turn(to: .question(trouble.id)) }
+        model.forget(trouble.id)
     }
 
     // MARK: - NotchSection
@@ -268,10 +319,10 @@ final class QuestionsSection: ObservableObject, NotchSection {
     }
     func refresh() { model.refresh() }
     func visibilityChanged(_ visible: Bool) {
-        model.isInView(visible)
+        if case .question(let id) = page { model.isInView(visible, at: id) } else { model.isInView(visible) }
         // The tree is made while the tab is in view, so its picture is there on the click. An answer
         // that was refused changes nothing in the store, and leaves its reason behind.
-        growing = !visible ? nil : model.$parts.combineLatest(model.$problem).receive(on: DispatchQueue.main).sink { [weak self] parts, _ in
+        growing = !visible ? nil : model.$parts.combineLatest(model.$troubles).receive(on: DispatchQueue.main).sink { [weak self] parts, _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.canvas.load(parts, closing: self.model.onTheirWay)
@@ -286,14 +337,22 @@ final class QuestionsSection: ObservableObject, NotchSection {
     }
 
     func escape() -> Bool {
-        if pageEscape?() == true { return true }
+        // The first Esc leaves the note, and the card stays.
+        if let form = answering, form.isWriting || !wantsStage, stopWriting() { return true }
+        if pages[page.view]?.escape() == true { return true }
         guard page != .home else { return false }
         goBack()
         return true
     }
 
     func handleKey(_ key: NotchKey) -> Bool {
-        if pageKeys?(key) == true { return true }
+        switch key {
+        case .open, .openWithOptions: if !isRead { return true }
+        case .digit, .text, .up, .down: chosenAt = uptime()
+        default: break
+        }
+        if wantsStage, !canvas.isSearching, let question = canvas.question, key == .later || key == .drop { return press(key, on: question) }
+        if pages[page.view]?.keys(key) == true { return true }
         if case .question(let id) = page, let question = card(id), press(key, on: question) { return true }
         switch key {
         case .undo where !model.leaving.isEmpty: undo()
@@ -303,6 +362,31 @@ final class QuestionsSection: ObservableObject, NotchSection {
             search.open()
         default: return false
         }
+        return true
+    }
+
+    /// ↩ says yes to what is in front: not before it could be read, unless something was chosen on it.
+    private var isRead: Bool {
+        var since = frontSince
+        switch page {
+        case .home, .closed: return true
+        case .tree:
+            guard canvas.question != nil else { return true }
+            // Another question by the arrows is another one to read.
+            since = max(since, canvas.chosenAt)
+            return chosenAt > since || uptime() - since >= Self.readable
+        case .question, .review, .decided, .done: return chosenAt > since || uptime() - since >= Self.readable
+        }
+    }
+
+    /// In the note ↩ answers, as it does outside; ⇧↩ is a new line. In the search it opens what is
+    /// chosen among the results, and the arrows go through them.
+    func handleKeyWhileWriting(_ key: NotchKey, isRepeat: Bool) -> Bool {
+        if page == .home, search.isOpen { return isRepeat && key == .open || pages[page.view]?.keys(key) == true }
+        guard key == .open, let form = answering, !wantsStage || form.isWriting else { return false }
+        guard !isRepeat, handleKey(.open) else { return true }
+        // Answered in part: the next part is chosen by its number again.
+        if !form.isWritten(form.part), form.partsLeft > 0 { stopWriting() }
         return true
     }
 }
@@ -328,6 +412,7 @@ private struct QuestionsSectionView: View {
             // They lie over the canvas, which keeps its size (`TreePage`).
             if !section.wantsStage {
                 QuestionProblem(model: section.model)
+                QuestionTroubles(model: section.model) { section.lookAgain($0) }
                 LeavingStrip(model: section.model) { section.cameBack($0) }
             }
         }
@@ -390,15 +475,40 @@ private struct QuestionsFooterStatus: View {
     @ObservedObject var model: QuestionsModel
 
     var body: some View {
-        Text(section.page.hint ?? counts)
-            .font(.system(size: 10.5)).monospacedDigit().lineLimit(1)
-            .foregroundStyle(NotchTheme.secondary())
-            .contentTransition(.numericText())
+        if case .question(let id) = section.page, let question = section.card(id) {
+            CardFooter(form: section.form(for: question), hasOthers: (model.place(of: id)?.of ?? 1) > 1)
+        } else { FooterLine(text: section.page.hint ?? counts) }
     }
 
     private var counts: String {
         let working = model.home.working == 0 ? nil : "\(model.home.working) working"
         let parts = [model.open.isEmpty ? nil : "\(model.open.count) open", working].compactMap { $0 }
         return parts.isEmpty ? "Nothing waits for you" : parts.joined(separator: " · ")
+    }
+}
+
+private struct FooterLine: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 10.5)).monospacedDigit().lineLimit(1)
+            .foregroundStyle(NotchTheme.secondary())
+            .contentTransition(.numericText())
+            .help(text)
+    }
+}
+
+/// What the keys do on this card, and in its note.
+struct CardFooter: View {
+    @ObservedObject var form: AnswerFormModel
+    let hasOthers: Bool
+
+    var body: some View { FooterLine(text: Self.words(form, hasOthers: hasOthers)) }
+
+    static func words(_ form: AnswerFormModel, hasOthers: Bool) -> String {
+        if form.isWriting { return "↩ answer · ⇧↩ new line · esc leaves the text" }
+        return [form.numbers.map { "\($0) choose" } ?? "just type", "↩ answer", hasOthers ? "← → others" : nil, "⌘L in 3 hours",
+                form.taken == nil ? "⌘⌫ not needed" : nil, "esc back"].compactMap { $0 }.joined(separator: " · ")
     }
 }

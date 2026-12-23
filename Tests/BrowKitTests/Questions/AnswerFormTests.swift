@@ -38,7 +38,8 @@ final class AnswerFormTests: XCTestCase {
         XCTAssertEqual(form.chosen(), .option("1"), "round to the first one")
         form.press(.up)
         XCTAssertEqual(form.chosen(), .ownWords)
-        XCTAssertFalse(form.press(.digit(5)), "there is no fifth answer: the key is not the form's")
+        XCTAssertTrue(form.press(.digit(5)), "there is no fifth answer: it is the beginning of his own")
+        XCTAssertEqual(form.draft.picks[0], .text("5"))
     }
 
     /// "Just type" makes a note; "Something else" makes the same words the answer, and back.
@@ -48,12 +49,25 @@ final class AnswerFormTests: XCTestCase {
         form.write("not on mobile data", in: form.mainField)
         XCTAssertEqual(form.draft, ReplyDraft(picks: [0: .option("1")], note: "not on mobile data"))
         XCTAssertEqual(form.field.request, 1, "the field has the keyboard now")
+        form.stopWriting()
         form.press(.digit(4))
         XCTAssertEqual(form.draft, ReplyDraft(picks: [0: .text("not on mobile data")]))
         form.press(.digit(2))
         XCTAssertEqual(form.draft, ReplyDraft(picks: [0: .option("2")], note: "not on mobile data"))
         form.answer()
         XCTAssertEqual(replies, [Reply(.picks([.option("2")]), note: "not on mobile data")])
+    }
+
+    /// Publishing, paying, deleting: suggested or not, the user says it himself.
+    func testWhatNeedsAYesIsNotChosenBeforehand() {
+        let publish = SampleQuestions.make("q-pub", "Publish the beta to 40 testers?", options: ["Yes, now", "Not yet"], advice: .option("1"))
+        let form = form(publish)
+        XCTAssertNil(form.chosen())
+        form.answer()
+        XCTAssertTrue(replies.isEmpty)
+        form.press(.digit(1))
+        form.answer()
+        XCTAssertEqual(replies, [Reply(.picks([.option("1")]))])
     }
 
     func testAnEmptyOwnAnswerIsNotSentAndTheFormSaysWhy() {

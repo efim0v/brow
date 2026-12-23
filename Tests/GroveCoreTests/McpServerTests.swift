@@ -92,12 +92,35 @@ final class McpServerTests: XCTestCase {
         XCTAssertTrue(switches.isOn(.moving), "one switch leaves the others as they are")
     }
 
-    /// Every session pays for the instructions before it has done anything, and for a tool's
-    /// listing when it looks at it; older versions of Claude Code pay for all of it at once.
+    /// The switch as a whole: a session that is open keeps its list, and is refused.
+    func testSwitchedOffAltogether() throws {
+        let home = try McpHome()
+        let switches = McpSwitches(folder: home.brow)
+        let server = McpServer(context: home.context, tools: [echo()])
+        XCTAssertFalse(switches.letsClaudeIn, "nobody has asked for it")
+        XCTAssertNotNil(server.call("echo").structured["said"], "but whoever runs the server may use it")
+        try switches.letClaudeIn(false)
+        XCTAssertEqual(server.call("echo")["isError"] as? Bool, true)
+        XCTAssertEqual(server.instructions, "")
+        try switches.letClaudeIn(true)
+        XCTAssertNotNil(server.call("echo").structured["said"])
+        XCTAssertFalse(switches.crossesModes)
+        try switches.setCrossesModes(true)
+        try switches.set(account: "/a", false)
+        XCTAssertEqual([switches.account("/a"), switches.account("/b")], [false, nil])
+        XCTAssertTrue(switches.crossesModes && switches.letsClaudeIn)
+    }
+
+    /// Every session pays for these before it has done anything.
     func testWhatEverySessionPaysStaysSmall() throws {
         let server = McpServer(context: try McpHome().context)
         let list = try JSONSerialization.data(withJSONObject: try XCTUnwrap(server.result("tools/list")["tools"]))
-        XCTAssertLessThan(list.count, 3_750)
-        XCTAssertLessThan(server.instructions.utf8.count, 620)
+        XCTAssertLessThan(list.count, 6500)
+        XCTAssertLessThan(server.instructions.count, 2200)
+        XCTAssertLessThan(server.instructions.count, McpServer.longestInstructions, "Claude Code cuts it off there")
+        XCTAssertTrue(server.instructions.hasSuffix("the skill `brow:brow`."))
+        for name in McpTools.all.filter(\.isApproved).map(\.name) where name != "answers" {
+            XCTAssertTrue(server.instructions.contains("`\(name)`"), name)
+        }
     }
 }

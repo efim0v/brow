@@ -140,6 +140,9 @@ Workspaces, which is the panel's Projects side, is in
   display: `Beside the notch` (default — one wing each side, the notch itself left
   clear) or `Below the notch` (one centred row in a 22 pt strip under it). It takes
   effect as you click; an external display always shows the pill.
+- **Settings → Claude → Let Claude use Brow** (off by default) lets sessions
+  look at their limits, leave questions for you and take turns with what they
+  share, without a word about it in a prompt. [How it works](mcp.md).
 - **The pet** (Settings → General → **Show the pet**, on by default) lives in the
   black beside the 5-hour readout, or in the strip below the notch (scale 0.80) or
   in the pill (0.82), and never covers a number. It eats what the visible accounts

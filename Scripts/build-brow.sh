@@ -39,6 +39,10 @@ cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # object that needs its own signature; a resource is simply sealed with the bundle.
 cp Resources/brow-browser.sh "$APP/Contents/Resources/brow-browser"
 chmod +x "$APP/Contents/Resources/brow-browser"
+# The plugin Claude Code reads in place (Sources/GroveCore/Mcp/ClaudePluginLinks.swift), always of the
+# app's own version.
+cp -R Resources/claude-plugin "$APP/Contents/Resources/claude-plugin"
+sed -i '' "s/@VERSION@/$VERSION/g" "$APP/Contents/Resources/claude-plugin/.claude-plugin/plugin.json"
 # GPL-3.0: the licence travels with the binary.
 cp LICENSE "$APP/Contents/Resources/LICENSE"
 sed "s/@VERSION@/$VERSION/g" Resources/Info.plist > "$APP/Contents/Info.plist"
@@ -61,6 +65,10 @@ else
     SIGN=(-); SIGNED_AS="ad hoc (no stable identity found; automation consent resets on every rebuild)"
 fi
 codesign --force --sign "${SIGN[@]}" --identifier dev.artemefimov.brow.cli dist/brow
+# The app brings the tool along: sessions run under a copy of it (SupervisorTool). In
+# Helpers, not in MacOS, where `brow` and `Brow` are one name on most Macs' disks.
+mkdir "$APP/Contents/Helpers"
+cp dist/brow "$APP/Contents/Helpers/brow"
 codesign --force --sign "${SIGN[@]}" "$APP"
 codesign --verify --deep --strict "$APP"
 echo "signed: $SIGNED_AS"

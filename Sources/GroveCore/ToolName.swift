@@ -34,11 +34,11 @@ public enum ToolName {
 
     private static func mcpUsage(_ name: String) -> String {
         """
-        tools for Claude Code sessions:
-          \(name) mcp                                     The server itself. Claude Code starts it.
-          \(name) mcp install <account folder>...         Add it to these accounts.
-          \(name) mcp remove <account folder>...
-          \(name) mcp status <account folder>... [--json]
+        Claude Code (Settings › Claude does this for all accounts):
+          \(name) plugin install <account folder>...    Let the sessions of these accounts use Brow.
+          \(name) plugin remove <account folder>...
+          \(name) plugin status <account folder>... [--json]
+          \(name) mcp | \(name) hook state                The plugin's own: its tools, and what a session is told at its start.
         """
     }
 

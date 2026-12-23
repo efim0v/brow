@@ -56,6 +56,33 @@ final class ClaudeLaunchFlagsTests: XCTestCase {
                        ["--resume", "NEW", "--allow-dangerously-skip-permissions", "--permission-mode", "plan"])
     }
 
+    /// An alias is any model of its family, a full name that one: the user has changed it.
+    func testAnotherModelOfTheSameFamilyIsAChangeWhenOneWasNamed() {
+        func model(_ asked: String, now: String) -> String? {
+            let arguments = ClaudeLaunchFlags(arguments: ["--model", asked]).arguments(resuming: "NEW", now: .init(model: now))
+            return arguments.last
+        }
+        XCTAssertEqual(model("claude-opus-5-5", now: "claude-opus-5-6"), "claude-opus-5-6")
+        XCTAssertEqual(model("claude-opus-5-5[1m]", now: "claude-opus-5-5"), "claude-opus-5-5[1m]")
+        XCTAssertEqual(model("opus[1m]", now: "claude-opus-5-6"), "opus[1m]")
+        XCTAssertEqual(model("opus", now: "claude-haiku-5-5"), "claude-haiku-5-5")
+    }
+
+    func testEveryValueOfAListGoesAlong() {
+        let arguments = ["--channels", "plugin:a", "plugin:b", "--rc", "--advisor", "opus", "--add-dir", "/a", "/b", "--add-dir=/c"]
+        let flags = ClaudeLaunchFlags(arguments: arguments)
+        XCTAssertEqual(flags.kept, arguments)
+        XCTAssertEqual(flags.values(of: "--add-dir"), ["/a", "/b", "/c"])
+        XCTAssertEqual(flags.values(of: "--tools"), [])
+    }
+
+    func testBypassIsSeenHoweverTheSessionCameToIt() {
+        XCTAssertTrue(ClaudeLaunchFlags(arguments: ["--dangerously-skip-permissions"]).needsBypass(now: .init(permissionMode: "plan")))
+        XCTAssertTrue(ClaudeLaunchFlags(arguments: ["--permission-mode", "bypassPermissions"]).needsBypass(now: .init()))
+        XCTAssertTrue(ClaudeLaunchFlags(arguments: []).needsBypass(now: .init(permissionMode: "bypassPermissions")))
+        XCTAssertFalse(ClaudeLaunchFlags(arguments: ["--permission-mode", "bypassPermissions"]).needsBypass(now: .init(permissionMode: "plan")))
+    }
+
     func testOnlyASessionInATerminalIsOne() {
         for flag in ["-p", "--print", "--bg"] { XCTAssertTrue(ClaudeLaunchFlags(arguments: [flag, "hello"]).isHeadless) }
         XCTAssertFalse(ClaudeLaunchFlags(arguments: ["--append-system-prompt", "-p"]).isHeadless, "a value, not a flag")

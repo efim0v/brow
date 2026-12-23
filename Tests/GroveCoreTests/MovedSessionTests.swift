@@ -48,36 +48,78 @@ final class MovedSessionTests: XCTestCase {
         XCTAssertEqual(TranscriptState.backgroundCommands(transcript: path, running: []), [])
     }
 
+    func testMonitorsAreNamedLikeCommands() throws {
+        let path = try transcript([#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t","name":"Monitor","input":{"command":"tail -f tide.log","description":"the tide"}}]}}"#])
+        XCTAssertEqual(TranscriptState.backgroundCommands(transcript: path, running: ["/bin/zsh -c eval 'tail -f tide.log'"]), ["tail -f tide.log"])
+    }
+
+    /// Two transcripts of three have no record of the mode. What stood in the flags at the start
+    /// is no answer: a session taken out of bypass would have come back in it.
+    func testWithoutARecordTheModeIsTheOneOfTheLastTypedPrompt() throws {
+        func prompt(_ mode: String, _ kind: String) -> String {
+            #"{"type":"user","permissionMode":"\#(mode)","origin":{"kind":"\#(kind)"},"message":{"role":"user","content":"Go on"}}"#
+        }
+        let path = try transcript([prompt("bypassPermissions", "human"), prompt("plan", "human"), prompt("default", "task-notification")])
+        XCTAssertEqual(TranscriptState.read(path: path).now.permissionMode, "plan")
+    }
+
+    func testARequestWithoutAWordOnItsLoginSaysNothing() throws {
+        func route(_ credential: String) -> String { #"{"type":"api-request-route","credential":"\#(credential)"}"# }
+        XCTAssertEqual(TranscriptState.read(path: try transcript([route("login"), route("unrecorded")])).credential, "login")
+        XCTAssertNil(TranscriptState.read(path: try transcript([route("unrecorded")])).credential)
+        XCTAssertEqual(TranscriptState.read(path: try transcript([route("login"), route("api_key")])).credential, "api_key")
+    }
+
     // MARK: - What the session is told
 
     func testThePromptNamesWhatWasStopped() {
-        let prompt = ContinuePrompt(moved: true, hasAgents: true, hasWorkflows: true, stoppedCommands: ["npm run dev"]).text
-        XCTAssertEqual(prompt, "The session was moved to another account by Brow. Everything that was running was stopped."
-            + " Continue the work: resume each background agent of this session that was stopped with SendMessage from where it stopped"
-            + " (do not start new ones), relaunch stopped workflows with resumeFromRunId, restart background commands that are still needed,"
-            + " then go on with the task you were on. Background commands that were stopped: `npm run dev`.")
+        var work = OpenWork(agents: [.init(id: "a1", what: "Paint the hull", parent: nil), .init(id: "a2", what: "Mix the paint", parent: "a1")])
+        work.hasWorkflows = true
+        let text = ContinuePrompt(moved: true, work: work, stoppedCommands: ["npm run dev"],
+                                  leftRunning: [.init(pid: 42, command: "python3 -m http.server")]).text
+        XCTAssertEqual(text, "The session was moved to another account by Brow. Everything that was running was stopped, and nothing of it"
+            + " starts again by itself. Agents that were stopped in the middle: \"Paint the hull\" (a1), \"Mix the paint\" (a2, started by"
+            + " agent a1). Resume each of yours with SendMessage to its id, from where it stopped; do not start new ones. An agent does not"
+            + " know that the agents it started were stopped: tell it in your message which of its own were, with their ids, and that it has"
+            + " to resume them with SendMessage and wait for them. Relaunch a workflow that was running with resumeFromRunId. Background"
+            + " commands and monitors that were stopped: `npm run dev`. Start again the ones that are still needed. Processes you had started"
+            + " that run still: `python3 -m http.server` (pid 42). Do not start them a second time. Then go on with the task you were on.")
+    }
+
+    func testThePromptNamesWhatTheSessionWaitedFor() {
+        let text = ContinuePrompt(moved: true, work: OpenWork(hasWakeup: true, hasWait: true, goal: "every boat is painted")).text
+        XCTAssertTrue(text.contains("call ScheduleWakeup again"))
+        XCTAssertTrue(text.contains("call `limits` first, and `wait` again"))
+        XCTAssertTrue(text.contains("The goal set for this session still stands: \"every boat is painted\"."))
     }
 
     /// Told of agents it never had, a session went looking for them among the user's others.
     func testThePromptSpeaksOfNothingThatWasNotThere() {
-        XCTAssertEqual(ContinuePrompt(moved: false).text, "The session was restarted by Brow. Everything that was running was stopped."
-            + " Continue the work: go on with the task you were on.")
-    }
-
-    func testAgentsAreSeenByWhatTheyLeaveBesideTheTranscript() throws {
-        let path = try transcript([reply(effort: "low")])
-        XCTAssertFalse(ContinuePrompt(moved: true, transcript: path).hasAgents)
-        try FileManager.default.createDirectory(atPath: String(path.dropLast(6)) + "/subagents", withIntermediateDirectories: true)
-        let prompt = ContinuePrompt(moved: true, transcript: path)
-        XCTAssertTrue(prompt.hasAgents)
-        XCTAssertFalse(prompt.hasWorkflows)
+        XCTAssertEqual(ContinuePrompt(moved: false).text, "The session was restarted by Brow. Everything that was running was stopped,"
+            + " and nothing of it starts again by itself. Go on with the task you were on.")
     }
 
     func testManyOrLongCommandsStayShort() {
-        let text = ContinuePrompt(moved: true, stoppedCommands: (1...8).map { "serve \($0)\n  " + String(repeating: "z", count: 400) }).text
-        XCTAssertTrue(text.contains("`serve 4 zzz"))
-        XCTAssertFalse(text.contains("serve 3 "))
-        XCTAssertTrue(text.hasSuffix("and 3 more."))
-        XCTAssertLessThan(text.count, 1500)
+        let text = ContinuePrompt(moved: true, stoppedCommands: (1...20).map { "serve \($0)\n  " + String(repeating: "z", count: 400) }).text
+        XCTAssertTrue(text.contains("`serve 9 zzz"))
+        XCTAssertFalse(text.contains("serve 8 "))
+        XCTAssertTrue(text.contains(" and 8 more."))
+        XCTAssertLessThan(text.count, 3200)
+    }
+
+    /// A card shows what its user asked last. What moved the session is not it.
+    func testWhatAMoveWritesIsNobodysPrompt() throws {
+        for text in [ContinuePrompt(moved: true).text, ContinuePrompt(moved: false).text] { XCTAssertNil(TranscriptTail.promptLine(text)) }
+        XCTAssertNil(TranscriptTail.promptLine("<command-name>/rename</command-name><command-args>Harbor</command-args>"))
+        XCTAssertEqual(TranscriptTail.promptLine("The session was moved, why?"), "The session was moved, why?")
+        func said(_ role: String, _ text: String, _ second: Int) -> String {
+            #"{"type":"\#(role)","timestamp":"2026-10-15T00:00:0\#(second).000Z","message":{"role":"\#(role)","model":"m","content":"\#(text)"}}"#
+        }
+        let path = try transcript([said("user", "Paint the boat", 1),
+                                   said("user", "<command-name>/rename</command-name><command-args>Harbor</command-args>", 5),
+                                   #"{"type":"last-prompt","lastPrompt":"/rename Harbor"}"#])
+        let preview = try XCTUnwrap(TranscriptTail.preview(path: path))
+        XCTAssertEqual(preview.prompt, "Paint the boat")
+        XCTAssertEqual(preview.at, parseISODate("2026-10-15T00:00:01.000Z"), "nor does it bring the session to the top")
     }
 }

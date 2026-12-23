@@ -89,6 +89,31 @@ final class AccountReadinessTests: XCTestCase {
         XCTAssertEqual(ready.obstacles, [])
     }
 
+    /// Each of these questions stands before the session: it would not open, and the move go back.
+    func testAFolderAddedByAFlagIsAskedAboutToo() throws {
+        try trust(["work"])
+        func obstacles(_ added: String...) -> [AccountReadiness.Obstacle] {
+            AccountReadiness.of(configDir: account.path, folder: path("work/harbor"), skipsPermissions: false, addedFolders: added, home: home.path).obstacles
+        }
+        XCTAssertEqual(obstacles("pier", path("work")), [])
+        XCTAssertEqual(obstacles(path("home")), [.untrusted(folder: path("home"))])
+    }
+
+    func testTheProjectsOwnServersHaveToBeAnswered() throws {
+        try trust(["work"])
+        try write(["mcpServers": ["tides": ["command": "tides"], "gulls": ["command": "gulls"]]], to: "work/.mcp.json")
+        XCTAssertEqual(readiness("work").obstacles, [.unansweredServers(["gulls", "tides"])])
+        XCTAssertEqual(AccountReadiness.of(configDir: account.path, folder: path("work"), skipsPermissions: false, readsServers: false,
+                                           home: home.path).obstacles, [])
+        try trust(["work"], more: ["bypassPermissionsModeAccepted": true])
+        XCTAssertEqual(readiness("work", skips: true).obstacles, [], "without permission prompts Claude Code does not ask")
+        try FileManager.default.createDirectory(atPath: path("work/.claude"), withIntermediateDirectories: true)
+        try write(["enabledMcpjsonServers": ["tides"], "disabledMcpjsonServers": ["gulls"]], to: "work/.claude/settings.local.json")
+        XCTAssertEqual(readiness("work").obstacles, [])
+        try write(["enableAllProjectMcpServers": true], to: "work/.claude/settings.local.json")
+        XCTAssertEqual(readiness("work").obstacles, [])
+    }
+
     func testNothingIsWrittenThere() throws {
         try trust([])
         let before = try Data(contentsOf: account.appendingPathComponent(".claude.json"))

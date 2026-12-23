@@ -13,11 +13,12 @@ final class AccountQueueTests: XCTestCase {
     private func at(_ hours: Double) -> Date { now.addingTimeInterval(hours * 3600) }
 
     private func reading(week: Double, resets: Double? = 100, fiveHours: (Double, Double?)? = nil,
-                         model: (String, Double, Double?)? = nil, signedIn: Bool = true) -> Reading {
+                         model: (String, Double, Double?)? = nil, signedIn: Bool = true,
+                         credits: Reading.Credits? = nil) -> Reading {
         var windows = [Reading.Window(.week, used: week, resetsAt: resets.map(at))]
         if let fiveHours { windows.append(.init(.fiveHour, used: fiveHours.0, resetsAt: fiveHours.1.map(at))) }
         if let model { windows.append(.init(.model(ModelFamily(model.0)!), used: model.1, resetsAt: model.2.map(at))) }
-        return Reading(isSignedIn: signedIn, windows: windows)
+        return Reading(isSignedIn: signedIn, windows: windows, credits: credits)
     }
 
     private func next(_ current: String, _ readings: [String: Reading], models: Set<ModelFamily> = [],
@@ -98,6 +99,48 @@ final class AccountQueueTests: XCTestCase {
         XCTAssertEqual(next("/a", ["/b": reading(week: 100, resets: nil)]), .nobody(.noResetKnown))
     }
 
+    // MARK: - Usage credits as the last step
+
+    private let paying = AccountQueue(["/a", "/b", "/c"], endsOnCredits: true)
+
+    func testOnTheLastAccountTheConversationStaysForItsCredits() {
+        let full = reading(week: 100, resets: 30)
+        for credits in [Reading.Credits.on, nil] {
+            let readings = ["/a": full, "/b": full, "/c": reading(week: 97, resets: 40, credits: credits)]
+            XCTAssertEqual(next("/c", readings, queue: paying), .spendCredits)
+        }
+        XCTAssertEqual(next("/c", ["/a": full, "/b": full, "/c": full]), .wait(until: at(30), account: "/c"), "not without the step")
+        XCTAssertEqual(next("/a", ["/a": full], queue: AccountQueue(["/a"], endsOnCredits: true)), .spendCredits)
+    }
+
+    func testWithTheCreditsSpentItWaitsForTheFirstReset() {
+        let readings = ["/a": reading(week: 100, resets: 30), "/b": reading(week: 100, resets: 20),
+                        "/c": reading(week: 100, resets: 40, credits: .spent(until: at(500)))]
+        XCTAssertEqual(next("/c", readings, queue: paying), .wait(until: at(20), account: "/b"))
+        var off = readings
+        off["/c"] = reading(week: 100, resets: 10, credits: .off)
+        XCTAssertEqual(next("/c", off, queue: paying), .wait(until: at(10), account: "/c"), "nor when they are not switched on")
+        off["/a"] = reading(week: 5)
+        XCTAssertEqual(next("/c", off, queue: paying), .move("/a"))
+        off["/c"] = reading(week: 100, credits: .spent(until: at(-1)))
+        XCTAssertEqual(next("/c", off, queue: paying), .spendCredits, "their own month has begun again")
+    }
+
+    func testCreditsComeAfterEveryAccountWithRoom() {
+        let full = reading(week: 100, resets: 30)
+        let last = reading(week: 100, resets: 40, credits: .on)
+        XCTAssertEqual(next("/a", ["/a": full, "/b": full, "/c": last], queue: paying), .move("/c"), "for its credits")
+        XCTAssertEqual(next("/b", ["/a": reading(week: 5), "/b": full, "/c": last], queue: paying), .move("/a"), "free before paid")
+        XCTAssertEqual(next("/a", ["/a": full, "/b": full], queue: paying), .wait(until: at(30), account: "/a"), "the last was never read")
+    }
+
+    func testCreditsThatAreOnTooEarlyAreNamed() {
+        let readings = ["/a": reading(week: 5, credits: .on), "/b": reading(week: 5, credits: .off), "/c": reading(week: 5, credits: .on)]
+        XCTAssertEqual(paying.spendsCreditsEarly(readings), ["/a"])
+        XCTAssertEqual(queue.spendsCreditsEarly(readings), ["/a", "/c"])
+        XCTAssertEqual(queue.spendsCreditsEarly(["/a": reading(week: 5)]), [], "not known is not on")
+    }
+
     // MARK: - On disk
 
     private func store() throws -> (AccountQueueStore, URL) {
@@ -107,25 +150,27 @@ final class AccountQueueTests: XCTestCase {
         return (AccountQueueStore(folders: folders), folders.queues)
     }
 
-    func testAQueueFollowsItsConversationThroughEveryMove() throws {
+    func testAQueueFollowsAMoveAndNothingElse() throws {
         let (store, file) = try store()
-        try store.set(queue, for: SessionLineage(sessionId: "A", ancestors: []))
-        let moved = SessionLineage(sessionId: "C", ancestors: [.init(id: "A", via: "fork"), .init(id: "B", via: "fork")])
-        XCTAssertEqual(store.queue(for: moved), queue)
-        try store.set(AccountQueue(["/c", "/a"]), for: moved)
-        XCTAssertEqual(store.all(), ["A": AccountQueue(["/c", "/a"])])
+        try store.set(paying, for: "A")
+        XCTAssertNil(store.queue(for: "B"), "a branch made by hand starts without one")
+        try store.follow(from: "A", to: "C")
+        XCTAssertEqual(store.all(), ["C": paying])
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600)
-        try store.set(nil, for: moved)
-        XCTAssertNil(store.queue(for: moved))
+        try store.follow(from: "B", to: "D")
+        XCTAssertEqual(store.all(), ["C": paying], "nothing to take along")
+        try store.set(queue, for: "C")
+        XCTAssertEqual(store.queue(for: "C"), queue)
+        try store.set(nil, for: "C")
+        XCTAssertEqual(store.all(), [:])
     }
 
     func testAQueueNobodyUsesGoesInTimeAndOneInUseStays() throws {
         let (store, _) = try store()
-        let (old, used) = (SessionLineage(sessionId: "A", ancestors: []), SessionLineage(sessionId: "B", ancestors: []))
-        try store.set(queue, for: old, now: now)
-        try store.set(queue, for: used, now: now)
-        try store.touch(used, now: at(100 * 24))
-        try store.set(queue, for: SessionLineage(sessionId: "C", ancestors: []), now: at(190 * 24))
-        XCTAssertEqual(Set(store.all().keys), ["B", "C"])
+        try store.set(queue, for: "A", now: now)
+        try store.set(queue, for: "B", now: now)
+        try store.follow(from: "B", to: "B2", now: at(100 * 24))
+        try store.set(queue, for: "C", now: at(190 * 24))
+        XCTAssertEqual(Set(store.all().keys), ["B2", "C"])
     }
 }

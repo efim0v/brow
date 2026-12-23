@@ -36,14 +36,19 @@ struct TranscriptState: Equatable {
             func has(_ text: StaticString) -> Bool {
                 memmem(line.baseAddress, line.count, text.utf8Start, text.utf8CodeUnitCount) != nil
             }
-            let isMode = mode == nil && has(#""type":"permission-mode""#)
+            // Many transcripts have no record of the mode, but each prompt a person typed says
+            // which one it was typed in. One Claude Code wrote itself says "default" whatever it is.
+            let isMode = mode == nil && (has(#""type":"permission-mode""#) || (has(#""type":"user""#) && has(#""kind":"human""#)))
             let isRoute = credential == nil && has(#""type":"api-request-route""#)
             let isReply = effort == nil && has(#""type":"assistant""#)
             guard isMode || isRoute || isReply,
                   let object = (try? JSONSerialization.jsonObject(with: Data(buffer: line))) as? [String: Any] else { return true }
             switch object["type"] as? String {
             case "permission-mode": mode = object["permissionMode"] as? String
-            case "api-request-route": credential = object["credential"] as? String
+            case "user" where object["isSidechain"] as? Bool != true && (object["origin"] as? [String: Any])?["kind"] as? String == "human":
+                mode = object["permissionMode"] as? String
+            // One request in a few is written down as "unrecorded", which says nothing.
+            case "api-request-route": credential = (object["credential"] as? String).flatMap { $0 == "unrecorded" ? nil : $0 }
             case "assistant" where object["isSidechain"] as? Bool != true: effort = object["effort"] as? String
             default: break
             }
@@ -52,21 +57,24 @@ struct TranscriptState: Equatable {
         (now.effort, now.permissionMode, self.credential) = (effort, mode, credential)
     }
 
-    /// The commands among `running` that the session itself had put in the background, in the
-    /// words it started them with. `running`: the command lines of the shells under it. A
+    /// The commands among `running` that the session itself had put in the background, and its
+    /// monitors, in the words it started them with. `running`: the command lines of the shells under it. A
     /// command a subagent started, or one the session was waiting for, is not among them.
     static func backgroundCommands(transcript path: String, running: [String]) -> [String] {
         guard !running.isEmpty, let tail = TranscriptTail.read(path: path, bytes: 8 << 20) else { return [] }
         var left = running
         var found: [String] = []
         TranscriptTail.forEachLineFromTheEnd(of: tail.data, startsMidFile: tail.offset > 0) { line in
-            let mark: StaticString = "\"run_in_background\":true"
-            guard memmem(line.baseAddress, line.count, mark.utf8Start, mark.utf8CodeUnitCount) != nil,
+            func has(_ mark: StaticString) -> Bool {
+                memmem(line.baseAddress, line.count, mark.utf8Start, mark.utf8CodeUnitCount) != nil
+            }
+            guard has(#""run_in_background":true"#) || has(#""name":"Monitor""#),
                   let object = (try? JSONSerialization.jsonObject(with: Data(buffer: line))) as? [String: Any],
                   object["type"] as? String == "assistant", object["isSidechain"] as? Bool != true,
                   let content = (object["message"] as? [String: Any])?["content"] as? [[String: Any]] else { return true }
             for block in content.reversed() where block["type"] as? String == "tool_use" {
-                guard let input = block["input"] as? [String: Any], input["run_in_background"] as? Bool == true,
+                guard let input = block["input"] as? [String: Any],
+                      input["run_in_background"] as? Bool == true || block["name"] as? String == "Monitor",
                       let command = (input["command"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
                       !command.isEmpty else { continue }
                 // The shell gets the command quoted: 'it'"'"'s'.
@@ -79,63 +87,5 @@ struct TranscriptState: Equatable {
             return !left.isEmpty
         }
         return found
-    }
-}
-
-/// What a session is told when it goes on somewhere else, if it was in the middle of
-/// something. A session that was waiting for its user is told nothing.
-///
-/// It speaks only of what there was. Told to resume its background agents, a session that had
-/// none goes looking for them, and finds the user's other sessions.
-public struct ContinuePrompt: Sendable, Equatable {
-    /// Under another account now; false: started again under its own.
-    public var moved: Bool
-    /// The session has had subagents, or run workflows.
-    public var hasAgents: Bool
-    public var hasWorkflows: Bool
-    /// The commands it had running in the background.
-    public var stoppedCommands: [String]
-
-    public init(moved: Bool, hasAgents: Bool = false, hasWorkflows: Bool = false, stoppedCommands: [String] = []) {
-        self.moved = moved
-        self.hasAgents = hasAgents
-        self.hasWorkflows = hasWorkflows
-        self.stoppedCommands = stoppedCommands
-    }
-
-    /// What the session at `transcript` leaves behind: Claude Code keeps its subagents and its
-    /// workflows beside it.
-    init(moved: Bool, transcript path: String, stoppedCommands: [String] = []) {
-        let folder = String(path.dropLast(".jsonl".count))
-        self.init(moved: moved, hasAgents: access(folder + "/subagents", F_OK) == 0,
-                  hasWorkflows: access(folder + "/workflows", F_OK) == 0, stoppedCommands: stoppedCommands)
-    }
-
-    public var text: String {
-        var steps: [String] = []
-        if hasAgents {
-            steps.append("resume each background agent of this session that was stopped with SendMessage from where it stopped"
-                         + " (do not start new ones)")
-        }
-        if hasWorkflows { steps.append("relaunch stopped workflows with resumeFromRunId") }
-        if !stoppedCommands.isEmpty { steps.append("restart background commands that are still needed") }
-        steps.append("go on with the task you were on")
-
-        var text = moved ? "The session was moved to another account by Brow." : "The session was restarted by Brow."
-        text += " Everything that was running was stopped. Continue the work: "
-        text += steps.count == 1 ? steps[0] : steps.dropLast().joined(separator: ", ") + ", then " + steps[steps.count - 1]
-        text += "."
-        if !stoppedCommands.isEmpty {
-            let shown = stoppedCommands.suffix(5).map(Self.line)
-            text += " Background commands that were stopped: " + shown.map { "`\($0)`" }.joined(separator: ", ")
-            text += stoppedCommands.count > shown.count ? " and \(stoppedCommands.count - shown.count) more." : "."
-        }
-        return text
-    }
-
-    /// A command on one line, short enough to recognise it by.
-    static func line(_ command: String) -> String {
-        let flat = command.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        return flat.count <= 200 ? flat : flat.prefix(199) + "…"
     }
 }

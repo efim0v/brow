@@ -110,7 +110,7 @@ public final class HarnessDatabase: @unchecked Sendable {
     /// Table, columns, and what follows the columns. Only ever add to it.
     static let tables: [(name: String, columns: [(name: String, type: String)], rest: String)] = [
         ("session", [("id", "TEXT PRIMARY KEY"), ("moved_to", "TEXT"), ("moved_at", "INTEGER"),
-                     ("config_dir", "TEXT"), ("cwd", "TEXT"), ("seen_at", "INTEGER")], ""),
+                     ("config_dir", "TEXT"), ("cwd", "TEXT"), ("seen_at", "INTEGER"), ("moved_from", "TEXT")], ""),
         ("question", [("id", "TEXT PRIMARY KEY"), ("session", "TEXT"), ("topic", "TEXT"), ("kind", "TEXT"),
                       ("title", "TEXT"), ("why", "TEXT"), ("parts", "TEXT"), ("steps", "TEXT"), ("expect", "TEXT"),
                       ("build", "TEXT"), ("link", "TEXT"), ("holds", "INTEGER"), ("minutes", "INTEGER"),

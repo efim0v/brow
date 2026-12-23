@@ -142,6 +142,7 @@ func cmdSessions(_ rest: [String]) async -> Int32 {
     // /private/var spellings of the same directory still match live processes.
     let cwd = canonicalPath(absolutePath(parsed.positionals[0]))
     let claude = ClaudeService()
+    claude.conversations = Conversations.reader()
     let accounts = GroveConfig.defaultConfig.accounts
     let sessions = claude.sessions(for: cwd, accounts: accounts)
     // Single source of truth (file records ∪ process table), matched by session id

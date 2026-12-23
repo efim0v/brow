@@ -410,6 +410,7 @@ public final class WorkspacesHost: ObservableObject {
         // The sessions that keep no record of their own, and the folders to suggest: Brow's
         // look at the kernel's process table, which the engine never takes itself.
         state.runningClaude = runningClaude
+        state.conversations = Conversations.reader(folder: HarnessFolder(root: folders.cacheFile.deletingLastPathComponent()))
         state.showsMessagePreviews = store.settings.workspaces.showMessagePreviews
         self.state = state
         watchStore(state)

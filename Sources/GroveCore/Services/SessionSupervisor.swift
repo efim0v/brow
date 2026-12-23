@@ -78,6 +78,8 @@ public struct SupervisorRuns: Sendable {
     func runFile(_ id: String) -> URL { folder.appendingPathComponent(id + ".json") }
     func holdFile(_ id: String) -> URL { folder.appendingPathComponent(id + ".hold.json") }
     func nextFile(_ id: String) -> URL { folder.appendingPathComponent(id + ".next.json") }
+    /// The settings of the session, for one whose own were in a file (`LaunchSettings`).
+    func settingsFile(_ id: String) -> URL { folder.appendingPathComponent(id + ".settings.json") }
 
     public func run(_ id: String) -> Run? { PrivateFile.read(Run.self, from: runFile(id)) }
     public func hold(_ id: String) -> Hold? { PrivateFile.read(Hold.self, from: holdFile(id)) }
@@ -97,7 +99,7 @@ public struct SupervisorRuns: Sendable {
     func record(_ run: Run) { try? PrivateFile.write(run, to: runFile(run.id)) }
 
     func forget(_ id: String) {
-        for file in [runFile(id), holdFile(id), nextFile(id)] { PrivateFile.remove(file) }
+        for file in [runFile(id), holdFile(id), nextFile(id), settingsFile(id)] { PrivateFile.remove(file) }
     }
 
     /// Every supervisor that runs now. What dead ones left behind is deleted on the way,

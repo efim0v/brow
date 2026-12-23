@@ -69,7 +69,7 @@ Nothing moved in 0.4.0. Brow keeps its own folder; Workspaces keeps Grove's.
 | The pet's hunger, the readings it has seen, the days it was fed | `…/Brow/pet.json` | Brow |
 | The last list of projects and sessions, for the next launch's first frame; versioned, mode 600, no line of a conversation in it while message previews are off | `…/Brow/workspaces-cache.json` | Workspaces |
 | Per-account browser profiles | `…/Brow/browser-profiles/<accountKey>/` | the browser router |
-| Account queues, by the first session of each conversation | `…/Brow/sessions/queues.json` (600) | `brow queue` |
+| Account queues, by the session each conversation goes on as | `…/Brow/sessions/queues.json` (600) | `brow queue` |
 | Moves between accounts: one journal each, kept a week, and a lock per conversation | `…/Brow/sessions/moves/` (600) | `SessionMover` |
 | What running `brow run`s say and are told | `…/Brow/sessions/runs/` (600, gone with the session) | `SessionSupervisor`, `SessionMover` |
 | Copies of the `brow` tool that sessions run under | `…/Brow/sessions/bin/brow-<hash>` | `SupervisorTool` |
@@ -105,7 +105,7 @@ What is still refused, deliberately: anything that would give **one session** tw
 
 1. **Plan** (`plan`). The session's record, its process (pid and start time), its flags (`ClaudeLaunchFlags`, read back from the process), its place (`TerminalPlace`), the target's readiness (`AccountReadiness`: read from the account's files, never written there), `claude auth status`, and a rehearsal of the copy that keeps nothing.
 2. **End.** SIGTERM to that process, and the wait is for the process: its record goes first.
-3. **Copy.** `claude -p --resume <transcript> --fork-session --session-id <new> "/rename <title>"` under the target account: no model turn. The subagents' and workflows' folders beside the transcript are copied after it, which Claude Code does not do.
+3. **Copy.** `claude -p --resume <transcript> --fork-session --session-id <new> "/rename <title>"` under the target account: no model turn. The transcript has a second name in that account's own folder while it is copied (a hard link): from anywhere else Claude Code leaves the session's scheduled jobs and its goal behind. Then everything beside the transcript (subagents, workflows, long tool results), the task list and the notes of the project's memory are copied, which Claude Code does not do; what the account has already is never replaced. The original stays where it is.
 4. **Start**, in the same place, with the flags as the conversation has them now: a resumed conversation brings its model by itself, not its effort or its permission mode.
 5. **Verify.** The new session's record with a *status* in it. The record alone proves nothing: Claude Code writes one before it has looked for the conversation, and takes it back when there is none.
 
@@ -115,9 +115,11 @@ Whatever fails after step 2 starts the original again. Each step is in a journal
 
 Without a supervisor, one line is typed into the shell the session has left, found by its terminal device, and only while `TerminalPlace.isAtPrompt`: the shell has the terminal and its line editor is reading. A shell gets the terminal back a moment before that, and what is typed in between is shown twice. Never through cmux's `surface.resume.set`, which would bind the surface to the old conversation, and never with a change of focus.
 
-**One conversation, several ids.** Every copy carries a `derived-from` record. `SessionLineage.root` is the first id, the name queues go by; `Conversations.superseded` says which sessions a list leaves out, and `Conversations.grouped` counts a conversation once.
+**One conversation, several ids.** Only a move Brow has made joins two ids: it is written into `harness.db` (`HarnessStore.recordMove`) before the copy starts, and taken back (`cancelMove`) when the copy does not. From then on the old id's questions, its account queue and its place in the lists are the new one's. `Conversations`, read from there, says which session a conversation goes on as (`current(of:)`), which one it began as (`root(of:)`), which ones a list leaves out (`isSuperseded`) and counts a conversation once (`grouped`). A branch the user has made (`/branch`, `--fork-session`) has the same `derived-from` record in its transcript as a copy of Brow's and is a conversation of its own: it starts without a queue, and hides nothing.
 
-**The queue** (`AccountQueue.next`) is a pure function of the queue, the readings, the session's model families and the time. Nothing calls it on its own.
+**The queue** (`AccountQueue.next`) is a pure function of the queue, the readings, the session's model families and the time. Nothing calls it on its own. Its last step can be the usage credits of the last account (`endsOnCredits`): there the session stays at 95 % and goes on on credits, until they are spent too. Brow reads whether they are switched on, where the limits say so, and never switches them.
+
+**What a session waits for** ends with its process, and nothing of it starts again by itself: subagents, workflows, background commands, monitors, a `/loop`, the `wait` tool. `OpenWork` finds them in what the session leaves on disk. A session that waits for one counts as working though its turn is over, and `ContinuePrompt` names each one to it, with the ids it needs to take them up again.
 
 ## Logs
 

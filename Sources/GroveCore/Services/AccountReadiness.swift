@@ -16,14 +16,19 @@ public struct AccountReadiness: Sendable, Equatable {
         case untrusted(folder: String)
         /// The warning about running without permission prompts has not been accepted.
         case bypassNotAccepted
+        /// "New MCP server found in this project": servers of its `.mcp.json` that have neither
+        /// been let in nor turned away.
+        case unansweredServers([String])
     }
 
     public let obstacles: [Obstacle]
     /// Claude Code asks once whether to turn on Claude in Chrome; the account has not answered.
     public let asksAboutChrome: Bool
 
-    public static func of(configDir: String, folder: String, skipsPermissions: Bool,
-                          home: String = NSHomeDirectory()) -> AccountReadiness {
+    /// `addedFolders`: those of `--add-dir`, which Claude Code asks about as well.
+    /// `readsServers`: false for a session told to pass over the project's own MCP servers.
+    public static func of(configDir: String, folder: String, skipsPermissions: Bool, addedFolders: [String] = [],
+                          readsServers: Bool = true, home: String = NSHomeDirectory()) -> AccountReadiness {
         let dir = AccountQueue.key(configDir)
         let own = object(isDefaultClaudeDir(dir, home: home) ? home + "/.claude.json" : dir + "/.claude.json")
         let settings = object(dir + "/settings.json")
@@ -32,11 +37,32 @@ public struct AccountReadiness: Sendable, Equatable {
         }
         var obstacles: [Obstacle] = []
         let projects = own["projects"] as? [String: Any] ?? [:]
-        let asked = trustFolder(for: folder)
-        if !isTrusted(asked, projects: projects) { obstacles.append(.untrusted(folder: asked.path)) }
+        for folder in [folder] + addedFolders.map({ $0.hasPrefix("/") ? $0 : folder + "/" + $0 }) {
+            let asked = trustFolder(for: folder)
+            if !isTrusted(asked, projects: projects) { obstacles.append(.untrusted(folder: asked.path)) }
+        }
+        // Without permission prompts this one is not put either.
+        if readsServers, !skipsPermissions {
+            let servers = unansweredServers(in: folder, own: projects, settings: settings)
+            if !servers.isEmpty { obstacles.append(.unansweredServers(servers)) }
+        }
         if skipsPermissions, settings["skipDangerousModePermissionPrompt"] as? Bool != true,
            own["bypassPermissionsModeAccepted"] as? Bool != true { obstacles.append(.bypassNotAccepted) }
         return AccountReadiness(obstacles: obstacles, asksAboutChrome: own["claudeInChromeDefaultEnabled"] as? Bool == nil)
+    }
+
+    /// Claude Code keeps the answer in the project (`.claude/settings.local.json`), where it
+    /// counts for every account; older versions kept it with the account.
+    private static func unansweredServers(in folder: String, own projects: [String: Any], settings: [String: Any]) -> [String] {
+        let servers = object(folder + "/.mcp.json")["mcpServers"] as? [String: Any] ?? [:]
+        guard !servers.isEmpty else { return [] }
+        var answered: Set<String> = []
+        for answers in [settings, object(folder + "/.claude/settings.json"), object(folder + "/.claude/settings.local.json"),
+                        projects[realPath(folder)] as? [String: Any], projects[trustFolder(for: folder).path] as? [String: Any]] {
+            if answers?["enableAllProjectMcpServers"] as? Bool == true { return [] }
+            for key in ["enabledMcpjsonServers", "disabledMcpjsonServers"] { answered.formUnion(answers?[key] as? [String] ?? []) }
+        }
+        return servers.keys.filter { !answered.contains($0) }.sorted()
     }
 
     private static func object(_ path: String) -> [String: Any] {

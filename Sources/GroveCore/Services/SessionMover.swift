@@ -682,9 +682,7 @@ public struct SessionMover: Sendable {
     /// original is still there, and two of one conversation would only confuse. The mirror's
     /// link goes too, or the mirror would bring the copy back.
     func discardCopy(_ journal: MoveJournal) {
-        let path = copyPath(journal)
-        if let said = TranscriptTail.preview(path: path)?.at, let copied = journal.times[MoveJournal.Step.copied.rawValue],
-           said.timeIntervalSince1970 > copied { return }
+        guard !isInUse(journal) else { return }
         // The transcript itself, what lies beside it, and its second name in the mirror.
         try? TranscriptMirror().purge(sessionId: journal.newSession, accounts: [MirrorAccount(key: accountKey(journal.to), configDir: journal.to)],
                                       canonicalDir: setup.canonicalDir)
@@ -693,6 +691,15 @@ public struct SessionMover: Sendable {
             guard let source = added.source else { rmdir(added.path); continue }
             if FileManager.default.contentsEqual(atPath: source, andPath: added.path) { try? FileManager.default.removeItem(atPath: added.path) }
         }
+    }
+
+    /// Something was said in the copy since it was made. A journal that could not be written to the
+    /// end does not know when that was: then it is what the original does not have.
+    private func isInUse(_ journal: MoveJournal) -> Bool {
+        guard let said = TranscriptTail.preview(path: copyPath(journal))?.at else { return false }
+        if let copied = journal.times[MoveJournal.Step.copied.rawValue] { return said.timeIntervalSince1970 > copied }
+        guard journal.isRecovered == true else { return false }
+        return TranscriptTail.preview(path: journal.transcript)?.at.map { said > $0 } ?? true
     }
 
     // MARK: - After a crash
@@ -717,6 +724,8 @@ public struct SessionMover: Sendable {
         let quiet: Progress = { _ in }
         journal.isRecovered = true
         takeBack(&journal)
+        // It had not been asked to end. When it is gone all the same, its user has left it.
+        if journal.step == .planned, !journal.wasClosed { return finish(.kept, &journal, quiet) }
         // Asked to end or not, it is still there: give it the time an end takes.
         if journal.old.isRunning {
             let old = journal.old
@@ -741,6 +750,8 @@ public struct SessionMover: Sendable {
             journal.problem = journal.problem ?? "Brow was closed in the middle of the move."
             return finish(.returned, &journal, quiet)
         }
+        // The copy had come up after all, and its user is through with it for now.
+        if isInUse(journal) { return finish(.moved, &journal, quiet) }
         // Nothing runs. Go on to the end where the copy is whole, back otherwise; but only in
         // the shell the session has left, and only while its user may still be waiting for it.
         let isRecent = now.timeIntervalSince1970 - journal.at < Self.recoverWithin
@@ -769,8 +780,7 @@ public struct SessionMover: Sendable {
         }
         // It was closed before, and is so again: nothing has been taken from it.
         if journal.wasClosed { return await giveUp(&journal, because: "Brow was closed before the session was open.", quiet) }
-        journal.problem = "Brow was closed in the middle of the move."
-        finish(.lost, &journal, quiet)
+        _ = lose(&journal, "Brow was closed in the middle of the move.", quiet)
     }
 
     /// true: in the middle of something, false: waiting for its user. `hasOwnCommand`: the user
@@ -846,6 +856,7 @@ public struct SessionMover: Sendable {
     private func lose(_ journal: inout MoveJournal, _ reason: String, _ progress: Progress) -> MoveProblem {
         let how = resume(journal)
         unrecord(journal)
+        discardCopy(journal)
         journal.problem = reason
         finish(.lost, &journal, progress)
         return .lost(reason, resume: how)
@@ -942,7 +953,7 @@ public struct SessionMover: Sendable {
 
     /// Marked before it gets its name: whatever happens then, the copy is known for what it is.
     func lendCopy(_ journal: MoveJournal, as own: String) {
-        let draft = (own as NSString).deletingLastPathComponent + "/.\(journal.id).lent"
+        let draft = Self.lentDraft(journal, own)
         let id = Data(journal.id.utf8)
         guard copyfile(journal.transcript, draft, nil, copyfile_flags_t(COPYFILE_CLONE | COPYFILE_EXCL)) == 0,
               id.withUnsafeBytes({ setxattr(draft, Self.lentMark, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW) }) == 0,
@@ -950,6 +961,9 @@ public struct SessionMover: Sendable {
     }
 
     private static let lentMark = "brow.lent"
+    private static func lentDraft(_ journal: MoveJournal, _ own: String) -> String {
+        (own as NSString).deletingLastPathComponent + "/.\(journal.id).lent"
+    }
 
     private static func isLent(_ path: String, by journal: MoveJournal) -> Bool {
         var id = [UInt8](repeating: 0, count: 64)
@@ -963,6 +977,7 @@ public struct SessionMover: Sendable {
     }
 
     func takeBack(_ journal: inout MoveJournal) {
+        if let own = journal.lent { unlink(Self.lentDraft(journal, own)) }
         // Only what is the original's other name.
         if let own = journal.lent, let link = FileStat(own),
            (link.links > 1 && link.inode == FileStat(journal.transcript)?.inode) || Self.isLent(own, by: journal) { unlink(own) }

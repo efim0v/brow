@@ -513,6 +513,12 @@ final class SessionMoverTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: own))
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: project(second)), [])
 
+        // Brow went away before it had its name.
+        journal.lent = own
+        try Data("half".utf8).write(to: URL(fileURLWithPath: project(second) + "/.\(journal.id).lent"))
+        mover.takeBack(&journal)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: project(second)), [])
+
         try Data("another".utf8).write(to: URL(fileURLWithPath: own))
         journal.lent = own
         XCTAssertNil(mover.lend(journal))
@@ -651,6 +657,7 @@ final class SessionMoverTests: XCTestCase {
         guard case .lost(_, let resume)? = problem else { return XCTFail("\(String(describing: problem))") }
         XCTAssertEqual(resume, "cd '\(work)' && CLAUDE_CONFIG_DIR='\(first.configDir)' claude --resume \(session)")
         XCTAssertTrue(FileManager.default.fileExists(atPath: transcript(session, first)))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: project(second)).filter { $0.hasSuffix(".jsonl") }, [], "the copy is nobody's")
     }
 
     /// The session had ended when the journal could not take the next entry: that was the end of
@@ -1057,6 +1064,21 @@ final class SessionMoverTests: XCTestCase {
             terminal.send("/exit\n")
             eventually { running(first).isEmpty && running(second).isEmpty }
         }
+    }
+
+    /// Brow had not ended it yet: its user has closed it, and wants no session in that shell.
+    func testASessionItsUserHadLeftIsNotOpenedAgain() async throws {
+        let terminal = try startInShell()
+        let old = try XCTUnwrap(ProcessIdentity(pid: current().pid))
+        let place = TerminalPlace(tty: terminal.tty, app: .cmux, shell: try XCTUnwrap(ProcessIdentity(pid: terminal.pid)))
+        _ = try leave(.planned, old: old, run: "ab12", place: place, copy: copyID)
+        kill(old.pid, SIGTERM)
+        eventually { !old.isRunning && place.isAtPrompt }
+        terminal.forget()
+        let settled = await (try mover(terminal, shell: true)).recover()
+        XCTAssertEqual(settled.map(\.step), [.kept])
+        XCTAssertFalse(terminal.output.contains("run ab12"))
+        XCTAssertEqual(running(first).map(\.sessionId), [])
     }
 
     func testAMoveFromLongAgoIsNotTakenUpAgain() async throws {

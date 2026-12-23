@@ -139,8 +139,9 @@ public enum SessionMenu {
         state.purgeTranscript(id: ref.sessionId)
     }
 
-    /// ↩ on a session: Go to it while it runs, Resume it as its own account when it does not.
-    public static func primary(_ ref: SessionRef, state: AppState) {
+    /// ↩ on a session: Go to it while it runs, Resume it as its own account when it does not;
+    /// `sending`, with the user's answers it has not had.
+    public static func primary(_ ref: SessionRef, state: AppState, sending: Bool = false) {
         if ref.isLive {
             let row = ProjectSessionRow(sessionId: ref.sessionId, title: ref.title, cwd: ref.cwd,
                                         location: (ref.cwd as NSString).lastPathComponent,
@@ -151,7 +152,9 @@ public enum SessionMenu {
             let account = state.config.accounts.first { $0.name == ref.accountName }
                 ?? state.defaultLaunchAccount
                 ?? AccountConfig(name: "default", configDir: "~/.claude")
-            Task { await state.resumeSession(ref.session, as: account) }
+            let id = ref.sessionId
+            let answers: @Sendable () async -> String? = { await SessionPageReader.answers(for: id, account: account) }
+            Task { await state.resumeSession(ref.session, as: account, saying: sending ? answers : nil) }
         }
     }
 }

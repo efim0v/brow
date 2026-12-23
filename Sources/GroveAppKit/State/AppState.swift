@@ -207,6 +207,8 @@ public final class AppState: ObservableObject {
     /// Told when an action hands the user to something else — a terminal, cmux, Finder — so
     /// a host that shows these screens in a panel can close it.
     public var onHandOff: (() -> Void)?
+    /// What the session page shows (`SessionPageView`).
+    public let sessionPage = SessionPageModel()
     /// When the sessions and the projects were last read again (`refresh`, `refreshTick`);
     /// nil before the first time.
     @Published public internal(set) var lastRefreshAt: Date?
@@ -756,7 +758,7 @@ extension AppState {
     public func launchClaude(cwd: String, title: String, account: AccountConfig,
                              resume sessionId: String?,
                              model: String? = nil, effort: String? = nil,
-                             skipPermissions: Bool? = nil) async {
+                             skipPermissions: Bool? = nil, arguments: [String] = []) async {
         guard mayLaunch(in: cwd, resuming: sessionId, accountName: account.name) else { return }
         handOff()
         let service = cmux()
@@ -768,7 +770,8 @@ extension AppState {
                                                   model: model, effort: effort,
                                                   skipPermissions: skipPermissions ?? effectiveSkipPermissions(cwd: cwd),
                                                   browser: browserRouter, claude: claudePath?(),
-                                                  environment: launchEnvironment?(expandTilde(account.configDir)))
+                                                  environment: launchEnvironment?(expandTilde(account.configDir)),
+                                                  arguments: arguments)
         do {
             try await service.ensureRunning()
             try await service.newWorkspace(name: title, cwd: cwd, command: command, focus: true)
@@ -1419,7 +1422,9 @@ extension AppState {
     /// account to root the share, the owning account is gone from config, linking
     /// fails, or the same session is live under a DIFFERENT account (concurrency
     /// guard, added in Task 4).
-    public func resumeSession(_ session: ClaudeSession, as account: AccountConfig) async {
+    /// `saying`: the prompt it goes on with, asked for once it is sure to start.
+    public func resumeSession(_ session: ClaudeSession, as account: AccountConfig,
+                              saying: (@Sendable () async -> String?)? = nil) async {
         if await goesTo(session.id, cwd: session.cwd, of: session.accountName, askedAs: account.name) {
             return await focus(sessionId: session.id, cwd: session.cwd, place: (session.cwd as NSString).lastPathComponent)
         }
@@ -1427,9 +1432,11 @@ extension AppState {
               prepareResumeAccount(sessionId: session.id, cwd: session.cwd,
                                    fromAccount: session.accountName, to: account) else { return }
         let title = session.title ?? (session.cwd as NSString).lastPathComponent
+        let prompt = await saying?()
         await launchClaude(cwd: session.cwd, title: title, account: account, resume: session.id,
                            model: effectiveModel(cwd: session.cwd, account: account),
-                           effort: effectiveEffort(cwd: session.cwd, account: account))
+                           effort: effectiveEffort(cwd: session.cwd, account: account),
+                           arguments: prompt.map { [$0] } ?? [])
     }
 
     /// Prepares a resume that may target a DIFFERENT account than the session

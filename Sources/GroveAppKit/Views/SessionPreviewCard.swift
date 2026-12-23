@@ -134,7 +134,7 @@ struct SessionPreviewCard: View {
     /// "Working · Bash · npm test · checkout-redesign · ● Work · ↔ harbor".
     private var meta: Text {
         let quiet = Color.white.opacity(increased ? 0.6 : 0.36)
-        var parts = [Text(sessionState.word).foregroundStyle(stateColor).fontWeight(.medium)]
+        var parts = [Text(sessionState.word).foregroundStyle(sessionState.color(accent: accent, increased: increased)).fontWeight(.medium)]
         if let step = content.step {
             parts.append(Text(" · " + step).foregroundStyle(Color.white.opacity(increased ? 0.8 : 0.58)))
         }
@@ -151,15 +151,6 @@ struct SessionPreviewCard: View {
             parts.append(Text(" · ↔ " + name).foregroundStyle(quiet))
         }
         return Text.joined(parts).font(.system(size: 10.5))
-    }
-
-    private var stateColor: Color {
-        switch sessionState {
-        case .working: return accent
-        case .needsPermission, .asksYou: return SessionColors.needsYou
-        case .yourTurn: return Color.white.opacity(0.86)
-        case .closed: return Color.white.opacity(increased ? 0.6 : 0.36)
-        }
     }
 
     private var actions: some View {
@@ -304,6 +295,18 @@ extension SessionPreviewCard {
                   ref: SessionRef(session: session, isLive: sessionState.isLive, cmuxWorkspaceId: cmuxWorkspaceId),
                   sessionState: sessionState, preview: session.preview, place: place, density: density,
                   highlight: highlight)
+    }
+}
+
+extension SessionState {
+    /// The colour its word is written in.
+    func color(accent: Color, increased: Bool) -> Color {
+        switch self {
+        case .working: return accent
+        case .needsPermission, .asksYou: return SessionColors.needsYou
+        case .yourTurn: return Color.white.opacity(0.86)
+        case .closed: return PanelWhite.tertiary(increased)
+        }
     }
 }
 

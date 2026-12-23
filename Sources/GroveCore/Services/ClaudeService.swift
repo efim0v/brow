@@ -798,7 +798,8 @@ public final class ClaudeService: @unchecked Sendable {
     public static func launchCommand(account: AccountConfig, resume sessionId: String? = nil,
                                      model: String? = nil, effort: String? = nil,
                                      skipPermissions: Bool = false, browser: String? = nil,
-                                     claude path: String? = nil, environment: String? = nil) -> String {
+                                     claude path: String? = nil, environment: String? = nil,
+                                     arguments: [String] = []) -> String {
         let dir = expandTilde(account.configDir)
         let isDefaultAccount = dir == NSHomeDirectory() + "/.claude"
         let chosen = path?.trimmingCharacters(in: .whitespaces)
@@ -816,6 +817,7 @@ public final class ClaudeService: @unchecked Sendable {
         if let sessionId, !sessionId.isEmpty { command += " --resume \(shellQuote(sessionId))" }
         if let model, !model.isEmpty { command += " --model \(shellQuote(model))" }
         if let effort, !effort.isEmpty { command += " --effort \(shellQuote(effort))" }
+        for argument in arguments { command += " " + shellQuote(argument) }
         // A literal flag (no value) — append last so it reads naturally in logs.
         if skipPermissions { command += " --dangerously-skip-permissions" }
         return command

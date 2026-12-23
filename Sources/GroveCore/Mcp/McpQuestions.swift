@@ -31,7 +31,7 @@ extension McpTool {
                     "without_answer": [
                         "type": "object", "required": ["after_hours", "do", "can_be_undone"],
                         "description": "What you will do if nobody answers. Only what the user can take back afterwards.",
-                        "properties": ["after_hours": ["type": "number"], "do": ["type": ["integer", "string"]], "can_be_undone": ["type": "boolean"]] as [String: Any],
+                        "properties": ["after_hours": ["type": "number", "description": "0.25 to 168."], "do": ["type": ["integer", "string"]], "can_be_undone": ["type": "boolean"]] as [String: Any],
                     ] as [String: Any],
                 ] as [String: Any],
             ] as [String: Any],

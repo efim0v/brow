@@ -340,6 +340,7 @@ case "doctor":     status = await cmdDoctor(rest)
 case "mcp":        status = await cmdMcp(rest)
 case "ask":        status = cmdAsk(rest)
 case "questions":  status = cmdQuestions(rest)
+case "bus":        status = cmdBus(rest)
 case "version", "--version":
     print(BrowVersion.current)
     status = 0

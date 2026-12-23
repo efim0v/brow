@@ -167,6 +167,7 @@ public final class WorkTrees: @unchecked Sendable {
                         state.unchangedSince[folder + "/" + source.name] = now
                     } else { state.unchangedSince[folder + "/" + source.name] = row?.date("changed_at") }
                 }
+                for index in tree.sources.indices { tree.sources[index].session = sessions[tree.sources[index].name] }
                 for index in tree.questions.indices {
                     let id = tree.questions[index].id
                     if pending.contains(String(id.dropFirst(WorkTree.idPrefix.count))) { tree.questions[index].state = .answered }
@@ -270,6 +271,30 @@ public final class WorkTrees: @unchecked Sendable {
         // look. Taken as seen, the answers it wiped would look cleared by the user.
         if looked != seen { try db.run("UPDATE tree_folder SET seen=? WHERE path=?", [.text(looked.jsonText()), .text(tree.folder)]) }
         return returned
+    }
+
+    /// What the tree of everything is made of: these trees and the store's own questions and
+    /// progress. `sessions` are the ones somebody watches; the others keep the folder the store
+    /// has seen them in.
+    public func parts(sessions: [QuestionTree.Session] = [], projects: [QuestionTree.Project] = [],
+                      now: Date = Date()) throws -> QuestionTree.Parts {
+        let trees = try refresh(now: now).trees
+        return try db.read { _ in
+            var questions = try store.asked()
+            var progress = try store.progress()
+            // Asked by a session that has moved on: its successor's now.
+            for index in questions.indices { questions[index].session = try questions[index].session.map(store.currentSession(of:)) }
+            for index in progress.indices { progress[index].session = try progress[index].session.map(store.currentSession(of:)) }
+            var known = Dictionary(sessions.map { ($0.id, $0) }) { first, _ in first }
+            let named = Set(questions.compactMap(\.session) + progress.compactMap(\.session) + trees.flatMap { $0.sources.compactMap(\.session) })
+            for (id, folder) in try store.folders() where named.contains(id) {
+                var session = known[id] ?? QuestionTree.Session(id: id, name: (folder as NSString).lastPathComponent)
+                if session.folder == nil { session.folder = folder }
+                known[id] = session
+            }
+            return QuestionTree.Parts(trees: trees, questions: questions, progress: progress,
+                                      sessions: known.values.filter { named.contains($0.id) }.sorted { $0.id < $1.id }, projects: projects)
+        }
     }
 
     // MARK: - Answering

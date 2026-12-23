@@ -18,7 +18,22 @@ public struct WorkTree: Sendable, Equatable {
         public let source: String
     }
 
-    /// A leaf that asks nothing now: work under way or in line, something put aside, or done.
+    /// Something that goes through several branches: a build, a way to a release. By its id.
+    public struct Thread: Sendable, Equatable, Identifiable {
+        public let id: String
+        public let name: String
+    }
+
+    /// A page, a drawing or a report, and the branches it belongs to.
+    public struct Artifact: Sendable, Equatable, Identifiable {
+        public let id: String
+        public let name: String
+        public let url: String
+        public let branches: [String]
+        public let source: String
+    }
+
+    /// A leaf with everything its session published about it.
     public struct Item: Sendable, Equatable, Identifiable {
         public let id: String
         public let source: String
@@ -31,6 +46,22 @@ public struct WorkTree: Sendable, Equatable {
         public let who: String?
         public let due: String?
         public let note: String?
+        /// The session says that everything else hangs on it.
+        public var holds = false
+        public var threads: [String] = []
+        public var minutes: Int?
+        public var build: String?
+        public var about: String?
+        public var steps: [String] = []
+        public var expect: String?
+        public var advice: String?
+        /// What it asked, for a leaf that is past asking.
+        public var asked: [String] = []
+        public var silent: String?
+        public var known: String?
+        public var links: [Question.Link] = []
+        /// It waits for the user, or did until they answered: `questions` has it too.
+        public var asks = false
     }
 
     public struct Source: Sendable, Equatable {
@@ -40,6 +71,8 @@ public struct WorkTree: Sendable, Equatable {
         public let updated: String?
         /// The same for the same content, whenever it was published.
         public let hash: String
+        /// The session that keeps it, when `WorkTrees` knows.
+        public var session: String?
     }
 
     public var folder: String
@@ -47,7 +80,12 @@ public struct WorkTree: Sendable, Equatable {
     public var branches: [Branch] = []
     /// Every leaf that asks, answered ones too: `state` tells them apart.
     public var questions: [Question] = []
-    public var items: [Item] = []
+    /// Every leaf there is, in the order of the files.
+    public var leaves: [Item] = []
+    public var threads: [Thread] = []
+    public var artifacts: [Artifact] = []
+    /// The leaves that ask nothing now: work under way or in line, something put aside, or done.
+    public var items: [Item] { leaves.filter { !$0.asks } }
     /// Files that could not be read, in words for the user.
     public var problems: [String] = []
 
@@ -122,6 +160,15 @@ public struct WorkTree: Sendable, Equatable {
                 names[path] = branch["name"] as? String ?? path
                 tree.branches.append(Branch(path: path, name: names[path]!, source: source))
             }
+            for thread in object["threads"] as? [[String: Any]] ?? [] {
+                guard let id = thread["id"] as? String else { continue }
+                tree.threads.append(Thread(id: id, name: thread["name"] as? String ?? id))
+            }
+            for artifact in object["artifacts"] as? [[String: Any]] ?? [] {
+                guard let id = artifact["id"] as? String, let url = artifact["url"] as? String else { continue }
+                tree.artifacts.append(Artifact(id: id, name: artifact["name"] as? String ?? url, url: url,
+                                               branches: artifact["on"] as? [String] ?? [], source: source))
+            }
         }
         var ids: Set<String> = []
         for (source, object) in files {
@@ -135,6 +182,7 @@ public struct WorkTree: Sendable, Equatable {
                     tree.problems.append("\(source).json repeats the id \(id).")
                     continue
                 }
+                var item = item(leaf, id: id, source: source, branch: path, title: title, state: state, kind: kind)
                 if state == "ask", var question = question(leaf, id: id, title: title, kind: kind, folder: folder, source: source) {
                     question.branch = path
                     let steps = path.split(separator: "/")
@@ -144,14 +192,46 @@ public struct WorkTree: Sendable, Equatable {
                     }.joined(separator: " › ")
                     if value(answers[id]) != nil { question.state = .answered }
                     tree.questions.append(question)
-                } else {
-                    tree.items.append(Item(id: id, source: source, branch: path, title: title, state: state, kind: kind,
-                                           percent: leaf["progress"] as? Int, who: leaf["agent"] as? String, due: leaf["eta"] as? String,
-                                           note: text(leaf["note"])))
+                    item.asks = true
                 }
+                tree.leaves.append(item)
             }
         }
         return tree
+    }
+
+    private static func item(_ leaf: [String: Any], id: String, source: String, branch: String, title: String, state: String,
+                             kind: String) -> Item {
+        var item = Item(id: id, source: source, branch: branch, title: title, state: state, kind: kind, percent: leaf["progress"] as? Int,
+                        who: leaf["agent"] as? String, due: leaf["eta"] as? String, note: text(leaf["note"]))
+        item.holds = leaf["top"] as? Bool ?? false
+        item.threads = leaf["threads"] as? [String] ?? []
+        item.minutes = leaf["minutes"] as? Int
+        item.build = text(leaf["build"])
+        item.about = text(leaf["summary"])
+        item.steps = lines(leaf["steps"])
+        item.expect = text(leaf["expect"])
+        item.advice = text(leaf["recommend"])
+        item.asked = several(leaf["questions"]).map(\.title)
+        item.silent = text(leaf["silent"])
+        item.known = text(leaf["known"])
+        item.links = links(leaf["links"])
+        return item
+    }
+
+    private static func lines(_ value: Any?) -> [String] { (value as? [String]) ?? text(value).map { [$0] } ?? [] }
+
+    private static func links(_ value: Any?) -> [Question.Link] {
+        (value as? [[String]] ?? []).filter { $0.count == 2 }.map { Question.Link(name: $0[0], url: $0[1]) }
+    }
+
+    /// Several questions in one leaf: plain words, or with a recommendation each.
+    private static func several(_ value: Any?) -> [(title: String, advice: String?)] {
+        (value as? [Any] ?? []).compactMap { item in
+            if let text = item as? String { return (text, nil) }
+            guard let object = item as? [String: Any], let text = object["q"] as? String else { return nil }
+            return (text, Self.text(object["rec"]))
+        }
     }
 
     static func text(_ value: Any?) -> String? {
@@ -170,18 +250,14 @@ public struct WorkTree: Sendable, Equatable {
         default: return nil
         }
         let advice = text(leaf["recommend"])
-        let several = (leaf["questions"] as? [Any] ?? []).compactMap { item -> (String, String?)? in
-            if let text = item as? String { return (text, nil) }
-            guard let object = item as? [String: Any], let text = object["q"] as? String else { return nil }
-            return (text, Self.text(object["rec"]))
-        }
+        let several = several(leaf["questions"])
         let options = (leaf["options"] as? [String] ?? []).enumerated().map { Question.Option(key: String($0.offset + 1), text: $0.element) }
         var parts: [Question.Part] = []
         // The page's own order: a check is a check whatever else it has, then several
         // questions, then options.
         if ours != .check {
             if !several.isEmpty {
-                parts = several.map { Question.Part(title: $0.0, advice: $0.1.map(Question.Advice.text)) }
+                parts = several.map { Question.Part(title: $0.title, advice: $0.advice.map(Question.Advice.text)) }
             } else if !options.isEmpty || ours == .choice {
                 parts = [Question.Part(options: options, advice: advice.map(Question.Advice.text))]
             }
@@ -189,11 +265,11 @@ public struct WorkTree: Sendable, Equatable {
         var question = Question(id: idPrefix + id, origin: .tree(folder: folder, source: source, leaf: id), kind: ours, title: title,
                                 parts: parts, revision: "")
         question.why = text(leaf["summary"])
-        question.advice = several.contains(where: { $0.1 != nil }) ? nil : advice
-        question.steps = (leaf["steps"] as? [String]) ?? text(leaf["steps"]).map { [$0] } ?? []
+        question.advice = several.contains(where: { $0.advice != nil }) ? nil : advice
+        question.steps = lines(leaf["steps"])
         question.expect = text(leaf["expect"])
         question.build = text(leaf["build"])
-        question.links = (leaf["links"] as? [[String]] ?? []).filter { $0.count == 2 }.map { Question.Link(name: $0[0], url: $0[1]) }
+        question.links = links(leaf["links"])
         question.holds = leaf["top"] as? Bool ?? false
         question.minutes = leaf["minutes"] as? Int
         question.silent = text(leaf["silent"])

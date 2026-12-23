@@ -220,6 +220,16 @@ public final class HarnessStore: @unchecked Sendable {
     /// The questions of all sessions that are open, those put off as well.
     public func open() throws -> [Question] { try db.read { _ in try load("state='open'", family: nil) } }
 
+    /// The questions a tree of all work shows: the open ones, and those answered as long as they
+    /// are kept.
+    public func asked() throws -> [Question] { try db.read { _ in try load("state!='withdrawn'", family: nil) } }
+
+    /// Where sessions were last seen at work, by their id.
+    public func folders() throws -> [String: String] {
+        Dictionary(uniqueKeysWithValues: try db.rows("SELECT id, cwd FROM session WHERE cwd IS NOT NULL")
+            .compactMap { row in row.text("id").flatMap { id in row.text("cwd").map { (id, $0) } } })
+    }
+
     /// The open questions of `session`, and those of the sessions it goes on from.
     public func open(for session: String) throws -> [Question] {
         try db.read { _ in try load("state='open'", family: family(of: session)) }

@@ -682,6 +682,19 @@ final class SessionMoverTests: XCTestCase {
         XCTAssertEqual(unwritten.problem?.hasPrefix("Brow's store: "), true, unwritten.problem ?? "")
     }
 
+    /// The account's other folder is signed in too, and has never heard of the conversation.
+    func testASessionInAnAccountsSecondFolderComesBackThere() async throws {
+        try mark("broken", second)
+        let main = root.appendingPathComponent("pearmain").path
+        try FileManager.default.createDirectory(atPath: main + "/sessions", withIntermediateDirectories: true)
+        let account = AccountConfig(name: "Pear", configDir: main, aliasDirs: [first.configDir])
+        let terminal = try start()
+        let mover = try mover(terminal)
+        let journal = try await mover.move(mover.plan(current(), to: second, accounts: [account, second]))
+        XCTAssertEqual(journal.step, .returned)
+        XCTAssertEqual(running(first).map(\.sessionId), [session])
+    }
+
     func testASessionThatOpensNowhereIsLostAndSaysHowToOpenIt() async throws {
         try mark("broken", second)
         let terminal = try start()

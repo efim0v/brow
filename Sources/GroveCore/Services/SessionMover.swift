@@ -149,8 +149,10 @@ public struct SessionMover: Sendable {
         guard !session.hasBackgroundTwin, !Self.wentToBackground(session.sessionId, configDir: session.configDir) else {
             throw MoveProblem.halfInBackground
         }
-        let from = accounts.first { $0.allConfigDirs.map(AccountQueue.key).contains(AccountQueue.key(session.configDir)) }
-            ?? AccountConfig(name: (session.configDir as NSString).lastPathComponent, configDir: session.configDir)
+        // An account may have several folders. The session comes back to the one it ran in: there is
+        // its conversation, and maybe in no other.
+        let owner = accounts.first { $0.allConfigDirs.map(AccountQueue.key).contains(AccountQueue.key(session.configDir)) }
+        let from = AccountConfig(name: owner?.name ?? (session.configDir as NSString).lastPathComponent, configDir: session.configDir)
         guard !target.allConfigDirs.map(AccountQueue.key).contains(AccountQueue.key(session.configDir)) else {
             throw MoveProblem.alreadyThere(target.name)
         }

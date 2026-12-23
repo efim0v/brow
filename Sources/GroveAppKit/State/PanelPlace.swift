@@ -17,6 +17,13 @@ public enum PanelPlace: Hashable, Sendable {
     case tree(at: String?)
     /// A thing sessions share, by its name.
     case shared(String)
+
+    /// The same for places that are one page: the canvas moves to where it is opened at, it is not
+    /// another one.
+    public var page: PanelPlace {
+        if case .tree = self { return .tree(at: nil) }
+        return self
+    }
 }
 
 extension Route {

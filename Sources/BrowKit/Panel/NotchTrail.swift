@@ -39,7 +39,7 @@ struct NotchTrail {
     /// The step that led to `place`, taken off the trail; nil when the newest one led elsewhere:
     /// the page was reached another way, and the section knows its own way back.
     mutating func leave(_ place: PanelPlace) -> Step? {
-        guard steps.last?.place == place else { return nil }
+        guard steps.last?.place.page == place.page else { return nil }
         return steps.removeLast()
     }
 

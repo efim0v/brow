@@ -10,6 +10,8 @@ import XCTest
 final class SessionMoverTests: XCTestCase {
     private var root: URL!
     private var folders: SessionFolders!
+    private var store: HarnessStore!
+    private var queues: AccountQueueStore { AccountQueueStore(folders: folders) }
     private var work: String { root.appendingPathComponent("harbor").path }
     private var first: AccountConfig { AccountConfig(name: "Pear", configDir: root.appendingPathComponent("pear").path) }
     private var second: AccountConfig { AccountConfig(name: "Plum", configDir: root.appendingPathComponent("plum").path) }
@@ -19,6 +21,7 @@ final class SessionMoverTests: XCTestCase {
     override func setUpWithError() throws {
         root = URL(fileURLWithPath: AccountReadiness.realPath(try Fixture.tempDir("mover").path))
         folders = SessionFolders(root: root.appendingPathComponent("state"))
+        store = try HarnessStore(folder: HarnessFolder(root: folders.root))
         let fm = FileManager.default
         try fm.createDirectory(atPath: work, withIntermediateDirectories: true)
         for account in [first, second] {
@@ -56,7 +59,7 @@ final class SessionMoverTests: XCTestCase {
         if (-e "$dir/no-copy") { print STDERR "Warning: something else\nDisk is full\n"; exit 1 }
         my $id = after("--session-id"); (my $old = after("--resume")) =~ s/.*\/|\.jsonl$//g;
         spill("$dir/projects/$name/$id.jsonl", "{\"type\":\"derived-from\",\"v\":1,\"sessionId\":\"$id\",\"sessions\":[{\"id\":\"$old\",\"via\":\"fork\"}]}\n$text");
-        note("copy", $id); exit 0;
+        note(after("--resume") =~ /^\Q$dir\E\/projects\/\Q$name\E\// ? "copy" : "copy-from-outside", $id); exit 0;
     }
     my $id = after("--resume"); my $record = "$dir/sessions/$$.json"; my $at = int(time * 1000);
     sub record { spill($record, "{\"pid\":$$,\"sessionId\":\"$id\",\"cwd\":\"$cwd\",\"kind\":\"interactive\",\"startedAt\":$at" . ($_[0] ? ",\"status\":\"$_[0]\"" : "") . "}") }
@@ -96,7 +99,7 @@ final class SessionMoverTests: XCTestCase {
     private func mover(_ terminal: PtySession, shell: Bool = false) throws -> SessionMover {
         let shellIdentity = shell ? try XCTUnwrap(ProcessIdentity(pid: terminal.pid)) : nil
         let tty = terminal.tty
-        var setup = SessionMover.Setup(folders: folders, claude: claude.path, tool: try browTool(), home: root.path,
+        var setup = SessionMover.Setup(folders: folders, store: store, claude: claude.path, tool: try browTool(), home: root.path,
                                        terminals: Typing(terminal: terminal))
         setup.place = { _, _ in
             guard let shellIdentity else { throw TerminalPlace.Obstacle.unknownTerminal(name: "Lantern") }
@@ -155,7 +158,12 @@ final class SessionMoverTests: XCTestCase {
         XCTAssertEqual(running(first), [])
         // Never two of one conversation: the old one had ended before the copy was even made.
         XCTAssertEqual(log, ["start \(session)", "end \(session)", "copy \(journal.newSession)", "start \(journal.newSession)"])
-        XCTAssertEqual(SessionLineage.read(transcript: transcript(journal.newSession, second))?.root, session)
+        // Copied as a session of its own account's, or it would lose its scheduled jobs; and the
+        // second name it had there for that is gone.
+        XCTAssertFalse(FileManager.default.fileExists(atPath: transcript(session, second)))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: transcript(session, first)), "never taken away")
+        XCTAssertEqual(try store.conversations().root(of: journal.newSession), session)
+        XCTAssertEqual(try store.currentSession(of: session), journal.newSession)
         XCTAssertLessThan(try XCTUnwrap(journal.gap), 5)
 
         // The keyboard is the new session's, and its end the end of it all.
@@ -211,17 +219,89 @@ final class SessionMoverTests: XCTestCase {
         busy.wait(for: "open plum --resume|\(journal.newSession)|The session was moved to another account by Brow.")
     }
 
-    func testAgentsAndWorkflowsGoAlong() async throws {
+    /// The turn is over, and the session silent: it goes on by itself when its agent is done.
+    /// Moved without a word, it would have stayed silent.
+    func testASessionThatWaitsForAnAgentIsToldToResumeIt() async throws {
+        let terminal = try start()
+        let agents = "\(project(first))/\(session)/subagents"
+        try FileManager.default.createDirectory(atPath: agents, withIntermediateDirectories: true)
+        try write(["description": "Paint the hull"], to: agents + "/agent-a1.meta.json")
+        try Data(#"{"type":"user","isSidechain":true,"message":{"role":"user","content":"Paint the hull"}}"#.utf8)
+            .write(to: URL(fileURLWithPath: agents + "/agent-a1.jsonl"))
+        let journal = try await move(mover(terminal))
+        XCTAssertTrue(journal.wasWorking)
+        terminal.wait(for: #""Paint the hull" (a1)"#)
+    }
+
+    /// The copy may have some of it already, and only what is missing is added.
+    func testWhatLiesBesideTheConversationGoesAlong() async throws {
         let side = "\(project(first))/\(session)"
         for name in ["subagents", "workflows", "tool-results"] {
             try FileManager.default.createDirectory(atPath: "\(side)/\(name)", withIntermediateDirectories: true)
             try Data("x".utf8).write(to: URL(fileURLWithPath: "\(side)/\(name)/one"))
         }
+        try Data("{}".utf8).write(to: URL(fileURLWithPath: "\(side)/custom-title.json"))
+        for (account, text) in [(first, "The hull is blue."), (second, "The hull is red.")] {
+            try FileManager.default.createDirectory(atPath: "\(project(account))/memory", withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: URL(fileURLWithPath: "\(project(account))/memory/MEMORY.md"))
+        }
+        try Data("Two coats.".utf8).write(to: URL(fileURLWithPath: "\(project(first))/memory/paint.md"))
         let terminal = try start()
         let journal = try await move(mover(terminal))
         let there = try FileManager.default.contentsOfDirectory(atPath: "\(project(second))/\(journal.newSession)").sorted()
-        XCTAssertEqual(there, ["subagents", "workflows"])
+        XCTAssertEqual(there, ["subagents", "tool-results", "workflows"])
         XCTAssertTrue(FileManager.default.fileExists(atPath: "\(side)/subagents/one"), "copied, not taken")
+        XCTAssertEqual(try String(contentsOfFile: "\(project(second))/memory/paint.md", encoding: .utf8), "Two coats.")
+        XCTAssertEqual(try String(contentsOfFile: "\(project(second))/memory/MEMORY.md", encoding: .utf8), "The hull is red.")
+        XCTAssertEqual(journal.notes, ["The two accounts have different notes on this project (MEMORY.md). The new account's were kept."])
+    }
+
+    func testAFolderIsToppedUpAndNothingInItReplaced() throws {
+        let (mine, theirs) = (root.appendingPathComponent("mine"), root.appendingPathComponent("theirs"))
+        for (folder, names) in [(mine, ["a", "b", "left"]), (theirs, ["b"])] {
+            try FileManager.default.createDirectory(at: folder.appendingPathComponent("deep"), withIntermediateDirectories: true)
+            for name in names {
+                for file in [name, "deep/" + name] { try Data(folder.lastPathComponent.utf8).write(to: folder.appendingPathComponent(file)) }
+            }
+        }
+        XCTAssertEqual(SessionMover.fill(theirs.path, from: mine.path, but: ["left"]), 0)
+        func text(_ name: String) -> String? { try? String(contentsOf: theirs.appendingPathComponent(name), encoding: .utf8) }
+        XCTAssertEqual(["a", "b", "left", "deep/a", "deep/b", "deep/left"].map(text), ["mine", "theirs", nil, "mine", "theirs", "mine"])
+        XCTAssertEqual(SessionMover.fill(theirs.path, from: "/nowhere"), 0)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: theirs.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: theirs.path) }
+        try Data("new".utf8).write(to: mine.appendingPathComponent("c"))
+        XCTAssertEqual(SessionMover.fill(theirs.path, from: mine.path, but: ["left"]), 1, "counted, and said")
+    }
+
+    // MARK: - The queue
+
+    /// It is the conversation's, wherever the conversation has gone. And a session that has one
+    /// must not wait for its user the whole night because of one question.
+    func testTheQueueGoesWhereTheConversationGoes() async throws {
+        let queue = AccountQueue([first.configDir, second.configDir])
+        try queues.set(queue, for: session)
+        let terminal = try start()
+        let journal = try await move(mover(terminal))
+        XCTAssertEqual(queues.queue(for: journal.newSession), queue)
+        XCTAssertNil(queues.queue(for: session))
+        terminal.wait(for: #"--settings|{"askUserQuestionTimeout":"10m"}"#)
+
+        let moved = try XCTUnwrap(running(second).first)
+        let back = try await mover(terminal).plan(moved, to: first, accounts: [first, second])
+        XCTAssertEqual(back.root, session, "one conversation through every move, and one lock")
+    }
+
+    func testAMoveThatFailsLeavesTheQueueWhereItWas() async throws {
+        try queues.set(AccountQueue([second.configDir]), for: session)
+        try mark("broken", second)
+        let terminal = try start()
+        let journal = try await move(mover(terminal))
+        XCTAssertEqual(journal.step, .returned)
+        XCTAssertEqual(queues.queue(for: session)?.accounts, [second.configDir])
+        XCTAssertNil(queues.queue(for: journal.newSession))
+        XCTAssertEqual(try store.currentSession(of: session), session)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: transcript(session, second)))
     }
 
     /// A session Brow did not start: ended, and started again by a line typed into its shell.
@@ -313,6 +393,26 @@ final class SessionMoverTests: XCTestCase {
         XCTAssertFalse(plan.staysInPlace)
     }
 
+    /// Closing it would lose what is only in the terminal.
+    func testASessionWithoutATranscriptIsLeftAlone() async throws {
+        let terminal = try start()
+        let (mover, session) = (try mover(terminal), try current())
+        try FileManager.default.removeItem(atPath: transcript(session.sessionId, first))
+        let problem = await problem { _ = try await mover.plan(session, to: second, accounts: [first, second]) }
+        XCTAssertEqual(problem, .nothingSaved)
+        XCTAssertEqual(running(first).map(\.pid), [session.pid])
+    }
+
+    func testASessionThatIsPartlyInTheBackgroundIsLeftAlone() async throws {
+        let terminal = try start()
+        let session = try current()
+        let twin = RegisteredSession(pid: session.pid, sessionId: session.sessionId, cwd: session.cwd, status: session.status,
+                                     kind: session.kind, startedAt: session.startedAt, configDir: session.configDir, hasBackgroundTwin: true)
+        let mover = try mover(terminal)
+        let problem = await problem { _ = try await mover.plan(twin, to: second, accounts: [first, second]) }
+        XCTAssertEqual(problem, .halfInBackground)
+    }
+
     func testASuspendedSessionIsLeftAlone() async throws {
         let terminal = try startInShell()
         let session = try current()
@@ -375,9 +475,20 @@ final class SessionMoverTests: XCTestCase {
         try runs.setHold(.init(mover: nobody, message: "Moving…", fallback: XCTUnwrap(journal.original)), for: run.id)
         kill(old.pid, SIGTERM)
         eventually { !old.isRunning }
+        // It had got as far as writing the move down, and left the original's second name.
+        try store.recordMove(from: session, to: copyID)
+        try queues.set(AccountQueue([second.configDir]), for: copyID)
+        var lent = journal
+        lent.lent = transcript(session, second)
+        try MoveJournals(folders: folders).write(lent)
+        XCTAssertEqual(link(transcript(session, first), transcript(session, second)), 0)
         let settled = await (try mover(terminal)).recover()
         XCTAssertEqual(settled.map(\.step), [.returned])
         XCTAssertNil(settled.first?.gap, "the time Brow was gone is not the session's")
+        XCTAssertEqual(try store.currentSession(of: session), session)
+        XCTAssertEqual(queues.queue(for: session)?.accounts, [second.configDir])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: transcript(session, second)))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: transcript(session, first)))
         XCTAssertEqual(running(first).map(\.sessionId), [session])
         XCTAssertFalse(FileManager.default.fileExists(atPath: transcript(copyID, second)))
     }
@@ -391,10 +502,12 @@ final class SessionMoverTests: XCTestCase {
         try FileManager.default.copyItem(atPath: transcript(session, first), toPath: transcript(copyID, second))
         try runs.setHold(.init(mover: nobody, message: "Moving…", fallback: XCTUnwrap(journal.original)), for: run.id)
         try runs.setNext(XCTUnwrap(journal.copy), for: run.id)
+        try store.recordMove(from: session, to: copyID)
         kill(old.pid, SIGTERM)
         terminal.wait(for: "open plum")
         let settled = await (try mover(terminal)).recover()
         XCTAssertEqual(settled.map(\.step), [.moved])
+        XCTAssertEqual(try store.currentSession(of: session), copyID)
         XCTAssertNil(runs.hold(run.id), "a hold left behind would catch the session's own end")
         XCTAssertEqual(running(second).map(\.sessionId), [copyID])
     }
@@ -414,6 +527,8 @@ final class SessionMoverTests: XCTestCase {
             terminal.forget()
             let settled = await (try mover(terminal, shell: true)).recover()
             XCTAssertEqual(settled.map(\.step), [step == .copied ? .moved : .returned])
+            XCTAssertEqual(try store.currentSession(of: session), step == .copied ? copyID : session)
+            try store.cancelMove(from: session)
             terminal.wait(for: "open \(account)")
             terminal.send("/exit\n")
             eventually { running(first).isEmpty && running(second).isEmpty }
@@ -438,10 +553,21 @@ final class SessionMoverTests: XCTestCase {
     // MARK: - What goes along
 
     func testSwitchesOfTheSessionGoAlongAndSecretsDoNot() {
-        for name in ["CLAUDE_CODE_MAX_OUTPUT_TOKENS", "CLAUDE_CODE_DISABLE_TERMINAL_TITLE"] { XCTAssertTrue(SessionMover.goesAlong(name), name) }
-        for name in ["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE", "CLAUDE_CODE_SESSION_ID", "ANTHROPIC_API_KEY", "HOME"] {
+        for name in ["CLAUDE_CODE_MAX_OUTPUT_TOKENS", "CLAUDE_CODE_DISABLE_TERMINAL_TITLE", "MAX_THINKING_TOKENS", "DISABLE_AUTOUPDATER",
+                     "BASH_MAX_TIMEOUT_MS", "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_OPUS_MODEL", "CLAUDE_CODE_TMPDIR"] { XCTAssertTrue(SessionMover.goesAlong(name), name) }
+        for name in ["CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_CLIENT_KEY_PASSPHRASE", "CLAUDE_CODE_SESSION_ID", "ANTHROPIC_API_KEY", "ANTHROPIC_PROFILE",
+                     "ANTHROPIC_IDENTITY_TOKEN", "BROW_LAUNCH", "HOME"] {
             XCTAssertFalse(SessionMover.goesAlong(name), name)
         }
+    }
+
+    /// The variable is inherited by all that the session starts, another `claude` too.
+    func testWhatTheUserStartedASessionWithIsThatSessionsAlone() throws {
+        let launch = SessionMover.Launch(session: "B", flags: ClaudeLaunchFlags(arguments: ["--model", "opus", "--verbose"]))
+        let text = try XCTUnwrap(launch.text)
+        XCTAssertEqual(SessionMover.Launch(text, of: ["--resume", "B", "--settings", "{}"]), launch)
+        for arguments in [["--resume", "C"], ["--resume"], []] { XCTAssertNil(SessionMover.Launch(text, of: arguments)) }
+        XCTAssertNil(SessionMover.Launch("oops", of: ["--resume", "B"]))
     }
 
     /// cmux follows a session by its process, which only the session itself knows.

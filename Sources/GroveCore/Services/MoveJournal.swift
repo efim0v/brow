@@ -64,6 +64,10 @@ public struct MoveJournal: Codable, Sendable, Equatable, Identifiable {
     public var copy: SupervisedCommand?
     /// Why it did not go as planned, in a sentence.
     public var problem: String?
+    /// What did not come along though the move went through, each in a sentence.
+    public var notes: [String]?
+    /// Where the original has a second name while it is copied; to be taken away again.
+    var lent: String?
 
     /// Settled by a later start of Brow, so the time of the last step says nothing.
     public var isRecovered: Bool?

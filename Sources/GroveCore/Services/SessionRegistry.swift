@@ -45,10 +45,12 @@ public struct RegisteredSession: Sendable, Equatable {
     public let procStart: String?
     /// The config dir the record was found in: the account the session runs as.
     public let configDir: String
+    /// A job of this conversation goes on in the background, in a process of its own.
+    public let hasBackgroundTwin: Bool
 
     public init(pid: Int32, sessionId: String, cwd: String, status: Status?, waitingFor: String? = nil,
                 kind: String? = nil, entrypoint: String? = nil, name: String? = nil, startedAt: Date? = nil,
-                statusUpdatedAt: Date? = nil, procStart: String? = nil, configDir: String) {
+                statusUpdatedAt: Date? = nil, procStart: String? = nil, configDir: String, hasBackgroundTwin: Bool = false) {
         self.pid = pid
         self.sessionId = sessionId
         self.cwd = cwd
@@ -61,6 +63,7 @@ public struct RegisteredSession: Sendable, Equatable {
         self.statusUpdatedAt = statusUpdatedAt
         self.procStart = procStart
         self.configDir = configDir
+        self.hasBackgroundTwin = hasBackgroundTwin
     }
 }
 
@@ -117,7 +120,7 @@ public enum SessionRegistry {
             startedAt: date(object["startedAt"]),
             statusUpdatedAt: date(object["statusUpdatedAt"]),
             procStart: object["procStart"] as? String,
-            configDir: configDir)
+            configDir: configDir, hasBackgroundTwin: object["parkedJobId"] is String)
     }
 
     static func date(_ value: Any?) -> Date? {

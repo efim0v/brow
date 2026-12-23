@@ -13,6 +13,9 @@ import Foundation
 /// `/compact` leaves the session's own id in the list, `/branch` and `--fork-session` the
 /// other's. The record is written near the top of a copy, and again with the rest of the
 /// session's metadata as the file grows.
+///
+/// It says where a copy came from, not that the two are one conversation: a branch made by
+/// hand has it too. Which sessions are one is `Conversations`' to say.
 public struct SessionLineage: Sendable, Equatable {
     public struct Ancestor: Sendable, Equatable {
         public let id: String
@@ -35,10 +38,6 @@ public struct SessionLineage: Sendable, Equatable {
         self.ancestors = ancestors
     }
 
-    /// The conversation's name for good: the id of its first session, the same through every
-    /// copy.
-    public var root: String { ancestors.first?.id ?? sessionId }
-
     /// How far from the end of a transcript the record is looked for.
     static let reach = 1 << 20
 
@@ -46,14 +45,23 @@ public struct SessionLineage: Sendable, Equatable {
     /// file first, then its beginning. nil when there is no such file.
     public static func read(transcript path: String) -> SessionLineage? {
         let id = String((path as NSString).lastPathComponent.dropLast(".jsonl".count))
-        guard var tail = TranscriptTail.read(path: path, bytes: TranscriptTail.window) else { return nil }
-        if let found = find(in: tail.data, startsMidFile: tail.offset > 0, of: id) { return found }
-        if tail.offset > 0, let head = head(of: path), let found = find(in: head, startsMidFile: false, of: id) { return found }
-        if tail.offset > 0, let more = TranscriptTail.read(path: path, bytes: reach) {
-            tail = more
-            if let found = find(in: tail.data, startsMidFile: tail.offset > 0, of: id) { return found }
+        guard let tail = TranscriptTail.read(path: path, bytes: TranscriptTail.window) else { return nil }
+        // An entry's own word on where it was copied from names only the last step, so it counts
+        // when no record is anywhere.
+        var parent: String?
+        func find(_ data: Data?, startsMidFile: Bool) -> SessionLineage? {
+            guard let data else { return nil }
+            let found = Self.find(in: data, startsMidFile: startsMidFile, of: id)
+            parent = parent ?? found.parent
+            return found.record
         }
-        return SessionLineage(sessionId: id, ancestors: [])
+        if let found = find(tail.data, startsMidFile: tail.offset > 0) { return found }
+        if tail.offset > 0 {
+            if let found = find(head(of: path), startsMidFile: false) { return found }
+            let more = TranscriptTail.read(path: path, bytes: reach)
+            if let found = find(more?.data, startsMidFile: more?.offset ?? 0 > 0) { return found }
+        }
+        return SessionLineage(sessionId: id, ancestors: parent.map { [Ancestor(id: $0, via: "fork")] } ?? [])
     }
 
     private static func head(of path: String) -> Data? {
@@ -65,10 +73,10 @@ public struct SessionLineage: Sendable, Equatable {
     private static let mark = Array(#""type":"derived-from""#.utf8)
     private static let forked = Array(#""forkedFrom":{"#.utf8)
 
-    static func find(in data: Data, startsMidFile: Bool, of id: String) -> SessionLineage? {
+    /// The newest record, and, for a copy that holds none yet, the session its entries say they
+    /// were copied from.
+    static func find(in data: Data, startsMidFile: Bool, of id: String) -> (record: SessionLineage?, parent: String?) {
         var result: SessionLineage?
-        // A copy that is not ended yet may hold no record of its own: its first entries still
-        // say where they were copied from.
         var parent: String?
         TranscriptTail.forEachLineFromTheEnd(of: data, startsMidFile: startsMidFile) { line in
             func has(_ pattern: [UInt8]) -> Bool {
@@ -91,58 +99,6 @@ public struct SessionLineage: Sendable, Equatable {
                let session = from["sessionId"] as? String, session != id { parent = session }
             return true
         }
-        return result ?? parent.map { SessionLineage(sessionId: id, ancestors: [Ancestor(id: $0, via: "fork")]) }
-    }
-}
-
-/// One conversation over several session ids: what a move to another account, `/compact` and
-/// `--fork-session` leave behind.
-public enum Conversations {
-    /// A session as a list has it.
-    public struct Member: Sendable, Equatable {
-        public let id: String
-        public let lineage: SessionLineage
-        /// The newest message.
-        public let lastActivity: Date
-        /// When this copy was made (the transcript's birth), for one that is a copy.
-        public let startedAt: Date?
-        public let isLive: Bool
-
-        public init(id: String, lineage: SessionLineage, lastActivity: Date, startedAt: Date? = nil, isLive: Bool) {
-            self.id = id
-            self.lineage = lineage
-            self.lastActivity = lastActivity
-            self.startedAt = startedAt
-            self.isLive = isLive
-        }
-    }
-
-    /// The sessions of one conversation together, under the id of its first: for statistics,
-    /// where a conversation counts once.
-    public static func grouped(_ members: [Member]) -> [String: [Member]] {
-        Dictionary(grouping: members) { $0.lineage.root }
-    }
-
-    /// The ids a list leaves out: sessions another one in the list goes on from.
-    ///
-    /// A copy goes on from its parent when the parent has not moved since. So these stay:
-    /// a session that runs; one that got a message after the copy was made, for then the two
-    /// have gone different ways; and the parent of a `/branch`, which the user split off on
-    /// purpose to have both.
-    public static func superseded(_ members: [Member]) -> Set<String> {
-        let byID = Dictionary(members.map { ($0.id, $0) }) { first, _ in first }
-        var gone: Set<String> = []
-        for member in members {
-            for (index, ancestor) in member.lineage.ancestors.enumerated() {
-                // The steps from this ancestor down to the session: one `/branch` among them
-                // keeps the ancestor.
-                guard !member.lineage.ancestors[index...].contains(where: { $0.via == "branch" }),
-                      let parent = byID[ancestor.id], !parent.isLive else { continue }
-                // Without a date for the copy, its own newest message says as much: a copy
-                // holds all its parent held.
-                if parent.lastActivity <= (member.startedAt ?? member.lastActivity) { gone.insert(parent.id) }
-            }
-        }
-        return gone
+        return (result, parent)
     }
 }

@@ -72,8 +72,12 @@ struct MoveJSON: Encodable {
     let newSession: String
     let secondsWithoutSession: Double?
     let problem: String?
+    let notes: [String]?
     let resume: String?
 }
+
+/// Which sessions are one conversation; a session is one by itself when nothing says.
+private func conversations() -> Conversations { Conversations.reader()() }
 
 func cmdMove(_ rest: [String]) async -> Int32 {
     guard let parsed = parseArgs(rest, flagNames: ["--json", "--new-tab", "--recover", "--dry-run"],
@@ -85,7 +89,7 @@ func cmdMove(_ rest: [String]) async -> Int32 {
         let line = MoveJSON(result: journal.step.rawValue, from: accountName(journal.from, in: accounts),
                             to: accountName(journal.to, in: accounts), oldSession: journal.oldSession,
                             newSession: journal.newSession, secondsWithoutSession: journal.gap,
-                            problem: journal.problem, resume: resume)
+                            problem: journal.problem, notes: journal.notes, resume: resume)
         if asJSON { return printJSON(line) }
         let gap = journal.gap.map { String(format: " in %.1f s", $0) } ?? ""
         switch journal.step {
@@ -94,22 +98,21 @@ func cmdMove(_ rest: [String]) async -> Int32 {
         case .kept: print("not moved: \(journal.oldSession) still runs as \(line.from)")
         default: print("not running: \(journal.oldSession)")
         }
-        if let problem = journal.problem { print("  \(problem)") }
+        for line in [journal.problem].compactMap({ $0 }) + (journal.notes ?? []) { print("  \(line)") }
         if let resume { print("  \(resume)") }
     }
 
-    let tool: URL
+    let mover: SessionMover
     do {
         guard let shipped = SupervisorTool.shipped() else {
             eprint("cannot find the brow tool itself")
             return 1
         }
-        tool = try SupervisorTool.install(shipped, in: folders)
+        mover = SessionMover(.init(folders: folders, store: try HarnessStore(), tool: try SupervisorTool.install(shipped, in: folders)))
     } catch {
-        eprint("\(error)")
+        eprint((error as? LocalizedError)?.errorDescription ?? "\(error)")
         return 1
     }
-    let mover = SessionMover(.init(folders: folders, tool: tool))
     // What an earlier move left unfinished comes first, whether it is asked for or not.
     let settled = await mover.recover()
     if parsed.flags.contains("--recover") {
@@ -153,8 +156,9 @@ func cmdMove(_ rest: [String]) async -> Int32 {
 // MARK: - queue
 
 struct QueueJSON: Encodable {
-    let conversation: String
+    let session: String
     let accounts: [String]
+    let usageCredits: Bool
 }
 
 struct DecisionJSON: Encodable {
@@ -176,9 +180,19 @@ struct ReadingJSON: Decodable {
     let account: String
     let signedIn: Bool?
     let windows: [Window]
+    /// "on", "off" or "spent"; left out when it is not known.
+    let credits: String?
+    let creditsResetAt: Date?
 
     var reading: AccountQueue.Reading {
-        AccountQueue.Reading(isSignedIn: signedIn ?? true, windows: windows.compactMap { window in
+        let paid: AccountQueue.Reading.Credits?
+        switch credits {
+        case "on": paid = .on
+        case "off": paid = .off
+        case "spent": paid = .spent(until: creditsResetAt)
+        default: paid = nil
+        }
+        return AccountQueue.Reading(isSignedIn: signedIn ?? true, windows: windows.compactMap { window in
             let kind: AccountQueue.Reading.Window.Kind
             switch window.kind {
             case "week": kind = .week
@@ -188,75 +202,92 @@ struct ReadingJSON: Decodable {
                 kind = .model(family)
             }
             return .init(kind, used: window.used, resetsAt: window.resetsAt)
-        })
+        }, credits: paid)
     }
 }
+
+/// The last word of a queue that goes on with its last account's usage credits.
+private let creditsStep = "credits"
+
+private func id(of transcript: String) -> String { String((transcript as NSString).lastPathComponent.dropLast(".jsonl".count)) }
 
 func cmdQueue(_ rest: [String]) async -> Int32 {
     guard let parsed = parseArgs(rest, flagNames: ["--json", "--clear", "--next"],
                                  optionNames: ["--set", "--readings"]), parsed.positionals.count <= 1 else {
-        eprint("usage: \(toolName) queue [<session> [--set <account>,<account>… | --clear | --next --readings <file>|-]] [--json]")
+        eprint("usage: \(toolName) queue [<session> [--set <account>,<account>…[,\(creditsStep)] | --clear | --next [--readings <file>|-]]] [--json]")
         return 2
     }
     let store = AccountQueueStore(folders: .live())
     let accounts = knownAccounts()
     let asJSON = parsed.flags.contains("--json")
     func show(_ queues: [(String, AccountQueue)]) {
-        let lines = queues.map { QueueJSON(conversation: $0.0, accounts: $0.1.accounts.map { accountName($0, in: accounts) }) }
+        let lines = queues.map { QueueJSON(session: $0.0, accounts: $0.1.accounts.map { accountName($0, in: accounts) }, usageCredits: $0.1.endsOnCredits) }
         if asJSON { return printJSON(lines) }
-        for line in lines { print("\(line.conversation)  \(line.accounts.joined(separator: " → "))") }
+        for line in lines {
+            let steps = line.accounts + (line.usageCredits ? ["usage credits"] : [])
+            print("\(line.session)  \(steps.isEmpty ? "no queue" : steps.joined(separator: " → "))")
+        }
     }
     guard let name = parsed.positionals.first else {
         show(store.all().sorted { $0.key < $1.key }.map { ($0.key, $0.value) })
         return 0
     }
-    guard let path = transcript(name, in: accounts), let lineage = SessionLineage.read(transcript: path) else {
+    // The session it goes on as now, when it has been moved since.
+    guard let named = transcript(name, in: accounts), case let session = conversations().current(of: id(of: named)),
+          let path = id(of: named) == session ? named : transcript(session, in: accounts) else {
         eprint("no conversation \(name), or more than one that starts so")
         return 1
     }
     if parsed.flags.contains("--clear") || parsed.options["--set"] != nil {
         var chosen: [String] = []
-        for text in (parsed.options["--set"] ?? "").split(separator: ",").map(String.init) where !parsed.flags.contains("--clear") {
+        var steps = parsed.flags.contains("--clear") ? [] : (parsed.options["--set"] ?? "").split(separator: ",").map(String.init)
+        let endsOnCredits = steps.last == creditsStep
+        if endsOnCredits { steps.removeLast() }
+        for text in steps {
             guard let found = account(text, in: accounts) else {
                 eprint("no account called \(text). There are: \(accounts.map(\.name).joined(separator: ", "))")
                 return 2
             }
             chosen.append(found.configDir)
         }
-        do { try store.set(AccountQueue(chosen), for: lineage) } catch {
+        do { try store.set(AccountQueue(chosen, endsOnCredits: endsOnCredits), for: session) } catch {
             eprint("\(error)")
             return 1
         }
     }
-    let queue = store.queue(for: lineage) ?? AccountQueue([])
+    let queue = store.queue(for: session) ?? AccountQueue([])
     guard parsed.flags.contains("--next") else {
-        show([(lineage.root, queue)])
+        show([(session, queue)])
         return 0
     }
 
-    guard let file = parsed.options["--readings"] else {
-        eprint("--next needs --readings: the limits of the accounts, as JSON")
-        return 2
+    // The limits the caller has, or else the ones Brow read last.
+    var known = queue.accounts.reduce(into: [String: AccountQueue.Reading]()) { $0[$1] = AccountQueue.Reading.last(configDir: $1) }
+    if let file = parsed.options["--readings"] {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let data = file == "-" ? FileHandle.standardInput.readDataToEndOfFile() : FileManager.default.contents(atPath: expandTilde(file)) ?? Data()
+        do {
+            known = Dictionary(try decoder.decode([ReadingJSON].self, from: data).compactMap { entry in
+                account(entry.account, in: accounts).map { ($0.configDir, entry.reading) }
+            }) { first, _ in first }
+        } catch {
+            eprint("cannot read the limits: \(error)")
+            return 2
+        }
     }
-    let decoder = JSONDecoder()
-    decoder.dateDecodingStrategy = .iso8601
-    let data = file == "-" ? FileHandle.standardInput.readDataToEndOfFile() : FileManager.default.contents(atPath: expandTilde(file)) ?? Data()
-    let readings: [ReadingJSON]
-    do { readings = try decoder.decode([ReadingJSON].self, from: data) } catch {
-        eprint("cannot read the limits: \(error)")
-        return 2
+    for early in queue.spendsCreditsEarly(known) {
+        eprint("note: \(accountName(early, in: accounts)) has usage credits switched on, and spends them before the queue goes on")
     }
-    let known = Dictionary(readings.compactMap { entry in
-        account(entry.account, in: accounts).map { ($0.configDir, entry.reading) }
-    }) { first, _ in first }
     // Where it runs, or, not running, whose folder its transcript is in.
-    let current = liveSessions(lineage.sessionId, in: accounts).first?.configDir
+    let current = liveSessions(session, in: accounts).first?.configDir
         ?? (path.range(of: "/projects/").map { String(path[..<$0.lowerBound]) } ?? "")
     let models = Set([TranscriptTail.preview(path: path)?.model.flatMap(ModelFamily.init)].compactMap { $0 })
     let decision = AccountQueue.next(for: queue, current: current, readings: known, models: models, now: Date())
     let line: DecisionJSON
     switch decision {
     case .move(let dir): line = DecisionJSON(decision: "move", account: accountName(dir, in: accounts))
+    case .spendCredits: line = DecisionJSON(decision: "stay", reason: "usage credits")
     case .wait(let until, let dir): line = DecisionJSON(decision: "wait", account: accountName(dir, in: accounts), until: until)
     case .nobody(let reason): line = DecisionJSON(decision: "nobody", reason: String(describing: reason))
     }

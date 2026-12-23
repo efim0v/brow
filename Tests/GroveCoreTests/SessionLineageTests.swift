@@ -20,19 +20,18 @@ final class SessionLineageTests: XCTestCase {
 
     // MARK: - Reading
 
-    func testAConversationKeepsTheNameOfItsFirstSessionThroughEveryCopy() throws {
+    func testACopyNamesTheSessionsItWasMadeFrom() throws {
         let path = try transcript("C", [filler, derived("C", from: [("A", "fork"), ("B", "fork")]), filler])
         let lineage = try XCTUnwrap(SessionLineage.read(transcript: path))
-        XCTAssertEqual(lineage.root, "A")
         XCTAssertEqual(lineage.ancestors.map(\.id), ["A", "B"])
-        XCTAssertEqual(SessionLineage.read(transcript: try transcript("A", [filler]))?.root, "A")
+        XCTAssertEqual(SessionLineage.read(transcript: try transcript("A", [filler]))?.ancestors, [])
         XCTAssertNil(SessionLineage.read(transcript: "/nowhere/A.jsonl"))
     }
 
     /// The record stands at the top of a copy; a long one has megabytes after it.
     func testTheRecordIsFoundAtTheTopOfALongTranscript() throws {
         let path = try transcript("B", [derived("B", from: [("A", "fork")])] + Array(repeating: filler, count: 3000))
-        XCTAssertEqual(SessionLineage.read(transcript: path)?.root, "A")
+        XCTAssertEqual(SessionLineage.read(transcript: path)?.ancestors.map(\.id), ["A"])
     }
 
     func testCompactNamesTheSessionItselfWhichIsNoAncestor() throws {
@@ -42,47 +41,18 @@ final class SessionLineageTests: XCTestCase {
 
     func testAnEntryThatOnlyQuotesTheRecordIsNotOne() throws {
         let quote = #"{"type":"user","message":{"content":"{\"type\":\"derived-from\"}"},"toolUseResult":{"type":"derived-from","sessions":[{"id":"X"}]}}"#
-        XCTAssertEqual(SessionLineage.read(transcript: try transcript("B", [quote]))?.root, "B")
+        XCTAssertEqual(SessionLineage.read(transcript: try transcript("B", [quote]))?.ancestors, [])
     }
 
     func testACopyWithoutARecordStillSaysWhereItsEntriesCameFrom() throws {
         let path = try transcript("B", [#"{"type":"user","forkedFrom":{"sessionId":"A","messageUuid":"m"}}"#])
-        XCTAssertEqual(SessionLineage.read(transcript: path)?.root, "A")
+        XCTAssertEqual(SessionLineage.read(transcript: path)?.ancestors.map(\.id), ["A"])
     }
 
-    // MARK: - One conversation in lists
-
-    private func member(_ id: String, from: [(String, String)] = [], at seconds: TimeInterval, made: TimeInterval? = nil,
-                        live: Bool = false) -> Conversations.Member {
-        .init(id: id, lineage: SessionLineage(sessionId: id, ancestors: from.map { .init(id: $0.0, via: $0.1) }),
-              lastActivity: Date(timeIntervalSince1970: seconds), startedAt: made.map(Date.init(timeIntervalSince1970:)), isLive: live)
-    }
-
-    func testAfterMovesOnlyTheNewestIsListedAndTheConversationCountsOnce() {
-        let a = member("A", at: 100)
-        let b = member("B", from: [("A", "fork")], at: 200, made: 101)
-        let c = member("C", from: [("A", "fork"), ("B", "fork")], at: 300, made: 201, live: true)
-        let other = member("D", at: 50)
-        XCTAssertEqual(Conversations.superseded([a, b, c, other]), ["A", "B"])
-        XCTAssertEqual(Conversations.grouped([a, b, c, other]).mapValues { $0.map(\.id) }, ["A": ["A", "B", "C"], "D": ["D"]])
-        // The list may not hold the one in the middle any more.
-        XCTAssertEqual(Conversations.superseded([a, c]), ["A"])
-    }
-
-    func testARunningSessionIsNeverHidden() {
-        XCTAssertEqual(Conversations.superseded([member("A", at: 100, live: true), member("B", from: [("A", "fork")], at: 200, made: 101)]), [])
-    }
-
-    /// The user went on in the old one after the copy was made: two conversations now.
-    func testAParentThatWentOnByItselfStays() {
-        XCTAssertEqual(Conversations.superseded([member("A", at: 150), member("B", from: [("A", "fork")], at: 200, made: 101)]), [])
-    }
-
-    func testABranchTheUserMadeLeavesBoth() {
-        let a = member("A", at: 100)
-        let b = member("B", from: [("A", "branch")], at: 200, made: 101)
-        XCTAssertEqual(Conversations.superseded([a, b]), [])
-        // The branch was moved to another account then: the branch goes, the trunk stays.
-        XCTAssertEqual(Conversations.superseded([a, b, member("C", from: [("A", "branch"), ("B", "fork")], at: 300, made: 201)]), ["B"])
+    /// Its entries name the session it was copied from last, the record all of them.
+    func testTheRecordWinsOverWhatTheEntriesSay() throws {
+        let copied = #"{"type":"user","forkedFrom":{"sessionId":"B","messageUuid":"m"},"text":"\#(String(repeating: "x", count: 900))"}"#
+        let path = try transcript("C", [derived("C", from: [("A", "fork"), ("B", "fork")])] + Array(repeating: copied, count: 300))
+        XCTAssertEqual(SessionLineage.read(transcript: path)?.ancestors.map(\.id), ["A", "B"])
     }
 }

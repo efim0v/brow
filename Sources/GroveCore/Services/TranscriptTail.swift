@@ -256,7 +256,10 @@ public enum TranscriptTail {
             case "ai-title":
                 if aiTitle == nil { aiTitle = (object["aiTitle"] as? String).flatMap(Self.oneLine) }
             case "last-prompt":
-                if promptRecord == nil { promptRecord = (object["lastPrompt"] as? String).flatMap(Self.oneLine) }
+                if promptRecord == nil {
+                    promptRecord = (object["lastPrompt"] as? String).flatMap(Self.oneLine)
+                        .flatMap { ContinuePrompt.isOne($0) || $0.hasPrefix("/rename ") ? nil : $0 }
+                }
             case "session-owner":
                 if owner == nil { owner = SessionLogin(object) }
             case "system":
@@ -459,7 +462,10 @@ public enum TranscriptTail {
     static func promptLine(_ text: String, isTyped: Bool = false) -> String? {
         // Claude Code puts its reminders before or after the user's words, in the same text.
         let words = withoutBlocks("system-reminder", in: text).kept.trimmingCharacters(in: .whitespacesAndNewlines)
+        if ContinuePrompt.isOne(words) { return nil }
         if let command = command(words) {
+            // Answered by Claude Code itself, and what makes a copy of a session (`SessionMover`).
+            if command.hasPrefix("/rename ") { return nil }
             return command.contains(" ") ? oneLine(command) : nil       // a bare one: /clear, /compact, /model
         }
         if words.hasPrefix("<bash-input>"), let shell = tag("bash-input", in: words) { return oneLine("! " + shell) }

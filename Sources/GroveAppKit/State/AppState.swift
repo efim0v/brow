@@ -626,6 +626,12 @@ public final class AppState: ObservableObject {
         didSet { claude.runningProcesses = runningClaude }
     }
 
+    /// The host's record of the sessions it moved between accounts: the lists show such a
+    /// conversation once. nil — a window of its own, a test — shows every session by itself.
+    public var conversations: (@Sendable () -> Conversations)? {
+        didSet { claude.conversations = conversations }
+    }
+
     static func locateBrowserRouter() -> String? {
         let candidates = [NSWorkspace.shared.urlForApplication(withBundleIdentifier: "dev.artemefimov.brow")?.path,
                           "/Applications/Brow.app"].compactMap { $0 }

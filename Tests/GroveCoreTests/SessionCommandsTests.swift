@@ -39,16 +39,26 @@ final class SessionCommandsTests: XCTestCase {
         return (process.terminationStatus, String(decoding: output, as: UTF8.self), String(decoding: error, as: UTF8.self))
     }
 
-    func testAQueueSetForASessionHoldsForItsCopy() throws {
+    /// A branch the user has made says it comes from the first one too, and is no move of Brow's.
+    func testAQueueIsTheConversationsAndNotABranchsOfIt() throws {
         XCTAssertEqual(try brow("queue", "aaaaaaaa", "--set", "plum,pear").output, "\(first)  plum → pear\n")
-        XCTAssertEqual(try brow("queue", copy).output, "\(first)  plum → pear\n")
-        XCTAssertEqual(try brow("queue").output, "\(first)  plum → pear\n")
+        XCTAssertEqual(try brow("queue", copy).output, "\(copy)  no queue\n")
+        let state = home.appendingPathComponent("state")
+        try HarnessStore(folder: HarnessFolder(root: state)).recordMove(from: first, to: copy)
+        try AccountQueueStore(folders: SessionFolders(root: state)).follow(from: first, to: copy)
+        XCTAssertEqual(try brow("queue", copy).output, "\(copy)  plum → pear\n")
+        XCTAssertEqual(try brow("queue", first).output, "\(copy)  plum → pear\n", "by its old name too")
+        XCTAssertEqual(try brow("queue").output, "\(copy)  plum → pear\n")
 
         let readings = home.appendingPathComponent("readings.json")
         try Data(#"[{"account":"plum","windows":[{"kind":"week","used":96,"resetsAt":"2100-01-01T00:00:00Z"}]}]"#.utf8).write(to: readings)
         XCTAssertEqual(try brow("queue", first, "--next", "--readings", readings.path).output, "wait to plum until 2100-01-01T00:00:00Z\n")
-        try Data(#"[{"account":"plum","windows":[{"kind":"week","used":9}]}]"#.utf8).write(to: readings)
-        XCTAssertEqual(try brow("queue", first, "--next", "--readings", readings.path).output, "move to plum\n")
+        try Data(#"[{"account":"pear","windows":[{"kind":"week","used":9}]}]"#.utf8).write(to: readings)
+        XCTAssertEqual(try brow("queue", first, "--next", "--readings", readings.path).output, "move to pear\n", "it is under plum now")
+
+        XCTAssertEqual(try brow("queue", first, "--set", "pear,plum,credits").output, "\(copy)  pear → plum → usage credits\n")
+        try Data(#"[{"account":"pear","credits":"on","windows":[{"kind":"week","used":9}]}]"#.utf8).write(to: readings)
+        XCTAssertTrue(try brow("queue", first, "--next", "--readings", readings.path).error.hasPrefix("note: pear has usage credits switched on"))
 
         XCTAssertEqual(try brow("queue", copy, "--clear").code, 0)
         XCTAssertEqual(try brow("queue").output, "")

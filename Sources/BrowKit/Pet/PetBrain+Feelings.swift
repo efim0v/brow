@@ -32,19 +32,38 @@ struct PetFeelingState: Sendable {
     var pending: [Pending] = []
     /// When the last feeling or celebration ended, for the quiet after it.
     var lastEnd: TimeInterval?
-    var played: [(feeling: PetFeeling, at: TimeInterval)] = []
+    /// The small feelings' past: what of `PetTuning.Feelings.every`, `rarer` and `calm` is known.
+    struct Small: Sendable, Equatable {
+        var feeling: PetFeeling
+        var asked: TimeInterval
+        var shown: TimeInterval?
+        /// Shows since it was last news.
+        var times = 0
+    }
+    var small: [Small] = []
     /// Up to when the moments of looking forward have been judged.
     var lookedForward: Date?
-    var waitingSessions = 0
+    /// nil when it is not known, after the pet was off: the first count then is no news.
+    var waitingSessions: Int? = 0
+    var panelUp = false
+    /// The Mac's clock was set, and no reading has agreed with it yet: it is not asked whether a period
+    /// is over.
+    var clockDoubted = false
 }
 
 extension PetBrain {
     // MARK: What it hears
 
     /// The visible accounts' limits. What renewed since the last look is due a show; an account that has
-    /// just been used up, a small feeling.
-    mutating func take(_ windows: [PetLimitWindow], at t: PetTime) {
-        let news = feelings.renewals.take(windows, now: t.wall)
+    /// just been used up, a small feeling. With the pet off the periods are followed and nothing is told.
+    mutating func take(_ windows: [PetLimitWindow], accounts: Set<String>, at t: PetTime) {
+        let news = feelings.renewals.take(windows, accounts: accounts.union(windows.map(\.account)), now: t.wall)
+        if windows.allSatisfy({ $0.resetAt.map { $0 > t.wall } ?? true }) { feelings.clockDoubted = false }
+        guard showPet else { return }
+        for back in news.takenBack {
+            feelings.renewals.untold.removeAll { $0.account == back.account && $0.kind == back.kind }
+            feelings.lines.removeAll { $0.renewed.account == back.account && $0.renewed.kind == back.kind }
+        }
         renewed(news.renewed, at: t)
         for color in news.filled { queue(.accountFull(color: color), at: t) }
     }
@@ -57,7 +76,14 @@ extension PetBrain {
     }
 
     mutating func queue(_ feeling: PetFeeling, at t: PetTime, after delay: TimeInterval = 0) {
-        guard showPet, !feelings.pending.contains(where: { $0.feeling.isSameKind(as: feeling) }) else { return }
+        guard showPet else { return }
+        if let known = feelings.small.firstIndex(where: { $0.feeling.isSameKind(as: feeling) }) {
+            if t.mono - feelings.small[known].asked >= PetTuning.Feelings.calm { feelings.small[known].times = 0 }
+            feelings.small[known].asked = t.mono
+        } else {
+            feelings.small.append(PetFeelingState.Small(feeling: feeling, asked: t.mono))
+        }
+        guard !feelings.pending.contains(where: { $0.feeling.isSameKind(as: feeling) }) else { return }
         feelings.pending.append(PetFeelingState.Pending(feeling: feeling, due: t.mono + delay,
                                                         until: t.mono + delay + PetTuning.Feelings.wait))
     }
@@ -66,15 +92,25 @@ extension PetBrain {
     mutating func sessions(waiting: Int, at t: PetTime) {
         defer { feelings.waitingSessions = waiting }
         if waiting == 0 { feelings.pending.removeAll { $0.feeling == .needsYou } }
-        if waiting > feelings.waitingSessions { queue(.needsYou, at: t, after: PetTuning.Feelings.needsYouAfter) }
+        if let before = feelings.waitingSessions, waiting > before, !feelings.panelUp {
+            queue(.needsYou, at: t, after: PetTuning.Feelings.needsYouAfter)
+        }
     }
 
-    /// The hand stroked the pet.
+    /// The panel opened: whoever did sees which session waits.
+    mutating func panel(up: Bool) {
+        feelings.panelUp = up
+        if up { feelings.pending.removeAll { $0.feeling == .needsYou } }
+    }
+
+    /// The hand stroked the pet. What it cannot answer now, over a meal or a boop, is not held against the
+    /// hand later; in tears, and while it is glad after them, strokes are comfort.
     mutating func stroke(at t: PetTime) {
         guard showPet, let current else { return }
         switch place(after: current.behaviour) {
         case .open where introDone:
-            if current.behaviour == .feeling(.missedYou) { noticeTears(at: t) } else { feelings.rub.stroke(at: t.mono) }
+            if current.behaviour == .feeling(.missedYou) { return noticeTears(at: t) }
+            if feels, yieldsToTheHand(current.behaviour) { feelings.rub.stroke(at: t.mono) }
         case .nap where current.behaviour != .fallAsleep:
             // Asleep it only opens one eye at whoever it is.
             guard lastBoop.map({ t.mono - $0 >= PetTuning.Boop.sleepyEye }) ?? true else { return }
@@ -97,16 +133,19 @@ extension PetBrain {
 
     /// Off: nothing waits, and nothing of what happens meanwhile is shown later.
     mutating func forgetFeelings() {
-        let renewals = feelings.renewals
+        let old = feelings
         feelings = PetFeelingState()
-        feelings.renewals = renewals
+        feelings.renewals = old.renewals
         feelings.renewals.untold = []
+        feelings.waitingSessions = nil
+        feelings.panelUp = old.panelUp
+        feelings.clockDoubted = old.clockDoubted
     }
 
     // MARK: The rules
 
     mutating func updateFeelings(at t: PetTime) {
-        renewed(feelings.renewals.elapse(now: t.wall), at: t)
+        if !feelings.clockDoubted { renewed(feelings.renewals.elapse(now: t.wall), at: t) }
         feelings.renewals.forgetStale(now: t.wall)
         if let last = feelings.lastFiveHourShow, t.mono - last < PetTuning.Renewal.fiveHourEvery {
             feelings.renewals.untold.removeAll { $0.kind == .fiveHour }
@@ -165,7 +204,8 @@ extension PetBrain {
             return feelings.rub.stage > stage ? .start(.feeling(.rubbed(feelings.rub.stage))) : .hold
         default:
             guard rubbing, feels, place(after: behaviour) == .open, done || yieldsToTheHand(behaviour) else { return .none }
-            return .start(.feeling(.rubbed(feelings.rub.stage)))
+            // Each new touch starts by tickling; one that comes while it still sulks is no longer funny.
+            return .start(.feeling(.rubbed(!done && behaviour == .feeling(.sulk) ? .annoyed : .ticklish)))
         }
     }
 
@@ -194,12 +234,16 @@ extension PetBrain {
         return .feeling(.renewal(PetRenewalShow(kind: kind, colors: colors)))
     }
 
-    /// When a waiting small feeling may play: not before the quiet after the last one is over.
+    /// When a waiting small feeling may play: not before the quiet after the last feeling is over, nor
+    /// sooner after another small one than they may come.
     func opens(_ pending: PetFeelingState.Pending) -> TimeInterval {
+        typealias F = PetTuning.Feelings
         var at = pending.due
-        if let end = feelings.lastEnd { at = max(at, end + PetTuning.Feelings.quiet) }
-        if let last = feelings.played.last(where: { $0.feeling.isSameKind(as: pending.feeling) }) {
-            at = max(at, last.at + PetTuning.Feelings.sameEvery)
+        if let end = feelings.lastEnd { at = max(at, end + F.quiet) }
+        for one in feelings.small {
+            guard let shown = one.shown else { continue }
+            let same = one.feeling.isSameKind(as: pending.feeling) && one.feeling.isAboutSessions && one.times > 0
+            at = max(at, shown + (same ? F.rarer[min(one.times, F.rarer.count) - 1] : F.every))
         }
         return at
     }
@@ -225,7 +269,9 @@ extension PetBrain {
 
     // MARK: Committing
 
-    mutating func ended(_ behaviour: PetBehaviour, at t: PetTime) {
+    mutating func ended(_ behaviour: PetBehaviour, for next: PetBehaviour, at t: PetTime) {
+        // The sulk over, or cut by a kind word, all is forgiven; by the hand again, it is not.
+        if behaviour == .feeling(.sulk), next != .feeling(.rubbed(.annoyed)) { feelings.rub.forgive() }
         switch behaviour {
         case .feeling, .celebrate: feelings.lastEnd = t.mono
         default: break
@@ -233,10 +279,14 @@ extension PetBrain {
     }
 
     mutating func started(_ feeling: PetFeeling, at t: PetTime) {
-        feelings.played.removeAll { $0.feeling.isSameKind(as: feeling) }
-        feelings.played.append((feeling, t.mono))
+        if let i = feelings.small.firstIndex(where: { $0.feeling.isSameKind(as: feeling) }) {
+            feelings.small[i].shown = t.mono
+            feelings.small[i].times += 1
+        }
         feelings.pending.removeAll { $0.feeling.isSameKind(as: feeling) }
         switch feeling {
+        case .rubbed(let stage):
+            feelings.rub.enter(stage)
         case .renewal(let show):
             feelings.renewals.untold = []
             feelings.renewalDue = nil

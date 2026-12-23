@@ -145,9 +145,10 @@ public final class PetController {
     private var wordsTimer: Timer?
     private var lastEarlyCheck: TimeInterval = -.infinity
     private var strokes = PetStrokes()
+    private var hand = PetHand()
     private var sessionWatch = PetSessionWatch()
     private var sentWindows: [PetLimitWindow]?
-    private var sentWaiting = 0
+    private var sentWaiting: Int? = 0
     private let uptime: () -> PetUptime
     /// What `pet.json` held at launch, for how long Brow was closed.
     private let found: PetSave?
@@ -295,7 +296,28 @@ public final class PetController {
         guard let zone = homeZone, let eyes = eyes() else { return }
         let distance = hypot(Double(location.x - eyes.x), Double(location.y - eyes.y))
         handle(.pointer(distance: distance), at: now)
-        if strokes.move(to: location, feet: zone.anchor, scale: Double(zone.scale), at: now.mono) { handle(.stroke, at: now) }
+        let stroke = strokes.move(to: location, feet: zone.anchor, scale: Double(zone.scale), at: now.mono)
+        hand.move(distance: PetStrokes.distance(of: location, feet: zone.anchor, scale: Double(zone.scale)), stroke: stroke, at: now.mono)
+        if stroke { handle(.stroke, at: now) }
+    }
+
+    /// Seconds for which a hover on the closed strip should not open the panel yet: the pointer is on
+    /// the pet, and there it may be a hand that strokes it, which the hop into the panel would take it
+    /// from. nil: nothing to wait for. Asked again when they are over.
+    public func keepsPanelShut() -> TimeInterval? {
+        let now = clock().mono
+        guard showPet, !expanded, let playing = playing(at: now) else { return nil }
+        var until: TimeInterval?
+        switch playing {
+        // While it is rubbed, wherever on the strip a stroke ends; and the hand stays to see it sulk.
+        case .feeling(.rubbed):
+            until = brain.feelings.rub.endsAt.map { max($0, now) + 0.05 }
+        case .feeling(.sulk) where hand.isOn:
+            until = brain.timeline.segments.last { $0.start <= now }.map { $0.start + PetTuning.Feelings.sulk }
+        default:
+            until = brain.feels && brain.place(after: playing) == .open ? hand.opensAt : nil
+        }
+        return until.flatMap { $0 > now ? $0 - now : nil }
     }
 
     /// Whether the pet may be settled or dozing at `now`: the input idle the last presence check found, plus
@@ -311,6 +333,7 @@ public final class PetController {
         guard expanded != self.expanded else { return }
         self.expanded = expanded
         strokes.petMoved()
+        hand.leave()
         let now = clock()
         appendDock(PetDockChange(t: now.mono, kind: expanded ? .expand : .collapse), at: now.mono)
         // The crouch, the flight, the landing and the spring settle within a second; the readouts-off
@@ -324,6 +347,9 @@ public final class PetController {
         layer.timeline = brain.timeline
         afterChange(at: now, redraw: true)
     }
+
+    /// The panel opened or closed, on whatever section.
+    public func panelChanged(open: Bool) { handle(.panelUp(open)) }
 
     /// The panel window's occlusion state.
     public func windowVisibility(_ visible: Bool) {
@@ -358,6 +384,8 @@ public final class PetController {
             showPet = on
             layer.isOn = showPet
             handle(.showPet(showPet))
+            sessionWatch = PetSessionWatch()
+            sentWaiting = nil
             if showPet {
                 startSensing()
                 // On again, the data is judged afresh: what was used while it was off is a catch-up meal.
@@ -398,11 +426,11 @@ public final class PetController {
         let windows = PetLimitWindow.all(rows: rows)
         if force || windows != sentWindows {
             sentWindows = windows
-            handle(.limits(windows))
+            handle(.limits(windows, accounts: Set(rows.map(\.id))))
         }
     }
 
-    /// Asks for `sessions` at a presence check, while someone is at the Mac.
+    /// Asks for `sessions` at a presence check, while someone is at the Mac and can see the pet.
     public var lookAtSessions: (() -> Void)?
 
     /// The sessions Workspaces lists, each time its list changes; none while Workspaces is off.
@@ -445,11 +473,13 @@ public final class PetController {
         case .motion(let m): motion = m; layer.motion = m
         case .systemSleep: systemAwake = false
         case .systemWake: systemAwake = true
+        // Set, the clock has to agree with the readings again, so they are sent with the next publish.
+        case .clockChanged: sentWindows = nil
         default: break
         }
         handle(event, at: time)
         updateVisible()
-        if case .presence(let p) = event, started, showPet, p.inputIdle < PetTuning.Presence.away { lookAtSessions?() }
+        if case .presence(let p) = event, showPet, sentVisible == true, p.inputIdle < PetTuning.Presence.away { lookAtSessions?() }
         if case .systemSleep = event { save(at: time) }
     }
 

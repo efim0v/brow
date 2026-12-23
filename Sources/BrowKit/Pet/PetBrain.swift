@@ -173,6 +173,8 @@ public struct PetBrain: Sendable {
             return []
         }
         if let clock { timeline.dropPlans(after: clock) }
+        // Before the deadlines up to now are played, on a clock that may be wrong.
+        if case .clockChanged = event { feelings.clockDoubted = true }
         advance(to: now)
         // The event lands on the state as it is at its own instant: food is taken off H as it stands
         // then, not as it stood at the last update.
@@ -618,8 +620,8 @@ extension PetBrain {
             pointer(at: distance, time: t)
         case .stroke:
             stroke(at: t)
-        case .limits(let windows):
-            if showPet { take(windows, at: t) }
+        case .limits(let windows, let accounts):
+            take(windows, accounts: accounts, at: t)
         case .closed(let seconds):
             feelings.closedFor = seconds
             closedFor = seconds
@@ -629,6 +631,8 @@ extension PetBrain {
             queue(.taskDone, at: t)
         case .boop:
             boop(at: t)
+        case .panelUp(let up):
+            panel(up: up)
         case .panel(let open):
             if open, current?.behaviour == .feeling(.missedYou) { noticeTears(at: t) }
             panelOpen = open
@@ -731,6 +735,7 @@ extension PetBrain {
             // The time it was off is away time: the trackers stood still, so what grew meanwhile
             // is a catch-up meal now.
             if let accounts { take(accounts, at: t) }
+            _ = feelings.renewals.elapse(now: t.wall)
         } else {
             // Off: no hunger, no plans, no moments waiting. Turned on again, it is judged afresh.
             nap.forget()
@@ -1047,7 +1052,7 @@ extension PetBrain {
         // A segment planned for this very instant is replaced: the last decision wins, and the rig
         // never sees a segment of no length.
         while let last = timeline.segments.last, last.start >= t.mono { timeline.segments.removeLast() }
-        if let last = timeline.segments.last { ended(last.behaviour, at: t) }
+        if let last = timeline.segments.last { ended(last.behaviour, for: behaviour, at: t) }
         timeline.segments.append(PetSegment(start: t.mono, behaviour: behaviour))
 
         switch behaviour {

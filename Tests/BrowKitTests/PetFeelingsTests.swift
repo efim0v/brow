@@ -27,7 +27,7 @@ final class PetFeelingsTests: XCTestCase {
 
     // MARK: The hand
 
-    /// Rubbed on and on: ticklish with the first stroke, then annoyed, then furious; when the hand stops,
+    /// Rubbed on and on: ticklish with the second stroke, then annoyed, then furious; when the hand stops,
     /// a sulk, and then as before.
     func testRubbingGoesFromTicklishToFuriousAndEndsInASulk() throws {
         var pet = PetHarness()
@@ -36,7 +36,7 @@ final class PetFeelingsTests: XCTestCase {
         pet.run(to: 30)
         let played = feelings(pet, 0...30)
         XCTAssertEqual(played.map(\.feeling), [.rubbed(.ticklish), .rubbed(.annoyed), .rubbed(.furious), .sulk])
-        XCTAssertEqual(played[0].at, 10, accuracy: 0.001, "it answers the hand at once")
+        XCTAssertEqual(played[0].at, 10.18, accuracy: 0.001, "it answers the hand at once")
         XCTAssertEqual(played[1].at, 11.1, accuracy: 0.5)
         XCTAssertEqual(played[2].at, 12.4, accuracy: 0.6)
         XCTAssertEqual(played[3].at, 16 + PetTuning.Rub.stops, accuracy: 0.2, "it sulks as soon as the hand has stopped")
@@ -53,7 +53,69 @@ final class PetFeelingsTests: XCTestCase {
         XCTAssertEqual(pet.behaviour(at: 12), .idle(.content))
     }
 
-    /// A click on a furious pet is still a boop, and after it the hand's strokes go on where they were.
+    /// Its sulk over, all is forgiven: a pointer going over it once more is nothing, and a hand that rubs it
+    /// again finds it ticklish, not furious.
+    func testASulkForgivesEverything() throws {
+        for later in [0.7, 4, 10, 20] {
+            var pet = PetHarness()
+            pet.start()
+            stroke(&pet, from: 10, to: 16)
+            pet.run(to: 17)
+            let sulk = try XCTUnwrap(feelings(pet, 0...17).last)
+            XCTAssertEqual(sulk.feeling, .sulk)
+            let again = sulk.at + F.sulk + later
+            pet.send(.stroke, at: again)
+            pet.run(to: again + 2)
+            XCTAssertEqual(pet.behaviour(at: again + 0.3), .idle(.content), "one stroke \(later) s after the sulk")
+            stroke(&pet, from: again + 3, to: again + 3.9)
+            pet.run(to: again + 15)
+            XCTAssertEqual(feelings(pet, again...again + 15).map(\.feeling), [.rubbed(.ticklish)])
+        }
+    }
+
+    /// While it sulks one stroke is let go; a hand that starts again is no longer funny, and rage is still a
+    /// second of rubbing away.
+    func testTouchedWhileItSulks() throws {
+        var pet = PetHarness()
+        pet.start()
+        stroke(&pet, from: 10, to: 16)
+        pet.send(.stroke, at: 17.5)
+        pet.run(to: 18.4)
+        XCTAssertEqual(pet.behaviour(at: 18.4), .feeling(.sulk))
+        stroke(&pet, from: 18.5, to: 20)
+        let again = feelings(pet, 17...20)
+        XCTAssertEqual(again.map(\.feeling), [.rubbed(.annoyed), .rubbed(.furious)])
+        XCTAssertGreaterThan(again[1].at - again[0].at, 0.3)
+    }
+
+    /// Stroked in its tears and on through its joy, it was comforted: the climb starts afresh after that.
+    /// What it cannot answer over a meal is not held against the hand either.
+    func testStrokesItCannotAnswerAreNotSavedUp() throws {
+        var pet = PetHarness()
+        pet.brain.feelings.closedFor = 3 * 86_400
+        pet.start()
+        stroke(&pet, from: 0.5, to: 8)
+        let played = feelings(pet, 0...8)
+        XCTAssertEqual(played.prefix(4).map(\.feeling), [.missedYou, .relieved, .rubbed(.ticklish), .rubbed(.annoyed)])
+        XCTAssertEqual(played[1].at, PetTuning.Missed.atLeast, accuracy: 0.01)
+        XCTAssertGreaterThan(played[3].at - played[2].at, 0.6)
+
+        func hungry() -> PetHarness {
+            var pet = PetHarness()
+            pet.accounts = [.init(id: "a", five: 10)]
+            pet.start()
+            pet.accounts[0].five = 20
+            return pet
+        }
+        var plain = hungry(), eating = hungry()
+        plain.run(to: 200)
+        let meal = try XCTUnwrap(plain.played(0...200).first { if case .eat = $0.behaviour { return true }; return false })
+        let end = meal.start + (meal.behaviour.duration ?? 0)
+        stroke(&eating, from: meal.start + 0.1, to: end + 0.5)
+        XCTAssertEqual(feelings(eating, 0...end + 0.5).map(\.feeling), [.rubbed(.ticklish)])
+    }
+
+    /// A click on a furious pet is still a boop, and a kind word: the hand that goes on tickles it first.
     func testABoopGetsThroughTheRubbing() {
         var pet = PetHarness()
         pet.start()
@@ -61,7 +123,7 @@ final class PetFeelingsTests: XCTestCase {
         pet.send(.boop, at: 14.1)
         XCTAssertEqual(pet.behaviour(at: 14.1), .boop(giggle: false))
         stroke(&pet, from: 14.2, to: 15.2)
-        XCTAssertEqual(pet.behaviour(at: 15.2), .feeling(.rubbed(.furious)))
+        XCTAssertEqual(pet.behaviour(at: 15.2), .feeling(.rubbed(.ticklish)))
     }
 
     /// Rubbing never takes a meal from it, and asleep it only opens an eye, at the pace a click may open it.
@@ -113,6 +175,41 @@ final class PetFeelingsTests: XCTestCase {
         XCTAssertEqual(strokes(rub(hz: 3, reach: 10, x: 40)), 0, "beside it")
         XCTAssertEqual(strokes(rub(hz: 3, reach: 10, y: 20)), 0, "under it")
         XCTAssertEqual(strokes(rub(hz: 0.25, reach: 14)), 0, "over it and back seconds later")
+        // Up over it and down again on the way to something else, and past its edge and back.
+        func path(_ way: [(x: Double, y: Double)]) -> [(t: Double, x: Double, y: Double)] {
+            var out: [(t: Double, x: Double, y: Double)] = []
+            for (a, b) in zip(way, way.dropFirst()) {
+                for n in 0..<24 {
+                    let u = Double(n) / 24
+                    out.append((Double(out.count) / 120, a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u))
+                }
+            }
+            return out
+        }
+        let pass = path([(2, 20), (2, -26), (2, 20)]), overshoot = path([(-60, -11), (26, -11), (-6, -11)])
+        XCTAssertEqual(strokes(pass), 1)
+        XCTAssertEqual(strokes(overshoot), 1)
+        var pet = PetHarness()
+        pet.start()
+        pet.send(.stroke, at: 10)
+        pet.run(to: 15)
+        XCTAssertTrue(feelings(pet, 0...15).isEmpty, "one stroke is no rubbing")
+    }
+
+    /// The pointer on the pet in the closed strip: the panel opens once it rests, or has moved about
+    /// without stroking, or has left the pet; not between two strokes.
+    func testTheHandOnThePet() throws {
+        var hand = PetHand()
+        hand.move(distance: 30, stroke: false, at: 1)
+        XCTAssertNil(hand.opensAt)
+        hand.move(distance: 0, stroke: false, at: 2)
+        XCTAssertEqual(try XCTUnwrap(hand.opensAt), 2 + PetTuning.Hand.rests, accuracy: 0.001)
+        for n in 1...20 { hand.move(distance: 0, stroke: false, at: 2 + Double(n) * 0.05) }
+        XCTAssertEqual(try XCTUnwrap(hand.opensAt), 2 + PetTuning.Hand.lingers, accuracy: 0.001, "it moves about")
+        hand.move(distance: 8, stroke: true, at: 3)
+        XCTAssertEqual(try XCTUnwrap(hand.opensAt), 3 + PetTuning.Hand.rests, accuracy: 0.001, "a stroke goes a little past it")
+        hand.move(distance: 20, stroke: false, at: 3.1)
+        XCTAssertNil(hand.opensAt)
     }
 
     // MARK: Limits that renew
@@ -180,6 +277,68 @@ final class PetFeelingsTests: XCTestCase {
         pet.send(.limits([window(.weekly, used: 0, reset: 700_000, pet)]), at: 300)
         pet.run(to: 60_000)
         XCTAssertEqual(renewals(pet, 0...60_000).map { $0.at.rounded(.down) }, [302], "and not again at the instant it would have been")
+    }
+
+    /// Reset early while nobody uses the account, the next week has not started: the reading has no date,
+    /// and that is the end of the old one. A reading that only left the window out ends nothing, nor does a
+    /// date missing beside a real figure; an account no longer listed has no show.
+    func testAnEarlyResetIntoAWeekThatHasNotStarted() {
+        var undated = PetLimitWindow(account: "a", color: 0, kind: .weekly, model: nil, used: 0, resetAt: nil)
+        var pet = PetHarness()
+        pet.start()
+        pet.send(.limits([window(.weekly, used: 60, reset: 50_000, pet)]), at: 1)
+        pet.send(.limits([undated]), at: 300)
+        pet.send(.limits([undated]), at: 400)
+        pet.send(.limits([window(.weekly, used: 1, reset: 700_000, pet)]), at: 900)
+        pet.run(to: 60_000)
+        XCTAssertEqual(renewals(pet, 0...60_000).map { $0.at.rounded(.down) }, [302])
+
+        undated.used = 60
+        for (windows, accounts, shows) in [([undated], Set(["a"]), [1002.0]), ([], ["a"], [1002]), ([], [], [])] {
+            var pet = PetHarness()
+            pet.start()
+            pet.send(.limits([window(.weekly, used: 60, reset: 1000, pet)]), at: 1)
+            pet.send(.limits(windows, accounts: accounts), at: 300)
+            pet.run(to: 1200)
+            XCTAssertEqual(renewals(pet, 0...1200).map { $0.at.rounded(.down) }, shows, "\(windows.count) windows, \(accounts)")
+        }
+    }
+
+    /// The Mac's date set past a reset and back: nothing has renewed, and the real reset gets its show. When
+    /// nobody said the clock was set, the false one is taken back as soon as a reading says so.
+    func testAClockSetForwardAndBackRenewsNothing() {
+        for said in [true, false] {
+            var pet = PetHarness()
+            pet.accounts = [.init(id: "a", fiveReset: nil, weekReset: nil)]
+            pet.start()
+            let week = window(.weekly, used: 60, reset: 3000, pet)
+            pet.send(.limits([week]), at: 1)
+            pet.run(to: 100)
+            pet.wallShift = 10_000
+            if said { pet.send(.clockChanged, at: 100) }
+            pet.send(.limits([week]), at: 110)
+            pet.run(to: 120)
+            XCTAssertEqual(renewals(pet, 0...120).count, said ? 0 : 1)
+            pet.wallShift = 0
+            if said { pet.send(.clockChanged, at: 120) }
+            pet.send(.limits([week]), at: 122)
+            XCTAssertTrue(pet.brain.renewedLines.isEmpty)
+            pet.run(to: 3400)
+            XCTAssertEqual(renewals(pet, 121...3400).map { $0.at.rounded(.down) }, [3002])
+        }
+    }
+
+    /// A reset passed while the clock was in doubt is told by the reading of the next period.
+    func testAResetWhileTheClockIsInDoubtIsToldByTheNextReading() {
+        var pet = PetHarness()
+        pet.start()
+        pet.send(.limits([window(.weekly, used: 60, reset: 1000, pet)]), at: 1)
+        pet.send(.clockChanged, at: 900)
+        pet.run(to: 1100)
+        XCTAssertTrue(renewals(pet, 0...1100).isEmpty)
+        pet.send(.limits([window(.weekly, used: 0, reset: 700_000, pet)]), at: 1200)
+        pet.run(to: 1300)
+        XCTAssertEqual(renewals(pet, 0...1300).map { $0.at.rounded(.down) }, [1202])
     }
 
     /// The Mac asleep over the reset: one show after it wakes and someone is there, and none a day later.
@@ -329,18 +488,48 @@ final class PetFeelingsTests: XCTestCase {
         XCTAssertEqual(feelings(pet, 0...60)[0].at, 40 + F.needsYouAfter, accuracy: 0.01)
     }
 
-    /// Never two at once, quiet between them, and the same one not again for minutes.
+    /// One small feeling in ten minutes, whichever it is; one that sessions keep asking for comes ever more
+    /// rarely, until nothing has asked for a while.
     func testSmallFeelingsKeepTheirDistance() {
         var pet = PetHarness()
         pet.start()
         pet.send(.taskDone, at: 10)
+        for (n, at) in [10.0, 620, 1240, 1900, 3100, 5000, 5620].enumerated() { pet.send(.waitingSessions(n + 1), at: at) }
+        pet.run(to: 6000)
+        let played = feelings(pet, 0...6000)
+        XCTAssertEqual(played.map(\.feeling), [.taskDone] + Array(repeating: .needsYou, count: 5))
+        XCTAssertEqual(played.map(\.at), [10, 623, 1243, 3103, 5003, 5623])
+    }
+
+    /// A working day with a dozen sessions, one asking every 100 s and a long task ending every 150 s: the
+    /// pet speaks up a few times an hour, not every other minute.
+    func testABusyDayIsNoTicker() {
+        var pet = PetHarness()
+        pet.start()
+        for t in stride(from: 100.0, to: 8 * 3600, by: 10) {
+            if Int(t) % 100 == 0 { pet.send(.waitingSessions(1), at: t) }
+            if Int(t) % 100 == 40 { pet.send(.waitingSessions(0), at: t) }
+            if Int(t) % 150 == 0 { pet.send(.taskDone, at: t) }
+        }
+        let played = feelings(pet, 0...8 * 3600)
+        XCTAssertLessThanOrEqual(played.count, 8 * 5)
+        XCTAssertGreaterThan(played.count, 8 * 2, "and it does speak up")
+        for (a, b) in zip(played, played.dropFirst()) { XCTAssertGreaterThanOrEqual(b.at - a.at, F.every - 0.01) }
+    }
+
+    /// With the panel open, on whatever section, whoever opened it sees which session waits.
+    func testNobodyIsCalledToAnOpenPanel() {
+        var pet = PetHarness()
+        pet.start()
         pet.send(.waitingSessions(1), at: 10)
-        pet.send(.waitingSessions(2), at: 80)
-        pet.send(.taskDone, at: 90)
-        pet.run(to: 300)
-        let played = feelings(pet, 0...300)
-        XCTAssertEqual(played.map(\.feeling), [.taskDone, .needsYou])
-        XCTAssertEqual(played[1].at, 10 + F.taskDone + F.quiet, accuracy: 0.01)
+        pet.send(.panelUp(true), at: 11)
+        pet.send(.waitingSessions(2), at: 20)
+        pet.send(.panelUp(false), at: 40)
+        pet.run(to: 200)
+        XCTAssertTrue(feelings(pet, 0...200).isEmpty)
+        pet.send(.waitingSessions(3), at: 210)
+        pet.run(to: 220)
+        XCTAssertEqual(feelings(pet, 0...220).map(\.feeling), [.needsYou])
     }
 
     /// An account filling up is told once, at the moment it does.
@@ -363,15 +552,21 @@ final class PetFeelingsTests: XCTestCase {
     func testThePetTurnedOffFeelsNothing() {
         var pet = PetHarness()
         pet.start()
-        pet.send(.limits([window(.weekly, used: 60, reset: 100, pet)]), at: 1)
-        pet.send(.waitingSessions(1), at: 9)
+        pet.send(.limits([window(.weekly, account: "a", used: 60, reset: 50, pet), window(.weekly, account: "b", used: 60, reset: 5000, pet)]), at: 1)
+        pet.send(.waitingSessions(3), at: 9)
         pet.send(.showPet(false), at: 10)
         stroke(&pet, from: 12, to: 14)
         XCTAssertNil(pet.brain.nextDeadline(after: pet.time(20)), "no wake-ups")
         pet.send(.taskDone, at: 50)
+        pet.send(.limits([window(.weekly, account: "a", used: 60, reset: 50, pet), window(.weekly, account: "b", used: 0, reset: 9000, pet)]), at: 60)
         pet.send(.showPet(true), at: 90)
-        pet.run(to: 95)
-        XCTAssertTrue(feelings(pet, 0...95).isEmpty)
+        pet.send(.waitingSessions(2), at: 95)
+        pet.run(to: 200)
+        XCTAssertTrue(feelings(pet, 0...200).isEmpty)
+        XCTAssertTrue(pet.brain.renewedLines.isEmpty, "neither the one the clock ended nor the one a reading did")
+        pet.send(.waitingSessions(3), at: 210)
+        pet.run(to: 220)
+        XCTAssertEqual(feelings(pet, 0...220).map(\.feeling), [.needsYou], "one more from here on is news")
     }
 
     /// At rest the feelings add no deadlines but the resets: an hour of a quiet pet wakes the brain as
@@ -401,6 +596,32 @@ final class PetFeelingsTests: XCTestCase {
     }
 
     // MARK: The sessions
+
+    /// A look opens only the records written since the last one, and says nothing when none was.
+    func testALookOpensOnlyWhatWasWritten() async throws {
+        let dir = try Fixture.tempDir("pet-session-records").path
+        try FileManager.default.createDirectory(atPath: dir + "/sessions", withIntermediateDirectories: true)
+        let pid = ProcessInfo.processInfo.processIdentifier
+        func write(_ name: String, _ status: String, at: TimeInterval) throws {
+            let path = dir + "/sessions/\(name).json"
+            try Data(#"{"pid":\#(pid),"sessionId":"s-\#(name)","cwd":"/tmp","status":"\#(status)"}"#.utf8).write(to: URL(fileURLWithPath: path))
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: at)], ofItemAtPath: path)
+        }
+        for n in 1...5 { try write("\(n)", "busy", at: 1000) }
+        let records = PetSessionRecords()
+        let first = await records.look(in: [dir])
+        XCTAssertEqual(first?.count, 5)
+        let second = await records.look(in: [dir])
+        XCTAssertNil(second)
+        try write("3", "idle", at: 1005)
+        let third = await records.look(in: [dir])
+        XCTAssertEqual(third?.map(\.status).sorted(), ["busy", "busy", "busy", "busy", "idle"])
+        let opened = await records.opened
+        XCTAssertEqual(opened, 6, "five, and the one written since")
+        try FileManager.default.removeItem(atPath: dir + "/sessions/3.json")
+        let fourth = await records.look(in: [dir])
+        XCTAssertEqual(fourth?.count, 4)
+    }
 
     func testTheSessionWatch() {
         func session(_ id: String, _ status: String, automated: Bool = false) -> LiveProcess {

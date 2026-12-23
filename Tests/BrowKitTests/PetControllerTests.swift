@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Artem Efimov
 
+import GroveCore
 import SwiftUI
 import XCTest
 @testable import BrowKit
@@ -132,6 +133,41 @@ final class PetControllerTests: XCTestCase {
             s.pet.sensed(.presence(PetPresence(inputIdle: idle)), at: s.clock.now)
         }
         XCTAssertEqual(looks, 2)
+        // Nor while nobody can see the pet.
+        for hidden in [PetPresence(screenLocked: true), PetPresence(displayAsleep: true)] {
+            s.clock.advance(5)
+            s.pet.sensed(.presence(hidden), at: s.clock.now)
+        }
+        s.pet.windowVisibility(false)
+        s.clock.advance(5)
+        s.pet.sensed(.presence(PetPresence()), at: s.clock.now)
+        XCTAssertEqual(looks, 2)
+        s.pet.windowVisibility(true)
+        s.pet.sensed(.presence(PetPresence()), at: s.clock.now)
+        XCTAssertEqual(looks, 3)
+    }
+
+    /// Turned off and on with three sessions waiting, one answered is nobody calling.
+    func testAnAnswerAfterThePetWasOffIsNotACall() async throws {
+        let s = try await setup()
+        func waiting(_ count: Int) -> [LiveProcess] {
+            (0..<count).map { LiveProcess(pid: Int32($0 + 1), sessionId: "s\($0)", cwd: "/tmp/made-up", status: "waiting",
+                                          accountName: "made-up", waitingFor: "permission prompt", entrypoint: "cli") }
+        }
+        func calls() -> Int { s.pet.brain.timeline.segments.filter { $0.behaviour == .feeling(.needsYou) }.count }
+        s.pet.sessions(waiting(3))
+        s.clock.advance(5)
+        s.pet.timerFired()
+        XCTAssertEqual(calls(), 1)
+        s.store.settings.showPet = false
+        try await Task.sleep(nanoseconds: 50_000_000)
+        s.clock.advance(1300)                       // past the brain's memory and the limit on small feelings
+        s.store.settings.showPet = true
+        try await Task.sleep(nanoseconds: 50_000_000)
+        s.pet.sessions(waiting(2))
+        s.clock.advance(5)
+        s.pet.timerFired()
+        XCTAssertEqual(calls(), 0)
     }
 
     /// Quitting stamps `pet.json`; the next launch reads how long Brow was closed, and once it has saved, the

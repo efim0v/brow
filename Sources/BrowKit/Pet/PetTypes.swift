@@ -70,8 +70,12 @@ public enum PetEvent: Sendable, Equatable {
     case panel(open: Bool)
     /// The hand stroked the pet, there or back (`PetStrokes`).
     case stroke
+    /// The panel is open on whatever section (`true`), or closed: who looks at it sees for themselves
+    /// which session waits.
+    case panelUp(Bool)
     /// The visible accounts' limits, with every `readings`: for the moment one renews or is used up.
-    case limits([PetLimitWindow])
+    /// `accounts`: those listed without one of their windows, or without any reading.
+    case limits([PetLimitWindow], accounts: Set<String> = [])
     /// Once at start: how long Brow had been closed (`PetAbsence`).
     case closed(for: TimeInterval)
     /// How many sessions wait for the user (`PetSessionWatch`).

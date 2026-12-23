@@ -68,10 +68,15 @@ extension PetTuning {
         public static let accountFull: TimeInterval = 2.8
 
         /// Between the end of one feeling and the start of a small one (all but rubbing, tears and
-        /// renewals): the pet beside the camera is not a ticker.
+        /// renewals).
         public static let quiet: TimeInterval = 45
-        /// The same small feeling at most this often, however many sessions ask or finish.
-        public static let sameEvery: TimeInterval = 4 * 60
+        /// At most one small feeling in this long, whichever it is: the pet beside the camera is not a
+        /// ticker, and with a dozen sessions something asks or finishes every minute or two.
+        public static let every: TimeInterval = 10 * 60
+        /// What sessions keep asking for says less each time: after the first and the second show the
+        /// same one waits this long, and so on at the last. Not asked for in `calm`, it is news again.
+        public static let rarer: [TimeInterval] = [10 * 60, 30 * 60]
+        public static let calm: TimeInterval = 30 * 60
         /// A small one that could not play for this long is about nothing any more.
         public static let wait: TimeInterval = 90
         /// A session has to wait this long before it says so: most prompts are answered at once.
@@ -94,14 +99,28 @@ extension PetTuning {
         public static let backWithin: TimeInterval = 0.9
         /// Two strokes closer than this are one, counted on both axes.
         public static let refractory: TimeInterval = 0.06
+        /// Rubbed from this many counted strokes on, each an answer to the one before: a pointer that
+        /// goes over the pet and comes back, or overshoots and returns, makes one.
+        public static let fromStrokes = 2
         /// The hand has stopped this long after the last stroke.
         public static let stops: TimeInterval = 0.7
-        /// Each stroke adds one; without strokes it cools at `cooling` a second. Ticklish from the
-        /// first, annoyed and furious from these: at five or six strokes a second about 1.2 s each.
+        /// Each stroke adds one; without strokes it cools at `cooling` a second. Ticklish at first,
+        /// annoyed and furious from these: at five or six strokes a second about 1.2 s each.
         public static let annoyed: Double = 6
         public static let furious: Double = 12
         public static let maximum: Double = 18
         public static let cooling: Double = 0.45
+    }
+
+    /// The pointer on the pet in the closed strip, where a hover opens the panel.
+    public enum Hand {
+        /// The panel opens once the pointer has been still for this long, or has been there this long
+        /// without a stroke.
+        public static let rests: TimeInterval = 0.3
+        public static let lingers: TimeInterval = 0.6
+        /// This far beyond where it strokes the pet, in points at scale 1, the pointer has left: it opens
+        /// the panel at once, as anywhere on the strip.
+        public static let leaves: Double = 12
     }
 
     /// Limits that renew.
@@ -110,6 +129,9 @@ extension PetTuning {
         /// hardly touched renews nothing.
         public static let fiveHourFrom: Double = 20
         public static let weeklyFrom: Double = 5
+        /// A window that lost its reset instant and shows less than this has not started: the one
+        /// before it is over.
+        public static let unstarted: Double = 1
         /// Limits renewing within this of the first are one show.
         public static let gather: TimeInterval = 2.5
         /// A 5-hour show at most this often: accounts used in turn renew in turn.
@@ -162,6 +184,10 @@ extension PetFeeling {
         if case .renewal = self, PetTuning.Feelings.leaps.contains(elapsed) { return .fast }
         return .action
     }
+
+    /// What sessions ask for, over and over with many of them: it comes ever more rarely
+    /// (`PetTuning.Feelings.rarer`). The others are rare by themselves.
+    var isAboutSessions: Bool { self == .needsYou || self == .taskDone }
 
     /// Whether two feelings are the same one, whatever they carry.
     func isSameKind(as other: PetFeeling) -> Bool {

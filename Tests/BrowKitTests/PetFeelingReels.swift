@@ -46,7 +46,7 @@ enum PetFeelingReels {
     }
 
     static func rubbing(feet: CGPoint, scale: Double) -> Feeling {
-        let on = 1.0, annoyed = on + 1.3, furious = annoyed + 1.3, off = furious + 3.0
+        let on = 1.2, annoyed = on + 0.9, furious = annoyed + 1.1, off = furious + 3.0
         var script = PetReelScript([(0, .idle(.content)), (on, .feeling(.rubbed(.ticklish))),
                                     (annoyed, .feeling(.rubbed(.annoyed))), (furious, .feeling(.rubbed(.furious))),
                                     (off + 0.7, .feeling(.sulk)), (off + 0.7 + PetTuning.Feelings.sulk, .idle(.content))])
@@ -56,7 +56,7 @@ enum PetFeelingReels {
         script.pointerPath([(off, Double(feet.x), Double(feet.y) - 10 * scale), (off + 0.6, Double(feet.x) + 130, Double(feet.y) + 100)])
         script.cue(off + 0.5, .release)
         return Feeling(name: "rubbed", reel: reel(script, off + 0.7 + PetTuning.Feelings.sulk + 0.8),
-                       stills: [0.3, on + 0.35, on + 0.8, annoyed + 0.45, annoyed + 1.0, furious + 0.4, furious + 1.1, furious + 1.75,
+                       stills: [0.3, on + 0.35, on + 0.7, annoyed + 0.4, annoyed + 0.9, furious + 0.4, furious + 1.1, furious + 1.75,
                                 off + 1.1, off + 2.4, off + 3.55, off + 4.4],
                        words: { t in
                            let (word, detail): (String, String)

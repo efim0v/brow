@@ -14,19 +14,19 @@ public struct PetLimitWindow: Sendable, Equatable {
     public var kind: PetLimitKind
     public var model: String?
     public var used: Double
-    public var resetAt: Date
+    /// nil: the window has not started.
+    public var resetAt: Date?
 }
 
 extension PetLimitWindow {
-    /// Every dated window of the panel's rows. One without a reset instant has not started, so there is
-    /// nothing of it to renew.
+    /// Every window of the panel's rows.
     public static func all(rows: [AccountRow]) -> [PetLimitWindow] {
         rows.enumerated().flatMap { index, row -> [PetLimitWindow] in
             guard let snapshot = row.snapshot else { return [] }
             func window(_ kind: PetLimitKind, _ captured: CapturedWindow?, model: String? = nil) -> PetLimitWindow? {
-                guard let captured, let reset = RateLimitModel.resetInstant(captured.resetsAt) else { return nil }
+                guard let captured else { return nil }
                 return PetLimitWindow(account: row.id, color: index, kind: kind, model: model,
-                                      used: captured.usedPercentage, resetAt: reset)
+                                      used: captured.usedPercentage, resetAt: RateLimitModel.resetInstant(captured.resetsAt))
             }
             return [window(.weekly, snapshot.sevenDay), window(.fiveHour, snapshot.fiveHour),
                     window(.weeklyModel, snapshot.weeklyScoped, model: snapshot.weeklyScopedModel ?? "model")]
@@ -36,8 +36,8 @@ extension PetLimitWindow {
 }
 
 /// Watches every limit's period and says once when it is over, whoever notices first: the clock at the
-/// reset instant, or a reading of the next period (a reset that came early, or one the Mac slept
-/// through). Kept in `pet.json`, so a restart across a reset neither loses the show nor repeats it.
+/// reset instant, or a reading of the next period or of none yet (a reset that came early, or one the Mac
+/// slept through). Kept in `pet.json`, so a restart across a reset neither loses the show nor repeats it.
 public struct PetRenewals: Codable, Sendable, Equatable {
     struct Period: Codable, Sendable, Equatable {
         var account: String
@@ -60,10 +60,12 @@ public struct PetRenewals: Codable, Sendable, Equatable {
     }
 
     /// What one set of readings brought.
-    struct News: Equatable {
+    struct News {
         var renewed: [Renewed] = []
         /// The accounts' colours whose weekly or 5-hour limit has just been used up.
         var filled: [Int] = []
+        /// Told as over, and not over after all: the clock had been set wrong.
+        var takenBack: [(account: String, kind: PetLimitKind)] = []
     }
 
     private(set) var periods: [String: Period] = [:]
@@ -72,19 +74,31 @@ public struct PetRenewals: Codable, Sendable, Equatable {
 
     public init() {}
 
-    mutating func take(_ windows: [PetLimitWindow], now: Date) -> News {
+    /// - Parameter accounts: every account listed. A reading may leave a window out, or be missing: its
+    ///   period waits.
+    mutating func take(_ windows: [PetLimitWindow], accounts: Set<String>, now: Date) -> News {
         var news = News()
-        var seen: Set<String> = []
         for window in windows {
             let key = "\(window.account)#\(window.kind.rawValue)"
-            seen.insert(key)
+            guard let resetAt = window.resetAt else {
+                // It has not started. The period before it, if there was one, is over.
+                if let period = periods[key], !period.over, window.used < PetTuning.Renewal.unstarted {
+                    news.renewed += Self.end(period, at: min(now, period.resetAt))
+                    periods[key]?.over = true
+                }
+                continue
+            }
             let fresh = Period(account: window.account, color: window.color, kind: window.kind, model: window.model,
-                               used: window.used, resetAt: window.resetAt, over: window.resetAt <= now)
+                               used: window.used, resetAt: resetAt, over: resetAt <= now)
             guard var period = periods[key] else {
                 periods[key] = fresh
                 continue
             }
-            if abs(window.resetAt.timeIntervalSince(period.resetAt)) <= PetTuning.Food.samePeriod {
+            if abs(resetAt.timeIntervalSince(period.resetAt)) <= PetTuning.Food.samePeriod {
+                if period.over, min(resetAt, period.resetAt) > now {
+                    period.over = false
+                    news.takenBack.append((period.account, period.kind))
+                }
                 if period.used < PetTuning.Feelings.full, window.used >= PetTuning.Feelings.full,
                    !period.over, window.kind != .weeklyModel, !news.filled.contains(window.color) {
                     news.filled.append(window.color)
@@ -93,14 +107,14 @@ public struct PetRenewals: Codable, Sendable, Equatable {
                 period.color = window.color
                 period.model = window.model
                 periods[key] = period
-            } else if window.resetAt > period.resetAt {
+            } else if resetAt > period.resetAt {
                 // The next period, before the clock said so: an early reset.
                 if !period.over { news.renewed += Self.end(period, at: min(now, period.resetAt)) }
                 periods[key] = fresh
             }
         }
         // An account hidden or gone: nobody waits for its limits.
-        periods = periods.filter { seen.contains($0.key) }
+        periods = periods.filter { accounts.contains($0.value.account) }
         return news
     }
 

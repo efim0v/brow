@@ -309,7 +309,21 @@ struct AccountsTab: View {
             Text(row.account.configDir + (row.account.aliasDirs.isEmpty ? "" : " (+\(row.account.aliasDirs.count) alias)"))
                 .font(.caption).textSelection(.enabled)
         }
-        LabeledContent("Token", value: row.tokenStatus)
+        LabeledContent("Token") {
+            HStack {
+                Text(row.tokenStatus)
+                if row.account.keychainLocked {
+                    Button {
+                        Task { await store.grantKeychainAccess(row.account) }
+                    } label: { Label("Grant Keychain access", systemImage: "key.fill") }
+                        .help("macOS asks once; choose “Always Allow”. Needed again only after a fresh `claude auth login` recreates the item.")
+                }
+                Button {
+                    AddAccountFlow.login(dir: row.account.configDir, claudePath: claudePath)
+                } label: { Label("Sign in again", systemImage: "person.badge.key") }
+                    .help("Opens Terminal with `claude auth login` for this account; the browser window is this account's own profile.")
+            }
+        }
         // The command that runs Claude Code as this account, in plain sight: paste it
         // into any terminal. The copy button sits right on it.
         LabeledContent("Launch") {
@@ -326,22 +340,9 @@ struct AccountsTab: View {
                 .help("Copy the launch command")
             }
         }
-        HStack {
-            Toggle("Show", isOn: Binding(
-                get: { !store.settings.isHidden(row.id) },
-                set: { store.settings.accounts[row.id, default: AccountOverride(name: nil, hidden: false)].hidden = !$0 }))
-            Spacer()
-            if row.account.keychainLocked {
-                Button {
-                    Task { await store.grantKeychainAccess(row.account) }
-                } label: { Label("Grant Keychain access", systemImage: "key.fill") }
-                    .help("macOS asks once; choose “Always Allow”. Needed again only after a fresh `claude auth login` recreates the item.")
-            }
-            Button {
-                AddAccountFlow.login(dir: row.account.configDir, claudePath: claudePath)
-            } label: { Label("Sign in again", systemImage: "person.badge.key") }
-                .help("Opens Terminal with `claude auth login` for this account; the browser window is this account's own profile.")
-        }
+        Toggle("Show", isOn: Binding(
+            get: { !store.settings.isHidden(row.id) },
+            set: { store.settings.accounts[row.id, default: AccountOverride(name: nil, hidden: false)].hidden = !$0 }))
         HStack {
             Text("Browser profile: a complete Chrome profile of its own, named after the account — every site's sessions, cookies and saved passwords stay in it between launches.")
                 .font(.caption).foregroundStyle(.secondary)

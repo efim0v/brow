@@ -28,9 +28,8 @@ final class QueueModelTests: XCTestCase {
     /// With one account there is nothing to click.
     func testTheOnlyAccountIsNotAskedForAnOrder() {
         XCTAssertEqual(QueueWords.withoutQueue(on: "Work"), "Click the accounts this session may go on with after Work, in the order to use them.")
-        let alone = QueueWords.withoutQueue(on: "Work", hasOthers: false)
-        XCTAssertTrue(alone.hasPrefix("Work is the only account here."), alone)
-        XCTAssertFalse(alone.contains("Click"))
+        XCTAssertEqual(QueueWords.withoutQueue(on: "Work", hasOthers: false),
+                       "There is no other account to go on with. You can add one in Settings › Accounts.")
     }
 
     func testAnAccountWithRoomSaysItsPlanAndWhenItsNearestLimitResets() {

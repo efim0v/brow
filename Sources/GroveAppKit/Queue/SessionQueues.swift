@@ -129,8 +129,17 @@ public final class SessionQueues: ObservableObject {
     }
     /// Places that are being looked at.
     private var looking: Set<Place> = []
-    /// The folder with the permissions its project has.
-    public func place(_ folder: String) -> Place { Place(folder: folder, skipsPermissions: state?.effectiveSkipPermissions(cwd: folder) ?? false) }
+    /// The folder with the permissions its project has. Which project that is has to be looked up
+    /// on the disk, and a list asks for each account of each card: kept until the projects change.
+    public func place(_ folder: String) -> Place {
+        let projects = state?.config.projects ?? []
+        if keptPlaces.projects != projects { keptPlaces = (projects, [:]) }
+        if let place = keptPlaces.found[folder] { return place }
+        let place = Place(folder: folder, skipsPermissions: state?.effectiveSkipPermissions(cwd: folder) ?? false)
+        keptPlaces.found[folder] = place
+        return place
+    }
+    private var keptPlaces: (projects: [ProjectConfig], found: [String: Place]) = ([], [:])
 
     // MARK: - A session's queue
 

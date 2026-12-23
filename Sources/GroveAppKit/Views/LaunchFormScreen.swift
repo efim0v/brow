@@ -10,9 +10,16 @@ import GroveCore
 /// Esc go back; Start session launches and hands the user to it.
 struct LaunchFormScreen: View {
     @ObservedObject var state: AppState
+    @ObservedObject private var queues: SessionQueues
     @State private var request: LaunchRequest?
+    @State private var isEmpty = false
     @Environment(\.groveAccent) private var accent
     @Environment(\.isSnapshotRender) private var isSnapshotRender
+
+    init(state: AppState) {
+        _state = ObservedObject(wrappedValue: state)
+        _queues = ObservedObject(wrappedValue: state.queues)
+    }
 
     private var current: LaunchRequest? { request ?? state.launchRequest }
 
@@ -44,8 +51,12 @@ struct LaunchFormScreen: View {
     private func form(_ current: LaunchRequest) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("ACCOUNT").font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(.tertiary)
+                SectionCaption(title: "ACCOUNTS, IN THE ORDER YOU CLICK THEM")
                 accountList(current)
+                Text(Self.hint(order(current).accounts.map(state.displayName(forAccountNamed:))))
+                    .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 3).padding(.top, 3)
             }
             options(current)
             HStack(spacing: 8) {
@@ -67,97 +78,62 @@ struct LaunchFormScreen: View {
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.defaultAction)
+                .disabled(order(current).accounts.isEmpty)
+                .opacity(order(current).accounts.isEmpty ? 0.4 : 1)
             }
         }
     }
 
     func start() {
-        guard let request = current else { return }
+        guard let request = current, !order(request).accounts.isEmpty else { return }
         Task { await state.confirmLaunch(request) }
     }
 
     // MARK: - Accounts
 
+    /// The accounts clicked so far. None is a state of its own: every account has been clicked
+    /// away, and the first click names the one to start on.
+    private func order(_ current: LaunchRequest) -> QueueOrder {
+        isEmpty ? QueueOrder([]) : QueueOrder([current.account] + current.nextAccounts)
+    }
+
+    private func choose(_ order: QueueOrder, in current: LaunchRequest) {
+        var next = current
+        isEmpty = order.accounts.isEmpty
+        if let first = order.accounts.first {
+            next.account = first
+            next.nextAccounts = Array(order.accounts.dropFirst())
+        }
+        request = next
+    }
+
     private func accountList(_ current: LaunchRequest) -> some View {
-        let accounts = state.accounts
+        QueueList(order: order(current), isSplit: false, rows: { rows($0, current) }, toggle: { account in
+            var order = order(current)
+            order.toggle(account)
+            choose(order, in: current)
+        }, change: { choose($0, in: current) })
+            .onAppear { queues.readObstacles(in: current.cwd, skipsPermissions: current.skipPermissions) }
+    }
+
+    private func rows(_ order: QueueOrder, _ current: LaunchRequest) -> [QueueListRow] {
         let projectDefault = state.owningProject(forCwd: current.cwd)?.defaultAccount
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        return VStack(spacing: 0) {
-            ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
-                let selected = account.config.name == current.account
-                Button { request?.account = account.config.name; if request == nil { self.request = withAccount(account) } } label: {
-                    accountRow(account, selected: selected, isDefault: account.config.name == projectDefault)
-                }
-                .buttonStyle(.plain)
-                if index < accounts.count - 1 {
-                    Rectangle().fill(.white.opacity(0.07)).frame(height: 1).padding(.leading, 40)
-                }
-            }
+        let models = current.sessionId.map(state.models(of:)) ?? []
+        let now = queues.now()
+        let accounts = Dictionary(state.accounts.map { ($0.config.name, $0) }) { first, _ in first }
+        func row(_ account: WorkspacesAccount, position: Int?) -> QueueListRow {
+            QueueListRow(account, position: position, tag: account.config.name == projectDefault ? "project default" : nil,
+                         standing: queues.standing(of: account, for: current.sessionId, runningAs: nil, folder: current.cwd, models: models), now: now)
         }
-        .background(shape.fill(.white.opacity(0.055)))
-        .overlay(shape.strokeBorder(.white.opacity(0.07), lineWidth: 1))
-        .clipShape(shape)
+        return order.accounts.enumerated().compactMap { index, name in accounts[name].map { row($0, position: index + 1) } }
+            + state.accounts.filter { !order.accounts.contains($0.config.name) }.map { row($0, position: nil) }
     }
 
-    private func withAccount(_ account: WorkspacesAccount) -> LaunchRequest? {
-        guard var copy = state.launchRequest else { return nil }
-        copy.account = account.config.name
-        return copy
-    }
-
-    private func accountRow(_ account: WorkspacesAccount, selected: Bool, isDefault: Bool) -> some View {
-        let limits = state.limits(for: account.config)
-        return HStack(spacing: 10) {
-            ZStack {
-                Circle().strokeBorder(selected ? accent : .white.opacity(0.35), lineWidth: 1.5)
-                if selected { Circle().fill(accent).frame(width: 8, height: 8) }
-            }
-            .frame(width: 16, height: 16)
-            Circle().fill(account.dot ?? .white.opacity(0.5)).frame(width: 6, height: 6)
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Text(account.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    if isDefault {
-                        Text("project default")
-                            .font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
-                            .padding(.horizontal, 6).padding(.vertical, 1)
-                            .background(Capsule().fill(.white.opacity(0.08)))
-                    }
-                }
-                if let plan = account.plan {
-                    Text(plan).font(.system(size: 11)).foregroundStyle(.tertiary)
-                }
-            }
-            Spacer(minLength: 8)
-            if let limits {
-                if !limits.noFiveHourLimit { meter("5h", limits.fiveHour, stale: limits.stale) }
-                meter("week", limits.weekly, stale: limits.stale)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(selected ? Color.white.opacity(0.04) : .clear)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-    }
-
-    /// "5h 41%" over a bar, in the limit's own severity colour.
-    private func meter(_ label: String, _ used: Double?, stale: Bool) -> some View {
-        let value = min(max(used ?? 0, 0), 100)
-        let color: Color = stale || used == nil ? .gray : value >= 90 ? .red : value >= 70 ? .orange : .green
-        return VStack(alignment: .trailing, spacing: 3) {
-            HStack(spacing: 3) {
-                Text(label).font(.system(size: 10.5)).foregroundStyle(.tertiary)
-                Text(used.map { "\(Int($0.rounded()))%" } ?? "—")
-                    .font(.system(size: 11, weight: .semibold)).monospacedDigit()
-            }
-            ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.10))
-                Capsule().fill(color).frame(width: 52 * value / 100)
-            }
-            .frame(width: 52, height: 3)
-        }
+    /// "Starts on Work. Next in its queue: Personal, then Team."
+    static func hint(_ names: [String]) -> String {
+        guard let first = names.first else { return "Click the account to start on." }
+        let next = names.dropFirst()
+        return "Starts on \(first)." + (next.isEmpty ? "" : " Next in its queue: \(next.joined(separator: ", then ")).")
     }
 
     // MARK: - Options

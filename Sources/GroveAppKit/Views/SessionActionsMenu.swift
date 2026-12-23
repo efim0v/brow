@@ -101,6 +101,17 @@ public enum SessionMenu {
                                      enabled: !ref.isLive) {
             state.beginConfigure(session: ref.session)
         })
+        if ref.isLive, state.queues.mover != nil, !others.isEmpty {
+            items.append(SessionMenuItem(id: "move-to", title: "Move to", kind: .submenu(others.map { account in
+                SessionMenuItem(id: "move-to-" + account.id, title: account.name,
+                                detail: state.limits(for: account.config)?.label, dot: account.dot) {
+                    state.queues.move(ref, to: account.config.name)
+                }
+            })))
+        }
+        if !others.isEmpty {
+            items.append(SessionMenuItem(id: "queue", title: "Accounts for this session…") { state.openQueue(of: ref) })
+        }
         if !ref.isLive, !others.isEmpty {
             items.append(SessionMenuItem(id: "resume-as", title: "Resume as", kind: .submenu(others.map { account in
                 SessionMenuItem(id: "resume-as-" + account.id, title: account.name,

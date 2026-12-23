@@ -136,12 +136,20 @@ struct WorkspacesScreen: View {
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 SectionCaption(title: title)
-                ForEach(rows, id: \.ref.sessionId) { row in
+                ForEach(onCards(rows), id: \.card) { _, row in
                     SessionPreviewCard(state: state, ref: row.ref, sessionState: row.status, preview: row.preview,
                                        place: row.place, density: .full, highlight: state.searchNeedle)
                 }
             }
             .padding(.bottom, 14)
+        }
+    }
+
+    /// A session that moves to another account keeps its card.
+    private func onCards(_ rows: [SessionLine]) -> [(card: String, row: SessionLine)] {
+        let listed = Set(rows.map(\.ref.sessionId))
+        return rows.compactMap { row in
+            state.queues.card(of: row.ref.sessionId, isLive: row.ref.isLive, among: listed).map { ($0, row) }
         }
     }
 

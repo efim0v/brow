@@ -12,7 +12,7 @@ struct SessionScreen: View {
     @Environment(\.groveAccent) private var accent
 
     var body: some View {
-        let ref = state.session(id: sessionID)
+        let ref = state.session(id: state.queues.current(of: sessionID)) ?? state.session(id: sessionID)
         VStack(alignment: .leading, spacing: 0) {
             ScopeHeader(title: ref?.title ?? "Session", subtitle: ref.map { ($0.cwd as NSString).lastPathComponent },
                         onBack: { state.goBack() }) {
@@ -26,6 +26,10 @@ struct SessionScreen: View {
                     }
                     .buttonStyle(.plain)
                 }
+            }
+            if let ref {
+                SessionAccounts(state: state, ref: ref, models: state.models(of: ref.sessionId), offersQueue: true)
+                    .padding(.horizontal, 2).padding(.bottom, 8)
             }
             FadingScrollView {
                 VStack(alignment: .leading, spacing: 8) {

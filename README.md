@@ -165,6 +165,8 @@ The build is signed ad hoc and is not notarized by Apple, so macOS blocks the fi
 xattr -dr com.apple.quarantine /Applications/Brow.app
 ```
 
+To update, quit Brow, run `brew upgrade --cask brow` (or put the new `Brow.app` in place of the old one) and open it: macOS asks for the same permission again. A Brow that ran meanwhile stays the old version until you quit it.
+
 The `brow` tool from `brow-cli.zip` carries the same flag when you download it in a browser: `xattr -d com.apple.quarantine brow`.
 
 If macOS withholds an account's Keychain item from Brow, that account shows an orange key and Settings → Accounts lists its token as *Keychain access needed*: press the key, or **Grant Keychain access** there, and choose **Always Allow**. Because the build is signed ad hoc, the key can come back after you update to a newer build.

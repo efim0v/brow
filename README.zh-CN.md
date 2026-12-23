@@ -166,6 +166,8 @@ brew install efim0v/tap/brow-cli        # 命令行工具 brow（如果需要）
 xattr -dr com.apple.quarantine /Applications/Brow.app
 ```
 
+更新时，请先退出 Brow，运行 `brew upgrade --cask brow`（或用新的 `Brow.app` 替换旧的），然后打开它：macOS 会再次要求同样的许可。更新期间仍在运行的 Brow 会一直是旧版本，直到你退出它。
+
 在浏览器中下载的 `brow-cli.zip` 中的 `brow` 工具也带有同样的属性：`xattr -d com.apple.quarantine brow`。
 
 如果 macOS 不让 Brow 读取某个账号的钥匙串项目，该账号会显示一把橙色钥匙，Settings → Accounts 中会把它的令牌标为 *Keychain access needed*：点击钥匙，或点击那里的 **Grant Keychain access**，然后选择**始终允许**。由于构建使用 ad hoc 签名，更新到新版本后，钥匙可能会再次出现。

@@ -22,6 +22,7 @@ final class LimitNotifierTests: XCTestCase {
         func post(_ notice: LimitNotice) async { posted.append(notice) }
         func removePending() { removals += 1 }
         func removePending(ids: [String]) { withdrawn.append(ids) }
+        func removeDelivered(ids: [String]) {}
     }
 
     private let t0 = Date(timeIntervalSince1970: 1_792_065_600)   // 2026-10-15 12:00:00 UTC

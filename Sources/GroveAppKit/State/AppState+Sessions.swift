@@ -148,9 +148,8 @@ extension AppState {
         let isNewest = liveRead.map { $0 > liveReadShown } ?? true
         let live = isNewest ? index.live : liveSessions
         let rows = Self.keeping(recentSessionsByProject, in: isNewest ? index.rows : Self.restated(index.rows, live: live))
-            .mapValues(queues.followed)
         refreshSnapshotSessions()
-        if recentSessionsByProject != rows { recentSessionsByProject = rows }
+        show(rows)
         if sessionCountByProject != index.counts { sessionCountByProject = index.counts }
         if externalSessionsByProject != index.byProject { externalSessionsByProject = index.byProject }
         if otherSessions != index.other { otherSessions = index.other }
@@ -164,6 +163,12 @@ extension AppState {
             sessionWatch.liveChanged(live)
         }
         keepOrderIfAwaited()
+    }
+
+    /// The one way rows come on screen: a session on its way to another account keeps its card.
+    private func show(_ rows: [UUID: [ProjectSessionRow]]) {
+        let next = queues.followed(rows, shown: recentSessionsByProject)
+        if next != recentSessionsByProject { recentSessionsByProject = next }
     }
 
     /// `rows` with the newest prompts `shown` already has, where the index has not found them
@@ -221,9 +226,8 @@ extension AppState {
         }
         if liveSessions != live { liveSessions = live }
         sessionWatch.liveChanged(live)
-        let next = Self.restated(recentSessionsByProject, live: live)
-        if next != recentSessionsByProject { recentSessionsByProject = next }
-        let listed = Set(next.values.flatMap { $0.map(\.sessionId) } + otherSessions.map(\.id))
+        show(Self.restated(recentSessionsByProject, live: live))
+        let listed = Set(recentSessionsByProject.values.flatMap { $0.map(\.sessionId) } + otherSessions.map(\.id))
         if live.contains(where: { !$0.sessionId.isEmpty && !listed.contains($0.sessionId) && !$0.isAutomated }) {
             sessionWatch.indexSoon()
         } else if hasIndex {
@@ -232,10 +236,7 @@ extension AppState {
     }
 
     /// A session has moved to another account: its card takes it over there at once.
-    func followMoves() {
-        let next = recentSessionsByProject.mapValues(queues.followed)
-        if next != recentSessionsByProject { recentSessionsByProject = next }
-    }
+    func followMoves() { show(recentSessionsByProject) }
 
     /// The newest previews of the sessions that run: each live row's transcript looked at
     /// (a `stat`), and read again from its end only when it changed.
@@ -264,7 +265,7 @@ extension AppState {
                 return row.with(state: state, preview: preview, lastActivity: modified)
             }
         }
-        if next != recentSessionsByProject { recentSessionsByProject = next }
+        show(next)
         refreshSnapshotSessions()
     }
 
@@ -280,7 +281,8 @@ extension AppState {
     /// A session's state for a screen that lists it from the disk-wide pass (the project's
     /// own folder, the other folders): the one mapping, from what runs now.
     public func state(of session: ClaudeSession) -> SessionState {
-        SessionState.of(liveSessions.liveProcess(forSessionId: session.id, cwd: session.cwd), turn: session.preview?.turn)
+        queues.moveUnderWay(of: session.id)?.state
+            ?? SessionState.of(liveSessions.liveProcess(forSessionId: session.id, cwd: session.cwd), turn: session.preview?.turn)
     }
 
     /// Sessions stopped on the user — a permission to give, a question to answer — across

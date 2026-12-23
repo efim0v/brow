@@ -198,6 +198,7 @@ final class LimitWarningsPreviewTests: XCTestCase {
         func post(_ notice: LimitNotice) async { posted.append(notice) }
         func removePending() {}
         func removePending(ids: [String]) { withdrawn.append(ids) }
+        func removeDelivered(ids: [String]) {}
     }
 
     // MARK: - Settings section
@@ -210,6 +211,7 @@ final class LimitWarningsPreviewTests: XCTestCase {
         func post(_ notice: LimitNotice) async {}
         func removePending() {}
         func removePending(ids: [String]) {}
+        func removeDelivered(ids: [String]) {}
     }
 
     /// The real section between stand-ins for its neighbours in the General tab.

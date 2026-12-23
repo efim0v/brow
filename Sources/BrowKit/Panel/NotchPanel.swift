@@ -286,6 +286,9 @@ public protocol NotchPresenting: AnyObject {
     func isShowing(_ tab: NotchTab) -> Bool
     /// Keeps the open panel open and gives it the keyboard, for a page that is worked in.
     func pin()
+    /// Takes the keyboard from the text field that has it. False when none has.
+    @discardableResult
+    func endWriting() -> Bool
     /// Closes the open panel, the pointer latched out of reopening it.
     func dismiss(_ reason: NotchDismissal)
     /// Gets the notch out of the way (it sits above every panel the system shows), activates
@@ -861,6 +864,11 @@ public final class NotchPanelController: NotchPresenting {
         installKeyMonitor()
     }
 
+    public func endWriting() -> Bool {
+        guard panel.firstResponder is NSText else { return false }
+        return panel.makeFirstResponder(nil)
+    }
+
     /// Back to hover: the pointer leaving closes the panel again.
     func unpin() {
         if model.pinned { model.pinned = false }
@@ -946,7 +954,10 @@ public final class NotchPanelController: NotchPresenting {
                     return false
                 }
                 guard event.window === self.panel || event.window == nil else { return false }
-                return self.handle(NotchKeyPress(event: event, editingText: self.panel.firstResponder is NSText))
+                let field = self.panel.firstResponder as? NSText
+                // Letters that are still being put together (Japanese, an accent) take ↩ and Esc.
+                if (field as? NSTextView)?.hasMarkedText() == true { return false }
+                return self.handle(NotchKeyPress(event: event, editingText: field != nil))
             }
             return used ? nil : event
         }
@@ -959,6 +970,9 @@ public final class NotchPanelController: NotchPresenting {
     /// A key while pinned; true when the panel used it.
     func handle(_ press: NotchKeyPress) -> Bool {
         let section = sections.section(model.tab)
+        // A key held down does once what cannot be done twice: the second ↩ would answer the next
+        // question, and nobody has read it.
+        if press.isRepeat, press.doesOnce { return true }
         switch press.command {
         case .escape:
             if section?.escape() == true { return true }
@@ -985,7 +999,7 @@ public final class NotchPanelController: NotchPresenting {
         case .section(let key):
             return section?.handleKey(key) ?? false
         case nil:
-            return false
+            return press.whileWriting.flatMap { section?.handleKeyWhileWriting($0, isRepeat: press.isRepeat) } ?? false
         }
     }
 
@@ -1251,8 +1265,20 @@ struct NotchKeyPress: Equatable {
     }
 
     let command: Command?
+    /// ↩, ↑ and ↓ typed into a text field: its own, unless the section says otherwise.
+    var whileWriting: NotchKey?
+    /// The key is held down, and this is one more of it.
+    var isRepeat = false
 
     init(command: Command?) { self.command = command }
+
+    /// Whether a key held down has to be let go before it does this again.
+    var doesOnce: Bool {
+        switch command {
+        case .section(.open), .section(.openWithOptions), .section(.delete), .section(.later), .section(.drop), .section(.undo): return true
+        default: return false
+        }
+    }
 
     /// `editingText`: a text field has the keyboard, so the keys that move or confirm in it
     /// (arrows, ↩, ⌫, Tab) are its own. `typed`: the text the key would write there, Shift and
@@ -1283,6 +1309,10 @@ struct NotchKeyPress: Equatable {
             command = .section(.zoomOut)
         case (_, [.command]) where key == "0":
             command = .section(.zoomToFit)
+        case (_, [.command]) where key == "l":
+            command = .section(.later)
+        case (51, [.command]):
+            command = editingText ? nil : .section(.drop)
         case (_, [.command]) where key == "z":
             command = editingText ? nil : .section(.undo)
         case (36, [.command]), (76, [.command]):
@@ -1312,6 +1342,8 @@ struct NotchKeyPress: Equatable {
         default:
             command = nil
         }
+        guard editingText, flags.isEmpty else { return }
+        whileWriting = [36: NotchKey.open, 76: .open, 126: .up, 125: .down][keyCode]
     }
 
     /// Something to write: not a control character, and none of the private ones AppKit gives the
@@ -1331,6 +1363,7 @@ struct NotchKeyPress: Equatable {
     init(event: NSEvent, editingText: Bool) {
         self.init(keyCode: event.keyCode, characters: event.charactersIgnoringModifiers ?? "",
                   modifiers: event.modifierFlags, editingText: editingText, typed: event.characters)
+        isRepeat = event.isARepeat
     }
 
     /// The key a shortcut is read by: the layout's own character when it is a Latin one (⌘F

@@ -69,6 +69,7 @@ public final class WorkspacesEngine {
         guard isEngineRunning else { return }
         await state.refreshUsage(now: Date())
         guard isEngineRunning else { return }
+        state.queues.refresh()
         await state.refreshSessionIndex()
         await state.reconcileTranscripts()
     }

@@ -38,8 +38,9 @@ extension SessionQueues {
     func isUnderWay(_ session: String) -> Bool { moves[card(of: session)]?.isUnderWay == true }
 
     /// Opens a closed session as another account: its card shows the way as it does for one
-    /// that runs. `opening`: the terminal it comes up in.
-    func resume(_ ref: SessionRef, on account: String, options: ResumeOptions, opening: @escaping SessionMover.Opening) {
+    /// that runs. `words`: what it is told, which is so only once it is open. `opening`: the
+    /// terminal it comes up in.
+    func resume(_ ref: SessionRef, on account: String, options: ResumeOptions, words: StartWords? = nil, opening: @escaping SessionMover.Opening) {
         guard !isUnderWay(ref.sessionId) else { return }
         let move = SessionMove(card: card(of: ref.sessionId), session: ref.sessionId, from: ref.accountName, to: account, title: ref.title,
                                cwd: ref.cwd, wasClosed: true, phase: .running(.checking))
@@ -47,7 +48,11 @@ extension SessionQueues {
         let saved = pendingSave
         carryOut(move) { mover, target, accounts, news in
             await saved?.value
-            return await mover.resume(move.session, cwd: move.cwd, on: target, accounts: accounts, options: options, opening: opening, news: news)
+            var options = options
+            options.prompt = words?.text
+            let end = await mover.resume(move.session, cwd: move.cwd, on: target, accounts: accounts, options: options, opening: opening, news: news)
+            if case .moved = end { await words?.started() }
+            return end
         }
     }
 }
@@ -57,7 +62,7 @@ extension AppState {
     /// by now is gone to. `saying`: what it goes on with under the account it opens on, asked for
     /// once nothing is known to be in the way.
     public func resume(_ ref: SessionRef, on account: AccountConfig? = nil,
-                       saying: (@Sendable (AccountConfig) async -> String?)? = nil) async {
+                       saying: (@Sendable (AccountConfig) async -> StartWords?)? = nil) async {
         let skips = effectiveSkipPermissions(cwd: ref.cwd)
         if account == nil, queues.mover != nil { await queues.lookForObstacles(in: ref.cwd, skipsPermissions: skips) }
         let name = account?.name ?? queues.offer(for: ref).account
@@ -73,26 +78,27 @@ extension AppState {
     /// Under its own account the session itself is opened, under another a copy of it.
     /// `isChosen`: the user has picked the model, effort and permissions of `request`.
     func resume(_ ref: SessionRef, with request: LaunchRequest, isChosen: Bool,
-                saying: (@Sendable (AccountConfig) async -> String?)? = nil) async {
+                saying: (@Sendable (AccountConfig) async -> StartWords?)? = nil) async {
         // The row, or a form that was open for a while, may be older than what runs.
         if await readLiveNow().liveProcess(forSessionId: ref.sessionId, cwd: ref.cwd) != nil {
             return await focus(sessionId: ref.sessionId, cwd: ref.cwd, place: ref.title)
         }
         guard mayLaunch(in: ref.cwd, resuming: ref.sessionId, accountName: ref.accountName) else { return }
         guard let account = config.accounts.first(where: { $0.name == request.account }) else {
-            actionError = "The account “\(request.account)” is not set up here any more."
+            actionError = request.account.isEmpty ? "Brow does not know the account this session ran on."
+                : "The account “\(request.account)” is not set up here any more."
             return
         }
         guard account.name != ref.accountName else {
             // A second click, before the first one's session is up.
             if let last = lastLaunches[ref.sessionId], Date().timeIntervalSince(last) < 10 { return }
             lastLaunches[ref.sessionId] = Date()
-            let prompt = await saying?(account)
-            await launchClaude(cwd: ref.cwd, title: request.title, account: account, resume: ref.sessionId, model: request.model,
-                               effort: request.effort, skipPermissions: request.skipPermissions,
-                               arguments: queueLaunch(request) + (prompt.map { [$0] } ?? []), target: request.target)
-            // It did not open: the next click may try at once.
-            if actionError != nil { lastLaunches[ref.sessionId] = nil }
+            let words = await saying?(account)
+            let hasStarted = await launchClaude(cwd: ref.cwd, title: request.title, account: account, resume: ref.sessionId, model: request.model,
+                                                effort: request.effort, skipPermissions: request.skipPermissions,
+                                                arguments: queueLaunch(request) + (words.map { [$0.text] } ?? []), target: request.target)
+            // It did not open: the next click may try at once, with the same words.
+            if hasStarted { await words?.started() } else { lastLaunches[ref.sessionId] = nil }
             return
         }
         guard queues.mover != nil else {
@@ -103,9 +109,8 @@ extension AppState {
         guard !queues.isUnderWay(ref.sessionId) else { return }
         if isChosen { _ = queueLaunch(request) }
         let target = request.target
-        let options = ResumeOptions(model: request.model, effort: request.effort, skipsPermissions: request.skipPermissions, areChosen: isChosen,
-                                    prompt: await saying?(account))
-        queues.resume(ref, on: account.name, options: options) { [weak self] line, title, cwd in
+        let options = ResumeOptions(model: request.model, effort: request.effort, skipsPermissions: request.skipPermissions, areChosen: isChosen)
+        queues.resume(ref, on: account.name, options: options, words: await saying?(account)) { [weak self] line, title, cwd in
             try await self?.openTerminal(line, title: title, cwd: cwd, target: target)
         }
     }

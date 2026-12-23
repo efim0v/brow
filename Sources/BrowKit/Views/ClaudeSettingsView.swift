@@ -32,7 +32,7 @@ struct ClaudeSettingsTab: View {
                 } header: {
                     Text("Accounts")
                 } footer: {
-                    note("Sessions that are open get it within a few seconds. After an update of Brow, an open session goes on with the version it started with until you restart it. When you switch this off, open sessions cannot use it any more at once, and forget it when you restart them or type /reload-plugins.")
+                    note("Sessions that are open get it within a few seconds. After an update of Brow, an open session goes on with the version it started with until you restart it. Once you switch this off, open sessions can no longer use it; they forget it when you restart them or type /reload-plugins.")
                 }
                 Section("What Claude may do") {
                     if groups.contains(.limits) {

@@ -18,8 +18,26 @@ final class SessionUsageCounterTests: XCTestCase {
 
     private func count(_ session: String? = nil, counter: SessionUsageCounter? = nil, runningSince: Date? = nil,
                        now: Date = UsageWorld.noon, calendar: Calendar = UsageWorld.utc) async throws -> SessionUsage {
-        try await (counter ?? world.counter(session ?? self.session))
-            .count(runningSince: runningSince, now: now, calendar: calendar)
+        let early = Outlines()
+        let usage = try await (counter ?? world.counter(session ?? self.session))
+            .count(runningSince: runningSince, now: now, calendar: calendar, outline: early.add)
+        // Whatever the files are like, what is said before the count is what the count says.
+        if usage.isTrustworthy {
+            var said = try XCTUnwrap(early.all.last), counted = usage.outline
+            said.subagents.working = Self.withoutTokens(said.subagents.working)
+            counted.subagents.working = Self.withoutTokens(counted.subagents.working)
+            // It looks at the edges of a file only, and says nothing of what is not there.
+            if said.startedAt == nil { counted.startedAt = nil }
+            XCTAssertEqual(said, counted)
+        }
+        return usage
+    }
+
+    private static func withoutTokens(_ agents: [WorkingSubagent]) -> [WorkingSubagent] {
+        agents.map {
+            WorkingSubagent(id: $0.id, description: $0.description, model: $0.model, startedAt: $0.startedAt, tokens: TokenCount(),
+                            startedByWorkflow: $0.startedByWorkflow)
+        }
     }
 
     // MARK: - a message counts once
@@ -737,6 +755,48 @@ final class SessionUsageCounterTests: XCTestCase {
         }
     }
 
+    /// Everything but the tokens is said before a byte is counted, and a count that was stopped
+    /// goes on from the share it had.
+    func testWhatNeedsNoCountComesFirstAndAStoppedCountGoesOn() async throws {
+        let filler = [["type": "text", "text": String(repeating: "x", count: 200_000)]]
+        for number in 1...6 {
+            let stem = world.agentStem(UsageWorld.agent(number), of: session)
+            try world.write((0..<100).map { UsageWorld.reply("msg_\(number)_\($0)", written: 1, content: filler) }, to: stem + ".jsonl",
+                            written: noon.addingTimeInterval(-5))
+            try world.sidecar(stem, description: "Part \(number)", written: noon.addingTimeInterval(-900))
+        }
+        try world.write([UsageWorld.prompt("count them", at: noon.addingTimeInterval(-hour)), UsageWorld.reply("msg_0", written: 1, input: 7, cached: 400)],
+                        to: world.transcript(session))
+        let half = world.counter(session), early = Outlines(), box = TaskBox(), readBefore = Outlines.Number(), stopped = Seen()
+        let session = session, noon = noon, hour = hour
+        box.task = Task {
+            try await half.count(runningSince: noon.addingTimeInterval(-hour), now: noon, calendar: UsageWorld.utc, progress: { progress in
+                stopped.add(progress)
+                if progress.fraction > 0.3 { box.task?.cancel() }
+            }, outline: { outline in
+                readBefore.value = half.bytesRead
+                early.add(outline)
+            })
+        }
+        _ = try? await box.task?.value
+        let outline = try XCTUnwrap(early.all.first)
+        XCTAssertEqual(readBefore.value, 0)
+        XCTAssertEqual(outline.contextTokens, 407)
+        XCTAssertEqual(outline.startedAt, noon.addingTimeInterval(-hour))
+        XCTAssertEqual(outline.subagents.started, 6)
+        XCTAssertEqual(Set(outline.subagents.working.compactMap(\.description)), Set((1...6).map { "Part \($0)" }))
+        XCTAssertEqual(outline.subagents.working.first?.model, "claude-opus-5-5")
+
+        let left = try XCTUnwrap(stopped.all.last?.fraction)
+        try XCTSkipIf(left >= 1, "it was read before it could be stopped")
+        let next = Seen()
+        _ = try await world.counter(session).count(now: noon, calendar: UsageWorld.utc) { next.add($0) }
+        if let first = next.all.first {
+            XCTAssertEqual(first.bytesToRead, stopped.all.last?.bytesToRead, "a share of the whole, not of what is left")
+            XCTAssertGreaterThanOrEqual(first.fraction, 0.3, "it goes on from there")
+        }
+    }
+
     func testAnIdIsNeverAPath() {
         let transcripts = SessionTranscripts(configDirs: world.accounts)
         for id in ["", "..", "../../secret", "a/b", "*"] { XCTAssertNil(transcripts.session(id)?.born, id) }
@@ -752,6 +812,14 @@ final class SessionUsageCounterTests: XCTestCase {
 
 private final class TaskBox: @unchecked Sendable {
     var task: Task<SessionUsage, Error>?
+}
+
+private final class Outlines: @unchecked Sendable {
+    final class Number: @unchecked Sendable { var value = -1 }
+    private let lock = NSLock()
+    private var values: [SessionOutline] = []
+    @Sendable func add(_ value: SessionOutline) { lock.withLock { values.append(value) } }
+    var all: [SessionOutline] { lock.withLock { values } }
 }
 
 private final class Seen: @unchecked Sendable {

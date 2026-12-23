@@ -17,12 +17,14 @@ public protocol NotificationPosting: AnyObject {
     /// The reset notices of accounts; a session's own stay.
     func removePending()
     func removePending(ids: [String])
+    /// Takes back notices that still stand in Notification Center.
+    func removeDelivered(ids: [String])
 }
 
 /// A poster that says when the user has clicked a session's notice, or its button.
 @MainActor
 protocol NotificationAnswering: AnyObject {
-    var onAnswer: ((_ session: String, _ account: String, _ isAction: Bool) -> Void)? { get set }
+    var onAnswer: ((_ notice: QueueNotice, _ isAction: Bool) -> Void)? { get set }
 }
 
 /// `UNUserNotificationCenter`. Local notifications only: nothing here talks to a server.
@@ -32,11 +34,11 @@ final class SystemNotifications: NSObject, NotificationPosting, NotificationAnsw
     static var isSupported: Bool { Bundle.main.bundleIdentifier != nil && Bundle.main.bundlePath.hasSuffix(".app") }
 
     private let center = UNUserNotificationCenter.current()
-    @MainActor var onAnswer: ((_ session: String, _ account: String, _ isAction: Bool) -> Void)? {
+    @MainActor var onAnswer: ((_ notice: QueueNotice, _ isAction: Bool) -> Void)? {
         didSet { deliverEarly() }
     }
     /// A click that started Brow comes before anyone listens.
-    @MainActor private var early: (session: String, account: String, isAction: Bool)?
+    @MainActor private var early: (notice: QueueNotice, isAction: Bool)?
     /// A button's words belong to a category, and macOS takes them all at once.
     @MainActor private var categories: [String: UNNotificationCategory] = [:]
     private static let button = "move"
@@ -66,8 +68,8 @@ final class SystemNotifications: NSObject, NotificationPosting, NotificationAnsw
         content.title = notice.title
         content.body = notice.body
         content.sound = notice.kind == .reset ? nil : .default
-        if case .queue(let session, let account) = notice.kind {
-            content.userInfo = ["session": session, "account": account]
+        if case .queue(let queue) = notice.kind {
+            content.userInfo = ["session": queue.session, "account": queue.account, "credits": queue.onCredits]
             if let action = notice.action { content.categoryIdentifier = await category(for: action) }
         }
         // Scheduled with the system, so a reset notice is on time even if the Mac
@@ -98,6 +100,7 @@ final class SystemNotifications: NSObject, NotificationPosting, NotificationAnsw
     }
 
     func removePending(ids: [String]) { center.removePendingNotificationRequests(withIdentifiers: ids) }
+    func removeDelivered(ids: [String]) { center.removeDeliveredNotifications(withIdentifiers: ids) }
 
     /// Brow is frontmost while Settings is open; without this a test notification
     /// sent from there would go straight to the list, unseen.
@@ -121,8 +124,9 @@ final class SystemNotifications: NSObject, NotificationPosting, NotificationAnsw
         } else if let session = info["session"] as? String, let account = info["account"] as? String,
                   response.actionIdentifier != UNNotificationDismissActionIdentifier {
             let isAction = response.actionIdentifier == Self.button
+            let notice = QueueNotice(session: session, account: account, onCredits: info["credits"] as? Bool ?? false)
             Task { @MainActor in
-                early = (session, account, isAction)
+                early = (notice, isAction)
                 deliverEarly()
             }
         }
@@ -132,7 +136,7 @@ final class SystemNotifications: NSObject, NotificationPosting, NotificationAnsw
     @MainActor private func deliverEarly() {
         guard let onAnswer, let early else { return }
         self.early = nil
-        onAnswer(early.session, early.account, early.isAction)
+        onAnswer(early.notice, early.isAction)
     }
 }
 
@@ -172,6 +176,7 @@ final class UnavailableNotifications: NotificationPosting {
     func post(_ notice: LimitNotice) async { log() }
     func removePending() {}
     func removePending(ids: [String]) {}
+    func removeDelivered(ids: [String]) {}
 
     var onOpen: ((String) -> Void)?
 }

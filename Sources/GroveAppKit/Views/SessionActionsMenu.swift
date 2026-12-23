@@ -86,7 +86,15 @@ public enum SessionMenu {
     public static func items(for ref: SessionRef, state: AppState,
                              onAskDelete: @escaping @MainActor () -> Void) -> [SessionMenuItem] {
         let others = state.accounts.filter { $0.config.name != ref.accountName }
+        // On its way to another account: there is nothing yet to go to, to start or to delete.
+        let isMoving = state.queues.moveUnderWay(of: ref.sessionId) != nil
         var items: [SessionMenuItem] = []
+        if isMoving {
+            return [SessionMenuItem(id: "copy-id", title: "Copy session ID") { state.copySessionID(ref.sessionId) },
+                    SessionMenuItem(id: "reveal", title: "Show transcript in Finder") {
+                        state.revealTranscript(sessionId: ref.sessionId, cwd: ref.cwd, accountName: ref.accountName)
+                    }]
+        }
         if ref.isLive {
             items.append(SessionMenuItem(id: "primary", title: "Go", shortcut: "↩") { primary(ref, state: state) })
         } else {
@@ -98,8 +106,11 @@ public enum SessionMenu {
         }
         if ref.isLive, state.queues.mover != nil, !others.isEmpty {
             items.append(SessionMenuItem(id: "move-to", title: "Move to", kind: .submenu(others.map { account in
-                SessionMenuItem(id: "move-to-" + account.id, title: account.name,
-                                detail: state.limits(for: account.config)?.label, dot: account.dot) {
+                // Full, it can still be chosen, and is asked about.
+                let against = state.queues.reason(against: account.config.name, for: ref)
+                return SessionMenuItem(id: "move-to-" + account.id, title: account.name,
+                                       detail: against?.words ?? state.limits(for: account.config)?.label, dot: account.dot,
+                                       enabled: against?.isFull ?? true) {
                     state.queues.move(ref, to: account.config.name)
                 }
             })))
@@ -128,6 +139,8 @@ public enum SessionMenu {
     /// ↩ on a session: Go to it while it runs, Resume it where its button says when it does not;
     /// `sending`, with the user's answers it has not had.
     public static func primary(_ ref: SessionRef, state: AppState, sending: Bool = false) {
+        // Between two processes: a second one would run the conversation twice.
+        guard state.queues.moveUnderWay(of: ref.sessionId) == nil else { return }
         if ref.isLive {
             let row = ProjectSessionRow(sessionId: ref.sessionId, title: ref.title, cwd: ref.cwd,
                                         location: (ref.cwd as NSString).lastPathComponent,
@@ -136,7 +149,7 @@ public enum SessionMenu {
             Task { await state.openSession(row) }
         } else {
             let id = ref.sessionId, folder = state.harness
-            let answers: @Sendable (AccountConfig) async -> String? = { await SessionPageReader.answers(for: id, openingOn: $0, folder: folder) }
+            let answers: @Sendable (AccountConfig) async -> StartWords? = { await SessionPageReader.answers(for: id, openingOn: $0, folder: folder) }
             Task { await state.resume(ref, saying: sending ? answers : nil) }
         }
     }
@@ -164,6 +177,7 @@ struct SessionActionsMenu: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .help("More for this session")
+            .onAppear { state.queues.lookOnce(in: ref.cwd) }
             .accessibilityLabel("More for this session")
         }
     }

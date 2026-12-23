@@ -221,6 +221,8 @@ public final class AppState: ObservableObject {
     /// The session whose page was asked for last, as its card knew it: the page of a session no
     /// list has any more.
     var openedSession: SessionRef?
+    /// Test seam: what reads for a session's page.
+    var pageReaderOverride: ((SessionPageHead) -> any SessionPageReading)?
     /// What the session page shows (`SessionScreen`).
     public let sessionPage = SessionPageModel()
     /// When the sessions and the projects were last read again (`refresh`, `refreshTick`);
@@ -238,7 +240,7 @@ public final class AppState: ObservableObject {
     /// Opens the cards of a session's questions.
     public var openQuestions: ((String) -> Void)?
     /// Lets Claude leave questions here. Set while it may not: `QuestionsIntroCard` offers it.
-    public var turnOnQuestions: (() -> Void)?
+    @Published public var turnOnQuestions: (() -> Void)?
     /// The screen in front cannot be left now: a workspace is being created, and leaving would
     /// lose its log. Esc and ‹ wait (`goBackForKey`).
     @Published public var blocksBack = false
@@ -791,32 +793,27 @@ extension AppState {
 
 extension AppState {
     /// Launches Claude (optionally resuming a session) in a NEW cmux workspace, or a new
-    /// Terminal window, at `cwd`, focused. cmux is started first when not running.
+    /// Terminal window, at `cwd`, focused. cmux is started first when not running. False when
+    /// it did not start; `actionError` says why.
+    @discardableResult
     public func launchClaude(cwd: String, title: String, account: AccountConfig,
                              resume sessionId: String?,
                              model: String? = nil, effort: String? = nil,
                              skipPermissions: Bool? = nil, arguments: [String] = [],
-                             target: LaunchTarget = .cmux) async {
-        guard mayLaunch(in: cwd, resuming: sessionId, accountName: account.name) else { return }
+                             target: LaunchTarget = .cmux) async -> Bool {
+        guard mayLaunch(in: cwd, resuming: sessionId, accountName: account.name) else { return false }
         // --dangerously-skip-permissions: an explicit per-launch choice (from the
         // config sheet) wins; otherwise resolve the project default by `cwd`, here in
         // the single launch chokepoint so EVERY caller honors the setting.
         ClaudeService.ensureOnboarded(configDir: account.configDir, home: folders.home)
-        var command = ClaudeService.launchCommand(account: account, resume: sessionId,
-                                                  model: model, effort: effort,
-                                                  skipPermissions: skipPermissions ?? effectiveSkipPermissions(cwd: cwd),
-                                                  browser: browserRouter, claude: claudePath?(),
-                                                  environment: launchEnvironment?(expandTilde(account.configDir)),
-                                                  arguments: arguments)
-        // One that came from another account goes on with the tasks it had there.
-        if let sessionId, let moved = claude.conversations?(),
-           let tasks = SessionMover.taskListAssignment(of: sessionId, in: account.configDir, moved: moved) {
-            command = tasks + " " + command
-        }
+        let command = await launchCommand(cwd: cwd, account: account, resume: sessionId, model: model, effort: effort,
+                                          skipPermissions: skipPermissions ?? effectiveSkipPermissions(cwd: cwd), arguments: arguments)
         do {
             try await openTerminal(command, title: title, cwd: cwd, target: target)
+            return true
         } catch {
             actionError = String(describing: error)
+            return false
         }
     }
 
@@ -983,6 +980,7 @@ extension AppState {
             effort: owner?.defaultEffort ?? acct?.defaultEffort,
             skipPermissions: effectiveSkipPermissions(cwd: cwd),
             target: .cmux)
+        launchRequest?.endsOnCredits = sessionId.flatMap { queues.queues[$0]?.endsOnCredits } ?? false
         // The form is a screen of its own, pushed over the one it was asked from.
         if route != .launch {
             launchOrigin = route

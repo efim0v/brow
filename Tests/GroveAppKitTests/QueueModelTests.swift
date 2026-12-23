@@ -76,7 +76,7 @@ final class QueueModelTests: XCTestCase {
         XCTAssertEqual(line(standing(room, others: .init(running: 1))), "Max · 1 session runs on it now")
         XCTAssertEqual(line(standing(room, others: .init(queued: 1))), "Max · next for 1 more session")
         XCTAssertEqual(line(standing(limits(week: (100, "2026-12-24T07:00:00Z")), others: .init(queued: 3))),
-                       "full until Thu 07:00 · next for 3 more sessions")
+                       "full until Thu 07:00", "nothing beside the one thing that counts")
     }
 
     func testTimesAreShortAndUnambiguous() {
@@ -151,7 +151,7 @@ final class QueueModelTests: XCTestCase {
         let queue = AccountQueue(["/work", "/personal"])
         let readings = ["/work": reading(100, until: "2026-12-24T07:00:00Z"), "/personal": reading(99, until: "2026-12-26T09:00:00Z")]
         XCTAssertEqual(advice(queue, readings), .waits(for: "/work", until: at("2026-12-24T07:00:00Z")))
-        XCTAssertEqual(advice(AccountQueue(["/personal", "/work"], endsOnCredits: true), readings), .spendsCredits)
+        XCTAssertEqual(advice(AccountQueue(["/personal", "/work"], endsOnCredits: true), readings), .spendsCredits(areOn: false))
     }
 
     // MARK: - The move in words
@@ -168,6 +168,14 @@ final class QueueModelTests: XCTestCase {
         XCTAssertNotNil(question(.asksYou))
         XCTAssertNil(question(.yourTurn), "it waits for its user: nothing is lost")
         XCTAssertNotNil(question(.yourTurn, background: true))
+        func asked(_ state: SessionState, _ preview: SessionPreview? = nil, _ work: StoppedWork, full: String? = nil) -> String? {
+            SessionMove.question(state: state, preview: preview, work: work, hasBackgroundCommand: false, full: full, to: "Personal")
+        }
+        let work = StoppedWork(agents: 1, hasLoop: true, commands: ["make", "tail -f log", "top"])
+        XCTAssertEqual(asked(.working, running, work), "This stops “npm test”, 1 agent, “make”, 2 more commands and its loop. Claude takes this up again as Personal.")
+        XCTAssertEqual(asked(.working, nil, StoppedWork(hasWorkflow: true)), "Claude is working: this stops its turn and a workflow. Claude takes this up again as Personal.")
+        XCTAssertEqual(asked(.yourTurn, nil, StoppedWork(), full: "Personal is full"),
+                       "Personal is full: the session would soon stand still there. Move it all the same?")
     }
 
     func testAMoveThatIsDoneSaysWhenAndHowLongItTook() {

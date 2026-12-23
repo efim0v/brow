@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Artem Efimov
 
-import Foundation
+import AppKit
 import GroveCore
 import SwiftUI
 
@@ -17,28 +17,49 @@ public final class SessionQueues: ObservableObject {
     /// Each account's limits as the host last read them, by its name in Grove's config.
     @Published public private(set) var limits: [String: AccountLimits] = [:]
     /// What stands in an account's way in a folder, by the folder, then the account's name.
-    @Published private(set) var obstacles: [String: [String: AccountReadiness.Obstacle]] = [:]
+    /// A folder that is not here has not been looked at.
+    @Published public internal(set) var obstacles: [String: [String: AccountReadiness.Obstacle]] = [:]
 
     /// nil — a render, a test, an engine without one — keeps the queues in memory only.
     public var store: (any QueueStoring)? { didSet { reload() } }
     /// nil: sessions cannot be moved here, and nothing offers it.
     public var mover: (any SessionMoving)?
+    /// Wraps the command that starts a session in the supervisor (`SupervisorTool`). Reads files.
+    public var supervise: (@Sendable (String) throws -> String)?
     /// Told once a session has its first queue: the host may have to ask for something, like
     /// leave to notify.
     public var onFirstQueue: (() -> Void)?
+    /// Says a step of a move aloud, where VoiceOver runs: its card may not have the focus.
+    var announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
     var now: () -> Date = { Date() }
     /// What would stop a start of Claude Code in a folder first.
     var readiness: @Sendable (_ configDir: String, _ folder: String, _ skipsPermissions: Bool, _ home: String) -> AccountReadiness.Obstacle? = {
         AccountReadiness.of(configDir: $0, folder: $1, skipsPermissions: $2, home: $3).obstacles.first
     }
+    /// What a session has under way that would end with it.
+    var work: @Sendable (_ session: String, _ cwd: String, _ configDirs: [String], _ pid: Int32) -> StoppedWork = StoppedWork.read
+    /// How long the light stands on the account a session has come to, before the names change
+    /// places. Nobody waits for it while the panel is closed.
+    var arrival: TimeInterval?
     /// Has the lists read again once a move is over; a test has no sessions on disk.
     var readLists: (AppState) async -> Void = { await $0.refreshSessionIndex() }
 
     private(set) weak var state: AppState?
     /// The card a session made by a move is shown on.
     private var cards: [String: String] = [:]
+    /// Where the conversations Brow has moved go on, by card: whatever the next move of one does.
+    private var trails: [String: Trail] = [:]
+    private struct Trail {
+        /// The session it goes on as, and the one it was before.
+        var session: String
+        var previous: String
+        var account: String
+        var at: Date
+    }
     /// Changes on their way to the disk; a reading taken meanwhile is older than what is shown.
     private var saves = 0
+    /// The queues on disk have been read since the launch.
+    @Published public private(set) var isRead = false
 
     init(state: AppState) { self.state = state }
 
@@ -47,11 +68,23 @@ public final class SessionQueues: ObservableObject {
     /// Reads the queues again: the command-line tool, and a move, change them as well.
     public func reload() {
         guard let store else { return }
-        let before = saves
+        let before = saves, last = pendingSave
         Task {
+            await last?.value
             let read = await Task.detached(priority: .utility) { store.all() }.value
-            if saves == before, read != queues { queues = read }
+            // Changed again meanwhile: that change is newer than what was read.
+            guard saves == before else { return reload() }
+            if read != queues { queues = read }
+            if !isRead { isRead = true }
         }
+    }
+
+    /// The panel opens, or a while has passed: what others may have changed is read again.
+    public func refresh() {
+        reload()
+        guard let state else { return }
+        // Where a session needs another account now; the other folders are looked at when somebody asks.
+        for folder in Set(state.liveRefs.filter { isFull($0.accountName, for: state.models(of: $0.sessionId)) }.map(\.cwd)) { readObstacles(in: folder, skipsPermissions: state.effectiveSkipPermissions(cwd: folder)) }
     }
 
     /// Takes the host's limits as they are now.
@@ -71,46 +104,61 @@ public final class SessionQueues: ObservableObject {
         guard let state else { return }
         let accounts = state.config.accounts
         let home = state.folders.home, readiness = readiness
+        looking.insert(folder)
         let read = await Task.detached(priority: .userInitiated) {
             accounts.reduce(into: [String: AccountReadiness.Obstacle]()) { found, account in
                 found[account.name] = readiness(account.configDir, folder, skipsPermissions, home)
             }
         }.value
+        looking.remove(folder)
         if obstacles[folder] != read { obstacles[folder] = read }
     }
+    /// Reads what stands in the accounts' way in a folder nobody has looked at yet.
+    public func lookOnce(in folder: String) {
+        guard let state, mover != nil, obstacles[folder] == nil, !looking.contains(folder) else { return }
+        readObstacles(in: folder, skipsPermissions: state.effectiveSkipPermissions(cwd: folder))
+    }
+    /// Folders that are being looked at.
+    private var looking: Set<String> = []
 
     // MARK: - A session's queue
 
     /// The session a page opened on `id` is about by now.
-    public func current(of id: String) -> String { moves[card(of: id)].flatMap { $0.isMoved ? $0.newSession : nil } ?? id }
+    public func current(of id: String) -> String { trails[card(of: id)]?.session ?? id }
 
     /// The card a session is shown on: its own, or the one of the session it was moved from.
     func card(of session: String) -> String { cards[session] ?? session }
 
-    public func order(of session: String, runningAs account: String?) -> QueueOrder {
-        guard let queue = queues[session] else { return QueueOrder([], current: account) }
-        return QueueOrder(queue.accounts.compactMap(name(ofFolder:)), endsOnCredits: queue.endsOnCredits, current: account)
-    }
+    private var names: QueueNames { QueueNames(accounts: state?.config.accounts ?? []) }
+
+    public func order(of session: String, runningAs account: String?) -> QueueOrder { names.order(queues[session], current: account) }
 
     /// Keeps the order as the session's queue; one account alone is none.
-    public func save(_ order: QueueOrder, for session: String) {
-        guard let state else { return }
-        let folders = order.accounts.compactMap { name in state.config.accounts.first { $0.name == name }?.configDir }
-        let queue = order.isQueue ? AccountQueue(folders, endsOnCredits: order.endsOnCredits) : nil
+    public func save(_ order: QueueOrder, for session: String) { edit(.set(order), of: session, runningAs: order.current) }
+
+    /// Shown at once, and made on the queue as it is on disk by then.
+    func edit(_ edit: QueueEdit, of session: String, runningAs account: String?) {
+        let names = names
+        let queue = names.changed(queues[session], by: edit, runningAs: account)
         guard queue != queues[session] else { return }
         let isFirst = queues.isEmpty
         queues[session] = queue
         if isFirst, queue != nil { onFirstQueue?() }
         guard let store else { return }
         saves += 1
-        let previous = pendingSave
+        let number = saves, previous = pendingSave
         pendingSave = Task { [weak self] in
             await previous?.value
-            let failure = await Task.detached(priority: .userInitiated) { () -> String? in
-                do { try store.save(queue, for: session) } catch { return String(describing: error) }
-                return nil
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { try store.change(session) { names.changed($0, by: edit, runningAs: account) } }
             }.value
-            if let failure { self?.state?.actionError = "The account queue was not saved: \(failure)" }
+            guard let self else { return }
+            switch result {
+            case .success(let kept): if saves == number, queues[session] != kept { queues[session] = kept }
+            case .failure(let error):
+                state?.actionError = "The account queue was not saved: \(error)"
+                reload()
+            }
         }
     }
     /// One after another, in the order they were made.
@@ -123,16 +171,12 @@ public final class SessionQueues: ObservableObject {
 
     /// A click on a row, or ↩ on the one in focus.
     func toggle(_ row: String, in ref: SessionRef) {
-        var order = order(of: ref.sessionId, runningAs: ref.accountName)
-        if row == QueueListRow.credits { order.toggleCredits() } else { order.toggle(row) }
-        save(order, for: ref.sessionId)
+        edit(row == QueueListRow.credits ? .toggleCredits : .toggle(row), of: ref.sessionId, runningAs: ref.accountName)
     }
 
     func shift(_ account: String, by step: Int, in ref: SessionRef) {
-        var order = order(of: ref.sessionId, runningAs: ref.accountName)
-        guard let index = order.accounts.firstIndex(of: account) else { return }
-        order.move(account, to: index + step)
-        save(order, for: ref.sessionId)
+        guard let index = order(of: ref.sessionId, runningAs: ref.accountName).accounts.firstIndex(of: account) else { return }
+        edit(.move(account, to: index + step), of: ref.sessionId, runningAs: ref.accountName)
     }
 
     /// ↑ and ↓ in the editor.
@@ -148,9 +192,7 @@ public final class SessionQueues: ObservableObject {
         focus = rows[min(max(index + step, 0), rows.count - 1)]
     }
 
-    func name(ofFolder folder: String) -> String? {
-        state?.config.accounts.first { $0.allConfigDirs.map(AccountQueue.key).contains(folder) }?.name
-    }
+    func name(ofFolder folder: String) -> String? { names.name(ofFolder: folder) }
 
     // MARK: - How the accounts stand
 
@@ -179,11 +221,15 @@ public final class SessionQueues: ObservableObject {
         return others
     }
 
-    func readings() -> [String: AccountQueue.Reading] {
+    /// How every account stands with its limits. `folder`: without the ones where Claude Code
+    /// would stop at a question first.
+    func readings(in folder: String? = nil, besides current: String? = nil) -> [String: AccountQueue.Reading] {
         guard let state else { return [:] }
+        let blocked = folder.flatMap { obstacles[$0] } ?? [:]
         return state.accounts.reduce(into: [:]) { readings, account in
-            let isSignedOut = state.isSignedOut(account.config)
-            guard let reading = (limits[account.config.name] ?? state.limits(for: account.config))?
+            let name = account.config.name, isSignedOut = state.isSignedOut(account.config)
+            guard name == current || blocked[name] == nil else { return }
+            guard let reading = (limits[name] ?? state.limits(for: account.config))?
                 .reading(isSignedOut: isSignedOut, credits: state.credits(for: account.config))
                 ?? (isSignedOut ? AccountQueue.Reading(isSignedIn: false, windows: []) : nil) else { return }
             for dir in account.config.allConfigDirs { readings[AccountQueue.key(dir)] = reading }
@@ -192,35 +238,65 @@ public final class SessionQueues: ObservableObject {
 
     /// The accounts of `order` whose usage credits are on before the queue comes to its end.
     func spendsEarly(_ order: QueueOrder) -> [String] {
-        guard let state else { return [] }
-        let folders = order.accounts.compactMap { name in state.config.accounts.first { $0.name == name }?.configDir }
-        return AccountQueue(folders, endsOnCredits: order.endsOnCredits).spendsCreditsEarly(readings()).compactMap(name(ofFolder:))
+        AccountQueue(names.folders(order.accounts), endsOnCredits: order.endsOnCredits).spendsCreditsEarly(readings()).compactMap(name(ofFolder:))
     }
 
-    /// What there is to say about a session's accounts now, in Grove's names.
-    func advice(for session: String, runningAs account: String, isLive: Bool, models: Set<ModelFamily>) -> QueueAdvice {
-        guard isLive, mover != nil, let state, let current = state.config.accounts.first(where: { $0.name == account }),
-              // Every card asks at every change; hardly one has a full account.
-              limits[account]?.reading(isSignedOut: false, credits: nil).isFull(for: models, now: now()) ?? true else { return .none }
-        let advice = QueueAdvice.of(queue: queues[session], offered: state.accounts.map(\.config.configDir),
-                                    current: current.configDir, isLive: isLive, readings: readings(), models: models, now: now())
-        switch advice {
-        case .move(let folder): return name(ofFolder: folder).map { .move(to: $0) } ?? .stuck
-        case .waits(let folder, let until): return name(ofFolder: folder).map { .waits(for: $0, until: until) } ?? .stuck
-        case .none, .spendsCredits, .stuck: return advice
-        }
-    }
-
+    /// What there is to say about a session's accounts now, in Grove's names. The card, the
+    /// notice and the click on it all ask here.
     public func advice(for ref: SessionRef) -> QueueAdvice {
         guard let state else { return .none }
-        return advice(for: ref.sessionId, runningAs: ref.accountName, isLive: ref.isLive, models: state.models(of: ref.sessionId))
+        return advice(for: ref, models: state.models(of: ref.sessionId))
+    }
+
+    func advice(for ref: SessionRef, models: Set<ModelFamily>) -> QueueAdvice {
+        guard ref.isLive, mover != nil, let state, let current = state.config.accounts.first(where: { $0.name == ref.accountName }),
+              // Every card asks at every change; hardly one has a full account.
+              isFull(ref.accountName, for: models) else { return .none }
+        let readings = readings(in: ref.cwd, besides: ref.accountName)
+        // Nothing is offered before it is known whether Claude Code would start there.
+        guard obstacles[ref.cwd] != nil else {
+            lookOnce(in: ref.cwd)
+            return .none
+        }
+        return QueueAdvice.of(queue: queues[ref.sessionId], offered: state.accounts.map(\.config.configDir),
+                              current: current.configDir, isLive: true, readings: readings, models: models, now: now())
+            .named(name(ofFolder:))
+    }
+
+    private func isFull(_ account: String, for models: Set<ModelFamily>) -> Bool {
+        let known = limits[account] ?? state?.config.accounts.first { $0.name == account }.flatMap { state?.limits(for: $0) }
+        return known?.reading(isSignedOut: false, credits: nil).isFull(for: models, now: now()) ?? false
+    }
+
+    /// "Work is at 97% of its week.": the number its card shows.
+    public func says(of ref: SessionRef) -> String? {
+        guard let state, let own = state.workspacesAccount(named: ref.accountName) else { return nil }
+        return standing(of: own, for: ref.sessionId, runningAs: ref.accountName, folder: ref.cwd, models: state.models(of: ref.sessionId)).says(own.name)
+    }
+
+    /// The queues and an engine are there: a click can be carried out.
+    public var isReady: Bool { mover != nil && (store == nil || isRead) && !limits.isEmpty }
+
+    /// Why a session cannot, or should not, go on as an account now; nil: it has room there.
+    public func reason(against account: String, for ref: SessionRef) -> (words: String, isFull: Bool)? {
+        guard let state, let target = state.workspacesAccount(named: account) else {
+            return ("\(state?.displayName(forAccountNamed: account) ?? account) is not set up here any more", false)
+        }
+        let standing = standing(of: target, for: ref.sessionId, runningAs: ref.accountName, folder: ref.cwd, models: state.models(of: ref.sessionId))
+        guard !standing.canTake, let reason = standing.reason(name: target.name, now: now()) else { return nil }
+        switch standing.place {
+        case .ready, .free, .unread: return nil
+        case .full: return (reason, true)
+        case .signedOut, .blocked: return (reason, false)
+        }
     }
 
     // MARK: - Moving
 
-    /// The one click: moves the session at once, or, while it is in the middle of something,
-    /// asks on its card first.
-    public func move(_ ref: SessionRef, to account: String, newTab: Bool = false) {
+    /// The one click: moves the session at once, or asks on its card first, while it has
+    /// something under way or the account is full. `onCredits`: the click was on a button that
+    /// says so.
+    public func move(_ ref: SessionRef, to account: String, newTab: Bool = false, onCredits: Bool = false) {
         guard mover != nil, let state, account != ref.accountName else { return }
         let card = card(of: ref.sessionId)
         guard moves[card]?.isUnderWay != true else { return }
@@ -228,27 +304,67 @@ public final class SessionQueues: ObservableObject {
         let row = state.recentSessionsByProject.values.joined().first { $0.sessionId == ref.sessionId }
         let sessionState = row?.state ?? (process.map { SessionState.of($0) } ?? .closed)
         var move = SessionMove(card: card, session: ref.sessionId, from: ref.accountName, to: account, title: ref.title,
-                               cwd: ref.cwd, phase: .running(.checking))
-        let question = SessionMove.question(state: sessionState, preview: row?.preview,
-                                            hasBackgroundCommand: process?.status == "shell", to: state.displayName(forAccountNamed: account))
-        if let question, !newTab { move.phase = .asking(question) }
-        moves[card] = move
-        if move.isUnderWay { carryOut(move, newTab: newTab) }
+                               cwd: ref.cwd, phase: .running(.checking), state: sessionState)
+        guard state.config.accounts.contains(where: { $0.name == account }) else { return refuse(ref, to: account) }
+        let name = state.displayName(forAccountNamed: account)
+        let full = onCredits ? nil : reason(against: account, for: ref).flatMap { $0.isFull ? "\(name) is \($0.words)" : nil }
+        func question(_ work: StoppedWork) -> String? {
+            SessionMove.question(state: sessionState, preview: row?.preview, work: work, hasBackgroundCommand: process?.status == "shell",
+                                 full: full, to: name)
+        }
+        // Asked and answered already.
+        if newTab { return begin(move, newTab: true) }
+        if let question = question(StoppedWork()) { move.phase = .asking(question) }
+        looks[card]?.cancel()
+        show(move, on: card)
+        guard let process else {
+            if move.isUnderWay { begin(move, newTab: false) }
+            return
+        }
+        // What runs behind its turn stands in its files.
+        let dirs = state.config.accounts.sorted { ($0.name == ref.accountName ? 0 : 1) < ($1.name == ref.accountName ? 0 : 1) }.flatMap(\.allConfigDirs)
+        let read = work
+        looks[card] = Task { [weak self] in
+            let work = await Task.detached(priority: .userInitiated) { read(ref.sessionId, ref.cwd, dirs, process.pid) }.value
+            guard let self, !Task.isCancelled, var asked = moves[card] else { return }
+            looks[card] = nil
+            if let question = question(work) {
+                asked.phase = .asking(question)
+                if moves[card] != asked { show(asked, on: card) }
+            } else {
+                begin(asked, newTab: false)
+            }
+        }
+    }
+    /// Sessions whose open work is being read, by card.
+    private var looks: [String: Task<Void, Never>] = [:]
+
+    /// The answer to a click that asks for what cannot be, on the session's card.
+    public func refuse(_ ref: SessionRef, to account: String, because words: String? = nil) {
+        let card = card(of: ref.sessionId)
+        guard moves[card]?.isUnderWay != true else { return }
+        let name = state?.displayName(forAccountNamed: account) ?? account
+        let why = words ?? reason(against: account, for: ref).map { $0.isFull ? "\(name) is \($0.words)." : "\($0.words.prefix(1).uppercased())\($0.words.dropFirst())." }
+            ?? "It does not run any more."
+        show(SessionMove(card: card, session: ref.sessionId, from: ref.accountName, to: account, title: ref.title, cwd: ref.cwd,
+                         phase: .failed("\(why) Nothing was changed.", inNewTab: false)), on: card)
+        announce(why)
     }
 
     /// Yes to the question.
     public func confirm(_ card: String) {
         guard var move = moves[card], case .asking = move.phase else { return }
+        looks.removeValue(forKey: card)?.cancel()
         move.phase = .running(.checking)
-        moves[card] = move
-        carryOut(move, newTab: false)
+        begin(move, newTab: false)
     }
 
     /// Takes what a move has to say off the card. One that is under way stays.
     public func dismiss(_ card: String) {
         guard let move = moves[card], !move.isUnderWay else { return }
+        looks.removeValue(forKey: card)?.cancel()
         // The card itself stays the session's: only the line goes.
-        if move.isMoved { hiddenNotes.insert(card) } else { moves[card] = nil }
+        if move.isMoved { withAnimation(Self.motion) { _ = hiddenNotes.insert(card) } } else { show(nil, on: card) }
     }
     /// Cards whose "Moved from …" has been read.
     @Published private(set) var hiddenNotes: Set<String> = []
@@ -256,7 +372,14 @@ public final class SessionQueues: ObservableObject {
     /// The engine works on, whatever the panel does; tests wait for it.
     private(set) var running: [String: Task<Void, Never>] = [:]
 
-    private func carryOut(_ move: SessionMove, newTab: Bool) {
+    /// A card grows and shrinks with what it has to say, and the ones below it follow: both are
+    /// laid out by views that know nothing of a move, so the change itself carries the motion.
+    private func show(_ move: SessionMove?, on card: String) {
+        withAnimation(Self.motion) { moves[card] = move }
+    }
+    private static var motion: Animation { QueueStyle.motion(reduced: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion) }
+
+    private func begin(_ move: SessionMove, newTab: Bool) {
         carryOut(move) { await $0.move(move.session, to: $1, accounts: $2, newTab: newTab, news: $3) }
     }
 
@@ -264,11 +387,15 @@ public final class SessionQueues: ObservableObject {
     func carryOut(_ move: SessionMove, _ work: @escaping @Sendable (_ mover: any SessionMoving, _ target: AccountConfig, _ accounts: [AccountConfig],
                                                                     _ news: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd) {
         guard let mover, let state, let target = state.config.accounts.first(where: { $0.name == move.to }) else { return }
-        moves[move.card] = move
+        show(move, on: move.card)
         hiddenNotes.remove(move.card)
+        announce("\(move.wasClosed ? "Opening on" : "Moving to") \(state.displayName(forAccountNamed: move.to))")
         let accounts = state.config.accounts
+        // The engine reads the queue from the disk.
+        let saved = pendingSave
         let (news, sink) = AsyncStream.makeStream(of: MoveNews.self)
         running[move.card] = Task { [weak self] in
+            await saved?.value
             async let end: MoveEnd = {
                 let end = await work(mover, target, accounts) { sink.yield($0) }
                 sink.finish()
@@ -282,23 +409,32 @@ public final class SessionQueues: ObservableObject {
     private func take(_ news: MoveNews, on card: String) {
         guard var move = moves[card], move.isUnderWay else { return }
         switch news {
-        case .step(let step): move.phase = .running(step)
+        case .step(let step):
+            if move.phase != .running(step), step != .checking { announce(SessionMove.words(step, from: name(of: move.from), to: name(of: move.to))) }
+            move.phase = .running(step)
         case .returning: move.phase = .returning
         case .session(let id):
             move.newSession = id
             cards[id] = card
         }
-        moves[card] = move
+        show(move, on: card)
     }
 
-    private func finish(_ card: String, with end: MoveEnd) {
-        running[card] = nil
+    private func name(of account: String) -> String { state?.displayName(forAccountNamed: account) ?? account }
+
+    private func finish(_ card: String, with end: MoveEnd) async {
         guard var move = moves[card] else { return }
+        if case .moved = end, let wait = arrival ?? (state?.isPanelOpen == true ? Self.arrival : nil) {
+            moves[card]?.phase = .arrived
+            try? await Task.sleep(for: .seconds(wait))
+        }
+        running[card] = nil
         let account = state?.displayName(forAccountNamed: move.from) ?? move.from
         switch end {
         case .moved(let session, let pause, let note):
             move.newSession = session
             cards[session] = card
+            trails[card] = Trail(session: session, previous: move.session, account: move.to, at: now())
             move.phase = .moved(at: now(), pause: pause, note: note)
             // The engine has taken the queue along on disk.
             if let queue = queues.removeValue(forKey: move.session), queues[session] == nil { queues[session] = queue }
@@ -311,11 +447,18 @@ public final class SessionQueues: ObservableObject {
             cards[copy] = nil
             move.newSession = nil
         }
-        moves[card] = move
+        show(move, on: card)
+        switch move.phase {
+        case .moved: announce("\(move.wasClosed ? "Opened on" : "Moved to") \(name(of: move.to))")
+        case .failed(let reason, _), .lost(let reason): announce(reason)
+        case .asking, .running, .returning, .arrived: break
+        }
         state?.followMoves()
         reload()
         Task { if let state { await readLists(state) } }
     }
+
+    private static let arrival: TimeInterval = 0.55
 
     /// At the start of the engine, before anything else is moved.
     public func recover() async {
@@ -324,40 +467,67 @@ public final class SessionQueues: ObservableObject {
             guard let from = name(ofFolder: from), let to = name(ofFolder: to) else { continue }
             moves[session] = SessionMove(card: session, session: session, from: from, to: to,
                                          title: (cwd as NSString).lastPathComponent, cwd: cwd, phase: .returning)
-            finish(session, with: end)
+            await finish(session, with: end)
         }
     }
 
     // MARK: - One card for one conversation
 
+    private var underWay: [SessionMove] { moves.values.filter(\.isUnderWay) }
+
+    /// The move a session is in: its old process ends and its copy is not up yet, and neither
+    /// says anything about the session. nil: it is in none.
+    func moveUnderWay(of session: String) -> SessionMove? {
+        moves[card(of: session)].flatMap { $0.isUnderWay && ($0.session == session || $0.newSession == session) ? $0 : nil }
+    }
+
     /// The card a listed session is drawn on; nil: on none, its conversation has one already.
-    /// While a session moves, its copy is left out; afterwards the copy has the card. An old
-    /// session somebody opened again gets one of its own. `listed`: every session of the list.
+    /// While a session moves, the old one and its copy are one card, whichever the list has;
+    /// afterwards the copy has it. An old session somebody opened again gets one of its own.
+    /// `listed`: every session of the list.
     func card(of session: String, isLive: Bool, among listed: Set<String>) -> String? {
-        guard let move = moves[card(of: session)] else { return card(of: session) }
-        let shown = move.isMoved ? move.newSession ?? move.session : move.session
-        if session == shown { return move.card }
-        if session == move.newSession { return nil }
-        // Until the list has the copy, the old one holds its place, however old its state is.
-        guard listed.contains(shown) else { return session == move.session ? move.card : nil }
-        return isLive ? session + " again" : nil
+        let card = card(of: session)
+        let moving = moveUnderWay(of: session).map { [$0.session, $0.newSession].compactMap { $0 } } ?? []
+        let places = (moves[card]?.isUnderWay == true ? [moves[card]!.session, moves[card]!.newSession].compactMap { $0 } : [])
+            + (trails[card].map { [$0.session, $0.previous] } ?? [])
+        guard !places.isEmpty else { return card }
+        // Until the list has the newest, the one before holds its place, however old its state is.
+        if session == places.first(where: listed.contains) { return card }
+        return isLive && !moving.contains(session) ? session + " again" : nil
     }
 
     /// The rows, each on its card, and a session that has just moved shown as its copy, account
     /// and all, whether or not the index has found it yet.
     func followed(_ rows: [ProjectSessionRow]) -> [ProjectSessionRow] {
-        guard !cards.isEmpty else { return rows }
+        guard !(cards.isEmpty && trails.isEmpty) else { return rows }
         let listed = Set(rows.map(\.sessionId))
         return rows.compactMap { row in
             guard let card = card(of: row.sessionId, isLive: row.isLive, among: listed) else { return nil }
             // The index has had its time after a minute: what it does not find is not there.
-            if let move = moves[card], case .moved(let at, _, _) = move.phase, row.sessionId == move.session,
-               let copy = move.newSession, now().timeIntervalSince(at) < 60 {
-                let process = state?.liveSessions.liveProcess(forSessionId: copy, cwd: row.cwd)
-                return row.continued(as: copy, card: card, account: move.to, state: process.map { SessionState.of($0, turn: row.preview?.turn) })
+            if let trail = trails[card], row.sessionId == trail.previous, now().timeIntervalSince(trail.at) < 60 {
+                let process = state?.liveSessions.liveProcess(forSessionId: trail.session, cwd: row.cwd)
+                return row.continued(as: trail.session, card: card, account: trail.account,
+                                     state: process.map { SessionState.of($0, turn: row.preview?.turn) })
             }
             return card == row.sessionId ? row : row.on(card: card)
         }
+    }
+
+    /// The same for every project's rows. A session that is being moved keeps the row it had when
+    /// the move began (`shown`): its old process is gone and its copy not up yet, but it is not
+    /// closed, and it does not leave its place.
+    func followed(_ rows: [UUID: [ProjectSessionRow]], shown: [UUID: [ProjectSessionRow]]) -> [UUID: [ProjectSessionRow]] {
+        var out = rows.mapValues(followed)
+        for move in underWay {
+            for (project, list) in shown where out[project] != nil {
+                guard let place = list.firstIndex(where: { ($0.card ?? $0.sessionId) == move.card }) else { continue }
+                out[project]!.removeAll { ($0.card ?? $0.sessionId) == move.card }
+                let before = Set(list[..<place].map(\.id))
+                let index = out[project]!.lastIndex { before.contains($0.id) }.map { $0 + 1 } ?? 0
+                out[project]!.insert(list[place], at: index)
+            }
+        }
+        return out
     }
 }
 

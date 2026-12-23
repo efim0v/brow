@@ -19,13 +19,19 @@ public struct QueueFiles: QueueStoring {
 /// `SessionMover` for the screens: its steps and reasons in the few the user is shown.
 public struct SessionEngine: SessionMoving {
     private let folders: SessionFolders
+    /// The `claude` to run now.
+    private let claude: @Sendable () async -> String
     /// Made for each move: the `claude` to run and the shipped tool may have changed since.
     private let make: @Sendable () async throws -> SessionMover
 
-    public init(folders: SessionFolders, make: @escaping @Sendable () async throws -> SessionMover) {
+    public init(folders: SessionFolders, claude: @escaping @Sendable () async -> String = { ClaudeService.claudeExecutable() },
+                make: @escaping @Sendable () async throws -> SessionMover) {
         self.folders = folders
+        self.claude = claude
         self.make = make
     }
+
+    public func alarm() async -> String? { await CopyRehearsal(folders: folders, claude: claude()).alarm() }
 
     public func move(_ session: String, to account: AccountConfig, accounts: [AccountConfig], newTab: Bool,
                      news: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd {

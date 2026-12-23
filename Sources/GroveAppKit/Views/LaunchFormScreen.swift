@@ -53,7 +53,7 @@ struct LaunchFormScreen: View {
             VStack(alignment: .leading, spacing: 6) {
                 SectionCaption(title: "ACCOUNTS, IN THE ORDER YOU CLICK THEM")
                 accountList(current)
-                Text(Self.hint(order(current).accounts.map(state.displayName(forAccountNamed:))))
+                Text(Self.hint(order(current).accounts.map(state.displayName(forAccountNamed:)), alarm: alarm(current)))
                     .font(.system(size: 11.5)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 3).padding(.top, 3)
@@ -143,11 +143,18 @@ struct LaunchFormScreen: View {
         return order.endsOnCredits ? used + [credits] + unused : used + unused + [credits]
     }
 
-    /// "Starts on Work. Next in its queue: Personal, then Team."
-    static func hint(_ names: [String]) -> String {
+    /// "Starts on Work. Next in its queue: Personal, then Team." `alarm`: what the copy it starts
+    /// as would lack.
+    static func hint(_ names: [String], alarm: String? = nil) -> String {
         guard let first = names.first else { return "Click the account to start on." }
         let next = names.dropFirst()
         return "Starts on \(first)." + (next.isEmpty ? "" : " Next in its queue: \(next.joined(separator: ", then ")).")
+            + (alarm.map { " " + $0 } ?? "")
+    }
+
+    /// Only a session that goes to another account is copied.
+    private func alarm(_ current: LaunchRequest) -> String? {
+        current.isResume && order(current).accounts.first != current.originAccount ? queues.alarm : nil
     }
 
     // MARK: - Options

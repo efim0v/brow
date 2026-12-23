@@ -176,6 +176,11 @@ final class QueueModelTests: XCTestCase {
         XCTAssertEqual(asked(.working, nil, StoppedWork(hasWorkflow: true)), "Claude is working: this stops its turn and a workflow. Claude takes this up again as Personal.")
         XCTAssertEqual(asked(.yourTurn, nil, StoppedWork(), full: "Personal is full"),
                        "Personal is full: the session would soon stand still there. Move it all the same?")
+        let alarm = "Claude Code 2.1.360 is new. Brow's test copy lost: the goal."
+        XCTAssertEqual(SessionMove.question(state: .yourTurn, preview: nil, hasBackgroundCommand: false, alarm: alarm, to: "Personal"),
+                       alarm + " Move it all the same?", "also when nothing else is in the way")
+        XCTAssertEqual(SessionMove.question(state: .working, preview: nil, hasBackgroundCommand: false, alarm: alarm, to: "Personal"),
+                       alarm + " Claude is working: this stops its turn, and it goes on as Personal.")
     }
 
     func testAMoveThatIsDoneSaysWhenAndHowLongItTook() {
@@ -187,6 +192,7 @@ final class QueueModelTests: XCTestCase {
     func testTheLaunchFormSaysWhatWillHappen() {
         XCTAssertEqual(LaunchFormScreen.hint([]), "Click the account to start on.")
         XCTAssertEqual(LaunchFormScreen.hint(["Work"]), "Starts on Work.")
+        XCTAssertEqual(LaunchFormScreen.hint(["Work"], alarm: "It rains."), "Starts on Work. It rains.")
         XCTAssertEqual(LaunchFormScreen.hint(["Work", "Personal", "Team"]), "Starts on Work. Next in its queue: Personal, then Team.")
     }
 }

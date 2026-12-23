@@ -11,7 +11,8 @@ private func questionsUsage() -> String {
     """
     leave a question for the user (from a Claude Code session, or with --session):
       \(toolName) ask "<question>" --why <text> [--option <text>]... [--advice <n>|<text>] [--holds] [--minutes <n>]
-               [--topic <text>] [--link <url>] [--after-hours <h> --do <n>|<text>] [--session <id>] [--wait <seconds>]
+               [--topic <text>[ › <text>]...] [--link <url>] [--session <id>] [--wait <seconds>]
+               [--after-hours <h> --do <n>|<text> --can-be-undone]
       \(toolName) ask "<question>" --why <text> --check --step <text>... [--expect <text>] [--build <text>]
       \(toolName) ask "<question>" --why <text> --approval
       \(toolName) ask --json <file>|-            The same as the `ask` tool: {"questions":[…]}
@@ -58,13 +59,27 @@ private func takeRepeated(_ args: [String], _ names: Set<String>) -> (rest: [Str
     return (rest, values)
 }
 
-private func currentAsker(_ parsed: ParsedArgs) throws -> Asker {
-    if let id = parsed.options["--session"] { return Asker(id: id, cwd: FileManager.default.currentDirectoryPath) }
-    let accounts = GroveConfig.defaultConfig.accounts.flatMap(\.allConfigDirs)
-    guard let asker = Asker.current(configDirs: accounts) else {
-        throw QuestionError.refused("This is not a Claude Code session. Name one with --session <id>.")
+/// The session this runs in. nil: the user's own terminal.
+private func callingSession() -> Asker? {
+    Asker.current(configDirs: GroveConfig.defaultConfig.accounts.flatMap(\.allConfigDirs))
+}
+
+/// The session this runs in, when it uses the user's own questions: it sees and does what is its
+/// own and no more. nil: a person, or a store of a test's own.
+private func agent(_ store: HarnessStore) -> Asker? { store.db.folder.isStandard ? callingSession() : nil }
+
+private func currentAsker(_ parsed: ParsedArgs, _ store: HarnessStore) throws -> Asker {
+    guard let id = parsed.options["--session"] else {
+        guard let asker = callingSession() else {
+            throw QuestionError.refused("This is not a Claude Code session. Name one with --session <id>.")
+        }
+        return asker
     }
-    return asker
+    if let agent = agent(store) {
+        guard agent.id == id else { throw QuestionError.refused("A session asks and gets answers only for itself. Leave out --session.") }
+        return agent
+    }
+    return Asker(id: id, cwd: FileManager.default.currentDirectoryPath)
 }
 
 private func printObject(_ data: Data) throws {
@@ -85,7 +100,7 @@ private func numberOrText(_ value: String) -> Any { Int(value).map { $0 as Any }
 
 func cmdAsk(_ rest: [String]) -> Int32 {
     guard let (args, repeated) = takeRepeated(rest, ["--option", "--step"]),
-          let parsed = parseArgs(args, flagNames: ["--holds", "--check", "--approval", "--help"],
+          let parsed = parseArgs(args, flagNames: ["--holds", "--check", "--approval", "--can-be-undone", "--help"],
                                  optionNames: ["--why", "--advice", "--minutes", "--topic", "--link", "--expect", "--build", "--after-hours",
                                                "--do", "--session", "--wait", "--json"]) else { return 2 }
     guard !parsed.flags.contains("--help"), parsed.positionals.count == (parsed.options["--json"] == nil ? 1 : 0) else {
@@ -110,19 +125,21 @@ func cmdAsk(_ rest: [String]) -> Int32 {
             question["advice"] = parsed.options["--advice"].map(numberOrText)
             question["minutes"] = parsed.options["--minutes"].map(numberOrText)
             if let hours = parsed.options["--after-hours"] {
-                question["without_answer"] = ["after_hours": Double(hours) as Any? ?? hours, "do": numberOrText(parsed.options["--do"] ?? "")]
+                question["without_answer"] = ["after_hours": Double(hours) as Any? ?? hours, "do": numberOrText(parsed.options["--do"] ?? ""),
+                                              "can_be_undone": parsed.flags.contains("--can-be-undone")]
             }
             input = try JSONSerialization.data(withJSONObject: ["questions": [question]])
         }
         let store = try HarnessStore()
-        let asker = try currentAsker(parsed)
+        let asker = try currentAsker(parsed, store)
         try printObject(AgentTools(store: store, asker: asker).call(.ask, input))
         if let seconds = parsed.options["--wait"].flatMap(Double.init) { return try waitAndPrint(store, asker, seconds) }
         return 0
     }
 }
 
-/// Prints the answers as soon as there are some; 3 when the time passes without one.
+/// Prints the answers as soon as there are some; 3 when the time passes without one. Ended by
+/// a signal it takes none: whatever has not been printed still waits.
 private func waitAndPrint(_ store: HarnessStore, _ asker: Asker, _ seconds: Double) throws -> Int32 {
     let answers = try store.waitForAnswers(for: asker, until: Date().addingTimeInterval(seconds))
     try printObject(JSONSerialization.data(withJSONObject: ["answers": AgentTools.json(answers)]))
@@ -148,7 +165,7 @@ func cmdQuestions(_ rest: [String]) -> Int32 {
         case ("list", 0):
             try listQuestions(store, trees, json: parsed.flags.contains("--json"))
         case ("show", 1):
-            guard let question = try find(ids[0], store, trees) else { throw QuestionError.notFound(ids[0]) }
+            guard let question = try find(ids[0], store, trees), try isOpen(question, to: agent(store), store) else { throw QuestionError.notFound(ids[0]) }
             if parsed.flags.contains("--json") { printJSON(QuestionJSON(question)) } else { print(describe(question)) }
         case ("answer", 1):
             try onlyTheUser(store)
@@ -178,20 +195,20 @@ func cmdQuestions(_ rest: [String]) -> Int32 {
             }
             try store.putOff(refs, until: hours == 0 ? nil : Date().addingTimeInterval(hours * 3600))
         case ("answers", 0):
-            let asker = try currentAsker(parsed)
+            let asker = try currentAsker(parsed, store)
             if let seconds = parsed.options["--wait"].flatMap(Double.init) { return try waitAndPrint(store, asker, seconds) }
             let input = parsed.flags.contains("--all") ? #"{"all":true}"# : "{}"
             try printObject(AgentTools(store: store, asker: asker).call(.answers, Data(input.utf8)))
         case ("withdraw", 1...):
             let input = try JSONSerialization.data(withJSONObject: ["withdraw": ids])
-            try printObject(AgentTools(store: store, asker: currentAsker(parsed)).call(.answers, input))
+            try printObject(AgentTools(store: store, asker: currentAsker(parsed, store)).call(.answers, input))
         case ("progress", 1):
             var item: [String: Any] = ["key": ids[0]]
             for name in ["title", "topic", "note"] { item[name] = parsed.options["--" + name] }
             item["percent"] = parsed.options["--percent"].map(numberOrText)
             if parsed.flags.contains("--done") { item["done"] = true }
             let input = try JSONSerialization.data(withJSONObject: ["items": [item]])
-            try printObject(AgentTools(store: store, asker: currentAsker(parsed)).call(.progress, input))
+            try printObject(AgentTools(store: store, asker: currentAsker(parsed, store)).call(.progress, input))
         case ("connect", 1):
             print("connected \(try trees.connect(ids[0]))")
         case ("disconnect", 1):
@@ -216,12 +233,16 @@ func cmdQuestions(_ rest: [String]) -> Int32 {
     }
 }
 
+/// Whether `agent` may read a question: its own, or that of the sessions it goes on from.
+private func isOpen(_ question: Question, to agent: Asker?, _ store: HarnessStore) throws -> Bool {
+    guard let agent else { return true }
+    return try question.session.map(store.currentSession(of:)) == store.currentSession(of: agent.id)
+}
+
 /// An agent can run this tool too, and must not answer itself: below a Claude Code session the
 /// user's own questions are answered nowhere but in Brow. A store of a test's own is free.
 private func onlyTheUser(_ store: HarnessStore) throws {
-    guard store.db.folder.isStandard else { return }
-    let accounts = GroveConfig.defaultConfig.accounts.flatMap(\.allConfigDirs)
-    guard Asker.current(configDirs: accounts) == nil else {
+    guard agent(store) == nil else {
         throw QuestionError.refused("Only the user answers questions, in Brow or in a terminal of their own.")
     }
 }
@@ -284,11 +305,13 @@ private struct GroupJSON: Encodable {
     let questions: [QuestionJSON]
 }
 
-/// What Brow sees of the sessions that asked, from their own records.
-private func seenSessions(_ ids: Set<String>) -> [AskingSession] {
-    let dirs = Set(GroveConfig.defaultConfig.accounts.flatMap(\.allConfigDirs))
-    let live = dirs.flatMap { SessionRegistry.sessions(configDir: $0) }.filter { ids.contains($0.sessionId) }
-    return live.map { record in
+/// What Brow sees of the sessions that run, from their own records.
+private func runningSessions() -> [RegisteredSession] {
+    Set(GroveConfig.defaultConfig.accounts.flatMap(\.allConfigDirs)).flatMap { SessionRegistry.sessions(configDir: $0) }
+}
+
+private func asking(_ running: [RegisteredSession]) -> [AskingSession] {
+    running.map { record in
         let state: SessionState
         switch record.status {
         case .busy?: state = .working
@@ -307,8 +330,12 @@ private func listQuestions(_ store: HarnessStore, _ trees: WorkTrees, json: Bool
         return question
     }
     let state = try trees.refresh()
-    let questions = own + state.questions
-    let groups = QuestionOrder.groups(questions, sessions: seenSessions(Set(questions.compactMap(\.session))))
+    let agent = agent(store)
+    let questions = try (own + state.questions).filter { try isOpen($0, to: agent, store) }
+    let running = runningSessions()
+    // A source nobody has worked on for days is as good as closed; its folder names the row then.
+    let lastSeen = try store.lastSeen().merging(state.unchangedSince.map { ("tree " + $0.key, $0.value) }) { first, _ in first }
+    let groups = QuestionOrder.groups(questions, sessions: asking(running), lastSeen: lastSeen)
     func word(_ standing: QuestionGroup.Standing) -> String {
         switch standing {
         case .standsStill: return "stands still"
@@ -326,11 +353,34 @@ private func listQuestions(_ store: HarnessStore, _ trees: WorkTrees, json: Bool
     let still = QuestionOrder.standingStill(groups)
     let count = groups.reduce(0) { $0 + $1.questions.count }
     print("\(still) \(still == 1 ? "session stands" : "sessions stand") still · \(count) question\(count == 1 ? "" : "s")")
+    let names = SessionNames(running, folders: try store.folders())
     for group in groups {
-        print("● \(group.session.id) — \(word(group.standing)), \(group.questions.count), \(group.minutes) min")
+        print("● \(names.name(of: group.session.id)) — \(word(group.standing)), \(group.questions.count), \(group.minutes) min")
         for question in group.questions { print("    \(question.id)\(question.holds ? " !" : "")  \(question.title)") }
     }
     for problem in state.trees.flatMap(\.problems) { eprint("⚠ \(problem)") }
+}
+
+/// How a session is shown to a person: its folder, its account, and the beginning of its id to
+/// tell two in one folder apart.
+private struct SessionNames {
+    private var folders: [String: String]
+    private var accounts: [String: String] = [:]
+
+    init(_ running: [RegisteredSession], folders: [String: String]) {
+        self.folders = folders
+        let names = Dictionary(GroveConfig.defaultConfig.accounts.flatMap { account in account.allConfigDirs.map { ($0, account.name) } }) { first, _ in first }
+        for record in running {
+            self.folders[record.sessionId] = record.cwd
+            accounts[record.sessionId] = names[record.configDir]
+        }
+    }
+
+    /// `id`: a session's, or the name of a tree nobody keeps.
+    func name(of id: String) -> String {
+        guard !id.hasPrefix("tree ") else { return id }
+        return [folders[id].map { ($0 as NSString).lastPathComponent }, accounts[id], String(id.prefix(8))].compactMap { $0 }.joined(separator: " · ")
+    }
 }
 
 private func describe(_ q: Question) -> String {
@@ -343,7 +393,7 @@ private func describe(_ q: Question) -> String {
         for option in part.options { lines.append("  \(option.key)  \(option.text)") }
         if let advice = part.adviceText { lines.append("  advice: \(advice)") }
     }
-    if let advice = q.advice, q.parts.allSatisfy({ $0.adviceText == nil }) { lines.append("  advice: \(advice)") }
+    if let advice = q.advice ?? q.adviceBeside { lines.append("  advice: \(advice)") }
     if let action = q.defaultDo ?? q.silent { lines.append("without an answer: \(action)") }
     for link in q.links { lines.append("\(link.name): \(link.url)") }
     return lines.joined(separator: "\n")

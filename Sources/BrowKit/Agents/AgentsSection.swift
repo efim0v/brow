@@ -205,6 +205,8 @@ final class AgentsSection: ObservableObject, NotchSection {
 
     var preferredContentWidth: CGFloat { PageWidth.form }
 
+    var place: PanelPlace? { page.place }
+
     func show(_ place: PanelPlace) -> Bool {
         guard case .shared(let name) = place else { return false }
         turn(to: .shared(name))

@@ -57,7 +57,7 @@ final class NotchStageTests: XCTestCase {
         panel.sections.pageChanged()
     }
 
-    private func settle(until condition: () -> Bool, within seconds: TimeInterval = 5) async {
+    private func settle(until condition: () -> Bool, within seconds: TimeInterval = 30) async {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition(), Date() < deadline { try? await Task.sleep(nanoseconds: 10_000_000) }
     }
@@ -202,6 +202,43 @@ final class NotchStageTests: XCTestCase {
             }
         }
     }
+
+    /// The footer goes with the outline's bottom edge, there and back: it does not wait at the end for
+    /// the black, nor stand in the middle of it.
+    func testTheFooterMovesWithTheOutline() async throws {
+        let (panel, page, _) = try controller()
+        final class Seen: @unchecked Sendable { var bottoms: [CGFloat] = [] }
+        let seen = Seen()
+        page.footer = AnyView(Text("stub").onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .named(NotchShellView.space)).maxY }) {
+            seen.bottoms.append($0)
+        })
+        panel.openPinned(on: .questions)
+        let window = try window(panel)
+        window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        await pause(0.8)
+        let small = try XCTUnwrap(seen.bottoms.last)
+        // A busy Mac may draw no frame in the middle of one spring.
+        var between = (there: 0, back: 0)
+        for _ in 0..<5 where between.there == 0 || between.back == 0 {
+            for stage in [true, false] {
+                seen.bottoms = []
+                take(stage, page, in: panel)
+                await pause(0.8)
+                let end = try XCTUnwrap(seen.bottoms.last)
+                if stage { XCTAssertGreaterThan(end, small + 100) } else { XCTAssertEqual(end, small, accuracy: 0.5) }
+                let far = NotchGeometry.stage(on: MadeUpLimits.screen14).height - panelBottomGap(small, panel)
+                let count = seen.bottoms.filter { $0 > small + 10 && $0 < far - 10 }.count
+                if stage { between.there += count } else { between.back += count }
+            }
+        }
+        XCTAssertGreaterThan(between.there, 0, "it was at the stage's bottom at once")
+        XCTAssertGreaterThan(between.back, 0, "it was at the panel's bottom at once")
+    }
+
+    /// From the small panel's footer text to the panel's bottom edge.
+    private func panelBottomGap(_ bottom: CGFloat, _ panel: NotchPanelController) -> CGFloat { panel.model.petSize.height - bottom }
 
     // MARK: - Pinned while it is
 

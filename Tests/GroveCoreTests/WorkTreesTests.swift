@@ -133,6 +133,73 @@ final class WorkTreesTests: XCTestCase {
         XCTAssertEqual(tree.answered()?.of, 9)
     }
 
+    /// All a canvas needs: threads, pages, sources, what holds up the rest, checks by hand, and for
+    /// every leaf, asking or not, whatever its session has published about it.
+    func testTheWholeFolderIsInTheModel() throws {
+        var source = Self.lease
+        source["build"] = ["n": "101", "mode": "release", "when": "today"]
+        source["threads"] = [["id": "signing", "name": "On the way to the signature"]]
+        source["artifacts"] = [["id": "draft", "name": "The draft", "url": "https://example.com/draft", "on": ["lease/deposit"]],
+                               ["id": "local", "name": "A file", "url": "file:///etc/hosts", "on": ["lease"]]]
+        source["leaves"] = [
+            ["id": "a", "path": "lease", "title": "Sign?", "kind": "go", "state": "ask", "top": true, "threads": ["signing"], "note": "asked twice"],
+            ["id": "b", "path": "lease/deposit", "title": "Write the letter", "kind": "task", "state": "done", "summary": ["One.", "Two."],
+             "steps": ["Open it"], "expect": "Short.", "known": "He agrees.", "silent": "It goes out.", "recommend": "Send it.", "minutes": 3,
+             "questions": [["q": "To whom?", "rec": "To him"], "When?"], "links": [["Letter", "https://example.com/l"], ["Bad", "javascript:alert(1)"]]],
+            ["id": "c", "path": "lease", "title": "Two things", "kind": "decide", "state": "ask", "recommend": "Take the first ones.",
+             "questions": [["q": "Which court?", "rec": "The local one"], "How many copies?"]],
+        ]
+        try publish(source)
+        let tree = try XCTUnwrap(trees.refresh(now: fixture.at(1)).trees.first)
+        XCTAssertEqual(tree.threads.map(\.name), ["On the way to the signature"])
+        XCTAssertEqual(tree.artifacts.map(\.name), ["The draft"], "an address that opens something else than a page is not offered")
+        XCTAssertEqual(tree.artifacts.first?.branches, ["lease/deposit"])
+        XCTAssertEqual(tree.sources.map { $0.build?.number }, [nil, "101"])
+        XCTAssertEqual(tree.leaves.map(\.id), ["app-check", "a", "b", "c"], "every leaf, in the order of the files")
+        XCTAssertEqual(tree.items.map(\.id), ["b"])
+        XCTAssertEqual(tree.leaves.map(\.kind), ["phone", "go", "task", "decide"])
+        XCTAssertEqual(tree.leaves.map(\.holds), [false, true, false, false])
+        XCTAssertEqual(tree.leaves[1].threads, ["signing"])
+        let letter = tree.leaves[2]
+        XCTAssertEqual([letter.about, letter.expect, letter.known, letter.silent, letter.advice], ["One.\nTwo.", "Short.", "He agrees.", "It goes out.", "Send it."])
+        XCTAssertEqual(letter.steps, ["Open it"])
+        XCTAssertEqual(letter.asked, ["To whom?", "When?"])
+        XCTAssertEqual(letter.links.map(\.name), ["Letter"])
+        XCTAssertEqual(letter.minutes, 3)
+        XCTAssertEqual(try question("a").note, "asked twice")
+        XCTAssertEqual(try question("c").adviceBeside, "Take the first ones.")
+        XCTAssertNil(try question("c").advice, "it is no answer to a part without one")
+    }
+
+    /// What the page wrote, in words: Brow shows it without knowing who clicked.
+    func testAnswersAreReadBackIntoWords() throws {
+        func read(_ leaf: String, _ fields: [String: Any]) throws -> LeafAnswer? {
+            try JSONSerialization.data(withJSONObject: [leaf: fields]).write(to: URL(fileURLWithPath: file))
+            return try trees.refresh(now: fixture.at(1)).trees.first?.answers["tree/" + leaf]
+        }
+        for (leaf, reply) in [("lease-options", Reply(.picks([.option("2")]), note: "in writing")), ("lease-options", Reply(.picks([.advised]))),
+                              ("lease-parts", Reply(.picks([.advised, .text("Two")]), note: "n")), ("lease-all", Reply(.picks([.text("Two"), .advised]))),
+                              ("lease-go", Reply(.yes)), ("lease-read", Reply(.hasChanges, note: "Page 2")), ("app-check", Reply(.works)),
+                              ("app-check", Reply(.notNeeded)), ("lease-open", Reply(.picks([.text("Agreement")])))] {
+            let question = try question(leaf)
+            let given = try XCTUnwrap(read(leaf, WorkTree.fields(for: reply, to: question)), leaf)
+            XCTAssertEqual(given.reply, reply, leaf)
+            XCTAssertEqual(given.words, try reply.words(for: question), leaf)
+        }
+        XCTAssertEqual(try read("lease-go", ["opt": "later"])?.words.map(\.answer), ["Later"])
+        let skipped = try XCTUnwrap(read("app-check", ["status": "skip", "text": "no phone here"]))
+        XCTAssertEqual(skipped.words.map(\.answer), ["Not checked"])
+        XCTAssertEqual(skipped.note, "no phone here")
+        XCTAssertNil(skipped.reply)
+        let half = try XCTUnwrap(read("lease-parts", ["q2": "Two"]))
+        XCTAssertEqual(half.words, [AnswerWords(question: "How many copies?", answer: "Two", advised: false)])
+        XCTAssertNil(half.reply, "Brow asks for all parts, the page does not")
+        XCTAssertNil(try read("lease-go", ["opt": ""]))
+
+        try answer("lease-go", .init(.no), pause: 60)
+        XCTAssertEqual(try trees.refresh(now: fixture.at(11)).trees[0].answers["tree/lease-go"]?.words.map(\.answer), ["No"], "before it is in the file")
+    }
+
     func testAFileThatDoesNotFitIsNamedAndTheOthersAreRead() throws {
         try Data("{ half".utf8).write(to: URL(fileURLWithPath: folder + "/sources/broken.json"))
         try publish(["contract": 2, "source": "newer", "leaves": []])
@@ -285,39 +352,130 @@ final class WorkTreesTests: XCTestCase {
 
     func testAPageWithOldDataDoesNotTakeAnAnswerAway() throws {
         let page = try Page(file)
-        try answer("lease-go", .init(.yes))
+        try answer("lease-read", .init(.noChanges))
         for (index, text) in ["f", "fl", "fli", "flicker"].enumerated() {   // one save per pause in typing
             try page.set("app-check", ["status": "bad", "text": text])
-            XCTAssertNil(try inFile("lease-go"), "the page has overwritten it")
+            XCTAssertNil(try inFile("lease-read"), "the page has overwritten it")
             try trees.refresh(now: fixture.at(20 + Double(index)))
-            XCTAssertEqual(try inFile("lease-go"), #"{"opt":"yes"}"#, "after save \(index + 1)")
+            XCTAssertEqual(try inFile("lease-read"), #"{"opt":"ok"}"#, "after save \(index + 1)")
             XCTAssertEqual(try inFile("app-check"), #"{"status":"bad","text":"\#(text)"}"#, "the page's own answer stays")
         }
     }
 
     func testSeveralAnswersGoneAtOnceAreAnOldPageToo() throws {
         let page = try Page(file)
-        try answer("lease-go", .init(.yes))
+        try answer("lease-options", .init(.picks([.option("2")])))
         try answer("lease-read", .init(.noChanges))
         for index in 0..<3 {
             try page.save()
             try trees.refresh(now: fixture.at(20 + Double(index)))
-            XCTAssertEqual(try inFile("lease-go"), #"{"opt":"yes"}"#)
+            XCTAssertEqual(try inFile("lease-options"), #"{"opt":"2"}"#)
             XCTAssertEqual(try inFile("lease-read"), #"{"opt":"ok"}"#)
         }
     }
 
     func testClearedOnThePageComesBackOnceAndThenStaysCleared() throws {
-        try answer("lease-go", .init(.yes))
+        try answer("lease-read", .init(.noChanges))
         let page = try Page(file)
-        try page.set("lease-go", nil)
+        try page.set("lease-read", nil)
         try trees.refresh(now: fixture.at(20))
-        XCTAssertEqual(try inFile("lease-go"), #"{"opt":"yes"}"#)
-        try page.set("lease-go", nil)
-        try trees.refresh(now: fixture.at(30))
-        XCTAssertNil(try inFile("lease-go"))
+        XCTAssertEqual(try inFile("lease-read"), #"{"opt":"ok"}"#)
+        try page.set("lease-read", nil)
+        XCTAssertEqual(try trees.refresh(now: fixture.at(30)).returned, ["tree/lease-read"])
+        XCTAssertEqual(try store.draft("tree/lease-read"), ReplyDraft(Reply(.noChanges)), "what the user gave is not lost")
+        XCTAssertEqual(try question("lease-read").cameBack, .page)
+        XCTAssertNil(try inFile("lease-read"))
         try trees.refresh(now: fixture.at(40))
+        XCTAssertNil(try inFile("lease-read"))
+    }
+
+    /// A yes the user has taken back must never come back by itself, whatever else the page saves.
+    func testAnApprovalTakenBackOnThePageStaysTakenBack() throws {
+        try answer("lease-go", .init(.yes))
+        try answer("lease-read", .init(.noChanges))
+        let page = try Page(file)
+        page.answers["app-check"] = ["status": "ok"]
+        page.answers["lease-read"] = nil
+        try page.set("lease-go", nil)
+        let state = try trees.refresh(now: fixture.at(20))
         XCTAssertNil(try inFile("lease-go"))
+        XCTAssertEqual(try inFile("lease-read"), #"{"opt":"ok"}"#, "it looks like an old page, and for the others it is one")
+        XCTAssertEqual(state.returned, ["tree/lease-go"])
+        XCTAssertEqual(try store.draft("tree/lease-go"), ReplyDraft(Reply(.yes)))
+        XCTAssertEqual(try question("lease-go").cameBack, .page)
+        for second in 21...25 {
+            try page.set("app-check", ["status": "ok", "text": "\(second)"])
+            try trees.refresh(now: fixture.at(TimeInterval(second)))
+            XCTAssertNil(try inFile("lease-go"))
+        }
+        try answer("lease-go", .init(.no), at: 30)
+        XCTAssertEqual(try inFile("lease-go"), #"{"opt":"no"}"#)
+        XCTAssertNil(try question("lease-go").cameBack, "answered again")
+    }
+
+    /// Not for ever: an old page is closed or reloaded some time, and what still takes the answer
+    /// away then is somebody who means it.
+    func testRepairsEndAfterTenMinutes() throws {
+        try answer("lease-read", .init(.noChanges))
+        let page = try Page(file)
+        page.answers["lease-read"] = nil
+        for second in [20, 300, 610] {
+            try page.set("app-check", ["text": "\(second)"])
+            try trees.refresh(now: fixture.at(TimeInterval(second)))
+            XCTAssertEqual(try inFile("lease-read"), #"{"opt":"ok"}"#, "\(second)")
+        }
+        try page.set("app-check", ["text": "later"])
+        XCTAssertEqual(try trees.refresh(now: fixture.at(621)).returned, ["tree/lease-read"])
+        XCTAssertNil(try inFile("lease-read"))
+    }
+
+    /// The page was opened before the correction, or before the first answer.
+    func testAnOldPageDoesNotTakeACorrectionAway() throws {
+        let opened = try Page(file)
+        try answer("lease-options", .init(.picks([.option("1")])))
+        let later = try Page(file)
+        try answer("lease-options", .init(.picks([.option("2")]), note: "ask her first"), at: 20)
+        for (second, page) in [(30, later), (40, opened), (50, later)] {
+            try page.set("app-check", ["text": "\(second)"])
+            try trees.refresh(now: fixture.at(TimeInterval(second)))
+            XCTAssertEqual(try inFile("lease-options"), #"{"opt":"2","text":"ask her first"}"#, "\(second)")
+        }
+    }
+
+    /// The old page saves while the correction is still held back.
+    func testACorrectionIsWrittenOverWhatAnOldPagePutBack() throws {
+        let opened = try Page(file)
+        try answer("lease-options", .init(.picks([.option("1")])))
+        try answer("lease-options", .init(.picks([.option("2")])), pause: 10, at: 20)
+        try opened.set("app-check", ["text": "a"])
+        try trees.refresh(now: fixture.at(30))
+        XCTAssertEqual(try inFile("lease-options"), #"{"opt":"2"}"#)
+    }
+
+    func testTakingACorrectionBackLeavesTheAnswerBeforeIt() throws {
+        try answer("lease-options", .init(.picks([.option("1")])))
+        for (pause, second) in [(TimeInterval(10), TimeInterval(20)), (0, 40)] {
+            try answer("lease-options", .init(.picks([.option("2")])), pause: pause, at: second)
+            XCTAssertTrue(try trees.undo("tree/lease-options", now: fixture.at(second + 1)))
+            XCTAssertEqual(try inFile("lease-options"), #"{"opt":"1"}"#)
+            XCTAssertEqual(try question("lease-options").state, .answered)
+            XCTAssertEqual(try store.draft("tree/lease-options"), ReplyDraft(Reply(.picks([.option("2")]))))
+            try trees.refresh(now: fixture.at(second + 15))
+            XCTAssertEqual(try inFile("lease-options"), #"{"opt":"1"}"#)
+        }
+        XCTAssertTrue(try trees.undo("tree/lease-options", now: fixture.at(60)), "and that one can be taken back too")
+        XCTAssertNil(try inFile("lease-options"))
+    }
+
+    /// The first value was there before Brow; a correction does not make it Brow's own.
+    func testUndoOfTheFirstAnswerRestoresThePagesOwn() throws {
+        try Page(file).set("lease-options", ["opt": "3"])
+        try answer("lease-options", .init(.picks([.option("1")])))
+        try answer("lease-options", .init(.picks([.option("2")])), at: 20)
+        for expected in [#"{"opt":"1"}"#, #"{"opt":"3"}"#] {
+            XCTAssertTrue(try trees.undo("tree/lease-options", now: fixture.at(30)))
+            XCTAssertEqual(try inFile("lease-options"), expected)
+        }
     }
 
     func testANewerAnswerOnThePageStands() throws {
@@ -359,6 +517,62 @@ final class WorkTreesTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: file)), bytes)
     }
 
+    /// One folder on a disk that does not take a word: the others go on, and nothing is lost.
+    func testAFolderThatCannotBeWrittenHoldsUpNothingElse() throws {
+        let second = fixture.root.path + "/other/tree"
+        try FileManager.default.createDirectory(atPath: second + "/sources", withIntermediateDirectories: true)
+        var source = Self.app
+        source["leaves"] = [["id": "other-read", "path": "app", "title": "The plan", "kind": "read", "state": "ask"]]
+        try JSONSerialization.data(withJSONObject: source).write(to: URL(fileURLWithPath: second + "/sources/app.json"))
+        try trees.connect(second, now: fixture.at(1))
+        let answers = (file as NSString).deletingLastPathComponent
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: answers)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: answers) }
+        try answer("lease-read", .init(.noChanges), pause: 5, at: 10)
+        try answer("other-read", .init(.noChanges), pause: 5, at: 10)
+        let state = try trees.refresh(now: fixture.at(20))
+        XCTAssertEqual(state.trees.map(\.problems.count), [1, 0], "\(state.trees.map(\.problems))")
+        XCTAssertEqual(state.trees[0].questions.first { $0.id == "tree/lease-read" }?.state, .answered)
+        XCTAssertEqual(WorkTree.value(try AnswersFile.read(WorkTree.answersFile(second))["other-read"]), #"{"opt":"ok"}"#)
+        XCTAssertThrowsError(try answer("lease-open", .init(.picks([.text("Agreement")])), at: 21), "who asks for now is told")
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: answers)
+        XCTAssertEqual(try trees.refresh(now: fixture.at(30)).trees[0].problems, [])
+        XCTAssertEqual(try inFile("lease-read"), #"{"opt":"ok"}"#)
+        XCTAssertEqual(try inFile("lease-open"), #"{"text":"Agreement"}"#)
+    }
+
+    /// Killed between the file and the database: the answer is in the file, and Brow does not know.
+    func testAnAnswerThatIsThereAlreadyCountsAsWritten() throws {
+        try answer("lease-read", .init(.noChanges), pause: 5, at: 10)
+        try Page(file).set("lease-read", ["opt": "ok"])
+        XCTAssertEqual(try trees.refresh(now: fixture.at(20)).returned, [])
+        XCTAssertNotNil(try store.db.rows("SELECT written_at FROM tree_answer").first?.date("written_at"))
+        XCTAssertTrue(try trees.undo("tree/lease-read", now: fixture.at(30)))
+        XCTAssertNil(try inFile("lease-read"))
+    }
+
+    /// With nothing to do it only looks, and whoever writes meanwhile is not in its way.
+    func testALookThatFindsNothingToDoTakesNoLock() throws {
+        try answer("lease-read", .init(.noChanges))
+        try trees.refresh(now: fixture.at(20))
+        let other = try fixture.store()
+        let holds = expectation(description: "holds"), ended = expectation(description: "ended")
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            try? other.db.write { _ in
+                holds.fulfill()
+                _ = done.wait(timeout: .now() + 8)
+            }
+            ended.fulfill()
+        }
+        wait(for: [holds], timeout: 30)
+        let began = Date()
+        XCTAssertEqual(try trees.refresh(now: fixture.at(21)).trees.count, 1)
+        XCTAssertLessThan(Date().timeIntervalSince(began), 2)
+        done.signal()
+        wait(for: [ended], timeout: 30)
+    }
+
     func testTheFirstAnswerMakesTheFile() throws {
         try FileManager.default.removeItem(atPath: (file as NSString).deletingLastPathComponent)
         try answer("lease-go", .init(.yes))
@@ -369,7 +583,7 @@ final class WorkTreesTests: XCTestCase {
     /// anybody's is missing at the end, and nobody left a file behind.
     func testManyWritersAtOnce() throws {
         var source = Self.app
-        source["leaves"] = (0..<24).map { ["id": "app-\($0)", "path": "app", "title": "Question \($0)?", "kind": "go", "state": "ask"] }
+        source["leaves"] = (0..<24).map { ["id": "app-\($0)", "path": "app", "title": "Question \($0)?", "kind": "decide", "state": "ask", "options": ["A", "B"]] }
         try publish(source)
         try trees.refresh(now: Date())
         let page = try Page(file)
@@ -393,7 +607,7 @@ final class WorkTreesTests: XCTestCase {
         var failed = 0
         for index in 0..<24 {
             queue.addOperation {
-                let status = (try? fixture.run(["questions", "answer", "app-\(index)", index % 2 == 0 ? "--yes" : "--no", "--now"]).status) ?? -1
+                let status = (try? fixture.run(["questions", "answer", "app-\(index)", "--option", index % 2 == 0 ? "1" : "2", "--now"]).status) ?? -1
                 if status != 0 { lock.withLock { failed += 1 } }
             }
         }
@@ -403,7 +617,7 @@ final class WorkTreesTests: XCTestCase {
         XCTAssertEqual(failed, 0)
         XCTAssertGreaterThan(saves, 10)
         try trees.refresh(now: Date())
-        for index in 0..<24 { XCTAssertEqual(try inFile("app-\(index)"), index % 2 == 0 ? #"{"opt":"yes"}"# : #"{"opt":"no"}"#, "\(index)") }
+        for index in 0..<24 { XCTAssertEqual(try inFile("app-\(index)"), index % 2 == 0 ? #"{"opt":"1"}"# : #"{"opt":"2"}"#, "\(index)") }
         XCTAssertEqual(try inFile("app-older"), #"{"text":"save \#(saves)"}"#, "the page's last word")
         let left = try FileManager.default.contentsOfDirectory(atPath: (file as NSString).deletingLastPathComponent)
         XCTAssertEqual(left, ["answers.json"])
@@ -413,11 +627,11 @@ final class WorkTreesTests: XCTestCase {
     /// write: it is news for the look after, never the user clearing that answer.
     func testAnAnswerWipedBetweenALookAndItsWriteComesBackEachTime() throws {
         var source = Self.app
-        source["leaves"] = (0..<4).map { ["id": "app-\($0)", "path": "app", "title": "Question \($0)?", "kind": "go", "state": "ask"] }
+        source["leaves"] = (0..<4).map { ["id": "app-\($0)", "path": "app", "title": "Question \($0)?", "kind": "read", "state": "ask"] }
         try publish(source)
         try trees.refresh(now: fixture.at(1))
         let page = try Page(file)
-        try answer("app-0", Reply(.yes), at: 10)
+        try answer("app-0", Reply(.noChanges), at: 10)
         for round in 1...3 {
             trees.afterLook = {
                 self.trees.afterLook = nil
@@ -425,10 +639,10 @@ final class WorkTreesTests: XCTestCase {
                 page.answers["app-0"] = nil
                 try? page.set("app-older", ["text": "save \(round)"])
             }
-            try answer("app-\(round)", Reply(.yes), at: TimeInterval(10 + round * 10))
+            try answer("app-\(round)", Reply(.noChanges), at: TimeInterval(10 + round * 10))
             XCTAssertNil(try inFile("app-0"), "the page has wiped it")
             try trees.refresh(now: fixture.at(TimeInterval(15 + round * 10)))
-            for index in 0...round { XCTAssertEqual(try inFile("app-\(index)"), #"{"opt":"yes"}"#, "\(index) after save \(round)") }
+            for index in 0...round { XCTAssertEqual(try inFile("app-\(index)"), #"{"opt":"ok"}"#, "\(index) after save \(round)") }
         }
     }
 

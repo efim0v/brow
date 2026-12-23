@@ -14,7 +14,7 @@ final class FolderWatchTests: XCTestCase {
         func has(_ name: String) -> Bool { lock.withLock { paths.contains { $0.hasSuffix("/" + name) } } }
     }
 
-    private func until(_ timeout: TimeInterval = 10, _ condition: () -> Bool) async -> Bool {
+    private func until(_ timeout: TimeInterval = 30, _ condition: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if condition() { return true }

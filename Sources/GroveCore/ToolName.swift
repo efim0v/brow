@@ -22,7 +22,14 @@ public enum ToolName {
     /// The tool's help text, for the name it was run as. Grove's scripts and their readers
     /// know Grove's subcommands: what `brow` has learned since is told under its own name.
     public static func usage(_ name: String) -> String {
-        name == primary ? [groveUsage(name), mcpUsage(name), busUsage(name)].joined(separator: "\n\n") : groveUsage(name)
+        name == primary ? [groveUsage(name), sessionUsage(name), mcpUsage(name), busUsage(name)].joined(separator: "\n\n") : groveUsage(name)
+    }
+
+    private static func sessionUsage(_ name: String) -> String {
+        """
+        one Claude Code session:
+          \(name) session <id> [--json]                   Its tokens (today, 7 days, all), models, context and subagents.
+        """
     }
 
     private static func mcpUsage(_ name: String) -> String {

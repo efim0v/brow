@@ -85,6 +85,9 @@ public struct Question: Sendable, Equatable, Identifiable {
     public var parts: [Part] = []
     /// A recommendation for all parts together, where the parts have none.
     public var advice: String?
+    /// A tree's recommendation for the whole where some parts have one of their own: to read, not
+    /// to accept.
+    public var adviceBeside: String?
     public var steps: [String] = []
     public var expect: String?
     public var build: String?
@@ -99,13 +102,31 @@ public struct Question: Sendable, Equatable, Identifiable {
     /// What a tree says happens without an answer: words only, with no clock behind them.
     public var silent: String?
     public var known: String?
+    /// What has come of it so far, in the words of a tree. Not a part of the question.
+    public var note: String?
     /// Changes with the content: an answer to an older one is not an answer to this one.
     public var revision: String
     public var state: State = .open
     public var askedAt: Date?
     public var changedAt: Date?
+    /// Why an answer of the user is back in their hands. nil: none is, or they have seen it.
+    public enum CameBack: String, Sendable {
+        /// The agent changed the question before the answer had left.
+        case changed
+        /// It is not in the tree's file any more. The user may have taken it back on the page.
+        case page
+    }
+    public var cameBack: CameBack?
     /// The user put it off until then. Not an answer, and the agent is not told.
     public var laterUntil: Date?
+
+    /// `topic` as levels, from the project down.
+    public var path: [String] { Self.path(topic) }
+
+    static let pathSeparator = " › "
+    static func path(_ topic: String?) -> [String] {
+        topic?.components(separatedBy: pathSeparator).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } ?? []
+    }
 
     /// The minutes it takes: the agent's word, or a guess from its kind.
     public var estimate: Int {
@@ -141,6 +162,20 @@ public struct Reply: Sendable, Equatable, Codable {
         case noChanges, hasChanges
         /// The question is not needed any more.
         case notNeeded
+
+        /// In a word or two; empty for picks, which have words of their own.
+        public var plain: String {
+            switch self {
+            case .picks: return ""
+            case .works: return "Works"
+            case .doesNotWork: return "Doesn't work"
+            case .yes: return "Yes"
+            case .no: return "No"
+            case .noChanges: return "No changes"
+            case .hasChanges: return "Has changes"
+            case .notNeeded: return "Not needed"
+            }
+        }
     }
 
     public var verdict: Verdict
@@ -179,7 +214,7 @@ public struct ReplyDraft: Sendable, Equatable, Codable {
 
     /// What is left when the question has changed: the choice was about something else, the
     /// user's own words are still theirs.
-    var wordsOnly: ReplyDraft {
+    public var wordsOnly: ReplyDraft {
         let own = picks.sorted { $0.key < $1.key }.compactMap { _, pick -> String? in
             if case .text(let text) = pick { return text }
             return nil
@@ -231,24 +266,24 @@ extension Reply {
         guard (note?.count ?? 0) <= Self.noteLimit else {
             throw QuestionError.notAnAnswer("A note can have \(Self.noteLimit) characters.")
         }
-        func plain(_ text: String) -> [AnswerWords] { [AnswerWords(question: nil, answer: text, advised: false)] }
-        func only(_ kind: Question.Kind, _ text: String) throws -> [AnswerWords] {
-            guard question.kind == kind else { throw QuestionError.notAnAnswer("“\(text)” does not answer this kind of question.") }
-            return plain(text)
+        let plain = [AnswerWords(question: nil, answer: verdict.plain, advised: false)]
+        func only(_ kind: Question.Kind) throws -> [AnswerWords] {
+            guard question.kind == kind else { throw QuestionError.notAnAnswer("“\(verdict.plain)” does not answer this kind of question.") }
+            return plain
         }
         switch verdict {
-        case .notNeeded: return plain("Not needed")
-        case .works: return try only(.check, "Works")
+        case .notNeeded: return plain
+        case .works: return try only(.check)
         case .doesNotWork:
             guard !isBlank(note) else { throw QuestionError.notAnAnswer("Say what does not work.") }
-            return try only(.check, "Doesn't work")
-        case .noChanges: return try only(.reading, "No changes")
+            return try only(.check)
+        case .noChanges: return try only(.reading)
         case .hasChanges:
             guard !isBlank(note) else { throw QuestionError.notAnAnswer("Say what to change.") }
-            return try only(.reading, "Has changes")
+            return try only(.reading)
         case .yes, .no:
             guard question.parts.allSatisfy(\.options.isEmpty) else { throw QuestionError.notAnAnswer("Choose one of the options.") }
-            return try only(.approval, verdict == .yes ? "Yes" : "No")
+            return try only(.approval)
         case .picks(let picks):
             let asksForPicks = question.kind == .choice || (question.kind == .approval && question.parts.contains { !$0.options.isEmpty })
             guard asksForPicks else { throw QuestionError.notAnAnswer("This question is answered with a yes or a no.") }

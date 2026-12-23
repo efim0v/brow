@@ -111,27 +111,29 @@ public enum HarnessError: Error, Equatable, LocalizedError {
 ///  - a commit is on disk when it returns (`synchronous=FULL`), and a process killed in the
 ///    middle leaves nothing of its transaction behind.
 ///
+/// Who only looks never waits for who writes: reading has a connection of its own and sees
+/// the last commit, so the panel can open while another process holds the write lock.
+///
 /// A session can go on with last week's `brow` while the app is new. So the tables only
 /// ever gain columns that may be empty, and every statement names the columns it means.
 public final class HarnessDatabase: @unchecked Sendable {
     public let folder: HarnessFolder
-    private var handle: OpaquePointer?
-    private let lock = NSRecursiveLock()
-    private var depth = 0
+    private let writer: Connection
+    private let reader: Connection
 
-    static let version = 2
     public static let wait: TimeInterval = 10
-    private let wait: TimeInterval
 
-    /// Table, columns, and what follows the columns. Only ever add to it.
+    /// Table, columns, and what follows the columns. Only ever add to it: what a file lacks is
+    /// added when it is opened (`prepareTables`), there is no version to raise.
     static let tables: [(name: String, columns: [(name: String, type: String)], rest: String)] = [
+        // `arrived_at`: the move to `moved_to` is over. Until then it can still fail.
+        // `moving_awake`: on the session a move goes to; the clock of what it holds stands since
+        // then, in seconds awake of `moving_boot`.
         // `pid_started`, here and below: microseconds since 1970, as the kernel has it.
-        // `moving_awake`: seconds awake in `moving_boot`, on the session that is being started.
         ("session", [("id", "TEXT PRIMARY KEY"), ("moved_to", "TEXT"), ("moved_at", "INTEGER"),
-                     ("config_dir", "TEXT"), ("cwd", "TEXT"), ("seen_at", "INTEGER"),
+                     ("arrived_at", "INTEGER"), ("config_dir", "TEXT"), ("cwd", "TEXT"), ("seen_at", "INTEGER"),
                      ("name", "TEXT"), ("name_given", "TEXT"), ("pid", "INTEGER"), ("pid_started", "INTEGER"),
-                     ("moving_awake", "INTEGER"), ("moving_boot", "TEXT"),
-                     ("mode", "TEXT"), ("waiter_pid", "INTEGER"), ("waiter_started", "INTEGER"), ("has_tools", "INTEGER")], ""),
+                     ("moving_awake", "INTEGER"), ("moving_boot", "TEXT")], ""),
         ("question", [("id", "TEXT PRIMARY KEY"), ("session", "TEXT"), ("topic", "TEXT"), ("kind", "TEXT"),
                       ("title", "TEXT"), ("why", "TEXT"), ("parts", "TEXT"), ("steps", "TEXT"), ("expect", "TEXT"),
                       ("build", "TEXT"), ("link", "TEXT"), ("holds", "INTEGER"), ("minutes", "INTEGER"),
@@ -141,17 +143,21 @@ public final class HarnessDatabase: @unchecked Sendable {
                     ("words", "TEXT"), ("note", "TEXT"), ("by", "TEXT"), ("given_at", "INTEGER"),
                     ("release_at", "INTEGER"), ("sent_at", "INTEGER"), ("read_at", "INTEGER"),
                     ("knocks", "INTEGER"), ("seen_at", "INTEGER")], ", PRIMARY KEY(question, n)"),
-        ("draft", [("ref", "TEXT PRIMARY KEY"), ("value", "TEXT"), ("later_until", "INTEGER"), ("at", "INTEGER")], ""),
+        ("draft", [("ref", "TEXT PRIMARY KEY"), ("value", "TEXT"), ("later_until", "INTEGER"), ("at", "INTEGER"),
+                   ("came_back", "TEXT")], ""),
         ("progress", [("session", "TEXT"), ("key", "TEXT"), ("topic", "TEXT"), ("title", "TEXT"),
                       ("percent", "INTEGER"), ("done", "INTEGER"), ("note", "TEXT"), ("said_at", "INTEGER")],
          ", PRIMARY KEY(session, key)"),
-        ("waiting", [("session", "TEXT"), ("pid", "INTEGER"), ("since", "INTEGER")], ", PRIMARY KEY(session, pid)"),
+        // Calls that wait for answers, one row each.
+        ("waits", [("id", "TEXT PRIMARY KEY"), ("session", "TEXT"), ("pid", "INTEGER"), ("pid_started", "INTEGER"),
+                   ("since", "INTEGER")], ""),
         ("tree_folder", [("path", "TEXT PRIMARY KEY"), ("connected_at", "INTEGER"), ("seen", "TEXT")], ""),
         ("tree", [("folder", "TEXT"), ("source", "TEXT"), ("session", "TEXT"), ("hash", "TEXT"),
                   ("changed_at", "INTEGER")], ", PRIMARY KEY(folder, source)"),
         ("tree_answer", [("folder", "TEXT"), ("leaf", "TEXT"), ("source", "TEXT"), ("revision", "TEXT"),
                          ("reply", "TEXT"), ("before", "TEXT"), ("value", "TEXT"), ("written_at", "INTEGER"),
-                         ("release_at", "INTEGER"), ("at", "INTEGER"), ("repairs", "INTEGER")],
+                         ("release_at", "INTEGER"), ("at", "INTEGER"), ("repairs", "INTEGER"),
+                         ("repaired_at", "INTEGER"), ("earlier", "TEXT")],
          ", PRIMARY KEY(folder, leaf)"),
         ("meta", [("key", "TEXT PRIMARY KEY"), ("value", "INTEGER")], ""),
         // The bus. The thing is the key of `hold`: two holders cannot be written down.
@@ -173,11 +179,11 @@ public final class HarnessDatabase: @unchecked Sendable {
                   ("from_at", "INTEGER"), ("to_at", "INTEGER"), ("how", "TEXT"), ("note", "TEXT"),
                   ("command_pid", "INTEGER"), ("command_started", "INTEGER"), ("told", "INTEGER")], ""),
     ]
+    static let indexes: [(name: String, on: String)] = [("question_session", "question(session, state)"), ("message_receiver", "message(receiver, state)")]
 
     /// `wait`: how long another process may keep the file before a call gives up.
     public init(folder: HarnessFolder, wait: TimeInterval = HarnessDatabase.wait) throws {
         self.folder = folder
-        self.wait = wait
         let path = folder.database.path
         do {
             try FileManager.default.createDirectory(at: folder.root, withIntermediateDirectories: true,
@@ -187,34 +193,27 @@ public final class HarnessDatabase: @unchecked Sendable {
         // its two companions (-wal, -shm) the mode of the database.
         try Self.makePrivate(path)
         try Self.makePrivate(folder.signal.path)
-        let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_NOFOLLOW
         // NOFOLLOW refuses a link anywhere in the path, and a home folder may well be one.
-        let real = folder.root.resolvingSymlinksInPath().path
-        guard let resolved = realpath(real, nil) else { throw HarnessError.failed("cannot open \(path)") }
+        guard let resolved = realpath(folder.root.resolvingSymlinksInPath().path, nil) else { throw HarnessError.failed("cannot open \(path)") }
         defer { free(resolved) }
-        let opened = sqlite3_open_v2(String(cString: resolved) + "/harness.db", &handle, flags, nil)
-        guard opened == SQLITE_OK else {
-            let error = problem(opened)
-            sqlite3_close_v2(handle)
-            throw error
+        let file = String(cString: resolved) + "/harness.db"
+        writer = try Connection(file, named: path, wait: wait)
+        // Changing to WAL needs the file alone for a moment, and SQLite does not always
+        // wait for that by itself.
+        let deadline = Date().addingTimeInterval(wait)
+        while true {
+            do {
+                _ = try writer.rows("PRAGMA journal_mode=WAL")
+                break
+            } catch HarnessError.busy where Date() < deadline { usleep(20_000) }
         }
-        sqlite3_busy_timeout(handle, Int32(wait * 1000))
-        do {
-            // Changing to WAL needs the file alone for a moment, and SQLite does not always
-            // wait for that by itself.
-            try retrying { _ = try rows("PRAGMA journal_mode=WAL") }
-            _ = try rows("PRAGMA synchronous=FULL")
-            // Deleted means gone from the file, not only from the list.
-            _ = try rows("PRAGMA secure_delete=ON")
-            try prepareTables()
-        } catch {
-            sqlite3_close_v2(handle)
-            handle = nil
-            throw error
-        }
+        _ = try writer.rows("PRAGMA synchronous=FULL")
+        // Deleted means gone from the file, not only from the list.
+        _ = try writer.rows("PRAGMA secure_delete=ON")
+        reader = try Connection(file, named: path, wait: wait)
+        _ = try reader.rows("PRAGMA query_only=ON")
+        try prepareTables()
     }
-
-    deinit { sqlite3_close_v2(handle) }
 
     private static func makePrivate(_ path: String) throws {
         let fd = open(path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0o600)
@@ -224,22 +223,32 @@ public final class HarnessDatabase: @unchecked Sendable {
         if fstat(fd, &info) == 0, info.st_mode & 0o777 != 0o600 { fchmod(fd, 0o600) }
     }
 
+    /// Makes what the file lacks, by looking at the file. A number for its version would have
+    /// to be raised with every change here, by hand, and whoever forgot it would find new files
+    /// right and the user's own one without the new table.
     private func prepareTables() throws {
-        func current() throws -> Bool { (try rows("PRAGMA user_version").first?.int("user_version") ?? 0) >= Self.version }
-        guard try !current() else { return }
+        func lacks() throws -> (tables: [String: Set<String>], isComplete: Bool) {
+            var there: [String: Set<String>] = [:]
+            for row in try rows("SELECT m.name AS t, c.name AS c FROM sqlite_master m JOIN pragma_table_info(m.name) c WHERE m.type='table'") {
+                if let table = row.text("t"), let column = row.text("c") { there[table, default: []].insert(column) }
+            }
+            let indexes = Set(try rows("SELECT name FROM sqlite_master WHERE type='index'").compactMap { $0.text("name") })
+            return (there, Self.tables.allSatisfy { table in there[table.name].map { $0.isSuperset(of: table.columns.map(\.name)) } ?? false }
+                && Self.indexes.allSatisfy { indexes.contains($0.name) })
+        }
+        guard try !lacks().isComplete else { return }
         try write { db in
-            guard try !current() else { return }
+            let there = try lacks().tables
             for table in Self.tables {
-                let columns = table.columns.map { "\($0.name) \($0.type)" }.joined(separator: ", ")
-                try db.run("CREATE TABLE IF NOT EXISTS \(table.name)(\(columns)\(table.rest))")
-                let there = Set(try db.rows("PRAGMA table_info(\(table.name))").compactMap { $0.text("name") })
-                for column in table.columns where !there.contains(column.name) {
+                guard let columns = there[table.name] else {
+                    try db.run("CREATE TABLE \(table.name)(\(table.columns.map { "\($0.name) \($0.type)" }.joined(separator: ", "))\(table.rest))")
+                    continue
+                }
+                for column in table.columns where !columns.contains(column.name) {
                     try db.run("ALTER TABLE \(table.name) ADD COLUMN \(column.name) \(column.type)")
                 }
             }
-            try db.run("CREATE INDEX IF NOT EXISTS question_session ON question(session, state)")
-            try db.run("CREATE INDEX IF NOT EXISTS message_receiver ON message(receiver, state)")
-            try db.run("PRAGMA user_version=\(Self.version)")
+            for index in Self.indexes { try db.run("CREATE INDEX IF NOT EXISTS \(index.name) ON \(index.on)") }
         }
     }
 
@@ -247,38 +256,68 @@ public final class HarnessDatabase: @unchecked Sendable {
 
     /// One change, whole or not at all. The write lock is held from the first read on.
     func write<T>(_ body: (HarnessDatabase) throws -> T) throws -> T {
+        let result = try writer.transaction("BEGIN IMMEDIATE") { try body(self) }
+        if result.changed { utimes(folder.signal.path, nil) }
+        return result.value
+    }
+
+    /// Several reads of one and the same state. Inside a change they see the change.
+    func read<T>(_ body: (HarnessDatabase) throws -> T) throws -> T {
+        if writer.isMine { return try body(self) }
+        return try reader.transaction("BEGIN") { try body(self) }.value
+    }
+
+    func run(_ sql: String, _ arguments: [SQLValue] = []) throws { _ = try writer.rows(sql, arguments) }
+
+    /// What a query finds. Inside a change it sees the change, else the last commit.
+    func rows(_ sql: String, _ arguments: [SQLValue] = []) throws -> [SQLRow] {
+        try (writer.isMine ? writer : reader).rows(sql, arguments)
+    }
+}
+
+/// One connection to the file, used by one thread at a time.
+private final class Connection {
+    private var handle: OpaquePointer?
+    private let lock = NSRecursiveLock()
+    private var depth = 0
+    /// The file as the user knows it, for what is said about it.
+    private let name: String
+
+    init(_ file: String, named name: String, wait: TimeInterval) throws {
+        self.name = name
+        let opened = sqlite3_open_v2(file, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_NOFOLLOW, nil)
+        guard opened == SQLITE_OK else { throw problem(opened) }
+        sqlite3_busy_timeout(handle, Int32(wait * 1000))
+    }
+
+    deinit { sqlite3_close_v2(handle) }
+
+    /// Whether this thread is in the middle of a transaction here.
+    var isMine: Bool {
+        // Free, or held by this very thread: then `depth` is this thread's to read.
+        guard lock.try() else { return false }
+        defer { lock.unlock() }
+        return depth > 0
+    }
+
+    /// One inside another is a part of the outer one.
+    func transaction<T>(_ begin: String, _ body: () throws -> T) throws -> (value: T, changed: Bool) {
         lock.lock()
         defer { lock.unlock() }
-        guard depth == 0 else { return try body(self) }
-        try run("BEGIN IMMEDIATE")
+        guard depth == 0 else { return (try body(), false) }
+        _ = try rows(begin)
         let before = sqlite3_total_changes64(handle)
         depth = 1
         defer { depth = 0 }
-        let result: T
         do {
-            result = try body(self)
-            try run("COMMIT")
+            let value = try body()
+            _ = try rows("COMMIT")
+            return (value, sqlite3_total_changes64(handle) != before)
         } catch {
             sqlite3_exec(handle, "ROLLBACK", nil, nil, nil)
             throw error
         }
-        if sqlite3_total_changes64(handle) != before { utimes(folder.signal.path, nil) }
-        return result
     }
-
-    /// Several reads of one and the same state.
-    func read<T>(_ body: (HarnessDatabase) throws -> T) throws -> T {
-        lock.lock()
-        defer { lock.unlock() }
-        guard depth == 0 else { return try body(self) }
-        try run("BEGIN")
-        depth = 1
-        defer { depth = 0 }
-        defer { sqlite3_exec(handle, "COMMIT", nil, nil, nil) }
-        return try body(self)
-    }
-
-    func run(_ sql: String, _ arguments: [SQLValue] = []) throws { _ = try rows(sql, arguments) }
 
     func rows(_ sql: String, _ arguments: [SQLValue] = []) throws -> [SQLRow] {
         lock.lock()
@@ -315,18 +354,11 @@ public final class HarnessDatabase: @unchecked Sendable {
         }
     }
 
-    private func retrying(_ body: () throws -> Void) throws {
-        let deadline = Date().addingTimeInterval(wait)
-        while true {
-            do { return try body() } catch HarnessError.busy where Date() < deadline { usleep(20_000) }
-        }
-    }
-
     /// The error in words that hold none of the user's text (SQLite's own name the statement).
     private func problem(_ code: Int32) -> HarnessError {
         switch code & 0xFF {
         case SQLITE_BUSY, SQLITE_LOCKED: return .busy
-        case SQLITE_CORRUPT, SQLITE_NOTADB: return .damaged(folder.database.path)
+        case SQLITE_CORRUPT, SQLITE_NOTADB: return .damaged(name)
         default: return .failed(handle.map { String(cString: sqlite3_errmsg($0)) } ?? "error \(code)")
         }
     }

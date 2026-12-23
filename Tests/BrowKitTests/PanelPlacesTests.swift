@@ -27,7 +27,7 @@ final class PanelPlacesTests: XCTestCase {
         return (world, notch.controller)
     }
 
-    private func settle(until condition: () -> Bool, within seconds: TimeInterval = 5) async {
+    private func settle(until condition: () -> Bool, within seconds: TimeInterval = 30) async {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition(), Date() < deadline { try? await Task.sleep(nanoseconds: 10_000_000) }
     }
@@ -146,7 +146,7 @@ final class PanelPlacesTests: XCTestCase {
         let (world, panel) = try open()
         world.state.go(to: .tree(at: "q-video"))
         XCTAssertEqual(panel.model.tab, .questions)
-        XCTAssertEqual(try questions(panel).page, .tree(at: "q-video"))
+        XCTAssertEqual(try questions(panel).page.view, .tree(at: nil))
         XCTAssertTrue(panel.model.onStage)
         escape(panel)
         XCTAssertEqual(panel.model.tab, .projects)

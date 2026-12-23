@@ -401,6 +401,22 @@ final class BusTests: XCTestCase {
         XCTAssertNil(try holder())
     }
 
+    /// What its copy had reserved before it failed is not left with nobody.
+    func testWhatACopyReservedGoesBackWithTheMove() throws {
+        _ = try held(bus.reserve(staging(), by: sync))
+        _ = try waiting(bus.reserve(staging(), by: media))
+        mac.close(media)
+        try bus.store.recordMove(from: "media-1", to: "media-2")
+        let copy = mac.session("media-2", folder: "media-upload")
+        _ = try held(bus.reserve(Wish("test-phone", minutes: 10, for: "screenshots", about: "one app at a time"), by: copy))
+        mac.close(copy)
+        try bus.store.cancelMove(from: "media-1")
+        let back = mac.session("media-1", folder: "media-upload")
+        XCTAssertEqual(try bus.release("test-phone", by: back), .released(next: nil))
+        XCTAssertEqual(try waiting(bus.reserve(staging(), by: back)).place, 1)
+        XCTAssertEqual(try bus.look().board.line.count, 1)
+    }
+
     /// The old session is opened again next to the moved one: from here on it is a stranger.
     func testTheOldSessionOpenedAgainHasNothing() throws {
         _ = try held(bus.reserve(staging(30), by: media))
@@ -690,7 +706,6 @@ final class BusTests: XCTestCase {
         _ = try held(bus.reserve(staging(), by: media))
         for table in ["session", "thing", "hold", "queue", "message", "past"] { try bus.store.db.run("ALTER TABLE \(table) ADD COLUMN mood TEXT") }
         try bus.store.db.run("UPDATE hold SET mood='calm'")
-        try bus.store.db.run("PRAGMA user_version=99")
         bus = try mac.bus()
         _ = try waiting(bus.reserve(staging(), by: sync))
         _ = try held(bus.reserve(staging(20, extend: true), by: media))
@@ -698,14 +713,13 @@ final class BusTests: XCTestCase {
         XCTAssertEqual(try bus.release("staging", by: media), .released(next: "offline-sync"))
     }
 
-    func testAStoreOfTheFirstVersionGetsTheBus() throws {
+    func testAStoreFromBeforeTheBusGetsIt() throws {
         let store = bus.store
         for table in ["thing", "hold", "queue", "message", "past"] { try store.db.run("DROP TABLE \(table)") }
         for column in ["name", "name_given", "pid", "pid_started", "moving_awake", "moving_boot"] {
             try store.db.run("ALTER TABLE session DROP COLUMN \(column)")
         }
         try store.db.run("INSERT INTO session(id, cwd) VALUES('media-1','/work/media-upload')")
-        try store.db.run("PRAGMA user_version=1")
         bus = try mac.bus()
         _ = try held(bus.reserve(staging(), by: media))
         XCTAssertEqual(try holder(), "media-upload held")

@@ -4,7 +4,7 @@ Run `Scripts/coverage.sh` to measure coverage and enforce the gate.
 
 ## The gate: logic layer ≥ 95%
 
-Brow is a SwiftUI app with two surfaces. Per standard practice for UI apps, the
+Brow is a SwiftUI app. Per standard practice for UI apps, the
 unit-coverage **gate** is the **pure / mockable logic layer** of the engine it took
 over from Grove — it must stay at **≥ 95%** line coverage:
 
@@ -21,9 +21,10 @@ These are tested directly with fixtures, temp dirs, and injected runners/fetcher
 
 `BrowKit` is reported on a line of its own, not gated. It measures `Model/*`,
 `State/*` and all of `Pet/*`: the store, settings, activation and limit-warning logic
-and the pet's brain, rig and words, unit-tested the same way, and also the pet's views
+and the pet's brain, rig and words, unit-tested the same way, the Questions and Agents
+sections with their views, and also the pet's views
 (`PetCanvas`, `PetLayerView`), its senses (`PetSenses`) and its perf log (`PetPerfLog`),
-which render tests and `PetSensesTests` cover only in part. BrowKit's other views, its
+which render tests and `PetSensesTests` cover only in part. BrowKit's own `Views/`, its
 panel and its app delegate are left out, as in the table below.
 
 ## Excluded from the gate (validated by other means)
@@ -35,8 +36,7 @@ dependencies the app deliberately avoids (it has none):
 | Excluded | Why | How it's validated instead |
 |----------|-----|----------------------------|
 | `GroveAppKit/Views/*`, `DesignSystem`, `GroveLog` | SwiftUI rendering + interactive `@State`/button closures | **Snapshot/render tests** (`SnapshotModeTests`, `DashboardRenderTests`, `ViewStatesRenderTests`) render every scene — both snapshot and live branches — and assert non-empty output, catching layout/render crashes. |
-| `WorkspacesMenuBarController` | `NSStatusItem`/`NSPanel` bootstrap | Its anchor logic is unit-tested (`PanelAnchorTests`); the rest by running the app. |
-| `BrowKit/Views/*`, `BrowKit/Panel/*`, `BrowKit/App/*` | The notch window, SwiftUI views, the app delegate | Render and pixel tests (`PanelRefreshGateTests`, `EarsViewFillTests`, `PanelViewShapeTests`, `BrowMarkTests`), the host's own tests (`WorkspacesHostTests`), and the app. |
+| `BrowKit/Views/*`, `BrowKit/Panel/*`, `BrowKit/App/*` | The notch window, SwiftUI views, the app delegate | Render and pixel tests (`PanelRefreshGateTests`, `EarsViewFillTests`, `PanelViewShapeTests`, `PanelPagesTests`), the host's own tests (`WorkspacesHostTests`), and the app. |
 | `Services/CmuxService`, `Services/CmuxAppleScript` | Drive the real cmux CLI / control socket / `osascript` + a live shell handshake | Their pure/parse logic IS unit-tested with a scripted runner (`CmuxServiceTests`, `CmuxAppleScriptBackendTests`); the real-socket/osascript paths are validated manually and via `Brow --cmux-probe`. |
 | `Diagnostics/CmuxProbe.swift` | A manual diagnostic that benchmarks the real cmux socket | Run by hand: `open -nW /Applications/Brow.app --args --cmux-probe <out>`. |
 | `Snapshot/SnapshotMode.swift` | Is itself the test/render harness | n/a |

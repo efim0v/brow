@@ -54,7 +54,9 @@ public enum SupervisorTool {
 
     private static func prune(_ folders: SessionFolders, keeping copy: URL, now: Date) {
         let fm = FileManager.default
-        let used = Set(SupervisorRuns(folders: folders).live().compactMap { ProcessTable.executablePath(of: $0.supervisor.pid) }
+        // Where the accounts' hooks find the tool (`ClaudePluginLinks`): it may be of another version.
+        let hooks = folders.root.deletingLastPathComponent().appendingPathComponent("bin/brow").path
+        let used = Set((SupervisorRuns(folders: folders).live().compactMap { ProcessTable.executablePath(of: $0.supervisor.pid) } + [hooks])
             .map(AccountReadiness.realPath))
         for name in (try? fm.contentsOfDirectory(atPath: folders.bin.path)) ?? [] where name.hasPrefix("brow-") {
             let path = folders.bin.appendingPathComponent(name).path

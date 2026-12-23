@@ -87,11 +87,11 @@ Nothing moved in 0.4.0. Brow keeps its own folder; Workspaces keeps Grove's.
 | Per-account browser profiles | `…/Brow/browser-profiles/<accountKey>/` | the browser router |
 | Whether Claude may use Brow, in which accounts and for what | `…/Brow/mcp.json` | Brow |
 | What sessions and you leave for each other: questions and answers, progress, whose turn it is, and which session a moved one goes on as | `…/Brow/harness.db` with its `-wal` and `-shm` (600); `harness.changed`, empty, is touched after every change | Brow, `brow`, and the tool server of each session (`HarnessStore`) |
-| The two paths accounts know: the tool and the plugin, links into Brow.app (`ClaudePluginLinks`) | `…/Brow/bin/brow`, `…/Brow/claude-plugin` | Brow, at every launch |
+| The two paths accounts know: links to the copy of the tool sessions run under, and to the plugin in Brow.app (`ClaudePluginLinks`) | `…/Brow/bin/brow`, `…/Brow/claude-plugin` | Brow, at every launch |
 | Account queues, by the session each conversation goes on as | `…/Brow/sessions/queues.json` (600) | `brow queue` |
 | Moves between accounts: one journal each, kept a week, and a lock per conversation | `…/Brow/sessions/moves/` (600) | `SessionMover` |
 | What running `brow run`s say and are told | `…/Brow/sessions/runs/` (600, gone with the session) | `SessionSupervisor`, `SessionMover` |
-| Copies of the `brow` tool that sessions run under | `…/Brow/sessions/bin/brow-<hash>` | `SupervisorTool` |
+| Copies of the `brow` tool that sessions and the accounts' hooks run | `…/Brow/sessions/bin/brow-<hash>` | `SupervisorTool` |
 | Request pacing | `…/Grove/oauth-usage-ledger.json` | Brow (under Grove's folder for historical reasons) |
 | Projects, accounts, safety-net settings | `…/Grove/config.json` (+ `.bak`) | Workspaces; Grove 0.2.2 can still read and write it |
 | One engine at a time | `…/Grove/workspaces.lock` (empty; locked while an engine runs) | Workspaces |

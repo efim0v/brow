@@ -139,6 +139,28 @@ extension AppState {
         return now.timeIntervalSince(lastRefreshAt) >= 10
     }
 
+    // MARK: - Pages opened from anywhere
+
+    /// Opens a page of the panel, in whichever section it is; Back on it returns here.
+    public func go(to place: PanelPlace) {
+        if openPlace?(place) == true { return }
+        if let route = Route(place: place) { open(route) }
+    }
+
+    /// Opens the session's page: a click on its card, → on a focused one.
+    public func openPage(of ref: SessionRef) {
+        openedSession = ref
+        go(to: .session(ref.sessionId))
+    }
+
+    /// What is known of a session by its id: from the lists, where it is newest, or from the
+    /// card that opened its page.
+    public func session(id: String) -> SessionRef? {
+        if let row = recentSessionsByProject.values.joined().first(where: { $0.sessionId == id }) { return SessionRef(row: row) }
+        if let other = otherSessions.first(where: { $0.id == id }) { return SessionRef(session: other, isLive: state(of: other).isLive) }
+        return openedSession.flatMap { $0.sessionId == id ? $0 : nil }
+    }
+
     // MARK: - A session's menu
 
     /// Copies the session's id.

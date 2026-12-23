@@ -207,6 +207,14 @@ public final class AppState: ObservableObject {
     /// Told when an action hands the user to something else — a terminal, cmux, Finder — so
     /// a host that shows these screens in a panel can close it.
     public var onHandOff: (() -> Void)?
+    /// Opens a page of the host's panel, in whichever section it is (`PanelPlace`); false when
+    /// there is no such page now. nil: these screens stand alone, and only their own open.
+    public var openPlace: ((PanelPlace) -> Bool)?
+    /// The way back from a page the host opened; false when it was not the host that did.
+    public var goBackToPlace: ((PanelPlace) -> Bool)?
+    /// The session whose page was asked for last, as its card knew it: the page of a session no
+    /// list has any more.
+    var openedSession: SessionRef?
     /// When the sessions and the projects were last read again (`refresh`, `refreshTick`);
     /// nil before the first time.
     @Published public internal(set) var lastRefreshAt: Date?
@@ -373,6 +381,7 @@ public final class AppState: ObservableObject {
             cancelLaunch()
             return
         }
+        if let place = route.place, goBackToPlace?(place) == true { return }
         open(route.backRoute)
     }
 

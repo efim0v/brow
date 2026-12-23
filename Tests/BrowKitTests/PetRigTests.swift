@@ -44,6 +44,27 @@ final class PetRigTests: XCTestCase {
         for i in times.indices.reversed() { XCTAssertEqual(reel.pet(forward, at: times[i]), sequential[i], "rewound, t = \(times[i])") }
     }
 
+    /// `PetReelScript.pet`, which the long scans read, is the pet of the whole frame and its box to the bit, for
+    /// every behaviour in every layout: nothing that comes after the body in a pose may change it.
+    func testThePetAloneIsTheFramesPet() {
+        let places = PetZoneSweepTests.places.filter { $0.zone.kind == .panel || $0.name.hasSuffix("2 digits") }
+        XCTAssertEqual(places.count, 4, "beside, below, the pill and the panel")
+        for place in places {
+            for (name, behaviour, base) in PetZoneSweepTests.cases {
+                var script = base
+                if place.zone.kind == .panel { script.dock = [PetDockChange(t: 0, kind: .expand)] }
+                let rig = PetRig()
+                for n in 0..<4 {
+                    let t = 5 + (behaviour.duration ?? 8) * (Double(n) + 0.5) / 4
+                    let frame = script.pose(rig, at: t, zones: place.zones)
+                    let pet = script.pet(rig, at: t, zones: place.zones)
+                    XCTAssertEqual(pet.body, frame.pet, "\(place.name) \(name) at \(t)")
+                    XCTAssertEqual(pet.box, frame.bodyBox, "\(place.name) \(name) at \(t)")
+                }
+            }
+        }
+    }
+
     /// The memo only saves work. Posed forward, as the app poses, it lets go of every follow-through that
     /// has come to rest, instead of keeping the last 48 whatever they are: the tests above hold it to
     /// giving the same frames whether a track was kept, dropped or never there.
@@ -356,6 +377,17 @@ final class PetRigTests: XCTestCase {
         return out
     }
 
+    /// How far the key point that moved most went between two poses.
+    static func travel(_ a: [CGPoint], _ b: [CGPoint]) -> Double {
+        var most = 0.0
+        var i = 0
+        while i < a.count {
+            most = max(most, Double(hypot(a[i].x - b[i].x, a[i].y - b[i].y)))
+            i += 1
+        }
+        return most
+    }
+
     /// The per-frame speed of the head, the eyes, the arm tips and the brows at 60 fps, with single-frame
     /// jumps flagged: a frame that leaps away from both its neighbours while they agree.
     func testMotionDiagnosticFindsNoSingleFrameJumps() {
@@ -498,9 +530,23 @@ final class PetSpeedTests: XCTestCase {
             let segments = script.timeline.segments
             let leaps = Self.leaps(segments[segments.count - 1], previous: segments.count > 1 ? segments[segments.count - 2] : nil,
                                    from: 5, to: 5 + length, seed: 7)
-            var t = 5.0
-            while t < 5 + length {
-                if leaps.contains(where: { $0.contains(t) || $0.contains(t + 1.0 / 30) }) { t += 1.0 / 240; continue }
+            // Every instant of a 240 Hz grid, which every class's frame is a whole number of steps of: the pose
+            // a frame moves to is the pose a later one starts from, and is worked out once. All but the first are
+            // taken a hair early, so that what starts at one of them has not started yet, whichever way the sum is
+            // rounded.
+            func time(_ n: Int) -> Double { n == 0 ? 5 : 5 + Double(n) / 240 - 1e-9 }
+            var posed: [Int: [CGPoint]] = [:]
+            func points(_ n: Int) -> [CGPoint] {
+                if let known = posed[n] { return known }
+                let points = PetRigTests.keyPoints(script.pet(rig, at: time(n), zones: zones).body)
+                posed[n] = points
+                return points
+            }
+            for n in 0... {
+                defer { posed[n] = nil }
+                let t = time(n)
+                guard t < 5 + length else { break }
+                if leaps.contains(where: { $0.contains(t) || $0.contains(t + 1.0 / 30) }) { continue }
                 let frameClass = behaviour.frameClass(elapsed: t - 5)
                 let rate: Double
                 switch frameClass {
@@ -513,12 +559,11 @@ final class PetSpeedTests: XCTestCase {
                 // An open behaviour's first half second is still its blend in from the one before; a pair of
                 // frames that crosses into another class runs at the faster of the two.
                 guard rate > 0, t - 5 > 0.5 || behaviour.duration != nil,
-                      behaviour.frameClass(elapsed: t - 5 + 1 / rate) == frameClass else { t += 1.0 / 240; continue }
-                let a = PetRigTests.keyPoints(script.pose(rig, at: t, zones: zones).pet)
-                let b = PetRigTests.keyPoints(script.pose(rig, at: t + 1 / rate, zones: zones).pet)
-                let step = zip(a, b).map { Double(hypot($0.x - $1.x, $0.y - $1.y)) }.max() ?? 0
+                      behaviour.frameClass(elapsed: t - 5 + 1 / rate) == frameClass else { continue }
+                let frame = Int((240 / rate).rounded())
+                XCTAssertEqual(Double(frame) * rate, 240, accuracy: 1e-9, "a frame at \(rate) fps is not on the grid")
+                let step = PetRigTests.travel(points(n), points(n + frame))
                 if step > (worst[frameClass]?.0 ?? 0) { worst[frameClass] = (step, t - 5) }
-                t += 1.0 / 240
             }
             for (frameClass, (step, at)) in worst {
                 let limit = frameClass == .action ? PetTuning.Speed.actionPerFrame : PetTuning.Speed.ambientPerFrame
@@ -572,7 +617,7 @@ final class PetSpeedTests: XCTestCase {
                                    from: 10, to: 10 + length, seed: seed)
             let rig = PetRig()
             func points(_ t: Double) -> [CGPoint] {
-                PetRigTests.keyPoints(script.pose(rig, at: t, zones: zones, seed: seed).pet)
+                PetRigTests.keyPoints(script.pet(rig, at: t, zones: zones, seed: seed).body)
             }
             var previous = points(10)
             var worst = (step: 0.0, at: 0.0)
@@ -580,9 +625,8 @@ final class PetSpeedTests: XCTestCase {
                 let t = 10 + Double(n) * step
                 let now = points(t)
                 defer { previous = now }
-                if leaps.contains(where: { $0.contains(t) || $0.contains(t - step) }) { continue }
-                let moved = zip(previous, now).map { Double(hypot($0.x - $1.x, $0.y - $1.y)) }.max() ?? 0
-                if moved > worst.step { worst = (moved, t) }
+                let moved = PetRigTests.travel(previous, now)
+                if moved > worst.step, !leaps.contains(where: { $0.contains(t) || $0.contains(t - step) }) { worst = (moved, t) }
             }
             let line = String(format: "seed %llu, %@, %.0f s: at most %.2f pt a frame, at %.3f s", seed, "\(behaviour)",
                               length, worst.step, worst.at)

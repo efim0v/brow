@@ -31,7 +31,7 @@ enum AgentsSpot: Hashable {
     case more(AgentsFold)
     /// The page of whoever has the thing.
     case holder(AgentSession)
-    case free, give, keep
+    case free, give, keep, forget
     case receiver(AgentSession)
     case session(AgentSession, row: String)
 }
@@ -110,6 +110,10 @@ final class AgentsSection: ObservableObject, NotchSection {
         case .give: isGiving.toggle()
         case .free: if let thing, let hold = thing.hold, DispatchTime.now() >= settled { act(.free(thing.name, hold)) }
         case .keep: if let thing { act(.keep(thing.name, thing.hold)) }
+        case .forget:
+            guard let thing, thing.canForget else { return }
+            act(.forget(thing.name))
+            goBack()
         case .receiver(let session): if let thing { act(.give(thing.name, thing.hold, to: session)) }
         }
     }
@@ -232,7 +236,7 @@ final class AgentsSection: ObservableObject, NotchSection {
 private extension AgentsSpot {
     var isButton: Bool {
         switch self {
-        case .deliver, .drop, .free, .give, .keep, .receiver: return true
+        case .deliver, .drop, .free, .give, .keep, .forget, .receiver: return true
         case .main, .retry, .thing, .talk, .more, .holder, .session: return false
         }
     }

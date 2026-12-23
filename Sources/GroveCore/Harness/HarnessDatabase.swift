@@ -139,8 +139,8 @@ public final class HarnessDatabase: @unchecked Sendable {
         ("session", [("id", "TEXT PRIMARY KEY"), ("moved_to", "TEXT"), ("moved_at", "INTEGER"),
                      ("arrived_at", "INTEGER"), ("config_dir", "TEXT"), ("cwd", "TEXT"), ("seen_at", "INTEGER"),
                      ("moved_from", "TEXT"), ("name", "TEXT"), ("name_given", "TEXT"), ("pid", "INTEGER"), ("pid_started", "INTEGER"),
-                     // `mode`: how it asked for permission when its last turn ended.
-                     ("moving_awake", "INTEGER"), ("moving_boot", "TEXT"), ("mode", "TEXT")], ""),
+                     // `mode`: how it asked for permission at `mode_at`, by its hooks.
+                     ("moving_awake", "INTEGER"), ("moving_boot", "TEXT"), ("mode", "TEXT"), ("mode_at", "INTEGER")], ""),
         ("question", [("id", "TEXT PRIMARY KEY"), ("session", "TEXT"), ("topic", "TEXT"), ("kind", "TEXT"),
                       ("title", "TEXT"), ("why", "TEXT"), ("parts", "TEXT"), ("steps", "TEXT"), ("expect", "TEXT"),
                       ("build", "TEXT"), ("link", "TEXT"), ("holds", "INTEGER"), ("minutes", "INTEGER"),
@@ -226,6 +226,17 @@ public final class HarnessDatabase: @unchecked Sendable {
         reader = try Connection(file, named: path, wait: wait)
         _ = try reader.rows("PRAGMA query_only=ON")
         try prepareTables()
+        // Not in Time Machine: what is deleted here would stay there for months. SQLite makes the
+        // two companions anew now and then, so this looks each time.
+        for name in ["", "-wal", "-shm"] { Self.leaveOutOfBackups(URL(fileURLWithPath: file + name)) }
+    }
+
+    private static func leaveOutOfBackups(_ file: URL) {
+        var file = file
+        guard (try? file.resourceValues(forKeys: [.isExcludedFromBackupKey]))?.isExcludedFromBackup == false else { return }
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? file.setResourceValues(values)
     }
 
     private static func makePrivate(_ path: String) throws {

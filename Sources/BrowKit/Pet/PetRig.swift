@@ -176,6 +176,8 @@ struct PetRigPoser {
             body.footR -= 0.6 * flight.airborne
         }
 
+        PetRigExpression.raise(&body)
+
         // 6. Constraints.
         if motion.reduceMotion { PetRigConstraints.reduce(&body) }
         let hiding = PetRigGaze.hideStart(scene: self, beat: beat).map { t - $0 < PetRigGaze.hideLength } ?? false

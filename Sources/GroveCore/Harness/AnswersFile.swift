@@ -13,14 +13,17 @@ import Foundation
 /// looked at: when it is not the version that was read, the other writer was there in that
 /// moment, and its version is taken as the new start.
 enum AnswersFile {
-    static func read(_ path: String) throws -> [String: Any] {
-        guard let data = FileManager.default.contents(atPath: path) else {
-            guard !FileManager.default.fileExists(atPath: path) else { throw HarnessError.failed("cannot read \(path)") }
-            return [:]
+    static func read(_ path: String, contents: (String) -> Data? = FileManager.default.contents(atPath:)) throws -> [String: Any] {
+        for _ in 0..<3 {
+            if let data = contents(path) {
+                guard !data.isEmpty else { return [:] }
+                guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { throw HarnessError.damaged(path) }
+                return object
+            }
+            // There now and not a moment ago: the other writer has just made it.
+            guard FileManager.default.fileExists(atPath: path) else { return [:] }
         }
-        guard !data.isEmpty else { return [:] }
-        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { throw HarnessError.damaged(path) }
-        return object
+        throw HarnessError.failed("cannot read \(path)")
     }
 
     /// Applies `change` to the newest content and puts it in place. `change` returns false when

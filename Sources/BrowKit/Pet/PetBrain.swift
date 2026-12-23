@@ -7,9 +7,6 @@ extension PetTuning {
     /// The brain's own bookkeeping: numbers its rules imply without stating, each with the reason it is
     /// what it is.
     public enum Brain {
-        /// A fresh window that could not play at once (the pet busy, or not seen) waits this long,
-        /// then is let go: a hop at the readout minutes after it changed would be about nothing.
-        public static let freshWindowWait: TimeInterval = 30
         /// After a return from away, a welcome back stays due this long while the morning's other
         /// beats play: about 10 s at most in all.
         public static let returnWait: TimeInterval = PetTuning.Clock.morningAtMost
@@ -109,9 +106,6 @@ public struct PetBrain: Sendable {
     var introDone = false
     var bornAt: Date?
     var pendingCelebrations: [PendingCelebration] = []
-    /// `PetTime.mono` at which a fresh window became due.
-    var pendingFreshWindow: TimeInterval?
-    var lastFreshWindow: TimeInterval?
     /// `PetTime.mono` at which someone came back after 600 s or more away.
     var returnPending: TimeInterval?
 
@@ -147,6 +141,12 @@ public struct PetBrain: Sendable {
     var panelOpen = false
     var greetDue: TimeInterval?
     var lastGreet: TimeInterval?
+    // MARK: Feelings
+
+    var feelings = PetFeelingState()
+    /// How long Brow was closed before this launch, for the panel's words; nil when it was not.
+    var closedFor: TimeInterval?
+
     /// Peeks so far, the index of the next peek's gap.
     var peeks = 0
 
@@ -162,7 +162,8 @@ public struct PetBrain: Sendable {
         let now = clock.map { PetTime(wall: time.wall, mono: max(time.mono, $0)) } ?? time
         // The pointer moves up to 120 times a second. With nothing of the brain's own due before it,
         // all it can do is add a cue at its instant: the plan and every deadline stay as they are.
-        if case .pointer(let distance) = event, clock != nil, nextWakeup().map({ $0 > now.mono }) ?? true {
+        if case .pointer(let distance) = event, clock != nil, !comforts(distance: distance, at: now.mono),
+           nextWakeup().map({ $0 > now.mono }) ?? true {
             pointer(at: distance, time: now)
             // Nothing was due, so nothing planned lies between the last update and now: the clock can
             // move up without playing anything, and the cue counts as committed. H is read from its
@@ -172,6 +173,8 @@ public struct PetBrain: Sendable {
             return []
         }
         if let clock { timeline.dropPlans(after: clock) }
+        // Before the deadlines up to now are played, on a clock that may be wrong.
+        if case .clockChanged = event { feelings.clockDoubted = true }
         advance(to: now)
         // The event lands on the state as it is at its own instant: food is taken off H as it stands
         // then, not as it stood at the last update.
@@ -411,6 +414,7 @@ extension PetBrain {
                 break
             }
         }
+        times += feelingWakeups(playing: timeline.segments.last { $0.start <= clock }, clock: clock)
         times += swallows.map(\.at)
         if plate.points > 0 {
             times.append(plate.lastFood + P.flushAfter)
@@ -510,7 +514,7 @@ extension PetBrain {
         pendingCelebrations.removeAll {
             $0.celebration == .goodWeek && !moments.mayCelebrateGoodWeek(at: t.wall)
         }
-        if let due = pendingFreshWindow, t.mono - due > PetTuning.Brain.freshWindowWait { pendingFreshWindow = nil }
+        updateFeelings(at: t)
         if let due = returnPending, t.mono - due > PetTuning.Brain.returnWait { returnPending = nil }
     }
 
@@ -544,8 +548,8 @@ extension PetBrain {
         conditionChanges += 1
     }
 
-    /// A period ended: a weekly close is where a good week is judged, a 5-hour close where a fresh
-    /// window is.
+    /// A period of the appetite's trackers ended: a weekly close is where a good week is judged. That a
+    /// limit renewed is `PetRenewals`' to say, for all three limits.
     mutating func periodClosed(_ close: PetPeriodClose, at t: PetTime) {
         switch close.window {
         case .sevenDay:
@@ -553,11 +557,7 @@ extension PetBrain {
             pendingCelebrations.append(PendingCelebration(
                 celebration: .goodWeek, until: close.resetAt.addingTimeInterval(PetTuning.Moments.goodWeekLine)))
         case .fiveHour:
-            guard isAwake, t.wall.timeIntervalSince(close.resetAt) <= PetTuning.Brain.freshWindowWait,
-                  lastFreshWindow.map({ t.mono - $0 >= PetTuning.Moments.freshWindowEvery }) ?? true
-            else { return }
-            let share = PetFood.shares(accounts ?? [])[close.account] ?? 0
-            if share * close.high >= PetTuning.Moments.freshWindowFreed { pendingFreshWindow = t.mono }
+            break
         }
     }
 
@@ -616,10 +616,25 @@ extension PetBrain {
         case .motion(let motion):
             self.motion = motion
         case .pointer(let distance):
+            if comforts(distance: distance, at: t.mono) { noticeTears(at: t) }
             pointer(at: distance, time: t)
+        case .stroke:
+            stroke(at: t)
+        case .limits(let windows, let accounts):
+            take(windows, accounts: accounts, at: t)
+        case .closed(let seconds):
+            feelings.closedFor = seconds
+            closedFor = seconds
+        case .waitingSessions(let count):
+            sessions(waiting: count, at: t)
+        case .taskDone:
+            queue(.taskDone, at: t)
         case .boop:
             boop(at: t)
+        case .panelUp(let up):
+            panel(up: up)
         case .panel(let open):
+            if open, current?.behaviour == .feeling(.missedYou) { noticeTears(at: t) }
             panelOpen = open
             greetDue = open ? t.mono + PetTuning.Greet.after : nil
         case .tick:
@@ -720,6 +735,7 @@ extension PetBrain {
             // The time it was off is away time: the trackers stood still, so what grew meanwhile
             // is a catch-up meal now.
             if let accounts { take(accounts, at: t) }
+            _ = feelings.renewals.elapse(now: t.wall)
         } else {
             // Off: no hunger, no plans, no moments waiting. Turned on again, it is judged afresh.
             nap.forget()
@@ -730,9 +746,9 @@ extension PetBrain {
             eagerUntil = nil
             queuedPrompt = nil
             queuedBoop = nil
-            pendingFreshWindow = nil
             returnPending = nil
             noticed = false
+            forgetFeelings()
         }
     }
 
@@ -765,6 +781,7 @@ extension PetBrain {
         guard showPet, let current,
               lastBoop.map({ t.mono - $0 >= PetTuning.Boop.spacing }) ?? true,
               quietUntil.map({ t.mono >= $0 }) ?? true else { return }
+        if current.behaviour == .feeling(.missedYou) { return noticeTears(at: t) }
         switch place(after: current.behaviour) {
         case .nap where current.behaviour != .fallAsleep:
             // A reaction, not a wake: one eye opens and closes.
@@ -798,7 +815,7 @@ extension PetBrain {
     /// A boop during these is ignored, not queued; `fallAsleep` too, which is not in the open.
     func ignoresBoops(_ behaviour: PetBehaviour) -> Bool {
         switch behaviour {
-        case .eat, .celebrate, .wake, .leaveDen: return true
+        case .eat, .celebrate, .wake, .leaveDen, .feeling(.renewal), .feeling(.relieved): return true
         default: return false
         }
     }
@@ -815,8 +832,8 @@ extension PetBrain {
 
 extension PetBrain {
     /// What should start at `t`, or nil to let the current segment go on. Priorities, highest first:
-    /// `off` · the intro · changes of condition · `eat` · `celebrate` · `boop` · `perk` and `eager` ·
-    /// `freshWindow` · a welcome back · the open behaviour.
+    /// `off` · the intro · the hand · changes of condition · tears · `eat` · a renewal · `celebrate` ·
+    /// `boop` · `perk` and `eager` · the small feelings · a welcome back · the open behaviour.
     func decide(at t: PetTime) -> PetBehaviour? {
         let target = restingBehaviour(at: t)
         // Until it has heard the accounts it cannot know whether the pet is out, asleep or in the
@@ -828,6 +845,12 @@ extension PetBrain {
 
         if condition == .off { return behaviour == .off ? nil : .off }
         if behaviour == .off { return target }                 // fade in at the data's condition
+        var held = false
+        switch hand(over: behaviour, since: current.start, done: done, at: t) {
+        case .start(let feeling): return feeling
+        case .hold: held = true
+        case .none: break
+        }
         // An action finishes; whatever comes meanwhile waits. `satisfied` is the one action that
         // may be cut.
         if behaviour.duration != nil, !done, !isSatisfied(behaviour) { return nil }
@@ -842,22 +865,30 @@ extension PetBrain {
             return .satisfied(satisfaction(after: meal))
         }
         guard from == .open || (from == .doze && targetPlace == .open) else {
-            return done ? held(from, target: target) : nil
+            return done ? self.held(from, target: target) : nil
         }
 
         func mayCut(_ kind: QueueKind) -> Bool {
             if done { return true }
+            // The hand goes on, or the tears do: only a click is let in.
+            if held { return kind == .boop && behaviour != .feeling(.missedYou) }
             switch behaviour {
             case .idle, .settled, .unsureIdle, .doze: return true
-            case .eager: return kind != .freshWindow && kind != .welcomeBack
+            case .eager: return kind != .welcomeBack
+            case .feeling(.rubbed): return true
+            case .feeling(.sulk): return kind == .boop          // a kind word, and all is forgiven
             case .satisfied:
                 if kind == .eat || kind == .celebrate { return elapsed >= PetTuning.Meal.satisfiedMinimum - 1e-9 }
                 return kind == .boop
             default: return false
             }
         }
+        if mournsNow, !held, done || isOpenEnded(behaviour) { return .feeling(.missedYou) }
         if mealDue(at: t), mayCut(.eat) { return .eat(planMeal(at: t)) }
-        if audience, isAwake, let pending = pendingCelebrations.first, mayCut(.celebrate) {
+        if let show = renewalShow(at: t), mayCut(.feeling) { return show }
+        // A good week closes with the limit that renews: one show for both.
+        if audience, isAwake, let pending = pendingCelebrations.first(where: { $0.celebration != .goodWeek || feelings.renewalDue == nil }),
+           mayCut(.celebrate) {
             return .celebrate(pending.celebration)
         }
         if let giggle = queuedBoop, mayCut(.boop) { return .boop(giggle: giggle) }
@@ -866,21 +897,21 @@ extension PetBrain {
             if lastPerk.map({ t.mono - $0 >= PetTuning.Eager.reperk }) ?? true { return .perk(.prompt) }
             if behaviour != .eager { return .eager }
         }
-        if pendingFreshWindow != nil, audience, isAwake, mayCut(.freshWindow) { return .freshWindow }
+        if let feeling = smallFeeling(at: t), mayCut(.feeling) { return feeling }
         if returnPending != nil, audience, mayCut(.welcomeBack) {
             switch condition {
             case .awake, .unsure: return .welcomeBack
             default: break
             }
         }
-        guard done || isOpenEnded(behaviour) else { return nil }
+        guard !held, done || isOpenEnded(behaviour) else { return nil }
         guard behaviour != target else { return nil }
         if behaviour == .eager, elapsed < PetTuning.Eager.minimum - 1e-9, !done { return nil }
         if case .unsureIdle = behaviour, isAwake, audience { return .perk(.freshData) }
         return target
     }
 
-    enum QueueKind { case eat, celebrate, boop, perk, freshWindow, welcomeBack }
+    enum QueueKind { case eat, celebrate, boop, perk, feeling, welcomeBack }
 
     /// What a change of place plays. Nobody watching, a change into rest happens at once; a change out of
     /// rest waits to be seen, so the stretch the person missed still plays.
@@ -1021,6 +1052,7 @@ extension PetBrain {
         // A segment planned for this very instant is replaced: the last decision wins, and the rig
         // never sees a segment of no length.
         while let last = timeline.segments.last, last.start >= t.mono { timeline.segments.removeLast() }
+        if let last = timeline.segments.last { ended(last.behaviour, for: behaviour, at: t) }
         timeline.segments.append(PetSegment(start: t.mono, behaviour: behaviour))
 
         switch behaviour {
@@ -1051,9 +1083,8 @@ extension PetBrain {
                 eagerUntil = min(prompt + PetTuning.Eager.afterPrompt, since + PetTuning.Eager.maximum)
                 queuedPrompt = nil
             }
-        case .freshWindow:
-            pendingFreshWindow = nil
-            lastFreshWindow = t.mono
+        case .feeling(let feeling):
+            started(feeling, at: t)
         case .welcomeBack, .wake, .leaveDen(stretch: true):
             returnPending = nil
         case .peek:

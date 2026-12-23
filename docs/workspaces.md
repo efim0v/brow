@@ -75,6 +75,8 @@ Folders where Claude Code runs that are no project yet are suggested at the top,
 
 Each session shows under one project, the one whose folder holds it most closely. A folder that keeps many repositories rather than being one project — right in your home folder, such as `~/Projects`, or with more than twelve repositories in it — is not suggested. Sessions a program started, with `claude -p` or the Agent SDK, are not listed. On a project's screen, loose worktrees that no session, process or cmux workspace uses count on one line, "N with no session", which lists them when you open it or a search finds them.
 
+A click on a session's card opens its page: what it does now and on which account, with **Go** or **Resume**; its last messages, each opening in place, and **Earlier** for a few more; the questions it waits on, a permission in its terminal among them; the tokens it has written and read today, in 7 days and in all, with its subagents' part and the share of each model; and the subagents at work, each with its model, its time and its tokens. **Resume and send** starts a closed session with the answers you gave while it was closed. The first count of a very long session takes a while and says how far it is; everything else is there at once. ↑ and ↓ go through the page, ↩ opens a line, or goes to the session when none is chosen.
+
 How Brow knows: Claude Code keeps a small record for each running session in `<account>/sessions/<pid>.json`, its state included, and Brow asks the kernel whether that process still runs. For a session without a record it looks at the running `claude` processes — their command line, their working folder, and from their environment only `CLAUDE_CONFIG_DIR` — and gives each process one session, its newest in that folder. The previews come from each transcript, read from its end back to your newest prompt and Claude's newest reply; when the file has grown, only its end is read again. Settings → Workspaces → **Show message previews** shows titles instead, for sharing your screen.
 
 The list is there as soon as Brow starts: it opens with what it showed last, every session closed, and what runs now follows in a fraction of a second. If a project's folder is gone, its row says **folder is missing** and offers **Remove**, which takes it off the list and touches nothing on disk.
@@ -89,6 +91,8 @@ A project does not have to stay on the account it started on: when one account r
 
 Each session's menu (the ••• on its row, or a right-click) has every way to move it:
 
+- **Move to** takes a session that runs to another account, in the same place in its terminal: Brow ends it, has Claude Code copy the conversation, and starts the copy there. A session in the middle of something is asked about first.
+- **Accounts for this session…** opens its queue: the accounts it may go on with, in order. The line under a session's messages shows it, and opens it too. When the account it runs on reaches 95 %, Brow tells you, with the name of the next one and a button that moves the session there; when none has room, it tells you at the first reset. Brow never moves a session by itself.
 - **Resume as** continues a session under a different account without copying anything.
 - **Copy to account** makes a full copy of a session in another account — transcript, memory, file history, tasks — and works even while that account is in use.
 - **Share with all accounts** moves a session into the shared store so every linked account can see it.
@@ -121,6 +125,29 @@ It ships as `brow-cli.zip` in each release (and `brew install efim0v/tap/brow-cl
 With **Settings › Claude › Let Claude use Brow**, sessions can look at their limits, ask you questions and show their progress in Brow: see [How Claude uses Brow](mcp.md).
 
 The tool does not read the app's settings: `create` and `workspaces` use the defaults (`~/Workspaces/{project}`, `feat/{name}`) for the path you give, and `sessions` reads `~/.claude` only.
+
+### Moving a running session: `brow move` and `brow queue`
+
+`brow move <session> --to <account>` takes a session that is running and goes on with it under another account, in the same place in the terminal. `<session>` is its id, the beginning of one, or its pid; `<account>` is a name, a folder, or a folder's last part. First it checks everything that could stand in the way, while the session still runs: that the other account is signed in and has nothing left to ask about the folder, and that Claude Code can copy the conversation (`--dry-run` stops there). Then it ends the session, has Claude Code copy the conversation (`--fork-session`), and starts the copy with the flags the session had. That takes two to four seconds. If the copy does not open, the session is started again under the account it was under.
+
+- **Claude Code asks once per account whether you trust a folder.** Brow does not answer for you: it says which folder to open once, and as whom.
+- **A session that was working is told to go on**, and what was stopped: subagents, workflows and background commands by name. That includes one whose turn is over and that waits for one of these, for a `/loop`, or for a limit with Brow's `wait` tool. One that was waiting for you is told nothing. `--continue always` and `--continue never` decide it yourself.
+- **Where it starts again.** In cmux, Terminal and iTerm2, Brow types one line into the shell the session has left, once that shell is at its prompt. Anywhere else, and where the session was not started from a shell, it cannot; `--new-tab` opens it in a new tab instead. A session started with `brow run -- claude …` needs no typing in any terminal: `brow run` stays between the shell and the session and starts the next one itself.
+- **Cut off in the middle** (the Mac restarts, the tool is killed), a move is settled by the next `brow move`, or by `brow move --recover`: it ends as moved or as returned. Under `brow run` the session comes back by itself.
+- A session on an API key or a cloud provider, one in the background or partly there, and one stopped with Ctrl-Z are left alone.
+- **The old session's transcript stays** in the account it was in, and is no longer listed: the conversation goes on as the new one. What was said before the last `/compact` is only in the old one.
+- **With a queue, a question does not hold it up for the night.** A session that Brow starts for a conversation with an account queue goes on by its own judgement when a question of Claude's is not answered within ten minutes (`askUserQuestionTimeout`, for that session alone). A value of your own in its `--settings` stays.
+
+`brow queue <session> --set <account>,<account>` keeps the accounts a conversation may go on under, in order. The queue belongs to the conversation, so it goes along with every move; a branch you make of a session starts without one. End the list with `credits` to let the session go on on the last account's usage credits; Brow never switches them on. `brow queue` lists the queues. `brow queue <session> --next` says which account is next, by the limits Brow read last or by those in `--readings <file>`: the first one further down the queue that is signed in and under 95 % of every limit that counts for the session, then from the top.
+
+```json
+[{"account": "work", "signedIn": true,
+  "windows": [{"kind": "week", "used": 41, "resetsAt": "2026-10-20T09:00:00Z"},
+              {"kind": "five-hour", "used": 12, "resetsAt": "2026-10-15T14:00:00Z"},
+              {"kind": "model", "model": "opus", "used": 60, "resetsAt": "2026-10-20T09:00:00Z"}]}]
+```
+
+Nothing moves by itself: these commands do what they are told, when they are told.
 
 ## Why not Claude Code's built-in worktrees?
 

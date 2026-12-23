@@ -111,7 +111,10 @@ extension Question {
     /// What it is grouped by: its session, or its tree while nobody knows the session.
     var group: String {
         if let session { return session }
-        if case .tree(let folder, let source, _) = origin { return "tree " + folder + "/" + source }
+        if case .tree(let folder, let source, _) = origin { return Self.group(folder: folder, source: source) }
         return ""
     }
+
+    /// The questions of a tree's source nobody knows the session of.
+    public static func group(folder: String, source: String) -> String { "tree " + folder + "/" + source }
 }

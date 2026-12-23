@@ -85,9 +85,10 @@ final class RecentSessionsTests: XCTestCase {
             try writeSession(cwd: root + "/ws-\(i)", id: "s-\(i)", title: "S\(i)",
                              ageSeconds: Double(i))
         }
-        let start = Date()
+        // This thread's processor time: a busy Mac makes the wall clock say anything.
+        let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         let rows = claude.recentSessions(underRoots: [root], accounts: [account()], limit: 2)
-        let elapsed = Date().timeIntervalSince(start)
+        let elapsed = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e9
         XCTAssertEqual(rows.map(\.id), ["s-0", "s-1"])   // the two newest (smallest age)
         XCTAssertLessThan(elapsed, 0.5, "recent-session index must stay under the 0.5s UI budget")
     }

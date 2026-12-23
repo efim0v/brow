@@ -6,33 +6,34 @@ import GroveCore
 import SwiftUI
 
 /// The question tree on its canvas. It has the stage (`NotchSection.wantsStage`): its size is the
-/// stage's from the first frame, the panel's black uncovers it.
+/// stage's from the first frame, the panel's black uncovers it. The section fills the canvas while
+/// its tab is in view (`QuestionsSection.visibilityChanged`).
 struct QuestionTreeView: View {
     let section: QuestionsSection
     @ObservedObject var model: QuestionsModel
     /// The question or the branch to move to; nil: it stays where it was left.
     let at: String?
 
-    var body: some View {
-        RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .fill(NotchTheme.card())
-            .overlay {
-                Text(model.trees.isEmpty ? "No tree yet." : "\(model.trees.flatMap(\.items).count) pieces of work")
-                    .font(.system(size: 13)).foregroundStyle(NotchTheme.secondary())
-            }
-            .onChange(of: at, initial: true) { section.arrived() }
-    }
-}
-
-/// The tree's own controls, in the switch row: filters, search, the way back.
-struct QuestionTreeControls: View {
-    let section: QuestionsSection
-    @ObservedObject var model: QuestionsModel
+    private var canvas: TreeCanvasModel { section.canvas }
 
     var body: some View {
-        Button { section.goBack() } label: { NotchIconLabel(symbol: "arrow.down.right.and.arrow.up.left") }
-            .buttonStyle(.plain)
-            .help("Back (esc)")
-            .accessibilityLabel("Back")
+        TreePage(model: canvas, problem: model.problem, close: section.goBack) { question in
+            AnswerForm(model: section.form(for: question), later: QuestionTime.later().map { choice in
+                AnswerForm.Later(title: choice.title) { section.putOff(question, until: choice.date) }
+            })
+        } strip: {
+            LeavingStrip(model: model) { section.cameBack($0) }
+        }
+        .onAppear {
+            canvas.onSession = { [weak section] in section?.open(.session($0)) }
+            section.takesKeys(on: .tree(at: nil), { [weak section] key in
+                guard let section else { return false }
+                return section.canvas.press(key, form: section.canvas.question.map(section.form(for:)))
+            }, escape: canvas.escape)
+        }
+        .onChange(of: at, initial: true) { _, now in
+            if let now { canvas.go(to: now) }
+            section.arrived()
+        }
     }
 }

@@ -65,7 +65,7 @@ public enum HookState {
                 guard let model = limit.model else { return "- \(said(limit, context)) \(advice(limit, context))" }
                 // Claude Code does not always say which model the session runs on.
                 guard let own = hook.text("model") else { return "- \(said(limit, context)) It counts for work with that model only." }
-                return own.localizedCaseInsensitiveContains(model) ? "- \(said(limit, context)) \(advice(limit, context))" : nil
+                return ModelFamily(own) == ModelFamily(model) ? "- \(said(limit, context)) \(advice(limit, context))" : nil
             }
         }
         return lines

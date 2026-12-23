@@ -12,7 +12,7 @@ final class LaunchSettingsTests: XCTestCase {
     override func tearDown() { try? FileManager.default.removeItem(at: root) }
 
     private func adding(_ arguments: String...) throws -> [String] {
-        try LaunchSettings.adding(LaunchSettings.whenQueued, to: arguments, file: file)
+        try LaunchSettings.adding(LaunchSettings.whenQueued, to: arguments, in: root.path, file: file)
     }
 
     func testAQuestionClosesByItselfInASessionWithAQueue() throws {
@@ -31,6 +31,8 @@ final class LaunchSettingsTests: XCTestCase {
     func testAFileIsCopiedForTheUserAlone() throws {
         let own = root.appendingPathComponent("mine.json")
         try Data(#"{"env":{"HARBOR":"1"}}"#.utf8).write(to: own)
+        XCTAssertEqual(try adding("--settings", "mine.json"), ["--settings", file.path], "as seen from the session's folder")
+        PrivateFile.remove(file)
         XCTAssertEqual(try adding("--settings", own.path), ["--settings", file.path])
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), #"{"askUserQuestionTimeout":"10m","env":{"HARBOR":"1"}}"#)
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600)

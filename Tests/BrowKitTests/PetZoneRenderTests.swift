@@ -108,62 +108,66 @@ final class PetZoneRenderTests: XCTestCase {
         return out
     }
 
-    /// The strip at `41%` and `100%`, beside, below and on the pill: no pet pixel within 4 pt of a
-    /// readout's pixel, and where the pet's light reaches a readout it stays under 3 %.
-    func testThePetNeverCoversAReadout() throws {
-        let layouts: [(String, NotchFrames)] = [("beside", PetStage.frames(.beside)), ("below", PetStage.frames(.below)),
-                                                ("pill", PetStage.frames(.beside, notch: false))]
+    // The strip at `41%` and `100%`, beside, below and on the pill: no pet pixel within 4 pt of a
+    // readout's pixel, and where the pet's light reaches a readout it stays under 3 %. A test each:
+    // together they are the longest wait of the whole suite, and apart they can run side by side.
+    func testThePetNeverCoversAReadoutBeside41() throws { try petKeepsClear(PetStage.frames(.beside), left: 41) }
+    func testThePetNeverCoversAReadoutBeside100() throws { try petKeepsClear(PetStage.frames(.beside), left: 100) }
+    func testThePetNeverCoversAReadoutBelow41() throws { try petKeepsClear(PetStage.frames(.below), left: 41) }
+    func testThePetNeverCoversAReadoutBelow100() throws { try petKeepsClear(PetStage.frames(.below), left: 100) }
+    func testThePetNeverCoversAReadoutPill41() throws { try petKeepsClear(PetStage.frames(.beside, notch: false), left: 41) }
+    func testThePetNeverCoversAReadoutPill100() throws { try petKeepsClear(PetStage.frames(.beside, notch: false), left: 100) }
+
+    private func petKeepsClear(_ frames: NotchFrames, left: Double) throws {
         var failures: [String] = []
-        for (layout, frames) in layouts {
-            for left in [41.0, 100.0] {
-                let aggregate = PetStage.aggregate(left: left)
-                let (ink, strip) = try readoutInk(frames, aggregate)
-                // The readouts' pixels, and every pixel within 4 pt (8 px) of one.
-                var near = [Bool](repeating: false, count: ink.width * ink.height)
-                var readout = [Bool](repeating: false, count: ink.width * ink.height)
-                let r = 8
-                for y in 0..<ink.height {
-                    for x in 0..<ink.width where ink.alpha(x, y) > 128 && ink.value(x, y) > 100 {
-                        readout[y * ink.width + x] = true
-                        for yy in max(0, y - r)...min(ink.height - 1, y + r) {
-                            for xx in max(0, x - r)...min(ink.width - 1, x + r) { near[yy * ink.width + xx] = true }
-                        }
-                    }
+        let aggregate = PetStage.aggregate(left: left)
+        let (ink, strip) = try readoutInk(frames, aggregate)
+        // The readouts' pixels, and every pixel within 4 pt (8 px) of one.
+        var near = [Bool](repeating: false, count: ink.width * ink.height)
+        // Where in a render's bytes those pixels begin.
+        var readout: [Int] = []
+        let r = 8
+        for y in 0..<ink.height {
+            for x in 0..<ink.width where ink.alpha(x, y) > 128 && ink.value(x, y) > 100 {
+                readout.append((y * ink.width + x) * 4)
+                for yy in max(0, y - r)...min(ink.height - 1, y + r) {
+                    for xx in max(0, x - r)...min(ink.width - 1, x + r) { near[yy * ink.width + xx] = true }
                 }
-                // Only the band round the readouts is read back; a pose whose canvas cannot reach it is
-                // not rendered at all.
-                var band = CGRect.null
-                for y in 0..<ink.height { for x in 0..<ink.width where near[y * ink.width + x] {
-                    band = band.union(CGRect(x: x, y: y, width: 1, height: 1))
-                } }
-                let bandWindow = CGRect(x: strip.minX + band.minX / 2, y: strip.minY + band.minY / 2,
-                                        width: band.width / 2, height: band.height / 2)
-                let zones = PetStage.zones(frames, aggregate)
-                for (k, (name, script, t)) in poses().enumerated() {
-                    let rig = PetRig()
-                    let frame = script.pose(rig, at: t, zones: zones)
-                    // Render whatever comes within 8 pt of the band: the body, its light's reach, a particle.
-                    // The first pose is always rendered, for the light at rest.
-                    let reach = frame.bodyBox.insetBy(dx: -8, dy: -8)
-                    let close = reach.intersects(bandWindow) || frame.particles.contains { p in
-                        bandWindow.insetBy(dx: -8, dy: -8).contains(p.position)
-                    }
-                    guard k == 0 || close else { continue }
-                    let pet = try petInk(frame, crop: strip)
-                    var body = 0
-                    var light: UInt8 = 0
-                    for y in Int(band.minY)..<Int(band.maxY) {
-                        for x in Int(band.minX)..<Int(band.maxX) {
-                            let i = y * pet.width + x
-                            if near[i] && pet.alpha(x, y) > 40 { body += 1 }
-                            if readout[i] { light = max(light, pet.value(x, y)) }
-                        }
-                    }
-                    if body > 0 { failures.append("\(layout) \(Int(left))% \(name): \(body) pet pixels within 4 pt of a readout") }
-                    if Double(light) / 255 > PetTuning.Light.glowAtReadout {
-                        failures.append("\(layout) \(Int(left))% \(name): light \(Double(light) / 255) on a readout")
-                    }
-                }
+            }
+        }
+        // Only the band round the readouts is read back; a pose whose canvas cannot reach it is
+        // not rendered at all.
+        var band = CGRect.null
+        var around: [Int] = []
+        for y in 0..<ink.height { for x in 0..<ink.width where near[y * ink.width + x] {
+            around.append((y * ink.width + x) * 4)
+            band = band.union(CGRect(x: x, y: y, width: 1, height: 1))
+        } }
+        XCTAssertGreaterThan(readout.count, 100, "the readouts are there to be covered")
+        let bandWindow = CGRect(x: strip.minX + band.minX / 2, y: strip.minY + band.minY / 2,
+                                width: band.width / 2, height: band.height / 2)
+        let zones = PetStage.zones(frames, aggregate)
+        for (k, (name, script, t)) in poses().enumerated() {
+            let rig = PetRig()
+            let frame = script.pose(rig, at: t, zones: zones)
+            // Render whatever comes within 8 pt of the band: the body, its light's reach, a particle.
+            // The first pose is always rendered, for the light at rest.
+            let reach = frame.bodyBox.insetBy(dx: -8, dy: -8)
+            let close = reach.intersects(bandWindow) || frame.particles.contains { p in
+                bandWindow.insetBy(dx: -8, dy: -8).contains(p.position)
+            }
+            guard k == 0 || close else { continue }
+            let pet = try petInk(frame, crop: strip)
+            XCTAssertEqual(pet.width, ink.width)
+            var body = 0
+            var light: UInt8 = 0
+            pet.bytes.withUnsafeBufferPointer { bytes in
+                for i in around where bytes[i + 3] > 40 { body += 1 }
+                for i in readout { light = max(light, bytes[i], bytes[i + 1], bytes[i + 2]) }
+            }
+            if body > 0 { failures.append("\(name): \(body) pet pixels within 4 pt of a readout") }
+            if Double(light) / 255 > PetTuning.Light.glowAtReadout {
+                failures.append("\(name): light \(Double(light) / 255) on a readout")
             }
         }
         XCTAssertTrue(failures.isEmpty, failures.prefix(30).joined(separator: "\n"))

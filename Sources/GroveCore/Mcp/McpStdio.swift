@@ -39,7 +39,10 @@ public enum McpStdio {
                     while let end = unread.firstIndex(of: 0x0A) {
                         let line = Data(unread[..<end])
                         unread.removeSubrange(...end)
-                        guard write(server.receive(line), to: output) else { return false }
+                        guard write(server.receive(line), to: output) else {
+                            server.notDelivered()
+                            return false
+                        }
                     }
                 } else if files[1].revents != 0 {
                     return false

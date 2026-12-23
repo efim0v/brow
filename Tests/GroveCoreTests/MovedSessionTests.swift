@@ -72,6 +72,10 @@ final class MovedSessionTests: XCTestCase {
 
     // MARK: - What the session is told
 
+    /// The turn begins before the session's servers are there.
+    private static let end = " MCP servers are still connecting as you read this: when one of their tools is missing, look for it again"
+        + " with ToolSearch, for up to a minute, before you do without it. Then go on with the task you were on."
+
     func testThePromptNamesWhatWasStopped() {
         var work = OpenWork(agents: [.init(id: "a1", what: "Paint the hull", parent: nil), .init(id: "a2", what: "Mix the paint", parent: "a1")])
         work.hasWorkflows = true
@@ -83,7 +87,7 @@ final class MovedSessionTests: XCTestCase {
             + " know that the agents it started were stopped: tell it in your message which of its own were, with their ids, and that it has"
             + " to resume them with SendMessage and wait for them. Relaunch a workflow that was running with resumeFromRunId. Background"
             + " commands and monitors that were stopped: `npm run dev`. Start again the ones that are still needed. Processes you had started"
-            + " that run still: `python3 -m http.server` (pid 42). Do not start them a second time. Then go on with the task you were on.")
+            + " that run still: `python3 -m http.server` (pid 42). Do not start them a second time." + Self.end)
     }
 
     func testThePromptNamesWhatTheSessionWaitedFor() {
@@ -96,7 +100,7 @@ final class MovedSessionTests: XCTestCase {
     /// Told of agents it never had, a session went looking for them among the user's others.
     func testThePromptSpeaksOfNothingThatWasNotThere() {
         XCTAssertEqual(ContinuePrompt(moved: false).text, "The session was restarted by Brow. Everything that was running was stopped,"
-            + " and nothing of it starts again by itself. Go on with the task you were on.")
+            + " and nothing of it starts again by itself." + Self.end)
     }
 
     func testManyOrLongCommandsStayShort() {

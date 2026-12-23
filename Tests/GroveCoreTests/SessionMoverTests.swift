@@ -164,6 +164,10 @@ final class SessionMoverTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: transcript(session, first)), "never taken away")
         XCTAssertEqual(try store.conversations().root(of: journal.newSession), session)
         XCTAssertEqual(try store.currentSession(of: session), journal.newSession)
+        // The move is over: the old session, opened again by hand, is another conversation.
+        try store.sessionStarted(Asker(id: session))
+        XCTAssertEqual(try store.currentSession(of: session), session)
+        XCTAssertTrue(try store.conversations().isCopy(journal.newSession), "and the copy still the user's")
         XCTAssertLessThan(try XCTUnwrap(journal.gap), 5)
 
         // The keyboard is the new session's, and its end the end of it all.

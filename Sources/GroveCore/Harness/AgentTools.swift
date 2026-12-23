@@ -6,15 +6,18 @@ import Foundation
 /// What an agent can do with questions, as plain calls with small JSON in and out. The tool
 /// server registers them, the command-line tool runs the same ones. None of them gives an
 /// answer: that is the user's.
-public struct AgentTools: Sendable {
+public struct AgentTools {
     public enum Tool: String, CaseIterable, Sendable { case ask, answers, progress }
 
     public let store: HarnessStore
     public let asker: Asker
-    let now: @Sendable () -> Date
+    let now: () -> Date
     let timeZone: TimeZone
+    /// Told which answers a call takes, so that they can be given back (`HarnessStore.giveBack`)
+    /// when its output does not arrive.
+    public var onTaken: (([DeliveredAnswer]) -> Void)?
 
-    public init(store: HarnessStore, asker: Asker, timeZone: TimeZone = .current, now: @escaping @Sendable () -> Date = { Date() }) {
+    public init(store: HarnessStore, asker: Asker, timeZone: TimeZone = .current, now: @escaping () -> Date = { Date() }) {
         self.store = store
         self.asker = asker
         self.timeZone = timeZone
@@ -81,7 +84,7 @@ public struct AgentTools: Sendable {
             if !part.options.isEmpty || part.advice != nil { parts = [part] }
         }
         var question = NewQuestion(title: try fields.text("title") ?? "", why: try fields.text("why") ?? "", kind: kind, parts: parts)
-        question.topic = try fields.text("topic")
+        question.topic = try fields.path("topic")
         question.steps = try fields.texts("steps") ?? []
         question.expect = try fields.text("expect")
         question.build = try fields.text("build")
@@ -90,13 +93,13 @@ public struct AgentTools: Sendable {
         question.minutes = try fields.int("minutes")
         if let object = object["without_answer"], !(object is NSNull) {
             guard let object = object as? [String: Any] else {
-                throw QuestionError.refused("`without_answer` is an object: {\"after_hours\":8,\"do\":1}.")
+                throw QuestionError.refused("`without_answer` is an object: {\"after_hours\":8,\"do\":1,\"can_be_undone\":true}.")
             }
-            let fields = try Fields(object, of: "without_answer", known: ["after_hours", "do"])
+            let fields = try Fields(object, of: "without_answer", known: ["after_hours", "do", "can_be_undone"])
             guard let hours = try fields.number("after_hours") else { throw QuestionError.refused("`without_answer` needs `after_hours`.") }
             question.withoutAnswer = .init(after: hours * 3600, action: try Self.advice(fields, "do", parts.first?.options ?? []).flatMap {
                 Question.Part(options: parts.first?.options ?? [], advice: $0).adviceText
-            } ?? "")
+            } ?? "", canBeUndone: try fields.bool("can_be_undone") ?? false)
         }
         return question
     }
@@ -123,10 +126,18 @@ public struct AgentTools: Sendable {
     private func answers(_ input: [String: Any]) throws -> [String: Any] {
         let fields = try Fields(input, of: "answers", known: ["all", "withdraw"])
         let now = now()
+        let again = try fields.bool("all") ?? false
         var output: [String: Any] = [:]
-        if let ids = try fields.texts("withdraw"), !ids.isEmpty { output["withdrawn"] = try store.withdraw(ids, from: asker, now: now) }
+        if let ids = try fields.texts("withdraw"), !ids.isEmpty {
+            let withdrawn = try store.withdraw(ids, from: asker, now: now)
+            output["withdrawn"] = withdrawn
+            // Too late for these: the user was quicker, and what they said is in `answers`.
+            let answered = ids.filter { !withdrawn.contains($0) }
+            if !answered.isEmpty { output["already_answered"] = answered }
+        }
         try store.settle(now: now)
-        let taken = try store.takeAnswers(for: asker, again: try fields.bool("all") ?? false, now: now)
+        let taken = try store.takeAnswers(for: asker, again: again, now: now)
+        onTaken?(taken)
         output["answers"] = Self.json(taken, timeZone: timeZone)
         output["open"] = try store.open(for: asker.id).map { ["id": $0.id, "title": $0.title] }
         return output
@@ -167,7 +178,7 @@ public struct AgentTools: Sendable {
         let fields = try Fields(input, of: "progress", known: ["items"])
         let items = try fields.objects("items").map { object -> HarnessStore.Progress in
             let fields = try Fields(object, of: "item", known: ["key", "title", "topic", "percent", "done", "note"])
-            return HarnessStore.Progress(key: try fields.text("key") ?? "", title: try fields.text("title") ?? "", topic: try fields.text("topic"),
+            return HarnessStore.Progress(key: try fields.text("key") ?? "", title: try fields.text("title") ?? "", topic: try fields.path("topic"),
                                          percent: try fields.int("percent"), done: try fields.bool("done") ?? false, note: try fields.text("note"))
         }
         try store.say(items, from: asker, now: now())
@@ -201,6 +212,13 @@ private struct Fields {
         guard let value = values[key] else { return nil }
         guard let texts = value as? [String] else { throw QuestionError.refused("`\(key)` is a list of texts.") }
         return texts
+    }
+
+    /// One text, or the levels of a path.
+    func path(_ key: String) throws -> String? {
+        guard let value = values[key], !(value is String) else { return try text(key) }
+        guard let texts = value as? [String] else { throw QuestionError.refused("`\(key)` is a text or a list of texts.") }
+        return texts.joined(separator: Question.pathSeparator)
     }
 
     func bool(_ key: String) throws -> Bool? {

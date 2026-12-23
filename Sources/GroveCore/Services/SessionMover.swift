@@ -312,7 +312,8 @@ public struct SessionMover: Sendable {
             // The account has not been asked yet, and the question would stand in the way.
             arguments.append("--no-chrome")
         }
-        if plan.isQueued, let added = try? LaunchSettings.adding(LaunchSettings.whenQueued, to: arguments, file: runs.settingsFile(run)) {
+        if plan.isQueued, let added = try? LaunchSettings.adding(LaunchSettings.whenQueued, to: arguments, in: plan.cwd,
+                                                                 file: runs.settingsFile(run)) {
             arguments = added
         }
         var set = plan.carried.merging(setup.environment(account)) { $1 }
@@ -464,6 +465,12 @@ public struct SessionMover: Sendable {
         try queues.follow(from: journal.oldSession, to: journal.newSession)
     }
 
+    /// The copy runs: what the old session says after this would be another conversation.
+    private func recordEnd(_ journal: MoveJournal) {
+        try? setup.store.finishMove(from: journal.oldSession, to: journal.newSession)
+        try? queues.follow(from: journal.oldSession, to: journal.newSession)
+    }
+
     private func unrecord(_ journal: MoveJournal) {
         guard (try? setup.store.conversations())?.moves[journal.oldSession]?.to == journal.newSession else { return }
         try? setup.store.cancelMove(from: journal.oldSession)
@@ -611,6 +618,7 @@ public struct SessionMover: Sendable {
     }
 
     private func finish(_ step: MoveJournal.Step, _ journal: inout MoveJournal, _ progress: Progress) throws {
+        if step == .moved { recordEnd(journal) }
         journal.original = nil
         journal.copy = nil
         runs.clearHold(journal.run)

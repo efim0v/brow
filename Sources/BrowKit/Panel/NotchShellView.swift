@@ -100,6 +100,7 @@ struct NotchShellView: View {
         ZStack(alignment: .top) {
             if let section = sections.section(tab) {
                 CardHoverScope(hover: model.cardHover, content: section.content(layout: layout))
+                    .environment(\.groveHost, .notch(width: layout.contentSize.width))
                     .frame(width: layout.contentSize.width, height: layout.contentSize.height, alignment: .top)
                     .id(tab)
                     .transition(reduceMotion ? .opacity

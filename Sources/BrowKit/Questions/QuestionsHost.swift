@@ -84,13 +84,7 @@ public final class QuestionsHost {
         lookedInto = dirs
         Task { [weak self] in
             let mayAsk = await Task.detached(priority: .utility) {
-                let installer = McpInstaller(command: "")
-                return McpSwitches().isOn(.questions) && dirs.contains {
-                    switch installer.state(configDir: $0) {
-                    case .installed, .otherVersion: return true
-                    case .missing, .someoneElses, .unreadable: return false
-                    }
-                }
+                McpSwitches().isOn(.questions) && dirs.contains(where: ClaudePlugin.isOn)
             }.value
             self?.model.surroundings.mayAsk = mayAsk
         }

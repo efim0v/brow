@@ -155,10 +155,7 @@ final class SessionPageReader: SessionPageReading, @unchecked Sendable {
         await away(.userInitiated) {
             guard FileManager.default.fileExists(atPath: folder.database.path) else { return nil }
             let configDir = expandTilde(account.configDir)
-            let hasTools = switch McpInstaller(command: "").state(configDir: configDir) {
-            case .installed, .otherVersion: true
-            default: false
-            }
+            let hasTools = McpSwitches().isOn(.questions) && ClaudePlugin.isOn(configDir: configDir)
             do { return try HarnessStore(folder: folder).startPrompt(for: Asker(id: id, configDir: configDir), hasTools: hasTools) } catch {
                 GroveLog.workspaces.error("the answers for a session could not be read: \(String(describing: type(of: error)), privacy: .public)")
                 return nil

@@ -63,6 +63,12 @@ public struct ClaudePlugin: Sendable {
 
     // MARK: - What Brow does
 
+    /// Whether the account's next session has Brow's tools, by its `settings.json` alone: for
+    /// whoever asks often. `state` starts Claude Code and knows more.
+    public static func isOn(configDir: String) -> Bool {
+        (McpFiles.object(configDir + "/settings.json")["enabledPlugins"] as? [String: Any])?[id] as? Bool ?? false
+    }
+
     public func state(configDir: String) async throws -> State {
         // Asked about a folder that is gone, Claude Code would make a new account of it.
         guard FileManager.default.fileExists(atPath: configDir) else { throw Failure.noFolder(configDir) }

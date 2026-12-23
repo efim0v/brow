@@ -187,6 +187,10 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
         notifier = LimitNotifier(poster: poster)
         notifier.start(store: store)
         questions.start(store: store, workspaces: workspaces, poster: poster) { [weak store] in store?.settings.notifyStandstill ?? false }
+        // Once the change is made: who may ask is read from the accounts and the switches.
+        claude.objectWillChange.debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
+            .sink { [weak self] in self?.questions.mayAskChanged() }
+            .store(in: &cancellables)
         // Before detection and before `bootstrap()` (spec, The cycle §8): both of
         // those can sit for minutes behind a login shell or a Keychain prompt, and a
         // hover, a wake or the network returning in that window has to be live. The

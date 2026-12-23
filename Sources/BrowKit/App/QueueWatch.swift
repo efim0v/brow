@@ -52,6 +52,7 @@ final class QueueWatch {
         state.queues.onFirstQueue = { [weak self] in self?.enqueue { poster in
             if await poster.authorization() == .notDetermined { _ = await poster.requestAuthorization() }
         } }
+        state.queues.noticesAreOff = { await poster.authorization() == .denied }
         (poster as? NotificationAnswering)?.onAnswer = { [weak self] in self?.answer($0, isAction: $1) }
     }
 

@@ -44,7 +44,8 @@ final class AnswerFormModel: ObservableObject {
     /// The answer that is out already: what Claude went on with when nobody answered, or the user's
     /// own. The form then corrects it.
     struct Taken: Equatable {
-        let at: Date
+        /// nil: nobody has written it down.
+        let at: Date?
         let words: String
         var isYours = false
     }

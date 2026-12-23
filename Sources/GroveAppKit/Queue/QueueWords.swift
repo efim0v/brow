@@ -10,6 +10,8 @@ enum QueueWords {
         "At 95% Brow tells you, and one click moves the session to the next account. "
             + (endsOnCredits ? "When all are full, it goes on with usage credits on \(last), for money." : "When all are full, it waits for the first reset.")
     }
+    /// macOS shows no notices of Brow: it tells nobody. With the words of the link to where that is changed.
+    static let silent = (text: "Notifications for Brow are off: only the session's card says it.", link: "Open System Settings")
     static func withoutQueue(on account: String, hasOthers: Bool = true) -> String {
         guard hasOthers else { return "There is no other account to go on with. You can add one in Settings › Accounts." }
         return "Click the accounts this session may go on with after \(account), in the order to use them."
@@ -39,6 +41,11 @@ enum QueueWords {
         guard credits.canPay else { return ("The usage credits of \(account) are used up for now.", "See them at Anthropic") }
         return ("There Anthropic charges for each token" + (credits.amounts.map { ": \($0) this month." } ?? "."), "See them at Anthropic")
     }
+}
+
+extension URL {
+    /// Where macOS lets the user allow Brow's notices.
+    public static let noticesInSystemSettings = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=dev.artemefimov.brow")!
 }
 
 /// The same line for VoiceOver: a card is one element there, so what its accounts have to say

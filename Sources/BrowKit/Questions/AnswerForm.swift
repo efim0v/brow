@@ -142,14 +142,16 @@ struct AnswerForm: View {
         }
     }
 
+    private func when(_ taken: AnswerFormModel.Taken) -> String { taken.at.map { " " + QuestionTime.when($0) } ?? "" }
+
     /// What happens without an answer, or besides it.
     private var fine: String? {
         let question = model.question
         if let taken = model.taken, taken.isYours {
-            return "Your answer went out \(QuestionTime.when(taken.at)). Another one goes out as a correction."
+            return "Your answer went out\(when(taken)). Another one goes out as a correction."
         }
         if let taken = model.taken {
-            return "Claude took this \(QuestionTime.when(taken.at)). Another answer goes out as a correction."
+            return "Claude took this\(when(taken)). Another answer goes out as a correction."
         }
         if question.kind == .approval { return "Claude may still ask in its terminal before it does this." }
         if let at = question.defaultAt, let action = question.defaultDo {

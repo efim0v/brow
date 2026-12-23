@@ -131,7 +131,7 @@ struct AgentsHomeView: View {
         AgentPagePlain(title: "Let your sessions work together",
                        sentences: ["They can write to each other, on any account, and take turns with what they share: a test server, a staging server, this Mac's builds.",
                                    "A message can wake a session, and that uses its limits. No message counts as your permission.",
-                                   "This puts Brow's plugin into Claude Code. What it may do there, and on which accounts, is in Settings."],
+                                   "This puts Brow's plugin into Claude Code. With it they also leave questions for you here and look at your limits. What they may do, and on which accounts, is in Settings."],
                        button: "Turn on", isFocused: section.focus == .main) { section.press(.main) } extra: { EmptyView() }
     }
 
@@ -215,7 +215,7 @@ private struct HeldMessageCard: View {
             HStack(spacing: 8) {
                 Button("Deliver") { section.press(.deliver(message.id)) }
                     .buttonStyle(QuestionButtonStyle(main: true, isFocused: section.focus == .deliver(message.id)))
-                Button("Drop") { section.press(.drop(message.id)) }
+                Button("Don't deliver") { section.press(.drop(message.id)) }
                     .buttonStyle(QuestionButtonStyle(isFocused: section.focus == .drop(message.id)))
                     .help("\(message.to.name) never sees it")
                 if let refusal { RefusalText(text: refusal).padding(.leading, 4) }

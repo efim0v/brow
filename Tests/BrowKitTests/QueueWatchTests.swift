@@ -63,6 +63,20 @@ final class QueueWatchTests: XCTestCase {
         XCTAssertTrue(state.queues.moves.isEmpty)
     }
 
+    /// "Brow tells you" is not true then, and the page of the queue says so.
+    func testThePageKnowsThatMacOSShowsNoNotices() async {
+        start()
+        await state.queues.askAboutNotices()
+        XCTAssertFalse(state.queues.isSilent)
+        poster.status = .denied
+        await state.queues.askAboutNotices()
+        XCTAssertTrue(state.queues.isSilent)
+        XCTAssertEqual(poster.asked, 0, "it only looks")
+        poster.status = .notDetermined
+        await state.queues.askAboutNotices()
+        XCTAssertFalse(state.queues.isSilent, "it is asked for with the first queue")
+    }
+
     /// A session without a title is listed by what was last typed into it.
     func testANotificationNeverShowsWhatWasTyped() async throws {
         start()

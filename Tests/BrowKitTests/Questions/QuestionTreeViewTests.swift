@@ -163,4 +163,43 @@ final class QuestionTreeViewTests: XCTestCase {
         try await world.eventually("a file") { TreeMemory.read(file).panelWidth == 520 }
         XCTAssertEqual(QuestionsSection(model: world.model).canvas.panelWidth, 520)
     }
+
+    /// On the tree's own page an answer can be another one for as long as its leaf asks. Here too, and it is
+    /// in the file as that page writes it.
+    func testAnAnswerOfTheTreeCanBeChanged() async throws {
+        let world = try QuestionsWorld(tree: true)
+        try Data(#"{"guide-check":{"status":"bad","text":"It took a minute."},"other":{"opt":"1"}}"#.utf8).write(to: URL(fileURLWithPath: world.answersFile))
+        await world.read()
+        let section = section(world)
+        section.turn(to: .tree(at: nil))
+        try await world.eventually("a tree") { self.state("tree/guide-check", section) == .answered }
+        section.canvas.go(to: "tree/guide-check")
+        XCTAssertNil(section.canvas.question, "it is answered")
+        let leaf = try XCTUnwrap(section.canvas.tree.node("tree/guide-check")?.leaf), question = try XCTUnwrap(leaf.question)
+
+        section.change(question, try XCTUnwrap(leaf.answer))
+        XCTAssertEqual(section.canvas.question?.id, question.id)
+        let form = section.form(for: question)
+        XCTAssertEqual(form.chosen(), .doesNotWork, "with the answer it has")
+        XCTAssertEqual(form.draft.note, "It took a minute.")
+        XCTAssertEqual(form.taken?.isYours, true)
+        XCTAssertFalse(section.handleKey(.later), "nothing waits that could be put off")
+        await world.read()
+        XCTAssertTrue(section.form(for: question) === form, "a new look at the files does not take it away")
+        XCTAssertTrue(section.canvas.escape())
+        XCTAssertNil(section.canvas.question)
+        XCTAssertEqual(section.canvas.selected, question.id, "Esc goes back to the answer")
+
+        section.change(question, try XCTUnwrap(leaf.answer))
+        let again = section.form(for: question)
+        again.choose(.works)
+        again.write("", in: nil)
+        again.answer()
+        XCTAssertNil(section.canvas.question)
+        world.clock.pass(11)
+        await world.read()
+        XCTAssertEqual(try world.leaf("guide-check"), ["status": "ok"])
+        XCTAssertEqual(try world.leaf("other"), ["opt": "1"])
+        XCTAssertEqual(section.canvas.selected, question.id, "and nothing else came in its place")
+    }
 }

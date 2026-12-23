@@ -56,6 +56,8 @@ final class TreeCanvasRenderTests: XCTestCase {
         try write("project", first)
         first.go(to: try node("The upload protocol, two pages", first))
         try write("links", first)
+        first.go(to: try node("Free shipping from which sum?", first))
+        try write("answered", first)
         first.choose(nil)
         first.set(.checks)
         try write("filter-checks", first)

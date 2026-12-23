@@ -51,8 +51,9 @@ extension McpTool {
         }
         let accounts = McpAccounts(context), switches = McpSwitches(folder: context.browFolder)
         do {
-            let bus = try Bus.open(folder: .live(home: context.home, environment: context.environment),
-                                   context: .live(configDirs: accounts.extraDirs, home: context.home))
+            var harness = HarnessContext.live(configDirs: accounts.extraDirs, home: context.home)
+            harness.useLimits(of: context)
+            let bus = try Bus.open(folder: .live(home: context.home, environment: context.environment), context: harness)
             var tools = BusTools(
                 bus: bus, asker: Asker(session), timeZone: context.timeZone,
                 neighbours: {
@@ -60,7 +61,7 @@ extension McpTool {
                         .flatMap { SessionRegistry.sessions(configDir: $0, isLive: context.isLive) }
                         .filter { $0.kind == nil || $0.kind == "interactive" }.map(BusTools.Neighbour.init)
                 },
-                fullUntil: { McpReading.of(configDir: $0, context: context)?.fullUntil(context.now()) })
+                isAgent: context.isAgent)
             var taken = BusMail()
             tools.onTaken = { taken = $0 }
             let answer = try tools.call(tool, arguments)

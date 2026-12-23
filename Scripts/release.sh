@@ -62,6 +62,16 @@ if [[ -n "$(find "$CHECK/app" -name '._*' -print -quit)" ]]; then
     echo "release: Brow.zip carries AppleDouble files" >&2
     exit 1
 fi
+# What the app brings along for Claude Code, whole and of this version: the tool, the same one as
+# in brow-cli.zip, and every file of the plugin.
+INSIDE="$CHECK/app/Brow.app/Contents"
+cmp -s dist/brow "$INSIDE/Helpers/brow" || { echo "release: the tool in Brow.app is not dist/brow — rebuild" >&2; exit 1; }
+PLUGIN="$INSIDE/Resources/claude-plugin"
+if ! diff <(cd Resources/claude-plugin && find . -type f | sort) <(cd "$PLUGIN" && find . -type f | sort) >&2 ||
+   [[ "$(plutil -extract version raw "$PLUGIN/.claude-plugin/plugin.json")" != "$VERSION" ]]; then
+    echo "release: the plugin in Brow.app is not that of $VERSION — rebuild" >&2
+    exit 1
+fi
 /usr/bin/unzip -q dist/brow-cli.zip -d "$CHECK/cli"
 if [[ ! -L "$CHECK/cli/grove" || "$(readlink "$CHECK/cli/grove")" != brow ]]; then
     echo "release: brow-cli.zip has no grove -> brow symlink" >&2

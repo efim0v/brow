@@ -157,4 +157,19 @@ final class AccountReadinessTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: account.appendingPathComponent(".claude.json")), before)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: account.path), [".claude.json"])
     }
+
+    func testAFolderThatIsALinkToNothingIsInTheWay() throws {
+        let fm = FileManager.default, folder = path("work/harbor")
+        try fm.createDirectory(atPath: account.path + "/projects", withIntermediateDirectories: true)
+        let link = account.path + "/projects/" + ClaudeService.mangle(folder)
+        try fm.createSymbolicLink(atPath: link, withDestinationPath: path("gone"))
+        func isBroken() -> Bool {
+            AccountReadiness.of(configDir: account.path, folder: folder, skipsPermissions: false, home: home.path).obstacles.contains(.brokenLink)
+        }
+        XCTAssertFalse(isBroken(), "an account that was never opened has that to say first")
+        try Data(#"{"hasCompletedOnboarding":true}"#.utf8).write(to: account.appendingPathComponent(".claude.json"))
+        XCTAssertTrue(isBroken())
+        try fm.createDirectory(atPath: path("gone"), withIntermediateDirectories: true)
+        XCTAssertFalse(isBroken())
+    }
 }

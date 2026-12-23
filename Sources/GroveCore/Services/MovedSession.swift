@@ -55,9 +55,7 @@ struct TranscriptState: Equatable {
 
         /// false: there is nothing more to look for.
         mutating func take(_ line: UnsafeBufferPointer<UInt8>) -> Bool {
-            func has(_ text: StaticString) -> Bool {
-                memmem(line.baseAddress, line.count, text.utf8Start, text.utf8CodeUnitCount) != nil
-            }
+            func has(_ text: StaticString) -> Bool { TranscriptState.has(line, text) }
             // Many transcripts have no record of the mode, but each prompt a person typed says
             // which one it was typed in. One Claude Code wrote itself says "default" whatever it is.
             let isWord = has(#""type":"permission-mode""#) || has(#""type":"api-request-route""#)
@@ -104,7 +102,7 @@ struct TranscriptState: Equatable {
                 if let level = said.effort { settle(effort: level, at: TranscriptState.date(of: object)) }
                 return
             }
-            let isTyped = (object["origin"] as? [String: Any])?["kind"] as? String == "human"
+            let isTyped = TranscriptState.isPrompt(object)
             if isTyped, now.permissionMode == nil { now.permissionMode = object["permissionMode"] as? String }
             if isTyped || texts.first?.hasPrefix("<") == false { settleTurn() }
         }
@@ -120,6 +118,32 @@ struct TranscriptState: Equatable {
             guard now.effort == nil, now.earlierEffort == nil else { return }
             if let since, let date, date < since { now.earlierEffort = level } else { now.effort = level }
         }
+    }
+
+    /// The last prompt a person typed: the mode it was typed in, and when.
+    static func lastPrompt(path: String) -> HarnessContext.Prompted? {
+        var size = TranscriptTail.window, found: HarnessContext.Prompted?
+        while found == nil, let tail = TranscriptTail.read(path: path, bytes: size) {
+            TranscriptTail.forEachLineFromTheEnd(of: tail.data, startsMidFile: tail.offset > 0) { line in
+                // Quickly, before a line is read: most are not one.
+                guard has(line, #""type":"user""#), has(line, #""kind":"human""#),
+                      let object = (try? JSONSerialization.jsonObject(with: Data(buffer: line))) as? [String: Any], isPrompt(object),
+                      let mode = object["permissionMode"] as? String, let at = date(of: object) else { return true }
+                found = .init(mode: mode, at: at)
+                return false
+            }
+            if tail.offset == 0 || size >= TranscriptTail.maxWindow { break }
+            size *= 4
+        }
+        return found
+    }
+
+    private static func isPrompt(_ object: [String: Any]) -> Bool {
+        object["type"] as? String == "user" && object["isSidechain"] as? Bool != true && (object["origin"] as? [String: Any])?["kind"] as? String == "human"
+    }
+
+    private static func has(_ line: UnsafeBufferPointer<UInt8>, _ text: StaticString) -> Bool {
+        memmem(line.baseAddress, line.count, text.utf8Start, text.utf8CodeUnitCount) != nil
     }
 
     private static func date(of record: [String: Any]) -> Date? { (record["timestamp"] as? String).flatMap(parseISODate) }
@@ -174,9 +198,7 @@ struct TranscriptState: Equatable {
         var now = self.now
         var (isModelRead, isWorktreeRead) = (false, false)
         TranscriptTail.forEachLineFromTheEnd(of: tail.data, startsMidFile: tail.offset > 0) { line in
-            func has(_ text: StaticString) -> Bool {
-                memmem(line.baseAddress, line.count, text.utf8Start, text.utf8CodeUnitCount) != nil
-            }
+            func has(_ text: StaticString) -> Bool { TranscriptState.has(line, text) }
             // Hardly any line is one of these, and they are short: most of the file is in long ones.
             guard line.count < 16 << 10, has(#""type":"attachment""#) ? has(#""type":"environment""#) || has(#""type":"ultra_effort_e"#) || has(#""type":"model""#)
                 : has("<local-command-stdout>") || has(#""type":"worktree-state""#),

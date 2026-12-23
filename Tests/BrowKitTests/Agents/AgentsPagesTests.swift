@@ -98,6 +98,25 @@ final class AgentsPagesTests: XCTestCase {
         XCTAssertEqual(section.model.reading.things[0].hold?.who, .session(M.sync), "its turn had not begun, so it is first in line again")
     }
 
+    /// Only what nobody has: then the page has nothing to show any more.
+    func testForgettingFromThePage() throws {
+        let opened = try open(M.model())
+        defer { withExtendedLifetime(opened) {} }
+        let section = opened.section
+        section.open(.shared("test-box"))
+        XCTAssertFalse(section.spots.contains(.forget))
+        section.press(.forget)
+        XCTAssertNotNil(section.model.reading.thing("test-box"))
+        let free = "mac-builds"
+        section.open(.shared(free))
+        section.press(.free)
+        XCTAssertTrue(section.spots.contains(.forget))
+        section.press(.forget)
+        XCTAssertNil(section.model.reading.thing(free))
+        XCTAssertFalse(section.page == .shared(free))
+        XCTAssertEqual(section.model.note, "\(free) is forgotten.")
+    }
+
     private func wait(_ seconds: TimeInterval) throws { RunLoop.current.run(until: Date().addingTimeInterval(seconds + 0.05)) }
 
     /// The second click of a double click lands on a button that would do something else by now.
@@ -205,6 +224,8 @@ final class AgentsPagesTests: XCTestCase {
         try shoot("nobody-waits", M.model()) { $0.open(.shared("staging")) }
         var free = M.evening
         free.things[1].hold = nil
+        free.things[1].past.insert(.init(who: .session(M.sync), purpose: "trial deploy", from: M.at(18, 55), to: M.at(19, 6), how: .returned,
+                                         note: "The test data is still in there. Run the seed script before you count orders."), at: 0)
         try shoot("free-thing", M.model(free)) { $0.open(.shared("staging")) }
         try shoot("days", M.model(Self.days)) { $0.press(.talk(Self.days.talks[0].id)) }
         try shoot("odd", M.model(Self.odd))

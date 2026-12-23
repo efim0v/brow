@@ -1,0 +1,9 @@
+{
+  "name": "brow",
+  "displayName": "Brow",
+  "version": "@VERSION@",
+  "description": "Lets Claude see your limits, ask you questions and agree with your other sessions, through the Brow app.",
+  "author": { "name": "Artem Efimov" },
+  "homepage": "https://github.com/efim0v/brow",
+  "license": "GPL-3.0-only"
+}

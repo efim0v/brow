@@ -343,8 +343,11 @@ case "move":       status = await cmdMove(rest)
 case "queue":      status = await cmdQueue(rest)
 case "run":        status = cmdRun(rest)
 case "mcp":        status = await cmdMcp(rest)
+case "hook":       status = cmdHook(rest)
+case "plugin":     status = await cmdPlugin(rest)
 case "ask":        status = cmdAsk(rest)
 case "questions":  status = cmdQuestions(rest)
+case "bus":        status = cmdBus(rest)
 case "version", "--version":
     print(BrowVersion.current)
     status = 0

@@ -5,15 +5,15 @@ import Combine
 import Foundation
 import GroveCore
 
-/// Keeps the Agents section in the notch while there is something in it, and its number in the
-/// switch.
+/// Keeps the Agents section in the notch, and its number in the switch. It is there from the
+/// first account on: until sessions may write to each other, its page says what it is for.
 @MainActor
 public final class AgentsHost {
     public let model: AgentsModel
     private(set) lazy var section = AgentsSection(model: model)
     private var watch: AnyCancellable?
     private var bus: BusAgents?
-    private var switches: McpSwitches?
+    private var isOn: (@Sendable (_ configDirs: [String]) -> Bool)?
     private var accounts: AnyCancellable?
     private var lookedInto: [String] = []
 
@@ -44,13 +44,15 @@ public final class AgentsHost {
         let bus = BusAgents()
         let host = AgentsHost(model: AgentsModel(source: bus))
         host.bus = bus
-        host.switches = McpSwitches()
         return host
     }
 
-    /// Starts to follow Brow's accounts: their names and colours, and whether one of them has
-    /// Brow's tools. Until one has, there is nothing to show and no section.
-    func start(store: LimitsStore) {
+    /// Starts to follow Brow's accounts, their names and colours.
+    ///
+    /// `isOn`: whether Claude may use Brow to write between the sessions of these accounts; it
+    /// reads files, so it is asked away from the main thread. `turnOn` makes it so.
+    func start(store: LimitsStore, isOn: @escaping @Sendable (_ configDirs: [String]) -> Bool, turnOn: @escaping () async throws -> Void) {
+        self.isOn = isOn
         let look = { [weak self, weak store] in
             guard let self, let store else { return }
             self.take(accounts: store.rows)
@@ -60,11 +62,10 @@ public final class AgentsHost {
         accounts = store.objectWillChange.debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
             .sink { _ in MainActor.assumeIsolated { look() } }
         model.onTurnOn = { [weak self] in
-            guard let self, let switches = self.switches else { return }
             Task {
-                do { try await Task.detached { try switches.set(.messages, on: true) }.value } catch {
-                    self.model.isOn = false
-                    self.model.say(error.localizedDescription)
+                do { try await turnOn() } catch {
+                    self?.model.isOn = false
+                    self?.model.say(error.localizedDescription)
                 }
             }
         }
@@ -85,27 +86,18 @@ public final class AgentsHost {
         return found
     }
 
-    /// A look into each account's own file, away from the main thread, when there are other
-    /// accounts than before.
+    /// When there are other accounts than before.
     private func lookInto(_ dirs: [String]) {
-        guard dirs != lookedInto, let switches else { return }
+        guard dirs != lookedInto, let isOn else { return }
         lookedInto = dirs
         Task { [weak self] in
-            let (isIn, isOn) = await Task.detached(priority: .utility) {
-                let installer = McpInstaller(command: "")
-                let isIn = dirs.contains {
-                    switch installer.state(configDir: $0) {
-                    case .installed, .otherVersion: return true
-                    case .missing, .someoneElses, .unreadable: return false
-                    }
-                }
-                return (isIn, switches.isOn(.messages))
-            }.value
-            guard let self else { return }
+            let isOn = await Task.detached(priority: .utility) { isOn(dirs) }.value
+            // Meanwhile somebody may have asked again.
+            guard let self, self.lookedInto == dirs else { return }
             if self.model.isOn != isOn { self.model.isOn = isOn }
-            if self.model.isShown != isIn { self.model.isShown = isIn }
+            if self.model.isShown == dirs.isEmpty { self.model.isShown = !dirs.isEmpty }
             // The number on the tab is there before the panel is opened for the first time.
-            if isIn, isOn { self.model.refresh() }
+            if isOn, self.model.isShown { self.model.refresh() }
         }
     }
 

@@ -174,7 +174,15 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
         workspaces.start()
         questions.notch = panel
         agents.notch = panel
-        agents.start(store: store)
+        agents.start(store: store, isOn: { dirs in
+            let installer = McpInstaller(command: "")
+            return McpSwitches().isOn(.messages) && dirs.contains {
+                switch installer.state(configDir: $0) {
+                case .installed, .otherVersion: return true
+                case .missing, .someoneElses, .unreadable: return false
+                }
+            }
+        }, turnOn: { try await Task.detached { try McpSwitches().set(.messages, on: true) }.value })
         // Off until the user turns it on; even then it reads only what the store has.
         notifier = LimitNotifier(poster: SystemNotifications.isSupported ? SystemNotifications() : UnavailableNotifications())
         notifier.start(store: store)

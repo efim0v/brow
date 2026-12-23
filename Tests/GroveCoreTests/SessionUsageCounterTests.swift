@@ -791,7 +791,10 @@ final class SessionUsageCounterTests: XCTestCase {
         try XCTSkipIf(left >= 1, "it was read before it could be stopped")
         let next = Seen()
         _ = try await world.counter(session).count(now: noon, calendar: UsageWorld.utc) { next.add($0) }
-        if let first = next.all.first { XCTAssertGreaterThanOrEqual(first.fraction, 0.3, "it goes on from there") }
+        if let first = next.all.first {
+            XCTAssertEqual(first.bytesToRead, stopped.all.last?.bytesToRead, "a share of the whole, not of what is left")
+            XCTAssertGreaterThanOrEqual(first.fraction, 0.3, "it goes on from there")
+        }
     }
 
     func testAnIdIsNeverAPath() {

@@ -95,33 +95,40 @@ final class SessionPageNotchTests: XCTestCase {
         world.state.allLiveProcessesOverride = []
         world.state.openedSession = try XCTUnwrap(world.state.pageHead(of: "s-webhooks")).ref
         world.state.go(to: .session("s-webhooks"))
-        func pause(_ seconds: TimeInterval) async {
-            let deadline = Date().addingTimeInterval(seconds)
-            repeat {
-                panel.host.layoutSubtreeIfNeeded()
-                try? await Task.sleep(nanoseconds: 20_000_000)
-            } while Date() < deadline
-        }
         func list() throws -> NSScrollView {
             func find(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(find) }
             return try XCTUnwrap(find(panel.host).max { $0.frame.height < $1.frame.height })
         }
-        let deadline = Date().addingTimeInterval(30)
-        while try list().documentView!.frame.height < list().contentSize.height + 100, Date() < deadline { await pause(0.1) }
-        await pause(0.5)
-        let view = try list()
-        XCTAssertGreaterThan(try XCTUnwrap(view.documentView).frame.height - view.contentSize.height, 100, "it fits, and this proves nothing")
-        view.contentView.scroll(to: NSPoint(x: 0, y: 90))
-        view.reflectScrolledClipView(view.contentView)
-        await pause(0.3)
-        XCTAssertEqual(try list().documentVisibleRect.minY, 90, accuracy: 1)
+        func until(_ what: String, _ isSo: () throws -> Bool) async throws {
+            let deadline = Date().addingTimeInterval(30)
+            while Date() < deadline {
+                panel.host.layoutSubtreeIfNeeded()
+                if try isSo() { return }
+                try await Task.sleep(nanoseconds: 50_000_000)
+            }
+            XCTFail(what)
+        }
+        let route = Route.session("s-webhooks")
+        try await until("the page is longer than the panel") {
+            let view = try list()
+            return world.state.sessionPage.page?.usage != nil && view.documentView!.frame.height > view.contentSize.height + 100
+        }
+        // The list of the page before may be there still, on its way out.
+        try await until("it was scrolled") {
+            let view = try list()
+            view.contentView.scroll(to: NSPoint(x: 0, y: 90))
+            view.reflectScrolledClipView(view.contentView)
+            return panel.model.scrolls[route] == 90
+        }
         world.state.go(to: .question("q-1"))
-        await pause(0.6)
-        XCTAssertEqual(panel.model.tab, .questions)
+        try await until("the question is open") { panel.model.tab == .questions }
+        try await Task.sleep(nanoseconds: 600_000_000)
         XCTAssertTrue(panel.handle(NotchKeyPress(command: .escape)))
-        await pause(0.6)
-        XCTAssertEqual(world.state.route, .session("s-webhooks"))
-        XCTAssertEqual(try list().documentVisibleRect.minY, 90, accuracy: 1)
+        XCTAssertEqual(world.state.route, route)
+        try await until("the page is where it was") {
+            let top = try list().documentVisibleRect.minY
+            return panel.model.tab == .projects && abs(top - 90) < 1
+        }
     }
 
     /// Opened by its id alone, from a question, for a session of an account Brow does not have.

@@ -107,6 +107,8 @@ final class StandstillNoticesTests: XCTestCase {
 
     /// It wakes by itself, for that one moment.
     func testItWakesWhenTheTwoMinutesAreOver() async {
+        // XCTest makes its cases long before it runs them, and `start` is from then.
+        now = Date()
         stops(since: Date().addingTimeInterval(-StandstillNotices.after + 0.3))
         XCTAssertEqual(poster.posted, [])
         now = Date().addingTimeInterval(1)

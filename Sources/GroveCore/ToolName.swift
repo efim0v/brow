@@ -22,7 +22,8 @@ public enum ToolName {
     /// The tool's help text, for the name it was run as. Grove's scripts and their readers
     /// know Grove's subcommands: what `brow` has learned since is told under its own name.
     public static func usage(_ name: String) -> String {
-        name == primary ? [groveUsage(name), sessionUsage(name), sessionsUsage(name), mcpUsage(name)].joined(separator: "\n\n") : groveUsage(name)
+        guard name == primary else { return groveUsage(name) }
+        return [groveUsage(name), sessionUsage(name), sessionsUsage(name), mcpUsage(name), busUsage(name)].joined(separator: "\n\n")
     }
 
     private static func sessionUsage(_ name: String) -> String {
@@ -50,6 +51,15 @@ public enum ToolName {
           \(name) plugin remove <account folder>...
           \(name) plugin status <account folder>... [--json]
           \(name) mcp | \(name) hook state|approve        The plugin's own: its tools, and what its hooks run.
+        """
+    }
+
+    private static func busUsage(_ name: String) -> String {
+        """
+        taking turns with what sessions share (a test server, a phone):
+          \(name) bus [--json]                          What is shared, who has it, and who waits.
+          \(name) bus with <thing> --minutes <n> --for <text> [--about <text>] -- <command>
+                                                  Wait for the turn, run the command, give it back.
         """
     }
 

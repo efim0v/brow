@@ -68,7 +68,7 @@ extension McpTool {
         }
         do {
             let store = try HarnessStore(folder: .live(home: context.home, environment: context.environment))
-            var tools = AgentTools(store: store, asker: Asker(id: session.sessionId, configDir: session.configDir, cwd: session.cwd),
+            var tools = AgentTools(store: store, asker: Asker(session),
                                    timeZone: context.timeZone, now: context.now)
             var taken: [DeliveredAnswer] = []
             tools.onTaken = { taken = $0 }

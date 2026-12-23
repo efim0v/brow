@@ -39,6 +39,8 @@ public struct RegisteredSession: Sendable, Equatable {
     public let entrypoint: String?
     /// The session's name in Claude Code's own list.
     public let name: String?
+    /// The user gave it that name (`/rename`); otherwise Claude Code made it up.
+    public let isNamedByUser: Bool
     public let startedAt: Date?
     public let statusUpdatedAt: Date?
     /// The process's start time as `ps -o lstart=` prints it in UTC, for telling a reused pid.
@@ -49,7 +51,7 @@ public struct RegisteredSession: Sendable, Equatable {
     public let hasBackgroundTwin: Bool
 
     public init(pid: Int32, sessionId: String, cwd: String, status: Status?, waitingFor: String? = nil,
-                kind: String? = nil, entrypoint: String? = nil, name: String? = nil, startedAt: Date? = nil,
+                kind: String? = nil, entrypoint: String? = nil, name: String? = nil, isNamedByUser: Bool = false, startedAt: Date? = nil,
                 statusUpdatedAt: Date? = nil, procStart: String? = nil, configDir: String, hasBackgroundTwin: Bool = false) {
         self.pid = pid
         self.sessionId = sessionId
@@ -59,6 +61,7 @@ public struct RegisteredSession: Sendable, Equatable {
         self.kind = kind
         self.entrypoint = entrypoint
         self.name = name
+        self.isNamedByUser = isNamedByUser
         self.startedAt = startedAt
         self.statusUpdatedAt = statusUpdatedAt
         self.procStart = procStart
@@ -126,6 +129,7 @@ public enum SessionRegistry {
             kind: object["kind"] as? String,
             entrypoint: object["entrypoint"] as? String,
             name: object["name"] as? String,
+            isNamedByUser: object["nameSource"] as? String == "user",
             startedAt: date(object["startedAt"]),
             statusUpdatedAt: date(object["statusUpdatedAt"]),
             procStart: object["procStart"] as? String,

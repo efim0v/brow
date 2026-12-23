@@ -145,12 +145,19 @@ public enum ResetCalendar {
         formatter("LLLL yyyy", calendar).string(from: date)
     }
 
+    /// Kept once made: to make one takes longer than all the rest of a month, which is drawn again
+    /// for each day the pointer passes. A Mac that moves to another zone gets another.
     private static func formatter(_ format: String, _ calendar: Calendar) -> DateFormatter {
+        let key = "\(format) \(calendar.identifier) \(calendar.timeZone.identifier)" as NSString
+        if let made = formatters.object(forKey: key) { return made }
         let f = DateFormatter()
         f.dateFormat = format
         f.locale = Locale(identifier: "en_US_POSIX")
         f.calendar = calendar
         f.timeZone = calendar.timeZone
+        formatters.setObject(f, forKey: key)
         return f
     }
+
+    nonisolated(unsafe) private static let formatters = NSCache<NSString, DateFormatter>()
 }

@@ -521,10 +521,15 @@ final class RepoStatsTests: XCTestCase {
     /// finished — on disk too — and the next one ends where a clean one does.
     func testCancelledCountKeepsWhatItReadAndResumes() async throws {
         let repo = try makeRepo()
-        try Fixture.sh("""
-            for i in $(seq 1 700); do echo "commit refs/heads/main"; echo "committer t <t@t> $((1735732800 + i * 3600)) +0000"; echo "data 1"; echo c;
-            echo "M 644 inline f$((i % 7)).swift"; printf 'data <<E\\n'; for j in $(seq 1 $((i % 5 + 1))); do echo "let a$i = $j"; done; echo E; echo; done | git fast-import --quiet && git reset -q --hard
-            """, cwd: repo)
+        // Written here: a shell starts a process or two for each of the 700 commits.
+        let stream = (1...700).map { i in
+            let lines = (1...(i % 5 + 1)).map { "let a\(i) = \($0)\n" }.joined()
+            return "commit refs/heads/main\ncommitter t <t@t> \(1_735_732_800 + i * 3600) +0000\ndata 1\nc\n"
+                + "M 644 inline f\(i % 7).swift\ndata <<E\n\(lines)E\n\n"
+        }
+        let importStream = root.appendingPathComponent("import")
+        try Data(stream.joined().utf8).write(to: importStream)
+        try Fixture.sh("git fast-import --quiet < ../import && git reset -q --hard", cwd: repo)
         let clean = try await count(repo)
         XCTAssertGreaterThan(clean.history.count, 20)
 

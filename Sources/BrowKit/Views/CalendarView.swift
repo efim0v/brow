@@ -65,7 +65,9 @@ struct CalendarView: View {
     }
 
     private var grid: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        // Once for the month, not again for each of its days.
+        let marks = marks
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
                 Text(ResetCalendar.monthTitle(shownMonth, calendar: calendar))
                     .font(.system(size: 11, weight: .semibold))
@@ -85,7 +87,7 @@ struct CalendarView: View {
                         id: \.offset) { _, week in
                     HStack(spacing: 0) {
                         ForEach(Array(week.enumerated()), id: \.offset) { _, day in
-                            if let day { cell(day) } else { Color.clear.frame(width: Self.cell.width, height: Self.cell.height) }
+                            if let day { cell(day, marks: marks) } else { Color.clear.frame(width: Self.cell.width, height: Self.cell.height) }
                         }
                     }
                 }
@@ -202,7 +204,7 @@ struct CalendarView: View {
         .accessibilityLabel(label)
     }
 
-    private func cell(_ day: Date) -> some View {
+    private func cell(_ day: Date, marks: [CalendarMark]) -> some View {
         let today = calendar.isDate(day, inSameDayAs: now)
         let dots = ResetCalendar.dots(on: day, marks: marks, calendar: calendar)
         let isHovered = hovered.map { calendar.isDate($0, inSameDayAs: day) } ?? false

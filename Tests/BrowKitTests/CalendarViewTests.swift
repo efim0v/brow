@@ -28,6 +28,13 @@ final class CalendarViewTests: XCTestCase {
             let hover = CalendarHoverTracker()
             let days = ResetCalendar.weeks(inMonthOf: month, calendar: calendar).flatMap { $0 }.compactMap { $0 }
             XCTAssertGreaterThanOrEqual(days.count, 28)
+            // One month for all its days, as under a pointer that goes over it, and laid out only: a
+            // drawing says nothing more about its height.
+            let page = ImageRenderer(content: CalendarView(rows: store.rows, now: month, hover: hover, calendar: calendar,
+                                                           maxDayCards: 3)
+                .frame(width: 432)
+                .fixedSize(horizontal: false, vertical: true)
+                .environment(\.colorScheme, .dark))
             var heights = Set<Int>()
             for (index, day) in ([nil] + days.map(Optional.some)).enumerated() {
                 if let day {
@@ -36,11 +43,7 @@ final class CalendarViewTests: XCTestCase {
                     hover.update(pointer: CGPoint(x: cell.midX, y: cell.midY))
                     XCTAssertNotNil(hover.hoveredDay)
                 }
-                let view = CalendarView(rows: store.rows, now: month, hover: hover, calendar: calendar,
-                                        maxDayCards: 3)
-                    .frame(width: 432)
-                    .fixedSize(horizontal: false, vertical: true)
-                heights.insert(Int(try renderedHeight(view).rounded()))
+                page.render { size, _ in heights.insert(Int(size.height.rounded(.up))) }
             }
             XCTAssertEqual(heights, [Int(CalendarView.estimatedHeight)],
                            "\(month): one height for every hovered day")

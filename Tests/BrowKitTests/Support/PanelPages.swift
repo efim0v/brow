@@ -95,7 +95,14 @@ enum PanelPages {
     /// What `git branch` would answer in each repository. A page drawn in a window asks git itself
     /// about folders that are not there, so a render fills them in again before it is taken.
     static func fillBranches(_ state: AppState) {
-        for repo in state.snapshots.values.flatMap(\.repos) { state.branchesByRepo[repo.path] = branches }
+        // Only what is missing: each write lays the page out again.
+        for repo in state.snapshots.values.flatMap(\.repos) where state.branchesByRepo[repo.path] != branches {
+            state.branchesByRepo[repo.path] = branches
+        }
+    }
+
+    private static func hasBranches(_ state: AppState) -> Bool {
+        state.snapshots.values.flatMap(\.repos).allSatisfy { state.branchesByRepo[$0.path] == branches }
     }
 
     /// `lanes` branches open at once, newest first: a tip every few commits of the main line, each
@@ -124,12 +131,12 @@ enum PanelPages {
         return layoutLanes(raw)
     }
 
-    /// The open panel on `page`.
-    static func open(_ page: Page, now: Date, screen: ScreenMetrics = MadeUpLimits.screen14)
+    /// The open panel on `page`; `ownWindow` as in `NotchRender.open`.
+    static func open(_ page: Page, now: Date, screen: ScreenMetrics = MadeUpLimits.screen14, ownWindow: Bool = true)
         throws -> (world: SessionsWorld, notch: NotchRender) {
         let world = try world(page, now: now)
         let notch = try NotchRender.open(store: world.store, clock: PanelClock(now: { now }), tab: page.tab,
-                                         screen: screen, host: world.host, pinned: true)
+                                         screen: screen, host: world.host, pinned: true, ownWindow: ownWindow)
         addRooms(to: notch.controller)
         switch page {
         case .questions: notch.controller.openPinned(on: .questions)
@@ -180,36 +187,60 @@ enum PanelPages {
     }
 
     /// The width a page takes when it is offered `granted`: more, if a row of it has no
-    /// way to be that narrow, inside a scroll view too. Its controls are the real ones, in an
-    /// offscreen window, since a menu's width is AppKit's own.
+    /// way to be that narrow, inside a scroll view too.
     static func neededWidth(_ state: AppState, screen: AnyView? = nil, granted: CGFloat, height: CGFloat = 600,
                             file: StaticString = #filePath, line: UInt = #line) -> CGFloat {
-        _ = NSApplication.shared
-        let view = (screen ?? AnyView(RootView(state: state).screen))
-            .environment(\.groveHost, .notch(width: granted))
-            .environment(\.colorScheme, .dark)
-        let controller = NSHostingController(rootView: view)
-        controller.sizingOptions = []
-        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: granted, height: height),
-                              styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.contentView = controller.view
-        window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
-        window.orderFrontRegardless()
-        defer { window.close() }
-        RunLoop.current.run(until: Date().addingTimeInterval(0.15))
-        // The page's own question to git may be answered at any moment, with no branches: what is
-        // measured has had them on screen all along.
-        var filled = false
-        for _ in 0..<40 where !filled {
-            fillBranches(state)
-            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
-            filled = state.snapshots.values.flatMap(\.repos).allSatisfy { state.branchesByRepo[$0.path] == branches }
-        }
-        XCTAssertTrue(filled, "the pages' pickers have no long names to be measured with", file: file, line: line)
-        window.layoutIfNeeded()
+        let page = Placed(state, screen: screen, granted: granted, height: height)
+        defer { page.close() }
+        Placed.wait(for: [page], file: file, line: line)
+        return page.neededWidth
+    }
 
-        return controller.sizeThatFits(in: CGSize(width: granted, height: height)).width
+    /// A page at the width it is given. Its controls are the real ones, in an offscreen window, since a
+    /// menu's width is AppKit's own.
+    @MainActor
+    final class Placed {
+        private let state: AppState
+        private let controller: NSHostingController<AnyView>
+        private let window: NSWindow
+        private let size: CGSize
+
+        init(_ state: AppState, screen: AnyView? = nil, granted: CGFloat, height: CGFloat = 600) {
+            _ = NSApplication.shared
+            self.state = state
+            size = CGSize(width: granted, height: height)
+            controller = NSHostingController(rootView: AnyView((screen ?? AnyView(RootView(state: state).screen))
+                .environment(\.groveHost, .notch(width: granted))
+                .environment(\.colorScheme, .dark)))
+            controller.sizingOptions = []
+            window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = controller.view
+            window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+            window.orderFrontRegardless()
+        }
+
+        /// Until the pages have done what they do when they appear: one wait for all of them.
+        static func wait(for pages: [Placed], file: StaticString = #filePath, line: UInt = #line) {
+            for page in pages { page.window.layoutIfNeeded() }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+            // A page's own question to git may be answered at any moment, with no branches: what is
+            // measured has had them on screen all along.
+            var filled = false
+            for _ in 0..<40 where !filled {
+                for page in pages { fillBranches(page.state) }
+                RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+                filled = pages.allSatisfy { hasBranches($0.state) }
+            }
+            XCTAssertTrue(filled, "the pages' pickers have no long names to be measured with", file: file, line: line)
+        }
+
+        var neededWidth: CGFloat {
+            window.layoutIfNeeded()
+            return controller.sizeThatFits(in: size).width
+        }
+
+        func close() { window.close() }
     }
 
     /// `view` with its real controls — no offscreen stand-ins — in a window far off every screen,

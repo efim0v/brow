@@ -140,9 +140,12 @@ struct SharedThingView: View {
                 .id(hold.who.key).transition(AgentMotion.trades(reduceMotion))
                 Spacer(minLength: 8)
                 let end = AgentsWords.trailing(thing, at: model.now)
-                Text(hold.state == .offered || hold.isMoving ? end.text : AgentsWords.range(hold.from, hold.until)).font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
+                // Figures roll; words that take the place of figures do not, they are of another length.
+                let isWords = hold.state == .offered || hold.isMoving
+                Text(isWords ? end.text : AgentsWords.range(hold.from, hold.until)).font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
                     .foregroundStyle(end.tone == .soon ? AgentMotion.warn : NotchTheme.primary())
-                    .contentTransition(reduceMotion ? .opacity : .numericText()).help(end.text).layoutPriority(1)
+                    .contentTransition(reduceMotion ? .opacity : .numericText()).help(end.text)
+                    .id(isWords).transition(AgentMotion.trades(reduceMotion)).layoutPriority(1)
             } else {
                 Text("Free").fontWeight(.semibold).foregroundStyle(ThingEnd.free)
                 Spacer(minLength: 0)

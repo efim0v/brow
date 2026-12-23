@@ -267,7 +267,7 @@ final class HarnessStoreTests: XCTestCase {
         try store.db.run("UPDATE question SET kind='approval' WHERE id=?", [.text(id)])
         try store.db.run("UPDATE question SET default_do='Delete the light one' WHERE id=?", [.text(other)])
         let third = try ask(HarnessFixture.choice("Font?", default: .init(after: 3600, action: "Small", canBeUndone: true)))
-        try store.db.run("UPDATE question SET why='It deletes the big one.' WHERE id=?", [.text(third)])
+        try store.db.run("UPDATE question SET why='It deletes the big one.', default_do='Go on' WHERE id=?", [.text(third)])
         XCTAssertEqual(try store.settle(now: fixture.at(7200)), [])
         XCTAssertEqual(try store.open().count, 3)
         XCTAssertEqual(try store.takeAnswers(for: media, now: fixture.at(7201)), [])

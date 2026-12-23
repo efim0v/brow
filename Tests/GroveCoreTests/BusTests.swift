@@ -78,6 +78,40 @@ final class BusTests: XCTestCase {
         XCTAssertNil(try holder())
     }
 
+    /// What a thing is and how it is shared is kept whole; a passing remark ends at a word.
+    func testNoTextIsCutInsideAWord() throws {
+        let long = "one deploy at a time, " + String(repeating: "and nobody else ", count: 12)
+        assertRefused("213 characters, and at most 200", try bus.reserve(Wish("staging", minutes: 5, for: "e2e", about: long), by: media))
+        XCTAssertNil(try bus.look().board.things["staging"])
+        _ = try held(bus.reserve(staging(for: "e2e: " + String(repeating: "and nobody else ", count: 12)), by: media))
+        XCTAssertEqual(try bus.look().board.holds["staging"]?.purpose, "e2e: " + String(repeating: "and nobody else ", count: 6) + "and nobody else…")
+        XCTAssertEqual("the seed data is changed".cut(to: 24), "the seed data is changed")
+        XCTAssertEqual("the seed data is changed".cut(to: 23), "the seed data is…")
+        XCTAssertEqual("the seed data is changed".cut(to: 17), "the seed data is…")
+        XCTAssertEqual(String(repeating: "x", count: 60).cut(to: 50), String(repeating: "x", count: 49) + "…")
+    }
+
+    /// The tab says it beside the name, so that nobody waits for a session that cannot hear.
+    func testWhyNobodyCanWakeASession() throws {
+        let folder = mac.harness.folder.root, switches = McpSwitches(folder: folder.path)
+        try switches.set(.messages, on: true)
+        let (joined, bare, left) = (folder.path + "/work", folder.path + "/spare", folder.path + "/team")
+        for dir in [joined, bare, left] {
+            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            if dir != bare { try Data(#"{"enabledPlugins":{"\#(ClaudePlugin.id)":true}}"#.utf8).write(to: URL(fileURLWithPath: dir + "/settings.json")) }
+        }
+        try switches.set(account: left, .out)
+        func record(_ id: String, _ entrypoint: String?, in dir: String) -> RegisteredSession {
+            RegisteredSession(pid: getpid(), sessionId: id, cwd: "/work/docs", status: .idle, entrypoint: entrypoint, configDir: dir)
+        }
+        let records = [record("terminal", "cli", in: joined), record("editor", "claude-vscode", in: joined), record("app", "claude-desktop", in: joined),
+                       record("script", "sdk-cli", in: joined), record("unknown", nil, in: joined), record("bare", "cli", in: bare), record("left", "cli", in: left)]
+        let apart: [String: BusReading.Unreachable] = ["editor": .editor, "app": .desktopApp, "script": .script, "bare": .noPlugin, "left": .noPlugin]
+        XCTAssertEqual(try bus.read(records).unreachable, apart.merging(["terminal": .restart]) { $1 }, "nobody sits by it yet")
+        XCTAssertEqual(try bus.takePost(by: XCTUnwrap(ProcessIdentity(pid: getpid())), as: mac.process()), .active)
+        XCTAssertEqual(try bus.read(records).unreachable, apart)
+    }
+
     func testASessionWithoutAProcessCannotReserve() throws {
         assertRefused("which session", try bus.reserve(staging(), by: Asker(id: "headless", cwd: "/work/docs")))
     }

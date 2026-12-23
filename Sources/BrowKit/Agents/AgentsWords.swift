@@ -136,8 +136,32 @@ enum AgentsWords {
 
     // MARK: - Messages
 
-    static func spoken(_ talk: AgentTalk, at now: Date) -> String {
-        func who(_ session: AgentSession) -> String { session.name + (session.account.map { ", " + $0.title } ?? "") }
+    /// Beside the name of a session nobody can wake.
+    static func word(_ reach: AgentReach) -> String {
+        switch reach {
+        case .noPlugin: return "no plugin"
+        case .editor: return "editor"
+        case .desktopApp: return "desktop"
+        case .script: return "script"
+        case .restart: return "restart"
+        }
+    }
+
+    static func why(_ reach: AgentReach) -> String {
+        let looks = "so Brow cannot wake it. It sees a message when it next calls Brow."
+        switch reach {
+        case .noPlugin: return "Brow is not in its account, so it sees no messages. Turn it on in Settings, under Claude."
+        case .editor: return "It runs in an editor, " + looks
+        case .desktopApp: return "It runs in the desktop app, " + looks
+        case .script: return "A script runs it, " + looks
+        case .restart: return "It has been open since before Brow was let in. Restart it, or type /reload-plugins in it, and Brow can wake it."
+        }
+    }
+
+    static func spoken(_ talk: AgentTalk, at now: Date, unreachable: [String: AgentReach] = [:]) -> String {
+        func who(_ session: AgentSession) -> String {
+            [session.name, session.account?.title, unreachable[session.id].map(word)].compactMap { $0 }.joined(separator: ", ")
+        }
         guard let last = talk.last else { return "\(who(talk.a)) and \(who(talk.b))" }
         let end = last.state == .unanswered ? ". No answer" : ""
         return "\(who(talk.a)), and \(who(talk.b)). \((last.fromA ? talk.a : talk.b).name) wrote \(spokenMoment(last.at, at: now)): \(last.text)\(end)"

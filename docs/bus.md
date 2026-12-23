@@ -16,7 +16,7 @@ brow bus with staging --minutes 40 --for "full e2e" \
 ```
 
 - `staging` is a name you make up, of `a-z`, `0-9` and `-`. It is the same thing for every session on this Mac, on every account.
-- `--about` says what it is and how it is shared. It is needed the first time only, and everyone who gets the thing later is told it. A name nobody has used is refused without it, so a misspelled one does not become a second server.
+- `--about` says what it is and how it is shared, in at most 200 characters. It is needed the first time only, and everyone who gets the thing later is told it. A name nobody has used is refused without it, so a misspelled one does not become a second server.
 - `--minutes` (1 to 360) and `--for` tell the others how long it takes and what it is. A command that runs longer is not cut off: `brow bus` shows that it is late.
 
 The command has the same terminal, input and output as without Brow, gets the signals sent to `brow`, and its exit code is the exit code. The thing is free when the command has ended, however it ended. If only `brow` is killed, it stays in use until the command is over too.
@@ -55,6 +55,8 @@ An agent that needs the server for more than one command calls `reserve`. It get
 
 A session says how it is set with each call of one of Brow's tools and at the end of each turn, and what counts is what it is when the message is handed out. **Settings › Claude** has a switch that lets all of them through. Turns with shared things are never held.
 
+While the panel is closed, a notice of macOS shows you the message, with **Deliver** and **Don't deliver**. There is one at a time for two sessions, and it goes when the message is settled anywhere else. When Brow only does not know yet how a session is set, it waits two minutes with the notice: as a rule the message goes on by itself by then. **Settings › General** has a switch for the notices.
+
 If you have set `crossSessionInbound` in Claude Code, it counts here too: with `hold` every message to that session waits for you, with `refuse` nothing is sent to it.
 
 **An account you leave out.** Without its tick in Settings an account takes no part from that click on, also in sessions that are open: the tools refuse, nobody can write to it, and what was under way between it and others is dropped.
@@ -88,7 +90,8 @@ What does not wake it is told to a session that is working at once, and to an id
 - One wake is a turn, and costs what a turn costs. A session whose account is full is woken after the reset.
 - Nobody but Claude Code is ever told that a session "hears". `"hears": true` means that a waiter runs next to it.
 - Sessions that were open before you switched it on, or that have not finished a turn since, have none. They get everything with their next call of a tool. `/reload-plugins` or a restart helps.
-- In an editor and under `claude -p` there is none: Claude Code would wait for it. What Brow starts itself runs without hooks.
+- In an editor, in the desktop app and under `claude -p` there is none: Claude Code would wait for it. There the answers of `send` and `reserve` tell the session to look once more before its turn ends. What Brow starts itself runs without hooks.
+- The Agents section has a word beside the name of every session that nobody can wake (`editor`, `desktop`, `script`, `restart`, `no plugin`), with the reason under the pointer.
 - A waiter takes no processor time. There are two for each session, one of them for what comes while the other has just woken it, and both end with the session, or when you switch this off.
 
 ## What the user can do

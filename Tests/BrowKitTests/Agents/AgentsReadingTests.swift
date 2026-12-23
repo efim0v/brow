@@ -151,6 +151,9 @@ final class AgentsReadingTests: XCTestCase {
         var reading = M.evening
         reading.needRestart = [M.notes]
         XCTAssertTrue(AgentsWords.footer(reading).hasSuffix(" · 1 needs a restart"))
+        let talk = M.evening.talks[0]
+        XCTAssertTrue(AgentsWords.spoken(talk, at: now, unreachable: [talk.b.id: .editor]).contains("\(talk.b.name), \(talk.b.account!.title), editor. "))
+        for reach in AgentReach.allCases { XCTAssertLessThan(AgentsWords.word(reach).count, 10, "it stands beside a name") }
         XCTAssertFalse(AgentsWords.spoken(box, at: now).contains("*"))
     }
 

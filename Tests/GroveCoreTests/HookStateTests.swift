@@ -103,6 +103,8 @@ final class HookStateTests: XCTestCase {
         XCTAssertTrue(lines[1].hasPrefix("- You have `staging` until ") && lines[1].hasSuffix(", for: full e2e. Call `release` when you are done with it."), lines[1])
         XCTAssertEqual(Array(lines[2...]), ["- You wait for `test-phone`, and are woken when it is your turn.", "- A message from other sessions waits. Call `around`."])
         XCTAssertEqual(try said()?.split(separator: "\n").count, 4, "telling takes nothing")
+        home.environment["CLAUDE_CODE_ENTRYPOINT"] = "claude-vscode"
+        XCTAssertTrue(try XCTUnwrap(said()).contains("- You wait for `test-phone`. Nobody wakes you for it here: call `reserve` again when you have the time."))
         XCTAssertFalse(try XCTUnwrap(said("SubagentStart", agent: "general-purpose")).contains("staging"))
         try McpSwitches(folder: home.brow).set(.messages, on: false)
         XCTAssertNil(try said())

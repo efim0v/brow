@@ -35,6 +35,22 @@ final class PetMoodsPreviewTests: XCTestCase {
         try sheet(out, name: "stuffed", title: "Stuffed", poses: Self.stuffedPoses)
         try sheet(out, name: "famished", title: "Famished", poses: Self.famishedPoses)
         try layouts(out)
+        try strips(out)
+    }
+
+    /// The pictures are of the pet: it is in the middle of each, beside, below and in the pill.
+    func testThePicturesShowThePet() throws {
+        for (name, frames) in [("beside", PetStage.frames(.beside)), ("below", PetStage.frames(.below)), ("pill", PetStage.frames(.beside, notch: false))] {
+            let image = try Self.image(Pose(label: "", script: Self.idle(.content), t: Self.quiet(.content, after: 8)), scale: 1, frames: frames)
+            let pixels = NSBitmapImageRep(cgImage: image)
+            var cream = 0
+            for x in 0..<image.width { for y in 0..<24 {
+                guard let color = pixels.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                // Its coat, not a readout's white and not the desktop, which is lighter.
+                if (0.6...0.93).contains(color.redComponent), color.redComponent - color.blueComponent > 0.06 { cream += 1 }
+            } }
+            XCTAssertGreaterThan(cream, 60, name)
+        }
     }
 
     func testRenderTheFilms() throws {
@@ -82,6 +98,8 @@ final class PetMoodsPreviewTests: XCTestCase {
             ZStack(alignment: .topLeading) {
                 Desktop().frame(width: crop.width, height: crop.height)
                 NotchRootView(model: model, outlineProgress: progress)
+                    // It takes whatever room it is given, and `crop` is measured in the window's.
+                    .frame(width: model.frames.expanded.width, height: model.frames.expanded.height)
                     .offset(x: -crop.minX, y: -crop.minY)
                 if let pointer { PetStage.Pointer().offset(x: pointer.x - crop.minX, y: pointer.y - crop.minY) }
                 if let caption {
@@ -209,6 +227,21 @@ final class PetMoodsPreviewTests: XCTestCase {
             let sheet = PetStage.Sheet(title: title, cells: cells, columns: 6, labelSize: scale == 2 ? 12 : 17)
             try Self.writePNG(try PetStage.image(sheet, scale: 1), pointsPerPixel: scale == 2 ? 0.5 : 1,
                               to: out.appendingPathComponent("ladder-\(suffix).png"))
+        }
+    }
+
+    /// The whole closed strip in every mood, a picture each, with a notch and without one.
+    func strips(_ out: URL) throws {
+        for (name, frames) in [("notch", PetStage.frames(.beside)), ("below", PetStage.frames(.below)), ("pill", PetStage.frames(.beside, notch: false))] {
+            let strip = PetLayout.window(frames.collapsed, in: frames)
+            let crop = CGRect(x: strip.minX - 24, y: 0, width: strip.width + 48, height: strip.maxY + 14)
+            for mood in PetMood.allCases {
+                let pose = Pose(label: "", script: Self.idle(mood), t: Self.quiet(mood, after: 8))
+                for scale in [1, 2] {
+                    try Self.writePNG(try Self.image(pose, scale: CGFloat(scale), frames: frames, crop: crop), pointsPerPixel: 1 / CGFloat(scale),
+                                      to: out.appendingPathComponent("closed-\(name)-\(mood)\(scale == 1 ? "@1x" : "").png"))
+                }
+            }
         }
     }
 
@@ -429,7 +462,7 @@ final class PetMoodsPreviewTests: XCTestCase {
         let (store, _) = try await PetAppFixture.store([.init()], now: wall0)
         let clock = PanelClock(now: { wall0 })
         var cells: [(image: CGImage, label: String)] = []
-        for (mood, header, meter) in [(PetMood.stuffed, PetText.Header(word: "Stuffed", detail: "Ate 9 % · 2 min ago", moment: nil), 0.0),
+        for (mood, header, meter) in [(PetMood.stuffed, PetText.Header(word: "Stuffed", detail: "Ate 9% · 2 min ago", moment: nil), 0.0),
                                       (.famished, PetText.Header(word: "Famished", detail: "Last meal 5 h ago", moment: nil), 96)] {
             let words = PetPanelModel()
             words.header = header

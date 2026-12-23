@@ -65,6 +65,8 @@ final class PetFinalRenderTests: XCTestCase {
             ZStack(alignment: .topLeading) {
                 PetStage.Desktop(dim: dim).frame(width: crop.width, height: crop.height)
                 NotchRootView(model: model, outlineProgress: progress)
+                    // It takes whatever room it is given, and `crop` is measured in the window's.
+                    .frame(width: model.frames.expanded.width, height: model.frames.expanded.height)
                     .offset(x: -crop.minX, y: -crop.minY)
                 if let pointer { PetStage.Pointer().offset(x: pointer.x - crop.minX, y: pointer.y - crop.minY) }
             }
@@ -289,7 +291,7 @@ final class PetFinalRenderTests: XCTestCase {
         let (store, _) = try await PetAppFixture.store([.init()], now: wall0)
         let panelClock = PanelClock(now: { wall0 })
         let words = PetPanelModel()
-        words.header = PetText.Header(word: "Content", detail: "Ate 3 % · 2 min ago", moment: nil)
+        words.header = PetText.Header(word: "Content", detail: "Ate 3% · 2 min ago", moment: nil)
         words.meter = 22
         var fiveHour: CGRect?
         words.fiveHourFrameChanged = { fiveHour = $0 }

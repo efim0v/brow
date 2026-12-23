@@ -479,8 +479,14 @@ public struct SessionMover: Sendable {
             ContinuePrompt(moved: false, work: work, stoppedCommands: cut.commands, usersCommands: cut.usersCommands,
                            messages: cut.messages, images: images, isWorking: hasTurn || !cut.commands.isEmpty)
         }
-        try hold(run, message, fallback: Self.prompted(journal.original!, wasWorking ? prompt(cutBefore, work: openWork).text : nil))
-        try enter(.ending, &journal, progress)
+        do {
+            try hold(run, message, fallback: Self.prompted(journal.original!, wasWorking ? prompt(cutBefore, work: openWork).text : nil))
+            try enter(.ending, &journal, progress)
+        } catch {
+            // It goes on running. Held, it would come back when its user leaves it.
+            runs.clearHold(run)
+            throw error
+        }
         guard await end(plan.process, writing: plan.transcript) else {
             journal.problem = "The session did not end."
             finish(.kept, &journal, progress)

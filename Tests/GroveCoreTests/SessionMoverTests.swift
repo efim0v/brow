@@ -484,6 +484,21 @@ final class SessionMoverTests: XCTestCase {
         XCTAssertEqual(try store.currentSession(of: session), journal.newSession)
     }
 
+    func testAMoveThatCannotEvenBeWrittenDownLeavesTheSessionAlone() async throws {
+        let terminal = try start()
+        let mover = try mover(terminal)
+        let plan = try await mover.plan(current(), to: second, accounts: [first, second])
+        let moves = folders.moves.path
+        defer { chmod(moves, 0o700) }
+        do {
+            _ = try await mover.move(plan) { step in if step == .planned { chmod(moves, 0o500) } }
+            XCTFail("it went on")
+        } catch {}
+        XCTAssertEqual(running(first).map(\.pid), [plan.session.pid])
+        let run = try XCTUnwrap(plan.run)
+        XCTAssertNil(SupervisorRuns(folders: folders).hold(run.id), "or it would come back when its user leaves it")
+    }
+
     /// One session has started another, in a terminal of its own. Moved as the one the supervisor
     /// runs, the inner one never came back, and the outer was ended as its copy.
     func testASessionInsideAnotherIsNotTakenForIt() async throws {

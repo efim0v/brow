@@ -82,13 +82,3 @@ public enum QueueAdvice: Equatable {
         }
     }
 }
-
-extension AccountQueue.Reading {
-    /// The engine's rule for "no room", asked of one account.
-    func isFull(for models: Set<ModelFamily>, now: Date) -> Bool {
-        windows.contains { window in
-            if case .model(let family) = window.kind, !models.contains(family) { return false }
-            return window.used >= AccountQueue.threshold && window.resetsAt.map { $0 > now } ?? true
-        }
-    }
-}

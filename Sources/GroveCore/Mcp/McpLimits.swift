@@ -22,6 +22,7 @@ struct McpReading {
     let account: String
     let limits: [Limit]
     let hasNoFiveHourLimit: Bool
+    let credits: UsageCredits?
     let readAt: Date?
     let isBrowRunning: Bool
 
@@ -50,6 +51,7 @@ struct McpReading {
         return McpReading(org: org, account: McpAccounts(context, limits: file).name(of: org),
                           limits: snapshot.map(limits) ?? [],
                           hasNoFiveHourLimit: snapshot?.noFiveHourLimit ?? false,
+                          credits: snapshot?.credits,
                           readAt: snapshot?.fetchedAt,
                           isBrowRunning: written.map { now.timeIntervalSince($0) < browIsRunningWithin } ?? false)
     }

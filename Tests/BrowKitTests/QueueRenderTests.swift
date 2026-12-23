@@ -151,6 +151,29 @@ final class QueueRenderTests: XCTestCase {
         XCTAssertGreaterThan(try brightest(increased: true), usual + 40)
     }
 
+    /// What an account's credits put on the screen, in the panel as it
+    /// is and as wide as a session's page.
+    func testCredits() throws {
+        func scene(_ name: String, credits: UsageCredits?) throws {
+            // Every account full: the card speaks of the credits.
+            accounts.accounts[1].week = credits == nil ? 34 : 98
+            accounts.accounts[1].credits = credits
+            let state = try world(work: 96, queue: []).state
+            state.queues.save(QueueOrder(["default", "team", "work"], endsOnCredits: true), for: MadeUpQueue.session)
+            for width in [432, 572] as [CGFloat] {
+                try draw("notices-\(name)-editor-\(Int(width))", AccountQueueScreen(state: state, sessionID: MadeUpQueue.session), height: 600, width: width)
+                try draw("notices-\(name)-card-\(Int(width))", card(state), width: width)
+            }
+            state.queues.save(QueueOrder(["default", "work"], endsOnCredits: true), for: "s-closed")
+            state.beginResume(SessionRef(sessionId: "s-closed", cwd: "/Users/demo/Desktop/acme.shop", accountName: "default", title: "Checkout", isLive: false,
+                                         lastActivity: MadeUpQueue.now))
+            for width in [432, 572] as [CGFloat] { try draw("notices-\(name)-launch-\(Int(width))", LaunchFormScreen(state: state), height: 640, width: width) }
+        }
+        try scene("on", credits: UsageCredits(isOn: true, spent: 12, limit: 50, currency: "USD"))
+        try scene("off", credits: UsageCredits(isOn: false))
+        try scene("used-up", credits: UsageCredits(isOn: true, isUsedUp: true, spent: 50, limit: 50, currency: "USD"))
+    }
+
     // MARK: - In motion
 
     func testTheMotion() async throws {

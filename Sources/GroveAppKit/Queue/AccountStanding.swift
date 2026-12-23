@@ -41,6 +41,7 @@ struct AccountStanding: Equatable {
     }
 
     var place: Place
+    var credits: UsageCredits?
     var meter: Meter?
     /// When the limit in `meter` begins anew.
     var resetsAt: Date?
@@ -70,6 +71,7 @@ struct AccountStanding: Equatable {
         var standing = AccountStanding(place: .ready, others: others)
         standing.meter = widest.map { Meter(label: $0.label, used: min(max($0.used, 0), 100), stale: limits?.stale ?? false) }
         standing.resetsAt = widest?.resetsAt
+        standing.credits = limits?.credits
         let full = current.filter { $0.used >= AccountQueue.threshold }
         if isSignedOut { standing.place = .signedOut }
         else if let obstacle { standing.place = .blocked(obstacle) }

@@ -1231,7 +1231,7 @@ extension LimitsStore: AccountLimitsProviding {
                                      resetsAt: RateLimitModel.resetInstant($0.window.resetsAt),
                                      readAt: snapshot.scopedFetchedAt ?? snapshot.fetchedAt)
             },
-            readAt: snapshot.fetchedAt)
+            readAt: snapshot.fetchedAt, credits: snapshot.credits)
     }
 
     /// The name from Settings › Accounts (else the email or the folder, as the panel has

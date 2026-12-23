@@ -109,22 +109,29 @@ struct AccountQueueScreen: View {
         let unused = state.accounts.filter { !order.accounts.contains($0.config.name) }.map { row($0, position: nil) }
         let credits = QueueListRow(id: QueueListRow.credits, kind: .credits, position: order.endsOnCredits ? used.count + 1 : nil,
                                    dot: nil, name: "Usage credits",
-                                   line: "after the last account, for money")
+                                   line: QueueWords.creditsLine(credits(order, ref), on: last(order)))
         return order.endsOnCredits ? used + [credits] + unused : used + unused + [credits]
+    }
+
+    /// The last account's name, and what is known of its usage credits: they are the step after it.
+    private func last(_ order: QueueOrder) -> String { order.accounts.last.map { state.displayName(forAccountNamed: $0) } ?? "" }
+    private func credits(_ order: QueueOrder, _ ref: SessionRef) -> UsageCredits? {
+        order.accounts.last.flatMap { standing($0, ref) }?.credits
     }
 
     // MARK: - What it all means
 
     @ViewBuilder private func notes(_ order: QueueOrder, _ ref: SessionRef) -> some View {
-        let last = order.accounts.last.map { state.displayName(forAccountNamed: $0) } ?? ""
+        let last = last(order), credits = credits(order, ref)
         VStack(alignment: .leading, spacing: 8) {
-            Text(order.accounts.count > 1 ? QueueWords.whatHappens(endsOnCredits: order.endsOnCredits, last: last)
+            Text(order.accounts.count > 1 ? QueueWords.whatHappens(endsOnCredits: order.endsOnCredits && credits?.canPay ?? true, last: last)
                  : QueueWords.withoutQueue(on: state.displayName(forAccountNamed: ref.accountName)))
                 .foregroundStyle(.secondary)
                 .contentTransition(.opacity)
             if order.endsOnCredits {
+                let note = QueueWords.creditsNote(credits, on: last)
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text("There Anthropic charges for each token, if usage credits are on. Brow never turns them on. \(Text("[See them at Anthropic](\(Self.creditsPage.absoluteString))"))")
+                    Text("\(note.text) \(Text(LocalizedStringKey("[\(note.link)](\(Self.creditsPage.absoluteString))")))")
                         .foregroundStyle(.secondary).tint(accent)
                 }
                 .transition(.opacity)

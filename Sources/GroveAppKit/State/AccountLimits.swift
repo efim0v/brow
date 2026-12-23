@@ -22,6 +22,8 @@ public struct AccountLimits: Equatable, Sendable {
     public var scoped: [Scoped]
     /// When the two windows were read.
     public var readAt: Date?
+    /// The account's usage credits; nil when nothing says.
+    public var credits: UsageCredits?
 
     /// One model's week.
     public struct Scoped: Equatable, Sendable {
@@ -42,7 +44,7 @@ public struct AccountLimits: Equatable, Sendable {
 
     public init(fiveHour: Double?, weekly: Double?, stale: Bool, fiveHourResetsAt: Date? = nil,
                 weeklyResetsAt: Date? = nil, noFiveHourLimit: Bool = false, scoped: [Scoped] = [],
-                readAt: Date? = nil) {
+                readAt: Date? = nil, credits: UsageCredits? = nil) {
         self.fiveHour = fiveHour
         self.weekly = weekly
         self.stale = stale
@@ -51,6 +53,7 @@ public struct AccountLimits: Equatable, Sendable {
         self.noFiveHourLimit = noFiveHourLimit
         self.scoped = scoped
         self.readAt = readAt
+        self.credits = credits
     }
 
     /// "5h 42% · week 61%", with "· old" when the reading is stale; nil when neither
@@ -98,7 +101,7 @@ public protocol AccountLimitsProviding: AnyObject {
 public extension AccountLimitsProviding {
     func label(forConfigDirs dirs: [String]) -> AccountLabel? { nil }
     func isSignedOut(forConfigDirs dirs: [String]) -> Bool { false }
-    func credits(forConfigDirs dirs: [String]) -> AccountQueue.Reading.Credits? { nil }
+    func credits(forConfigDirs dirs: [String]) -> AccountQueue.Reading.Credits? { limits(forConfigDirs: dirs)?.credits?.state }
 
     /// What `account`, one of Grove's `accounts`, is called: the host's name for it, else
     /// Grove's own. Two of Grove's accounts can get one name from the host — two folders of

@@ -134,6 +134,10 @@ public enum McpTools {
         .ask,
         .answers,
         .progress,
+        .around,
+        .send,
+        .reserve,
+        .release,
     ]
 }
 

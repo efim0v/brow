@@ -27,9 +27,11 @@ public enum HookState {
     private static func sessionLines(_ session: String, _ context: McpContext) -> [String] {
         let switches = McpSwitches(folder: context.browFolder)
         var lines: [String] = []
-        if switches.isOn(.questions), let count = waitingAnswers(session, context), count > 0 {
+        let store = store(context)
+        if switches.isOn(.questions), let count = try? store?.waitingAnswers(for: session, now: context.now()), count > 0 {
             lines.append("- The user has answered \(count == 1 ? "a question" : "\(count) questions") of yours. Call `answers` first.")
         }
+        if switches.isOn(.messages), let store { lines += (try? shared(session, Bus(store: store), context)) ?? [] }
         if switches.isOn(.limits) {
             lines += limits(context).map { "- \($0) Start nothing big. Finish and commit what is open, then use `wait`." }
         }
@@ -53,10 +55,26 @@ public enum HookState {
     }
 
     /// Never makes the store: a Mac where nobody has asked anything has none.
-    private static func waitingAnswers(_ session: String, _ context: McpContext) -> Int? {
+    private static func store(_ context: McpContext) -> HarnessStore? {
         let folder = HarnessFolder(root: URL(fileURLWithPath: context.browFolder, isDirectory: true))
         guard FileManager.default.fileExists(atPath: folder.database.path) else { return nil }
-        return try? HarnessStore(folder: folder).waitingAnswers(for: session, now: context.now())
+        return try? HarnessStore(folder: folder, context: .live(configDirs: McpAccounts(context).extraDirs, home: context.home))
+    }
+
+    /// What the session has, waits for and has not read. After `/clear` and after compacting it
+    /// has it still and does not know.
+    private static func shared(_ session: String, _ bus: Bus, _ context: McpContext) throws -> [String] {
+        let (board, facts) = try bus.look()
+        func until(_ hold: BusBoard.Hold) -> String { hold.ends.map { " until " + BusCommand.clock(facts.date(at: $0), in: context.timeZone) } ?? "" }
+        var lines = board.holds.values.filter { board.isOwn($0.session, board.current(session)) && $0.run == nil }.sorted { $0.thing < $1.thing }.map { hold in
+            hold.state == .offered ? "- `\(hold.thing)` is free and kept for you\(until(hold)). Call `reserve`."
+                : "- You have `\(hold.thing)`\(until(hold)), for: \(hold.purpose). Call `release` when you are done with it."
+        }
+        lines += board.line.filter { board.isOwn($0.session, board.current(session)) && $0.run == nil }
+            .map { "- You wait for `\($0.thing)`, and are woken when it is your turn." }
+        let unread = board.unread(by: board.current(session)).count
+        if unread > 0 { lines.append("- \(unread == 1 ? "A message" : "\(unread) messages") from other sessions wait\(unread == 1 ? "s" : ""). Call `around`.") }
+        return lines
     }
 
     private static func limits(_ context: McpContext) -> [String] {

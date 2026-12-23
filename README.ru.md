@@ -28,6 +28,12 @@
 
 Десять сессий, десять терминалов, и какая-то из них ждёт вас. С Brow Claude оставляет вопрос в чёлке, пишет, что сделал бы сам, и берётся за остальное. Все вопросы видны в одном месте: списком, где первыми стоят сессии, которые без ответа не двинутся, или деревом ваших проектов почти на весь экран. На каждой ветке видно, какая сессия на ней работает.
 
+<p align="center"><picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-question-v1.png">
+  <source type="image/webp" srcset="docs/media/brow-question-v1.webp">
+  <img src="docs/media/brow-question-v1.png" width="840" alt="Сессия оставляет вопрос, и Глим машет рядом с чёлкой; дерево вопросов раскрывается на весь экран, рядом с ним на вопрос отвечают вариантом, который советует Claude, и сессия работает дальше">
+</picture></p>
+
 Отвечаете там же, и ответ сам находит свою сессию, даже на другом аккаунте. Если она закрыта, ответ подождёт. Разрешения Claude по-прежнему спрашивает в терминале, а Brow показывает, в каком.
 
 <p align="center">
@@ -68,17 +74,17 @@ Brow — для аккаунтов, которые все принадлежат
 Наведите курсор на чёлку, и из неё раскроются 5-часовые и недельные лимиты всех аккаунтов и время до сброса. Скопируйте команду запуска, и Claude Code стартует под этим аккаунтом.
 
 <p align="center"><picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-hero-v3.png">
-  <source type="image/webp" srcset="docs/media/brow-hero-v3.webp">
-  <img src="docs/media/brow-hero-v3.png" width="840" alt="Глим откусывает кусочек, когда растёт число 5-часового лимита; при наведении на чёлку раскрываются лимиты всех аккаунтов, и Глим запрыгивает в панель; команда запуска аккаунта, у которого есть запас, копируется, и Claude Code запускается под этим аккаунтом">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-hero-v4.png">
+  <source type="image/webp" srcset="docs/media/brow-hero-v4.webp">
+  <img src="docs/media/brow-hero-v4.png" width="840" alt="Глим откусывает кусочек, когда растёт число 5-часового лимита; при наведении на чёлку раскрываются лимиты всех аккаунтов, и Глим запрыгивает в панель; команда запуска аккаунта, у которого есть запас, копируется, и Claude Code запускается под этим аккаунтом">
 </picture></p>
 
 В календаре недельные сбросы всех аккаунтов и примерные даты продления подписок. Наведите курсор на день, чтобы увидеть, что освободится.
 
 <p align="center"><picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-calendar-v3.png">
-  <source type="image/webp" srcset="docs/media/brow-calendar-v3.webp">
-  <img src="docs/media/brow-calendar-v3.png" width="840" alt="Календарь сбросов: при наведении на день видно, у какого аккаунта в этот день сбрасывается недельный лимит или продлевается подписка">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-calendar-v4.png">
+  <source type="image/webp" srcset="docs/media/brow-calendar-v4.webp">
+  <img src="docs/media/brow-calendar-v4.png" width="840" alt="Календарь сбросов: при наведении на день видно, у какого аккаунта в этот день сбрасывается недельный лимит или продлевается подписка">
 </picture></p>
 
 ### Повторный вход в один клик
@@ -86,9 +92,9 @@ Brow — для аккаунтов, которые все принадлежат
 Если вход истёк, нажмите на ключ рядом с аккаунтом: запустится `claude auth login` и откроется профиль браузера, который принадлежит только этому аккаунту. Из остальных аккаунтов вас не выкинет.
 
 <p align="center"><picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-signin-v3.png">
-  <source type="image/webp" srcset="docs/media/brow-signin-v3.webp">
-  <img src="docs/media/brow-signin-v3.png" width="840" alt="Авторизация истекла: один клик по ключу открывает собственный профиль браузера этого аккаунта, где вход уже выполнен, и Claude Code снова входит в аккаунт">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-signin-v4.png">
+  <source type="image/webp" srcset="docs/media/brow-signin-v4.webp">
+  <img src="docs/media/brow-signin-v4.png" width="840" alt="Авторизация истекла: один клик по ключу открывает собственный профиль браузера этого аккаунта, где вход уже выполнен, и Claude Code снова входит в аккаунт">
 </picture></p>
 
 ### Одна ветка во всех репозиториях
@@ -107,9 +113,9 @@ Brow — для аккаунтов, которые все принадлежат
 Глим живёт рядом с 5-часовым числом и откусывает кусочек каждый раз, когда оно растёт. Лимит кончился — он спит до сброса. Если тереть его слишком долго, он рассердится, а когда лимит обновится, устроит праздник. Settings → General → **Show the pet** убирает его.
 
 <p align="center"><picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-glim-v2.png">
-  <source type="image/webp" srcset="docs/media/brow-glim-v2.webp">
-  <img src="docs/media/brow-glim-v2.png" width="840" alt="Глим рядом с чёлкой: дважды ест, пока растёт число 5-часового лимита, засыпает, когда лимит доходит до 100 %, просыпается после сброса, прячется за камерой, когда недельный лимит доходит до 100 %, и выходит после недельного сброса">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-glim-v3.png">
+  <source type="image/webp" srcset="docs/media/brow-glim-v3.webp">
+  <img src="docs/media/brow-glim-v3.png" width="840" alt="Глим рядом с чёлкой: дважды ест, пока растёт число 5-часового лимита, засыпает, когда лимит доходит до 100 %, просыпается после сброса, прячется за камерой, когда недельный лимит доходит до 100 %, и выходит после недельного сброса">
 </picture></p>
 
 ### А ещё

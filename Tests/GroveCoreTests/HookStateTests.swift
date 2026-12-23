@@ -78,7 +78,7 @@ final class HookStateTests: XCTestCase {
         HookState.noteStart(for: start, context: home.context)
         XCTAssertFalse(FileManager.default.fileExists(atPath: home.brow + "/harness.db"), "it makes no store")
         let store = try HarnessStore(folder: .standard(home: home.home))
-        let asked = try store.ask([NewQuestion(title: "Keep the old table?", why: "It is 2 GB.", kind: .choice, parts: [.init(options: [.init(key: "1", text: "Yes")])])],
+        let asked = try store.ask([NewQuestion(title: "Keep the old table?", why: "It is 2 GB.", kind: .choice, parts: [.init(options: [.init(key: "1", text: "Yes"), .init(key: "2", text: "No")])])],
                                   from: Asker(id: "s-1", configDir: dir), now: home.clock.now)
         try store.answer(asked[0].id, with: Reply(.picks([.option("1")])), pause: 0, now: home.clock.now)
         func knocks() throws -> Int? { try store.db.rows("SELECT knocks FROM answer").first?.int("knocks") }

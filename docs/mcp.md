@@ -38,7 +38,7 @@ This sets the tick of the account too, as long as **Let Claude use Brow** is on.
 
 ### What an account knows
 
-Only a folder: `~/Library/Application Support/Brow/claude-plugin`, a link into Brow.app. The plugin's hooks and its server run `…/Brow/bin/brow`, a link to the tool inside the app. Brow sets both links right at every launch, so an update or a move of the app needs no change in any account: new sessions read the new texts. A session that is open during an update keeps the texts it has until it is restarted or `/reload-plugins` is typed. If you delete Brow.app, the links lead nowhere, and sessions start as if there were no plugin.
+Only a folder: `~/Library/Application Support/Brow/claude-plugin`, a link into Brow.app. The plugin's hooks and its server run `…/Brow/bin/brow`, a link to the tool inside the app. Brow sets both links right at every launch, so an update or a move of the app needs no change in any account: new sessions read the new texts. A session that is open during an update goes on with the version it has. `/reload-plugins` gives it the new hooks and the new skill; the tool server and its instructions stay the old ones until the session is restarted (or the server is, with `/mcp reconnect plugin:brow:brow`). If you delete Brow.app, the links lead nowhere, and sessions start as if there were no plugin.
 
 A session that starts while Brow.app is being replaced waits up to five seconds for the program. That matters because Claude Code remembers a server that failed at a start: for about 15 minutes new sessions of that account do not try it again and have the skill without the tools.
 

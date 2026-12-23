@@ -599,7 +599,7 @@ public struct SessionMover: Sendable {
     }
 
     /// The command lines of the shells directly under `pid`: what its Bash tool runs now.
-    private static func shells(under pid: pid_t) -> [String] {
+    static func shells(under pid: pid_t) -> [String] {
         ProcessTable.userProcesses().filter { $0.ppid == pid && TerminalPlace.shells.contains($0.name) }
             .compactMap { ProcessTable.arguments(of: $0.pid, keeping: { _ in false })?.argv }
             .filter { $0.count > 2 && $0[1] == "-c" }.map { $0[2] }

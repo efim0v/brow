@@ -84,10 +84,12 @@ public struct LiveProcess: Sendable, Equatable {
     public let kind: String?
     /// What started it: "cli", an editor, the desktop app, an SDK ("sdk-ts", …).
     public let entrypoint: String?
+    /// The config folder it runs in, which need not be an account's; nil when not known.
+    public let configDir: String?
 
     public init(pid: Int32, sessionId: String, cwd: String, status: String,
                 accountName: String, startedAt: Date? = nil, waitingFor: String? = nil,
-                name: String? = nil, kind: String? = nil, entrypoint: String? = nil) {
+                name: String? = nil, kind: String? = nil, entrypoint: String? = nil, configDir: String? = nil) {
         self.pid = pid
         self.sessionId = sessionId
         self.cwd = cwd
@@ -98,6 +100,7 @@ public struct LiveProcess: Sendable, Equatable {
         self.name = name
         self.kind = kind
         self.entrypoint = entrypoint
+        self.configDir = configDir
     }
 
     /// A record, as the session wrote it, under the account it was found in.
@@ -105,7 +108,7 @@ public struct LiveProcess: Sendable, Equatable {
         self.init(pid: record.pid, sessionId: record.sessionId, cwd: record.cwd,
                   status: record.status?.rawValue ?? "", accountName: accountName,
                   startedAt: record.startedAt, waitingFor: record.waitingFor, name: record.name,
-                  kind: record.kind, entrypoint: record.entrypoint)
+                  kind: record.kind, entrypoint: record.entrypoint, configDir: record.configDir)
     }
 
     /// Run by a program rather than a person: an SDK, or a background job or daemon.
@@ -685,7 +688,7 @@ public final class ClaudeService: @unchecked Sendable {
             }
             if !sessionId.isEmpty { taken.insert(sessionId) }
             result.append(LiveProcess(pid: process.pid, sessionId: sessionId, cwd: process.cwd, status: "",
-                                      accountName: account?.name ?? "", startedAt: process.startedAt))
+                                      accountName: account?.name ?? "", startedAt: process.startedAt, configDir: dir))
         }
         return result
     }

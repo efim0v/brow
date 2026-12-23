@@ -137,6 +137,35 @@ final class WorkspaceCreateTests: XCTestCase {
         XCTAssertFalse(try branchExists(r1, "feat/orphan"))
     }
 
+    /// A parent in the middle of a rebase has a checkout but no branch. The child used to
+    /// start from the base then, without the parent's work, and be reported as made.
+    func testAParentOnNoBranchIsNotTradedForTheBase() async throws {
+        let checkout = baseDir.appendingPathComponent("alpha-wt")
+        try Fixture.addWorktree(repo: r1, branch: "feat/alpha", from: "main", at: checkout)
+        try Fixture.commit(repo: checkout, file: "a.txt", content: "a", message: "alpha work")
+        let tip = try revParse(checkout, "HEAD")
+        let shown = FeatureWorkspace(
+            name: "alpha", umbrellaPath: checkout.path,
+            repos: [WorkspaceRepoState(repo: repo1, entry: WorktreeEntry(path: checkout.path, branch: "feat/alpha",
+                                                                         head: tip, isMain: false),
+                                       meta: nil, scanError: nil)],
+            parentName: nil, sessions: [], liveProcesses: [], cmuxWorkspaces: [])
+        try Fixture.sh("git -C \(checkout.path) checkout -q --detach")
+
+        let report = await makeService().createWorkspace(
+            project: makeProject(), name: "child", branch: "feat/child", repos: [repo1], forkFrom: shown)
+        XCTAssertTrue(try XCTUnwrap(report.failure).contains("on no branch"))
+        XCTAssertFalse(isDirectory(workspacesRoot.appendingPathComponent("child").path))
+        XCTAssertFalse(try branchExists(r1, "feat/child"))
+
+        // A start point chosen by hand does not need the parent's.
+        let chosen = await makeService().createWorkspace(
+            project: makeProject(), name: "child", branch: "feat/child", repos: [repo1], forkFrom: shown,
+            startPointOverrides: ["repo-one": tip])
+        XCTAssertNil(chosen.failure)
+        XCTAssertEqual(try revParse(r1, "feat/child"), tip)
+    }
+
     func testARepositoryThatIsGoneMakesNothing() async throws {
         try FileManager.default.removeItem(at: r2)
         let report = await makeService().createWorkspace(

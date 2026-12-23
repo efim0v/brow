@@ -96,6 +96,13 @@ extension LooseWorktree {
 }
 
 public extension ProjectSnapshot {
+    /// The cmux workspaces in any of its folders, each once.
+    var cmuxWorkspaces: [CmuxWorkspace] {
+        (workspaces.flatMap(\.cmuxWorkspaces) + loose.flatMap(\.cmuxWorkspaces)).reduce(into: []) { all, workspace in
+            if !all.contains(workspace) { all.append(workspace) }
+        }
+    }
+
     /// A checkout the panel shows with its numbers.
     internal struct Numbered {
         let repo: RepoInfo
@@ -304,10 +311,11 @@ public struct WorkspaceService: Sendable {
     /// A failure is a line in the snapshot's `errors`. Throws only `CancellationError`: half
     /// a scan is not a smaller project.
     ///
-    /// `asksCmux`: false where nobody is looking yet. Asking cmux may bring up the system's
-    /// question whether Brow may control it, which must not greet the user at launch.
-    public func list(project: ProjectConfig, asksCmux: Bool = true) async throws -> ProjectSnapshot {
-        async let surroundings = surroundings(asksCmux: asksCmux)
+    /// `knownCmux`: cmux's workspaces as they were last seen, taken in place of asking it,
+    /// where nobody is looking. Asking cmux may bring up the system's question whether Brow
+    /// may control it, which must not greet the user at launch.
+    public func list(project: ProjectConfig, knownCmux: [CmuxWorkspace]? = nil) async throws -> ProjectSnapshot {
+        async let surroundings = surroundings(knownCmux: knownCmux)
         var errors: [String] = []
         let git = self.git
         let root = canonical(workspacesRoot(for: project))
@@ -530,13 +538,13 @@ public struct WorkspaceService: Sendable {
         let cmuxError: String?
     }
 
-    public func surroundings(asksCmux: Bool = true) async -> Surroundings {
+    public func surroundings(knownCmux: [CmuxWorkspace]? = nil) async -> Surroundings {
         // ONE liveness snapshot, from the single source of truth (file records ∪ process
         // table). Filtered per path by the session's id membership OR its cwd, since
         // resumed table entries carry an id but no cwd, while fresh ones carry a cwd but
         // no id.
         let live = claude.allLiveProcesses(accounts: config.accounts)
-        guard asksCmux else { return Surroundings(live: live, cmux: [], cmuxError: nil) }
+        if let knownCmux { return Surroundings(live: live, cmux: knownCmux, cmuxError: nil) }
         do {
             return Surroundings(live: live, cmux: try await cmux.listWorkspaces(), cmuxError: nil)
         } catch {
@@ -565,13 +573,10 @@ public struct WorkspaceService: Sendable {
             let cwd = canonical(process.cwd)
             return !process.cwd.isEmpty && (cwd == umbrella || cwd.hasPrefix(umbrella + "/"))
         }.map { attributeAccount($0, sessions: sessions) }
-        let cmux = around.cmux.filter {
-            let dir = canonical($0.currentDirectory)
-            return dir == umbrella || dir.hasPrefix(umbrella + "/")
-        }
         return FeatureWorkspace(name: workspace.name, umbrellaPath: umbrella, repos: workspace.repos,
                                 nestedWorktrees: workspace.nestedWorktrees, parentName: workspace.parentName,
-                                sessions: sessions, liveProcesses: live, cmuxWorkspaces: cmux)
+                                sessions: sessions, liveProcesses: live,
+                                cmuxWorkspaces: around.cmux.filter { $0.isIn(umbrella, deep: true) })
     }
 
     private func attaching(_ around: Surroundings, to worktree: LooseWorktree) -> LooseWorktree {
@@ -585,7 +590,7 @@ public struct WorkspaceService: Sendable {
         // all Claude/cmux actions are available for loose worktrees too).
         return LooseWorktree(repo: worktree.repo, entry: worktree.entry, meta: worktree.meta, sessions: sessions,
                              liveProcesses: live,
-                             cmuxWorkspaces: around.cmux.filter { canonical($0.currentDirectory) == cwd })
+                             cmuxWorkspaces: around.cmux.filter { $0.isIn(cwd, deep: false) })
     }
 
     /// A table-derived LiveProcess carries no account (ps can't tell which). Attribute
@@ -621,12 +626,21 @@ public struct WorkspaceService: Sendable {
                                   failure: "\(repo.dirName) is not at \(repo.path) any more")
         }
         var parentBranches: [String: String] = [:]
-        for state in parent?.repos ?? [] where repos.contains(where: { $0.path == state.repo.path }) {
+        for state in parent?.repos ?? [] where repos.contains(where: { $0.path == state.repo.path })
+            && startPointOverrides[state.repo.dirName] == nil {
             guard fm.fileExists(atPath: state.entry.path) else {
                 return CreationReport(artifacts: [], logLines: ["no checkout at \(state.entry.path)"],
                                       failure: "\(parent?.name ?? "the parent") has no checkout of \(state.repo.dirName) any more")
             }
-            parentBranches[state.repo.path] = await git.checkedOutBranch(at: state.entry.path)
+            let branch = await git.checkedOutBranch(at: state.entry.path)
+            // In the middle of a rebase, say. Starting from the base instead would leave out
+            // the parent's work and look like a success.
+            if branch == nil, let shown = state.entry.branch {
+                return CreationReport(artifacts: [], logLines: ["\(state.entry.path) is on no branch, it was on \(shown)"],
+                                      failure: "\(parent?.name ?? "the parent")'s checkout of \(state.repo.dirName) is on no branch now "
+                                          + "(a rebase, or a detached HEAD). Put it back on one, or choose another start point.")
+            }
+            parentBranches[state.repo.path] = branch
         }
 
         let root = workspacesRoot(for: project)

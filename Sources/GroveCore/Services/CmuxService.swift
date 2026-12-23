@@ -13,6 +13,18 @@ public struct CmuxWorkspace: Sendable, Equatable {
         self.title = title
         self.currentDirectory = currentDirectory
     }
+
+    /// Whether it is in `folder` (canonical), or below it when `deep`.
+    func isIn(_ folder: String, deep: Bool) -> Bool {
+        let directory = canonicalPath(currentDirectory)
+        return directory == folder || deep && directory.hasPrefix(folder + "/")
+    }
+
+    /// The workspace that is in `folder`; without one, the first that is below it.
+    public static func nearest(to folder: String, among workspaces: [CmuxWorkspace]) -> CmuxWorkspace? {
+        let folder = canonicalPath(folder)
+        return workspaces.first { $0.isIn(folder, deep: false) } ?? workspaces.first { $0.isIn(folder, deep: true) }
+    }
 }
 
 /// Process-wide memory of which cmux backend is in use. Set to AppleScript

@@ -75,14 +75,15 @@ struct ProjectScreen: View {
         }
     }
 
-    /// "5 repos · 5 workspaces · 2 running", and "+ Workspace" on the Workspaces view.
+    /// "5 repos · 5 workspaces · 2 running", and "+ Workspace" on the Workspaces view
+    /// of a project whose folder is there.
     private var subheader: some View {
         HStack(spacing: 8) {
             Text(summary)
                 .font(.system(size: 11)).foregroundStyle(.tertiary)
                 .lineLimit(1)
             Spacer(minLength: 8)
-            if state.selectedTab == .workspaces, let id = state.selectedProjectID {
+            if state.selectedTab == .workspaces, let id = state.selectedProjectID, !state.missingProjects.contains(id) {
                 Button {
                     state.createPrefill = CreatePrefill()
                     state.open(.createWorkspace(id))

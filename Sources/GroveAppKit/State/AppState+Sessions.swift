@@ -154,16 +154,15 @@ extension AppState {
         if externalSessionsByProject != index.byProject { externalSessionsByProject = index.byProject }
         if otherSessions != index.other { otherSessions = index.other }
         if otherFolders != index.otherFolders { otherFolders = index.otherFolders }
-        if !hasIndex {
-            hasIndex = true
-            if isListInView { freezeOrder() }
-        }
+        hasIndex = true
         noteFirstRows(from: "the transcripts")
         saveCacheSoon()
-        guard isNewest else { return }
-        if let liveRead { liveReadShown = liveRead }
-        if liveSessions != live { liveSessions = live }
-        sessionWatch.liveChanged(live)
+        if isNewest {
+            if let liveRead { liveReadShown = liveRead }
+            if liveSessions != live { liveSessions = live }
+            sessionWatch.liveChanged(live)
+        }
+        keepOrderIfAwaited()
     }
 
     /// `rows` with the newest prompts `shown` already has, where the index has not found them
@@ -226,6 +225,8 @@ extension AppState {
         let listed = Set(next.values.flatMap { $0.map(\.sessionId) } + otherSessions.map(\.id))
         if live.contains(where: { !$0.sessionId.isEmpty && !listed.contains($0.sessionId) && !$0.isAutomated }) {
             sessionWatch.indexSoon()
+        } else if hasIndex {
+            keepOrderIfAwaited()
         }
     }
 
@@ -315,19 +316,26 @@ extension AppState {
                                   account: accountFilter, needle: searchNeedle, order: frozenOrder)
     }
 
-    /// Keeps the list's order while it is in view: called as it comes into view. Right after
-    /// a launch there is no order to keep yet — an empty one would hold every project with
-    /// something running among the quiet ones — so then it is the order of the first index.
+    /// Keeps the list's order while it is in view: called as it comes into view. The order
+    /// kept is the one of the first read that lands from then on, a moment later. What is
+    /// known already can be as old as the last time anybody looked — a launch, an hour — and
+    /// would hold a project with something running by now among the quiet ones.
     public func freezeOrder() {
-        isListInView = true
-        frozenOrder = nil
-        if hasIndex { frozenOrder = ProjectsListModel.order(of: projectsList) }
+        awaitsOrder = true
+        if frozenOrder != nil { frozenOrder = nil }
     }
 
     /// The list may sort again: it left the view.
     public func thawOrder() {
-        isListInView = false
+        awaitsOrder = false
         if frozenOrder != nil { frozenOrder = nil }
+    }
+
+    /// The list on screen is current now: this is the order to keep, if one is wanted.
+    private func keepOrderIfAwaited() {
+        guard awaitsOrder else { return }
+        awaitsOrder = false
+        frozenOrder = ProjectsListModel.order(of: projectsList)
     }
 
     /// The other folders' sessions the search finds (all of them without one), the account

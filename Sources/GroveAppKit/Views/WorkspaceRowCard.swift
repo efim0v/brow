@@ -27,7 +27,7 @@ struct WorkspaceRowCard: View {
     @State private var nestedExpanded = false
     /// The nested worktrees' numbers by path, read when the fold opens: there can be
     /// hundreds, and a scan does not ask about them.
-    @State private var nestedNumbers: [String: WorktreeMeta] = [:]
+    @State private var nestedNumbers: [String: AppState.NestedNumbers] = [:]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -207,7 +207,7 @@ struct WorkspaceRowCard: View {
                         Text(state.entry.branch ?? "detached")
                             .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 8)
-                        if let meta = nestedNumbers[state.entry.path] {
+                        if let meta = nestedNumbers[state.entry.path]?.meta {
                             Text("+\(meta.ahead)").foregroundStyle(accent)
                             Text("−\(meta.behind)").foregroundStyle(Palette.negative)
                             ChangesMark(count: meta.dirtyCount)
@@ -220,10 +220,15 @@ struct WorkspaceRowCard: View {
         }
         .padding(8)
         .background(sessionTableBackground)
-        // Closing the fold, or another set of worktrees in it, ends the read that runs.
-        .task(id: nestedExpanded ? workspace.nestedWorktrees.map(\.entry.path) : []) {
-            guard nestedExpanded, !isSnapshotRender else { return }
-            await state.readNumbers(of: workspace.nestedWorktrees) { nestedNumbers = $0 }
+        // Again when a scan found something new in the workspace: a commit in one of them, or
+        // a base that moved, which its own checkouts show. Closing the fold ends the read that
+        // runs, and the next opening counts everything afresh.
+        .task(id: nestedExpanded ? workspace.nestedWorktrees + workspace.repos : []) {
+            guard nestedExpanded, !isSnapshotRender else {
+                if !nestedNumbers.isEmpty { nestedNumbers = [:] }
+                return
+            }
+            await state.readNumbers(of: workspace.nestedWorktrees, known: nestedNumbers) { nestedNumbers = $0 }
         }
     }
 
@@ -352,9 +357,10 @@ struct ChangesMark: View {
 /// transient: any long-lived workspace merely cd'd into the worktree gets
 /// matched (v1.2.1 fix 2, diagnosed live). So with matches the button is a
 /// Menu — "Go to <title>" per match PLUS "New cmux workspace here" as the
-/// escape hatch — whose primaryAction (plain click) jumps to the first match,
-/// preserving the old single-click behavior. With no match it stays the plain
-/// "cmux" -> new shell workspace button (spec §6.1: never a dead control).
+/// escape hatch — whose primaryAction (plain click) jumps to the match. With no
+/// match it stays the plain "cmux" button (spec §6.1: never a dead control). The
+/// plain click asks cmux for its workspaces either way, and opens a new one only
+/// when none is there: the matches here can be older than what cmux has now.
 struct CmuxButton: View {
     @ObservedObject var state: AppState
     let matches: [CmuxWorkspace]
@@ -367,10 +373,10 @@ struct CmuxButton: View {
 
     var body: some View {
         if matches.isEmpty {
-            Button("cmux") { openShell() }
-                .help("Open a new cmux shell workspace here")
+            Button("cmux") { goThere() }
+                .help("Go to the cmux workspace here, or open a new one")
         } else if isSnapshotRender {
-            Button("cmux") { goToFirst() }
+            Button("cmux") { goThere() }
         } else {
             Menu("cmux") {
                 ForEach(matches, id: \.id) { match in
@@ -381,7 +387,7 @@ struct CmuxButton: View {
                 Divider()
                 Button("New cmux workspace here") { openShell() }
             } primaryAction: {
-                goToFirst()
+                goThere()
             }
             .menuStyle(.button)
             .fixedSize()
@@ -389,9 +395,8 @@ struct CmuxButton: View {
         }
     }
 
-    private func goToFirst() {
-        guard let first = matches.first else { return }
-        Task { await state.goToCmux(first) }
+    private func goThere() {
+        Task { await state.goToCmux(in: newWorkspaceCwd, title: newWorkspaceTitle, known: matches) }
     }
 
     private func openShell() {

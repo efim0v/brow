@@ -73,16 +73,19 @@ extension AppState {
         }
     }
 
+    /// Whether a project's folder is there: a file of its name is none.
+    nonisolated static func isFolder(_ path: String) -> Bool {
+        var isFolder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isFolder) && isFolder.boolValue
+    }
+
     private func runScan(_ id: UUID) async {
         guard let index = config.projects.firstIndex(where: { $0.id == id }) else { return }
         let project = config.projects[index]
         let started = Date()
         let path = expandTilde(project.path)
         // Off the main actor: a folder on a network disk can take its time to say no.
-        let isThere = await Task.detached(priority: .userInitiated) { () -> Bool in
-            var isFolder: ObjCBool = false
-            return FileManager.default.fileExists(atPath: path, isDirectory: &isFolder) && isFolder.boolValue
-        }.value
+        let isThere = await Task.detached(priority: .userInitiated) { Self.isFolder(path) }.value
         guard !Task.isCancelled else { return }
         guard isThere else {
             if !missingProjects.contains(id) { missingProjects.insert(id) }
@@ -93,7 +96,8 @@ extension AppState {
 
         let service = workspaceService
         do {
-            let listed = try await service.list(project: project, asksCmux: isPanelOpen)
+            let listed = try await service.list(project: project,
+                                                knownCmux: isPanelOpen ? nil : snapshots[id]?.cmuxWorkspaces ?? [])
             let listedAfter = Date().timeIntervalSince(started)
             show(snapshots[id].map { listed.keepingChangeCounts(of: $0) } ?? listed)
             let counts = try await service.changeCounts(in: listed)
@@ -113,7 +117,10 @@ extension AppState {
     /// Puts a snapshot on screen, if it says anything new.
     private func show(_ snapshot: ProjectSnapshot) {
         let id = snapshot.project.id
-        guard !Task.isCancelled, config.projects.contains(where: { $0.id == id }) else { return }
+        // Not of a project removed meanwhile, or by rules that are not its any more: the scan
+        // by the new ones follows.
+        guard !Task.isCancelled, let current = config.projects.first(where: { $0.id == id }),
+              snapshot.project.isScanned(like: current) else { return }
         snapshotEdition += 1
         guard snapshots[id] != snapshot else { return }
         snapshots[id] = snapshot
@@ -138,19 +145,50 @@ extension AppState {
         if counted.loose.contains(where: { $0.meta == nil && !$0.isQuiet }) { scan(id) }
     }
 
-    /// The numbers of a workspace's nested worktrees, for the fold that has just opened, by
-    /// path: handed to `show` as they come, the distances first, then with the files changed.
+    /// What an open fold shows of a nested worktree.
+    struct NestedNumbers: Equatable {
+        var meta: WorktreeMeta
+        /// The commit it was on when its changed files were counted; nil: not since the fold
+        /// opened.
+        var countedAt: String?
+    }
+
+    /// How many worktrees' changed files are counted between two updates of an open fold.
+    nonisolated static let nestedCountsAtOnce = 16
+
+    /// The numbers of a workspace's nested worktrees, for the fold that lists them, by path:
+    /// handed to `show` as they come. The distances first, one call for all branches of a
+    /// repository; then the files changed, from the top of the list down — git can need a
+    /// quarter of a second for each, and there can be hundreds. `known`: what the fold shows already. Of a
+    /// worktree on the same commit as then, the files are not counted again.
     /// Ends with the task it is called from.
-    func readNumbers(of nested: [WorkspaceRepoState], show: ([String: WorktreeMeta]) -> Void) async {
+    func readNumbers(of nested: [WorkspaceRepoState], known: [String: NestedNumbers],
+                     show: ([String: NestedNumbers]) -> Void) async {
         guard let project = selectedProject else { return }
         let service = workspaceService
         do {
-            let numbers = try await service.numbers(of: nested, project: project)
+            let metas = try await service.numbers(of: nested, project: project)
+            var numbers: [String: NestedNumbers] = [:]
+            for entry in nested.map(\.entry) {
+                guard let meta = metas[entry.path] else { continue }
+                let before = known[entry.path]
+                numbers[entry.path] = NestedNumbers(meta: meta.with(dirtyCount: before?.meta.dirtyCount),
+                                                    countedAt: before?.countedAt == entry.head ? entry.head : nil)
+            }
             show(numbers)
-            let counts = try await service.changeCounts(of: nested.map(\.entry))
-            show(numbers.reduce(into: [:]) { $0[$1.key] = $1.value.with(dirtyCount: counts[$1.key] ?? nil) })
+            var due = nested.map(\.entry).filter { numbers[$0.path].map { $0.countedAt == nil } ?? false }[...]
+            while !due.isEmpty {
+                let next = due.prefix(Self.nestedCountsAtOnce)
+                due = due.dropFirst(next.count)
+                let counts = try await service.changeCounts(of: Array(next))
+                for entry in next {
+                    numbers[entry.path]?.meta = metas[entry.path]!.with(dirtyCount: counts[entry.path] ?? nil)
+                    numbers[entry.path]?.countedAt = entry.head
+                }
+                show(numbers)
+            }
         } catch {
-            // Cancelled: the fold closed.
+            // Cancelled: the fold closed, or has other worktrees to show.
         }
     }
 

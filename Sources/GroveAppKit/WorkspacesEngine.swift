@@ -16,7 +16,7 @@ public final class WorkspacesEngine {
     /// Single shared state for the lifetime of the engine.
     public let state: AppState
     public private(set) var isEngineRunning = false
-    /// Background cadence for the captures and the transcript safety net while the
+    /// Background cadence for the captures, the sessions and the transcript safety net while the
     /// screens are not showing.
     private var backgroundTimer: Timer?
     /// The first read; tests wait for it.
@@ -57,7 +57,8 @@ public final class WorkspacesEngine {
         }
     }
 
-    /// The captures and the transcript safety net, every 90 s while the engine runs.
+    /// The captures, the sessions and the transcript safety net, every 90 s while the engine
+    /// runs: the panel then opens on a list that is a minute old, not as old as the launch.
     /// Skipped while the screens show — RootView's 15 s loop already refreshes, so the
     /// two cadences never overlap (which could land out of order and overwrite newer
     /// data) — and when the host's `tickGate` says no.
@@ -67,6 +68,8 @@ public final class WorkspacesEngine {
         // The gate may have stopped the engine.
         guard isEngineRunning else { return }
         await state.refreshUsage(now: Date())
+        guard isEngineRunning else { return }
+        await state.refreshSessionIndex()
         await state.reconcileTranscripts()
     }
 

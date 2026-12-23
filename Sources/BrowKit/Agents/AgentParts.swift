@@ -86,6 +86,37 @@ struct AccountDot: View {
     }
 }
 
+private struct UnreachableKey: EnvironmentKey {
+    static let defaultValue: [String: AgentReach] = [:]
+}
+
+extension EnvironmentValues {
+    /// Why nobody can wake a session, by its id: for the word beside its name, wherever that stands.
+    var unreachable: [String: AgentReach] {
+        get { self[UnreachableKey.self] }
+        set { self[UnreachableKey.self] = newValue }
+    }
+}
+
+/// Beside the name of a session nobody can wake: one word, and the reason under the pointer.
+struct ReachWord: View {
+    let session: AgentSession?
+    @Environment(\.unreachable) private var unreachable
+
+    init(_ session: AgentSession?) { self.session = session }
+
+    var body: some View {
+        if let reach = session.flatMap({ unreachable[$0.id] }) {
+            Text(AgentsWords.word(reach)).font(.system(size: 10, weight: .medium)).foregroundStyle(NotchTheme.secondary())
+                .lineLimit(1).fixedSize()
+                .padding(.horizontal, 5).frame(height: 14)
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
+                .help(AgentsWords.why(reach))
+                .accessibilityHint(AgentsWords.why(reach))
+        }
+    }
+}
+
 /// A row that does something: lit under the pointer, ringed while the keys are on it.
 private struct AgentRowStyle: ViewModifier {
     let id: String

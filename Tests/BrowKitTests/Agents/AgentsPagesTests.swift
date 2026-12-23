@@ -231,6 +231,8 @@ final class AgentsPagesTests: XCTestCase {
         try shoot("odd", M.model(Self.odd))
         try shoot("odd-thing", M.model(Self.odd)) { $0.open(.shared("the-shared-test-phone-01")); $0.press(.give) }
         try shoot("many", M.model(Self.many)) { $0.press(.more(.things)) }
+        try shoot("apart", M.model(Self.apart))
+        try shoot("apart-thing", M.model(Self.apart)) { $0.open(.shared("test-box")); $0.press(.give) }
     }
 
     /// Frames of what moves, on one sheet for each move: `AGENTS_MOTION_DIR`.
@@ -293,6 +295,14 @@ final class AgentsPagesTests: XCTestCase {
             held: [HeldMessage(id: "o3", from: long, to: nobody, text: String(repeating: text, count: 5), at: M.now, why: .modeUnknown)],
             sessions: [long, nobody, M.media] + (0..<14).map { AgentSession(id: "f-\($0)", name: "field-notes-\($0)", account: M.team) },
             needRestart: [M.notes, M.sync])
+    }
+
+    /// Every reason why nobody can wake a session.
+    static var apart: AgentsReading {
+        var reading = M.evening
+        reading.unreachable = [M.checkout.id: .desktopApp, M.media.id: .editor, M.sync.id: .restart, M.notes.id: .noPlugin, "s-trail": .script]
+        reading.things[0].line.append(.init(id: 77, who: .session(AgentSession(id: "s-trail", name: "trail-guide", account: M.work)), purpose: "nightly run", minutes: 15))
+        return reading
     }
 
     /// A message that sounds like Brow, others from days ago, a hold longer than the strip, and one

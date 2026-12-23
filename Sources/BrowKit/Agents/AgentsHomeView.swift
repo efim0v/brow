@@ -21,6 +21,7 @@ struct AgentsHomeView: View {
         .transition(.opacity)
         .animation(.easeOut(duration: 0.2), value: model.isOn)
         .animation(.easeOut(duration: 0.2), value: model.reading.isEmpty)
+        .environment(\.unreachable, model.reading.unreachable)
     }
 
     // MARK: - The list
@@ -189,9 +190,11 @@ private struct HeldMessageCard: View {
                 Text("Waits for you").foregroundStyle(NotchTheme.needsYou)
                 AccountDot(message.from)
                 Text(message.from.name).fontWeight(.bold)
+                ReachWord(message.from)
                 Text("to").fontWeight(.regular).foregroundStyle(NotchTheme.secondary())
                 AccountDot(message.to)
                 Text(message.to.name).fontWeight(.bold)
+                ReachWord(message.to)
                 Spacer(minLength: 0)
             }
             .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(NotchTheme.primary()).lineLimit(1)

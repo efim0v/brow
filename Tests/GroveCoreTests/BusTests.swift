@@ -91,6 +91,27 @@ final class BusTests: XCTestCase {
         XCTAssertEqual(String(repeating: "x", count: 60).cut(to: 50), String(repeating: "x", count: 49) + "…")
     }
 
+    /// The tab says it beside the name, so that nobody waits for a session that cannot hear.
+    func testWhyNobodyCanWakeASession() throws {
+        let folder = mac.harness.folder.root, switches = McpSwitches(folder: folder.path)
+        try switches.set(.messages, on: true)
+        let (joined, bare, left) = (folder.path + "/work", folder.path + "/spare", folder.path + "/team")
+        for dir in [joined, bare, left] {
+            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            if dir != bare { try Data(#"{"enabledPlugins":{"\#(ClaudePlugin.id)":true}}"#.utf8).write(to: URL(fileURLWithPath: dir + "/settings.json")) }
+        }
+        try switches.set(account: left, .out)
+        func record(_ id: String, _ entrypoint: String?, in dir: String) -> RegisteredSession {
+            RegisteredSession(pid: getpid(), sessionId: id, cwd: "/work/docs", status: .idle, entrypoint: entrypoint, configDir: dir)
+        }
+        let records = [record("terminal", "cli", in: joined), record("editor", "claude-vscode", in: joined), record("app", "claude-desktop", in: joined),
+                       record("script", "sdk-cli", in: joined), record("unknown", nil, in: joined), record("bare", "cli", in: bare), record("left", "cli", in: left)]
+        let apart: [String: BusReading.Unreachable] = ["editor": .editor, "app": .desktopApp, "script": .script, "bare": .noPlugin, "left": .noPlugin]
+        XCTAssertEqual(try bus.read(records).unreachable, apart.merging(["terminal": .restart]) { $1 }, "nobody sits by it yet")
+        XCTAssertEqual(try bus.takePost(by: XCTUnwrap(ProcessIdentity(pid: getpid())), as: mac.process()), .active)
+        XCTAssertEqual(try bus.read(records).unreachable, apart)
+    }
+
     func testASessionWithoutAProcessCannotReserve() throws {
         assertRefused("which session", try bus.reserve(staging(), by: Asker(id: "headless", cwd: "/work/docs")))
     }

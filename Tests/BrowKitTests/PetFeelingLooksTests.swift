@@ -47,6 +47,37 @@ final class PetFeelingLooksTests: XCTestCase {
         for colour in [red, blue, green] { XCTAssertLessThan(try count(.idle(.content), 3, colour), 10) }
     }
 
+    /// With several accounts the light passes from one colour to the next, never in one frame, and only on a
+    /// leap or a beat of the dance.
+    func testTheAccountsColoursPassIntoEachOther() {
+        for kind in [PetLimitKind.weekly, .fiveHour] {
+            for count in 1...6 {
+                let show = PetRenewalShow(kind: kind, colors: Array(0..<count))
+                let tints = (0..<250).compactMap { PetRigFeelings.tint(show, at: Double($0) / 60) }
+                var seen: [Int] = []
+                for (a, b) in zip(tints, tints.dropFirst()) {
+                    if case .account(let x) = a, case .account(let y) = b { XCTAssertEqual(x, y, "\(count) accounts: a jump") }
+                }
+                for case .account(let color) in tints where seen.last != color { seen.append(color) }
+                XCTAssertEqual(seen, Array(0..<min(count, PetRigFeelings.colorBeats(kind).count + 1)))
+            }
+        }
+    }
+
+    /// Thrown in the strip, where there is no room above its head, the scraps open to both sides instead of
+    /// lining up under the ceiling.
+    func testTheConfettiOpensUnderTheStripsCeiling() throws {
+        let strip = try XCTUnwrap(zones.strip)
+        let script = PetZoneSweepTests.script(for: .feeling(.renewal(PetRenewalShow(kind: .weekly, colors: [1]))))
+        for tau in [1.05, 1.15, 1.25, 1.35] {
+            let scraps = script.pose(PetRig(), at: 5 + tau, zones: zones).particles.filter { $0.kind == .confetti && $0.opacity > 0.3 }
+            XCTAssertGreaterThanOrEqual(scraps.count, 6)
+            let tops = scraps.map { Double($0.position.y) - $0.size - Double(strip.bounds.minY) }
+            XCTAssertLessThanOrEqual(tops.filter { $0 < 2 }.count, 3, "\(tau) s: \(tops)")
+            XCTAssertGreaterThan((tops.max() ?? 0) - (tops.min() ?? 0), 3, "\(tau) s: \(tops)")
+        }
+    }
+
     /// Every feeling hands back a pet at rest: no flush, tears or colour left a second after it.
     func testNothingIsLeftBehind() {
         let rig = PetRig()

@@ -316,11 +316,26 @@ enum PetRigFeelings {
             p.tilt += 0.09 * beat * dance * moves
             p.footL += 1.1 * max(0, -beat) * dance * moves; p.footR += 1.1 * max(0, beat) * dance * moves
         }
-        // The account's light: with several, each in turn.
-        if !show.colors.isEmpty {
-            let k = min(show.colors.count - 1, Int(max(0, e - 0.6) / (max(end - 1.2, 0.1) / Double(show.colors.count))))
-            light(&p, .account(show.colors[k]), PetCurve.envelope(e, 0.35, 0.7, end - 0.8, end - 0.1))
+        // The account's light: with several, each in turn, changing on a leap or a beat of the dance.
+        if let tint = tint(show, at: e) { light(&p, tint, PetCurve.envelope(e, 0.35, 0.7, end - 0.8, end - 0.1)) }
+    }
+
+    /// When a show for several accounts turns to the next one's colour, in the order the changes are
+    /// used: the second leap's take-off first, then the beats of the dance (a short show: its landings).
+    static func colorBeats(_ kind: PetLimitKind) -> [Double] {
+        kind == .weekly ? [1.47, 2.32, 2.98, 2.65, 3.3] : [1.42, 1.08, 1.86]
+    }
+
+    /// The colour of the light `e` into the show: over 0.15 s from one account's to the next one's.
+    static func tint(_ show: PetRenewalShow, at e: Double) -> PetParticle.Tint? {
+        guard var color = show.colors.first else { return nil }
+        for (next, beat) in zip(show.colors.dropFirst(), colorBeats(show.kind).prefix(show.colors.count - 1).sorted()) {
+            let part = PetCurve.ramp(e, beat - 0.075, beat + 0.075)
+            if part <= 0 { break }
+            if part < 1 { return .accounts(color, next, part) }
+            color = next
         }
+        return .account(color)
     }
 
     // MARK: - Around it
@@ -421,23 +436,29 @@ enum PetRigFeelings {
         let s = scene.s, still = scene.motion.reduceMotion
         let zone = scene.zone
         for i in 0..<count {
-            let r = { (k: Int) in PetRigParticles.hash(scene.seed, key, 200 + i * 7 + k) }
+            let r = { (k: Int) in PetRigParticles.hash(scene.seed, key, 200 + i * 9 + k) }
             let life = 1.2 + 0.6 * r(0)
             guard tau < life else { continue }
-            // Thrown up and out to both sides, clear of the face, slowed by the air, then falling at a steady
-            // flutter.
+            // Thrown out of its hands to both sides, clear of the face, slowed by the air, then falling at a
+            // steady flutter. Under the strip's ceiling there is hardly any room above its head, so they fly
+            // sideways past its shoulders, each at its own speed and moment and to its own height.
+            let age = still ? tau : tau - 0.18 * r(7)
+            guard age >= 0 else { continue }
             let side: Double = i % 2 == 0 ? -1 : 1
-            let spread = side * (6 + 13 * (Double(i) + r(1)) / Double(count)) * s
-            let reach = still ? 1 : 1 - exp(-tau / 0.22)
-            let rise = (5 + 4 * r(2)) * s
-            let fall = still ? 0 : (9 + 6 * r(3)) * s * max(0, tau - 0.18)
-            var x = Double(zone.anchor.x) + spread * reach + (still ? 0 : 1.2 * s * sin(2 * .pi * (1.2 + r(4)) * tau))
-            var y = Double(zone.anchor.y) - 21 * s - rise * reach + fall
             let size = (1.15 + 0.5 * r(5)) * s
+            let crown = Double(zone.anchor.y) - 21 * s
+            let room = max(0, crown - Double(zone.bounds.minY) - 1.4 * size - 0.5)
+            let spread = side * (6 + 13 * (Double(i) + r(1)) / Double(count)) * s
+            let reach = still ? 1 : 1 - exp(-age / (0.18 + 0.16 * r(8)))
+            // From where the hands are to a height of its own under the ceiling.
+            let from = 5 * s, rise = min((5 + 4 * r(2)) * s, room * (0.2 + 0.8 * r(2)))
+            let fall = still ? 0 : (9 + 6 * r(3)) * s * max(0, age - 0.18)
+            var x = Double(zone.anchor.x) + spread * reach + (still ? 0 : 1.2 * s * sin(2 * .pi * (1.2 + r(4)) * age))
+            var y = crown + from - (from + rise) * reach + fall
             y = min(PetRigParticles.belowCeiling(y, Double(zone.bounds.minY) + size), Double(zone.anchor.y) - 0.6 * s)
             x = PetCurve.clamp(x, Double(zone.bounds.minX) + 1.3 * size + 0.6, Double(zone.bounds.maxX) - 1.3 * size - 0.6)
             out.particles.append(PetParticle(kind: .confetti, position: CGPoint(x: x, y: y), size: size,
-                                             opacity: PetCurve.envelope(tau, 0, 0.05, life - 0.35, life),
+                                             opacity: PetCurve.envelope(age, 0, 0.05, life - 0.35, life),
                                              angle: 2 * .pi * r(6) + (still ? 0 : (r(1) - 0.5) * 9 * tau), tint: .account(colors[i % colors.count])))
         }
     }

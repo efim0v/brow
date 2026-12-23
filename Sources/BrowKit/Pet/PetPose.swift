@@ -216,6 +216,8 @@ public struct PetParticle: Sendable, Equatable {
         case dot(Severity?)
         /// The account at this place in the panel (`CalendarView.color`).
         case account(Int)
+        /// From one account's colour to the next one's, 0 to 1.
+        case accounts(Int, Int, Double)
         case tear, steam, heart, rage
         /// Something needs you; something is done.
         case alert, good

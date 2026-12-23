@@ -761,6 +761,7 @@ public struct PetCanvas: View {
         case .burst: return pal.burst.color()
         case .dot(let severity): return dotColor(severity)
         case .account(let index): return CalendarView.color(index)
+        case .accounts(let from, let to, let part): return CalendarView.color(from).mix(with: CalendarView.color(to), by: part)
         case .tear: return PetPalette.Colors.tear.color()
         case .steam: return PetPalette.Colors.steam.color()
         case .heart: return PetPalette.Colors.heart.color()

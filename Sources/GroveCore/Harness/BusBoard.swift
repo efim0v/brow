@@ -138,6 +138,12 @@ public struct BusBoard: Sendable, Equatable {
 
     public func line(for thing: String) -> [Place] { line.filter { $0.thing == thing } }
 
+    /// Since when Brow has been moving the session that has this. Until that is over the clock of
+    /// the hold stands still; a command goes on by itself.
+    public func movingSince(_ hold: Hold) -> AwakeTime? {
+        hold.run == nil && hold.state != .user ? hold.session.flatMap { members[current($0)]?.movingSince } : nil
+    }
+
     /// The turn before the one that is on now.
     public func last(of thing: String) -> Past? { past.last { $0.thing == thing && $0.how != .missed } }
 
@@ -170,6 +176,23 @@ public struct BusFacts {
     func isInside(_ process: ProcessIdentity, _ run: BusBoard.Run) -> Bool {
         isInside(process, run.brow) || run.command.map { isInside(process, $0) } ?? false
     }
+}
+
+/// Who had a thing when the user looked at it and decided something.
+public enum Seen: Sendable, Equatable {
+    case free
+    /// `since` nil: it was not known yet, the user had only just handed the thing on.
+    case turn(session: String?, state: BusBoard.Hold.State, since: Date?)
+}
+
+/// What became of something the user wanted done with a thing.
+public enum UserAnswer: Sendable, Equatable {
+    case done
+    /// Nothing was done: the thing is not as the user saw it. `holder`: whose it is now, by
+    /// `BusBoard.holder`.
+    case changed(holder: String?)
+    /// Nothing was done: that session is closed.
+    case notOpen
 }
 
 /// What a session or a command asks for.

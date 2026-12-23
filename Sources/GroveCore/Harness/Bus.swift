@@ -90,17 +90,34 @@ public struct Bus: Sendable {
 
     // MARK: - For the user
 
-    /// Takes a thing from whoever has it, or stops keeping it. The next in line gets it.
-    public func takeBack(_ thing: String) throws { try change { board, facts in board.takeBack(thing, facts) } }
+    // `seen` is what the user had before them. When the thing is not like that any more, nothing
+    // is done; without it, it is done to whoever has the thing.
 
-    /// Offers a thing to `session` before everyone else. False when that session is not open.
+    /// Takes a thing from whoever has it, or stops keeping it. The next in line gets it. One that
+    /// was offered it and has not come lets the next one go first.
     @discardableResult
-    public func give(_ thing: String, to session: String) throws -> Bool {
-        try change { board, facts in board.give(thing, to: session, facts) }
+    public func takeBack(_ thing: String, seen: Seen? = nil) throws -> UserAnswer {
+        try decide(thing, seen) { board, facts in board.takeBack(thing, facts); return .done }
+    }
+
+    /// Offers a thing to `session` before everyone else.
+    @discardableResult
+    public func give(_ thing: String, to session: String, seen: Seen? = nil) throws -> UserAnswer {
+        try decide(thing, seen) { board, facts in board.give(thing, to: session, facts) ? .done : .notOpen }
     }
 
     /// Nobody gets the thing until `takeBack`.
-    public func keepForUser(_ thing: String) throws { try change { board, facts in board.keepForUser(thing, facts) } }
+    @discardableResult
+    public func keepForUser(_ thing: String, seen: Seen? = nil) throws -> UserAnswer {
+        try decide(thing, seen) { board, facts in board.keepForUser(thing, facts); return .done }
+    }
+
+    private func decide(_ thing: String, _ seen: Seen?, _ body: (inout BusBoard, BusFacts) -> UserAnswer) throws -> UserAnswer {
+        try change { board, facts in
+            if let seen, !board.isStill(thing, seen) { return .changed(holder: board.holder(of: thing)) }
+            return body(&board, facts)
+        }
+    }
 
     // MARK: - Looking
 

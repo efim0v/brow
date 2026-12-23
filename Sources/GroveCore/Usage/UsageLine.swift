@@ -209,20 +209,25 @@ struct UsageLine {
         }
     }
 
+    /// Claude Code writes all four numbers, 0 for what there was none of. One that is missing
+    /// goes by another name now, and the others would be a wrong sum.
     private mutating func readUsage(_ walker: inout JSONWalker) -> Bool {
-        var input = 0, created = 0
+        var input = 0, created = 0, found = 0
         let whole = walker.object { walker, name in
+            func number(_ value: inout Int, orNull: Bool = false) -> Bool {
+                if let first = walker.next(), (0x30...0x39).contains(first) || (orNull && first == 0x6E) { found += 1 }
+                return walker.number(&value)
+            }
             switch name.count {
-            case 12 where name.reads("input_tokens"): return walker.number(&input)
-            case 13 where name.reads("output_tokens"):
-                hasUsage = true
-                return walker.number(&tokens.written)
-            case 23 where name.reads("cache_read_input_tokens"): return walker.number(&tokens.cacheRead)
-            case 27 where name.reads("cache_creation_input_tokens"): return walker.number(&created)
+            case 12 where name.reads("input_tokens"): return number(&input)
+            case 13 where name.reads("output_tokens"): return number(&tokens.written)
+            case 23 where name.reads("cache_read_input_tokens"): return number(&tokens.cacheRead, orNull: true)
+            case 27 where name.reads("cache_creation_input_tokens"): return number(&created, orNull: true)
             default: return walker.skip()
             }
         }
         tokens.newInput = input + created
+        hasUsage = found == 4
         return whole
     }
 }

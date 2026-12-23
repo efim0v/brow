@@ -70,22 +70,33 @@ final class SessionUsageCounterTests: XCTestCase {
     /// A subagent forked with the whole conversation starts with a copy of it; the message
     /// that started it is copied while Claude is still writing it, with a small number.
     func testAForkedSubagentsCopyOfTheConversationIsNotCountedAgain() async throws {
-        let history = [UsageWorld.reply("msg_1", written: 100, created: 400), UsageWorld.reply("msg_2", written: 5_000, cached: 500)]
+        let history0 = noon.addingTimeInterval(-hour)
+        let history = [UsageWorld.reply("msg_1", written: 100, created: 400, at: history0), UsageWorld.reply("msg_2", written: 5_000, cached: 500)]
         try world.write(history, to: world.transcript(session))
         for number in 1...3 {
             try world.write([
-                UsageWorld.reply("msg_1", written: 100, created: 400, sidechain: true),
+                UsageWorld.reply("msg_1", written: 100, created: 400, at: history0, sidechain: true),
                 UsageWorld.reply("msg_2", written: 8, cached: 500, at: noon.addingTimeInterval(20), sidechain: true),
                 UsageWorld.reply("msg_1\(number)", written: 30, sidechain: true),
             ], to: world.agentStem(UsageWorld.agent(number), of: session) + ".jsonl")
         }
+        // Started when its file was made, not when the copied messages were written.
+        for number in 1...3 {
+            let stem = world.agentStem(UsageWorld.agent(number), of: session)
+            try world.stamp(stem + ".jsonl", born: noon.addingTimeInterval(Double(number)), written: noon.addingTimeInterval(20))
+            try world.sidecar(stem, description: "Fork \(number)", fork: number != 3)
+        }
         // Forked by a subagent, not by the session: the small number may be read first.
         try world.write([UsageWorld.reply("msg_9", written: 8)], to: world.agentStem(UsageWorld.agent(4), of: session) + ".jsonl")
         try world.write([UsageWorld.reply("msg_9", written: 900)], to: world.agentStem(UsageWorld.agent(5), of: session) + ".jsonl")
-        let usage = try await count()
+        let usage = try await count(runningSince: noon.addingTimeInterval(-60), now: noon.addingTimeInterval(30))
         XCTAssertEqual(usage.all.total, TokenCount(written: 5_100 + 90 + 900, newInput: 400, cacheRead: 500))
         XCTAssertEqual(usage.all.bySubagents, TokenCount(written: 90 + 900))
         XCTAssertEqual(usage.subagents.startedBySession, 5)
+        let starts = usage.subagents.working.reduce(into: [:]) { $0[$1.description ?? ""] = $1.startedAt }
+        XCTAssertEqual(starts["Fork 1"], noon.addingTimeInterval(1))
+        XCTAssertEqual(starts["Fork 2"], noon.addingTimeInterval(2))
+        XCTAssertEqual(starts["Fork 3"], history0, "not a fork: its file may have been moved")
     }
 
     // MARK: - days
@@ -310,6 +321,13 @@ final class SessionUsageCounterTests: XCTestCase {
         ], to: world.transcript(session), born: noon.addingTimeInterval(-4 * hour))
         try world.write([UsageWorld.reply("msg_a", written: 9_000, at: noon.addingTimeInterval(-hour), sidechain: true)],
                         to: world.agentStem(UsageWorld.agent(1), of: session) + ".jsonl")
+        // And one forked then, whose copy of the conversation begins long before.
+        let fork = world.agentStem(UsageWorld.agent(2), of: session)
+        try world.write([
+            UsageWorld.reply("msg_1", written: 100, at: noon.addingTimeInterval(-3 * hour), sidechain: true),
+            UsageWorld.reply("msg_f", written: 800, at: noon.addingTimeInterval(-hour), sidechain: true),
+        ], to: fork + ".jsonl", born: noon.addingTimeInterval(-hour - 60))
+        try world.sidecar(fork, description: "A fork", fork: true)
         _ = try await count()
         try world.write([
             UsageWorld.reply("msg_1", written: 100, at: noon.addingTimeInterval(-3 * hour)),
@@ -320,7 +338,108 @@ final class SessionUsageCounterTests: XCTestCase {
         XCTAssertEqual(usage.all.total.written, 105)
         XCTAssertEqual(usage.subagents.started, 0)
         let first = try await count()
-        XCTAssertEqual(first.all.total.written, 16_100, "the first session is not touched by it")
+        XCTAssertEqual(first.all.total.written, 16_900, "the first session is not touched by it")
+    }
+
+    /// The first session goes on and is compacted: the branch still knows what it was given.
+    func testACompactionAfterTheCopyIsTheEarlierSessionsOwn() async throws {
+        let branch = UsageWorld.id(2)
+        let old = UsageWorld.reply("msg_1", written: 100, input: 5_000, at: noon.addingTimeInterval(-3 * hour))
+        try world.write([old], to: world.transcript(session), born: noon.addingTimeInterval(-4 * hour))
+        try world.write([UsageWorld.derived(branch, from: [(session, "branch")]), old.replacingOccurrences(of: "5000", with: "0")
+            .replacingOccurrences(of: #""output_tokens":100"#, with: #""output_tokens":0"#)],
+                        to: world.transcript(branch), born: noon.addingTimeInterval(-2 * hour))
+        for keeps in [false, true] {
+            let counter = world.counter(branch, keeps: keeps)
+            var usage = try await count(counter: counter)
+            XCTAssertEqual(usage.contextTokens, 5_000)
+            try world.append(UsageWorld.compaction(at: noon.addingTimeInterval(-hour)) + "\n", to: world.transcript(session))
+            usage = try await count(counter: counter)
+            XCTAssertEqual(usage.contextTokens, 5_000)
+            // The first session's own count, saved after its compaction, is not where to begin.
+            let first = try await count()
+            XCTAssertNil(first.contextTokens)
+        }
+        try FileManager.default.removeItem(at: world.state.appendingPathComponent(branch + ".usage"))
+        let usage = try await count(branch)
+        XCTAssertEqual(usage.contextTokens, 5_000)
+    }
+
+    // MARK: - one session in several places
+
+    /// Claude Code links the transcript into the folder a session goes to work in, and leaves
+    /// the subagents where they were.
+    func testTheSubagentsBesideAnotherCopyOfTheTranscriptCount() async throws {
+        let path = world.transcript(session), other = world.transcript(session, project: "-Users-demo-Code-pier")
+        try world.write([UsageWorld.reply("msg_1", written: 10, input: 3)], to: path)
+        try world.write([UsageWorld.reply("msg_a", written: 1_000, sidechain: true)],
+                        to: world.agentStem(UsageWorld.agent(1), of: session) + ".jsonl")
+        try world.write([UsageWorld.reply("msg_b", written: 500, sidechain: true)],
+                        to: world.agentStem(UsageWorld.agent(2), of: session, workflow: "wf_1") + ".jsonl")
+        try FileManager.default.createDirectory(atPath: (other as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        try FileManager.default.linkItem(atPath: path, toPath: other)
+        // The same folder under a second name, too.
+        try FileManager.default.createSymbolicLink(atPath: world.accounts[1] + "/projects/-Users-demo-Code-quay",
+                                                   withDestinationPath: (path as NSString).deletingLastPathComponent)
+        let linked = world.counter(session, keeps: false)
+        var usage = try await count(counter: linked)
+        XCTAssertEqual(usage.all.total, TokenCount(written: 1_510, newInput: 3))
+        XCTAssertEqual(usage.all.bySubagents.written, 1_500)
+        XCTAssertEqual([usage.subagents.startedBySession, usage.subagents.startedByWorkflows], [1, 1])
+        let whole = [path, world.agentStem(UsageWorld.agent(1), of: session) + ".jsonl",
+                     world.agentStem(UsageWorld.agent(2), of: session, workflow: "wf_1") + ".jsonl"]
+            .compactMap { SessionTranscripts.Stat(path: $0)?.size }.reduce(0, +)
+        XCTAssertEqual(linked.bytesRead, whole, "another name of a file is not another file")
+
+        // A copy now, and it goes on; so does work beside it.
+        try FileManager.default.removeItem(atPath: other)
+        try FileManager.default.copyItem(atPath: path, toPath: other)
+        try world.append(UsageWorld.reply("msg_2", written: 5, input: 7) + "\n", to: other)
+        try world.write([UsageWorld.reply("msg_c", written: 200, sidechain: true)],
+                        to: (other as NSString).deletingPathExtension + "/subagents/agent-\(UsageWorld.agent(3)).jsonl")
+        for counter in [world.counter(session, keeps: false), linked, world.counter(session)] {
+            usage = try await count(counter: counter)
+            XCTAssertEqual(usage.all.total, TokenCount(written: 1_715, newInput: 10))
+            XCTAssertEqual(usage.all.bySubagents.written, 1_700)
+            XCTAssertEqual(usage.subagents.started, 3)
+            XCTAssertEqual(usage.contextTokens, 7)
+        }
+    }
+
+    /// Moved under its own id: both places have everything, and then both go on.
+    func testASessionInTwoAccountsThatBothGoOn() async throws {
+        let agent = UsageWorld.agent(1)
+        let lines = [UsageWorld.reply("msg_1", written: 10, input: 1, at: noon.addingTimeInterval(-hour))]
+        let agentLines = [UsageWorld.reply("msg_a", written: 100, sidechain: true)]
+        for account in 0...1 {
+            try world.write(lines, to: world.transcript(session, account: account), written: noon.addingTimeInterval(Double(account)))
+            try world.write(agentLines, to: world.agentStem(agent, of: session, account: account) + ".jsonl", written: noon)
+        }
+        let counter = world.counter(session)
+        var usage = try await count(counter: counter)
+        XCTAssertEqual(usage.all.total.written, 110)
+        XCTAssertEqual(usage.subagents.started, 1)
+        XCTAssertEqual(counter.bytesRead, [world.transcript(session), world.agentStem(agent, of: session) + ".jsonl"]
+            .compactMap { SessionTranscripts.Stat(path: $0)?.size }.reduce(0, +), "what a move left behind is not read again")
+
+        // The one written last has the context, whichever it is; every message counts.
+        for (round, account) in [1, 0, 1].enumerated() {
+            let at = noon.addingTimeInterval(Double(round + 1) * 60)
+            try world.append(UsageWorld.reply("msg_\(round + 2)", written: 1, input: 20 + round, at: at) + "\n",
+                             to: world.transcript(session, account: account))
+            try world.stamp(world.transcript(session, account: account), written: at)
+            try world.append(UsageWorld.reply("msg_a\(round)", written: 100, sidechain: true) + "\n",
+                             to: world.agentStem(agent, of: session, account: account) + ".jsonl")
+            try world.stamp(world.agentStem(agent, of: session, account: account) + ".jsonl", written: at)
+            for asked in [counter, world.counter(session, keeps: false)] {
+                usage = try await count(counter: asked)
+                XCTAssertEqual(usage.all.total.written, 110 + 101 * (round + 1))
+                XCTAssertEqual(usage.all.bySubagents.written, 200 + 100 * round)
+                XCTAssertEqual(usage.contextTokens, 20 + round)
+                XCTAssertEqual(usage.subagents.started, 1)
+                XCTAssertEqual(usage.startedAt, noon.addingTimeInterval(-hour))
+            }
+        }
     }
 
     /// Several moves, the first session's file long deleted; then a copy so new that only its
@@ -448,24 +567,65 @@ final class SessionUsageCounterTests: XCTestCase {
 
     /// Records whose usage is written another way: no numbers are better than wrong ones.
     func testAnUnknownShapeIsNotTrusted() async throws {
-        let strange = (0..<50).map { UsageWorld.json(["type": "assistant", "message": ["id": "msg_\($0)", "usage": ["out": 5]]]) }
-        try world.write(strange, to: world.transcript(session))
-        var usage = try await count()
-        XCTAssertFalse(usage.isTrustworthy)
-        // A few errors among many replies are nothing.
-        let other = UsageWorld.id(2)
-        try world.write((0..<200).map { UsageWorld.reply("msg_\($0)", written: 1) } + strange.prefix(12), to: world.transcript(other))
-        usage = try await count(other)
-        XCTAssertTrue(usage.isTrustworthy)
+        func strange(_ range: Range<Int>) -> [String] {
+            range.map { UsageWorld.json(["type": "assistant", "timestamp": UsageWorld.time(noon.addingTimeInterval(Double($0))),
+                                         "message": ["id": "odd_\($0)", "usage": ["out": 5]]]) }
+        }
+        func good(_ range: Range<Int>) -> [String] {
+            range.map { UsageWorld.reply("msg_\($0)", written: 1, at: noon.addingTimeInterval(Double($0))) }
+        }
+        var number = 10
+        func trusts(_ lines: [String], subagent: [String] = []) async throws -> Bool {
+            number += 1
+            let id = UsageWorld.id(number)
+            try world.write(lines, to: world.transcript(id))
+            if !subagent.isEmpty { try world.write(subagent, to: world.agentStem(UsageWorld.agent(1), of: id) + ".jsonl") }
+            let first = try await count(id).isTrustworthy
+            let saved = try await count(id).isTrustworthy
+            XCTAssertEqual(first, saved, "what is on disk says the same")
+            return first
+        }
+        var answers = [try await trusts(strange(0..<50)), try await trusts(strange(0..<1)),
+                       // The format changes late in a long conversation, whose files are read
+                       // in any order.
+                       try await trusts(good(0..<1_000) + strange(1_000..<1_006)),
+                       try await trusts(good(0..<1_000), subagent: strange(1_000..<1_006)),
+                       try await trusts(strange(2_000..<2_006), subagent: good(0..<1_000)),
+                       // It changed and changed back.
+                       try await trusts(good(0..<100) + strange(100..<150) + good(150..<250))]
+        XCTAssertEqual(answers, Array(repeating: false, count: 6))
+        answers = [try await trusts(good(0..<1)), try await trusts([UsageWorld.prompt("sort the buoys")]), try await trusts([]),
+                   // A few odd ones are nothing.
+                   try await trusts(good(0..<100) + strange(100..<105) + good(105..<200))]
+        XCTAssertEqual(answers, Array(repeating: true, count: 4))
+        let filler = [["type": "text", "text": String(repeating: "x", count: 1_100_000)]]
+        let renamed = UsageWorld.reply("msg_1", written: 5, content: filler).replacingOccurrences(of: #""type":"assistant""#, with: #""type":"answer""#)
+        let silent = try await trusts([renamed])
+        XCTAssertFalse(silent, "a megabyte and no reply in it")
+    }
+
+    /// The change comes while the page is open, a few messages at a time.
+    func testTrustEndsSoonAfterTheFormatChanges() async throws {
+        let path = world.transcript(session)
+        try world.write((0..<500).map { UsageWorld.reply("msg_\($0)", written: 1, at: noon.addingTimeInterval(Double($0))) }, to: path)
+        let counter = world.counter(session)
+        var trusted = 0
+        for number in 500..<510 {
+            if try await count(counter: counter).isTrustworthy { trusted += 1 }
+            try world.append(UsageWorld.reply("msg_\(number)", written: 1, at: noon.addingTimeInterval(Double(number)))
+                .replacingOccurrences(of: "cache_read_input_tokens", with: "cached_input_tokens") + "\n", to: path)
+        }
+        XCTAssertEqual(trusted, 6)
     }
 
     func testARecordWithoutATimeCountsInAllOnly() async throws {
-        try world.write([#"{"type":"assistant","message":{"id":"msg_1","model":"claude-opus-5-5","usage":{"output_tokens":5}}}"#],
+        try world.write([#"{"type":"assistant","message":{"id":"msg_1","model":"claude-opus-5-5","usage":{"input_tokens":0,"cache_creation_input_tokens":null,"cache_read_input_tokens":0,"output_tokens":5}}}"#],
                         to: world.transcript(session))
         let usage = try await count()
         XCTAssertEqual(usage.all.total.written, 5)
         XCTAssertEqual(usage.sevenDays.total.written, 0)
         XCTAssertNil(usage.startedAt)
+        XCTAssertFalse(usage.isTrustworthy, "today would be too low")
     }
 
     // MARK: - what is kept
@@ -551,7 +711,7 @@ final class SessionUsageCounterTests: XCTestCase {
 
     func testAnIdIsNeverAPath() {
         let transcripts = SessionTranscripts(configDirs: world.accounts)
-        for id in ["", "..", "../../secret", "a/b", "*"] { XCTAssertNil(transcripts.path(of: id), id) }
+        for id in ["", "..", "../../secret", "a/b", "*"] { XCTAssertNil(transcripts.session(id)?.born, id) }
     }
 
     func testWhatIsASubagentsId() {

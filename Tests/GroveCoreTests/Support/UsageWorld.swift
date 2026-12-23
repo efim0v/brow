@@ -27,8 +27,8 @@ final class UsageWorld {
     static func id(_ number: Int) -> String { String(format: "00000000-0000-4000-8000-%012x", number) }
     static func agent(_ number: Int) -> String { String(format: "a%016x", number) }
 
-    func transcript(_ session: String, account: Int = 0) -> String {
-        accounts[account] + "/projects/\(Self.folder)/\(session).jsonl"
+    func transcript(_ session: String, account: Int = 0, project: String = folder) -> String {
+        accounts[account] + "/projects/\(project)/\(session).jsonl"
     }
 
     func agentStem(_ agent: String, of session: String, workflow: String? = nil, account: Int = 0) -> String {
@@ -123,10 +123,11 @@ final class UsageWorld {
         try file.close()
     }
 
-    func sidecar(_ stem: String, description: String, model: String = "opus", finished: Bool = false, parent: String? = nil,
-                 written: Date? = nil) throws {
+    func sidecar(_ stem: String, description: String, model: String = "opus", finished: Bool = false, fork: Bool = false,
+                 parent: String? = nil, written: Date? = nil) throws {
         var object: [String: Any] = ["agentType": "general-purpose", "description": description, "model": model, "spawnDepth": 1]
         if finished { object["finished"] = true }
+        if fork { object["isFork"] = true }
         if let parent { object["parentAgentId"] = parent }
         try write(raw: Data(Self.json(object).utf8), to: stem + ".meta.json")
         try stamp(stem + ".meta.json", written: written)

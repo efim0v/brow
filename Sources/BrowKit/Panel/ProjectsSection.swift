@@ -120,7 +120,7 @@ final class ProjectsSection: NotchSection {
             state.dismissSuggestion(suggestion)
             state.moveKeyboardFocus(by: 0)
             return true
-        case .tab, .left, .digit, .raise, .lower, .zoomIn, .zoomOut, .zoomToFit:
+        case .tab, .left, .digit, .raise, .lower, .zoomIn, .zoomOut, .zoomToFit, .undo, .text:
             return false
         }
     }
@@ -212,13 +212,11 @@ struct ProjectsAccessory: View {
     @ObservedObject var host: WorkspacesHost
     @ObservedObject var search: ProjectsSearch
     @FocusState private var focused: Bool
-    @Environment(\.isSnapshotRender) private var isSnapshotRender
 
     var body: some View {
         HStack(spacing: 2) {
             if let state = host.state, host.activation == .on {
-                ProjectsAccessoryControls(state: state, host: host, search: search, focused: $focused,
-                                          isSnapshotRender: isSnapshotRender)
+                ProjectsAccessoryControls(state: state, host: host, search: search, focused: $focused)
             }
         }
         .onChange(of: search.focusRequest) { _, _ in focused = true }
@@ -232,7 +230,6 @@ private struct ProjectsAccessoryControls: View {
     let host: WorkspacesHost
     @ObservedObject var search: ProjectsSearch
     var focused: FocusState<Bool>.Binding
-    let isSnapshotRender: Bool
     @Environment(\.switchIsCrowded) private var isCrowded
 
     var body: some View {
@@ -241,7 +238,7 @@ private struct ProjectsAccessoryControls: View {
         } else if let name = state.accountFilter {
             AccountFilterChip(state: state, accountName: name)
         } else {
-            SearchControl(state: state, search: search, focused: focused, isSnapshotRender: isSnapshotRender)
+            SearchControl(words: $state.searchQuery, isOpen: search.isOpen, open: search.open, focused: focused)
             // Four sections and an open search leave no room for it.
             if !(isCrowded && (search.isOpen || !state.searchQuery.isEmpty)) {
                 Button { host.addFolder() } label: { NotchIconLabel(symbol: "plus") }
@@ -280,26 +277,27 @@ struct AccountFilterChip: View {
 
 /// The search: a magnifier, or the field it opens into — 168 pt, or what the switch row
 /// leaves beside the sections' names (never less than `minWidth`).
-private struct SearchControl: View {
-    @ObservedObject var state: AppState
-    @ObservedObject var search: ProjectsSearch
+struct SearchControl: View {
+    @Binding var words: String
+    let isOpen: Bool
+    let open: () -> Void
     var focused: FocusState<Bool>.Binding
-    let isSnapshotRender: Bool
+    @Environment(\.isSnapshotRender) private var isSnapshotRender
     static let width: CGFloat = 168
     static let minWidth: CGFloat = 88
 
     var body: some View {
-        if search.isOpen || !state.searchQuery.isEmpty {
+        if isOpen || !words.isEmpty {
             HStack(spacing: 5) {
                 Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(.secondary)
                 if isSnapshotRender {
-                    Text(state.searchQuery.isEmpty ? "Search" : state.searchQuery)
+                    Text(words.isEmpty ? "Search" : words)
                         .font(.system(size: 12))
-                        .foregroundStyle(state.searchQuery.isEmpty ? Color.secondary : Color.white)
+                        .foregroundStyle(words.isEmpty ? Color.secondary : Color.white)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    TextField("Search", text: $state.searchQuery)
+                    TextField("Search", text: $words)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12))
                         .focused(focused)
@@ -309,7 +307,7 @@ private struct SearchControl: View {
             .frame(minWidth: Self.minWidth, maxWidth: Self.width, minHeight: 24, maxHeight: 24)
             .background(Capsule().fill(Color.white.opacity(0.08)))
         } else {
-            Button { search.open() } label: { NotchIconLabel(symbol: "magnifyingglass") }
+            Button { open() } label: { NotchIconLabel(symbol: "magnifyingglass") }
                 .buttonStyle(.plain)
                 .help("Search (⌘F)")
                 .accessibilityLabel("Search")

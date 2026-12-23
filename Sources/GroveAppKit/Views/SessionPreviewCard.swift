@@ -81,7 +81,11 @@ struct SessionPreviewCard: View {
                     claudeLine
                 }
                 if !askingDelete {
-                    SessionAccounts(state: state, ref: ref, models: AppState.models(of: preview), offersQueue: hoveredNow || focused)
+                    SessionAccounts(state: state, ref: ref, models: AppState.models(of: preview), offersQueue: hoveredNow || focused) {
+                        if let questions = state.questionsBySession[ref.sessionId], questions.count > 0 {
+                            SessionQuestionsPill(questions: questions) { state.openQuestions?(ref.sessionId) }
+                        }
+                    }
                 }
             }
         }

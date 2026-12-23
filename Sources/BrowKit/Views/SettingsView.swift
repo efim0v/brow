@@ -680,7 +680,9 @@ struct NotificationSettings: View {
                 .disabled(!settings.notifyLimits)
             Text("For each limit an account has, once per level until the limit resets. Levels already passed when Brow starts are not announced. Made on this Mac; nothing is sent anywhere.")
                 .font(.caption).foregroundStyle(.secondary)
-            if settings.notifyLimits, let notifier {
+            Toggle("Notify me when a session stands still", isOn: $settings.notifyStandstill)
+                .help("After two minutes, with the panel closed: the session’s name and how many questions it left, never the question")
+            if settings.notifyLimits || settings.notifyStandstill, let notifier {
                 NotificationStatusRow(notifier: notifier)
             }
         }

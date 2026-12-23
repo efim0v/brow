@@ -63,7 +63,7 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var workspaces: WorkspacesHost?
     /// The questions agents leave, and what happens between sessions: each a section of the panel
     /// while there is something in it.
-    private let questions = QuestionsHost()
+    private let questions = QuestionsHost(model: QuestionsModel(folder: .live()))
     private let agents = AgentsHost()
     private var pet: PetController!
     private var claude: ClaudeAccess!
@@ -177,8 +177,8 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
         workspaces.notch = panel
         workspaces.liveChanged = { [weak pet] in pet?.sessions($0) }
         pet.lookAtSessions = { [weak workspaces] in workspaces?.lookAtSessions() }
-        // One for the limits and for the sessions' queues: macOS tells one object of a click.
-        let poster: NotificationPosting = SystemNotifications.isSupported ? SystemNotifications() : UnavailableNotifications()
+        // One for the limits, the sessions' queues and the questions: macOS tells one object of a click.
+        let poster: any NotificationPosting & QuestionNoticePosting = SystemNotifications.isSupported ? SystemNotifications() : UnavailableNotifications()
         workspaces.poster = poster
         workspaces.start()
         questions.notch = panel
@@ -186,6 +186,7 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
         // Off until the user turns it on; even then it reads only what the store has.
         notifier = LimitNotifier(poster: poster)
         notifier.start(store: store)
+        questions.start(store: store, workspaces: workspaces, poster: poster) { [weak store] in store?.settings.notifyStandstill ?? false }
         // Before detection and before `bootstrap()` (spec, The cycle §8): both of
         // those can sit for minutes behind a login shell or a Keychain prompt, and a
         // hover, a wake or the network returning in that window has to be live. The
@@ -246,6 +247,7 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
         if let store { drafts.flush(into: store) }
         triggers?.stop()
         notifier?.stop()
+        questions.stop()
         workspaces?.stop()
         panel?.hide()
         // After the panel, whose collapse and leaving the screen are the last the pet hears: `pet.json`

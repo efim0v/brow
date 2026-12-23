@@ -7,25 +7,29 @@ import SwiftUI
 
 /// The panel at the canvas's right: everything there is to say about the chosen node. Under a
 /// branch each line is a way to its node on the canvas.
+///
+/// It holds the tree it was made of. While it fades out the model may have the next one already, in
+/// which the same index is another node, or none.
 struct TreeSidePanel<Answer: View>: View {
-    @ObservedObject var model: TreeCanvasModel
+    let model: TreeCanvasModel
+    let tree: QuestionTree
     let index: Int
     /// The form for a question that waits. It scrolls by itself and keeps its buttons in sight.
     @ViewBuilder let answer: (Question) -> Answer
 
     var body: some View {
-        let node = model.tree.nodes[index]
+        let node = tree.nodes[index]
         VStack(alignment: .leading, spacing: 0) {
             head(node)
                 .padding(EdgeInsets(top: 16, leading: 20, bottom: 12, trailing: 50))
-            if let leaf = node.leaf, leaf.state == .ask, let question = leaf.question {
+            if let leaf = node.leaf, let question = waiting(leaf) {
                 TreeTags(tags: tags(leaf)).padding(.horizontal, 20).padding(.bottom, 4)
                 if let note = leaf.item.note { TreeSection(name: "Note", text: note).padding(.horizontal, 20).padding(.vertical, 8) }
                 answer(question).padding(.horizontal, 16).padding(.bottom, 14)
             } else {
                 FadingScrollView {
                     Group {
-                        if let leaf = node.leaf { TreeLeafDetails(model: model, node: node, leaf: leaf, tags: tags(leaf)) } else { TreeBranchDetails(model: model, index: index) }
+                        if let leaf = node.leaf { TreeLeafDetails(leaf: leaf, tags: tags(leaf)) } else { TreeBranchDetails(model: model, tree: tree, index: index, filter: model.filter) }
                     }
                     .padding(EdgeInsets(top: 2, leading: 20, bottom: 24, trailing: 20))
                 }
@@ -41,14 +45,17 @@ struct TreeSidePanel<Answer: View>: View {
         }
     }
 
+    /// The question of a leaf that waits for an answer: the form shows it, with its title and its build.
+    private func waiting(_ leaf: QuestionTree.Leaf?) -> Question? { leaf?.state == .ask ? leaf?.question : nil }
+
     private func head(_ node: QuestionTree.Node) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            let way = model.tree.path(to: index).dropLast()
+            let way = tree.path(to: index).dropLast()
             if !way.isEmpty || node.session != nil {
                 HStack(spacing: 5) {
                     ForEach(Array(way), id: \.self) { step in
-                        Button { model.go(to: model.tree.nodes[step].id) } label: {
-                            Text(model.tree.nodes[step].name).lineLimit(1).truncationMode(.middle).contentShape(Rectangle())
+                        Button { model.go(to: tree.nodes[step].id) } label: {
+                            Text(tree.nodes[step].name).lineLimit(1).truncationMode(.middle).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         if step != way.last { Text("›").foregroundStyle(NotchTheme.tertiary()) }
@@ -57,7 +64,7 @@ struct TreeSidePanel<Answer: View>: View {
                 .font(.system(size: 12)).foregroundStyle(NotchTheme.secondary())
             }
             // The form says an open question's own title.
-            if node.leaf?.state != .ask || node.leaf?.question == nil {
+            if waiting(node.leaf) == nil {
                 Text(node.name).font(.system(size: 17, weight: .bold)).tracking(-0.2)
                     .strikethrough(node.leaf?.state == .dropped)
                     .foregroundStyle(NotchTheme.primary())
@@ -71,8 +78,8 @@ struct TreeSidePanel<Answer: View>: View {
 
     /// The branch's own session, or the one a leaf hangs under.
     private var sessionHere: QuestionTree.Session? {
-        if let own = model.tree.nodes[index].leaf?.question?.session, let session = model.tree.nodes.lazy.compactMap(\.session).first(where: { $0.id == own }) { return session }
-        return ([index] + model.tree.path(to: index).reversed()).lazy.compactMap { model.tree.nodes[$0].session }.first
+        if let own = tree.nodes[index].leaf?.question?.session, let session = tree.nodes.lazy.compactMap(\.session).first(where: { $0.id == own }) { return session }
+        return ([index] + tree.path(to: index).reversed()).lazy.compactMap { tree.nodes[$0].session }.first
     }
 
     private func tags(_ leaf: QuestionTree.Leaf) -> [TreeTags.Tag] {
@@ -89,11 +96,11 @@ struct TreeSidePanel<Answer: View>: View {
         if leaf.state == .ask, leaf.item.holds { tags.append(.init("most important", ink: .important)) }
         if leaf.isCheck { tags.append(.init("check by hand")) }
         if let minutes = leaf.item.minutes { tags.append(.init("\(minutes) min")) }
-        if let build = leaf.item.build { tags.append(.init("build \(build)")) }
+        if let build = leaf.item.build, waiting(leaf) == nil { tags.append(.init("build \(build)")) }
         if let due = leaf.item.due { tags.append(.init(due)) }
         if let who = leaf.item.who { tags.append(.init("by \(who)")) }
-        for thread in leaf.item.threads { if let name = model.tree.threads.first(where: { $0.id == thread })?.name { tags.append(.init(name, ink: .thread)) } }
-        if model.tree.sources.count > 1, let source = model.tree.sources.first(where: { $0.id == leaf.source }) {
+        for thread in leaf.item.threads { if let name = tree.threads.first(where: { $0.id == thread })?.name { tags.append(.init(name, ink: .thread)) } }
+        if tree.sources.count > 1, let source = tree.sources.first(where: { $0.id == leaf.source }) {
             tags.append(.init(source.updated.map { "\(source.name), \($0)" } ?? source.name))
         }
         return tags
@@ -102,8 +109,6 @@ struct TreeSidePanel<Answer: View>: View {
 
 /// A leaf that is not to be answered now: what it is about and how it stands.
 private struct TreeLeafDetails: View {
-    @ObservedObject var model: TreeCanvasModel
-    let node: QuestionTree.Node
     let leaf: QuestionTree.Leaf
     let tags: [TreeTags.Tag]
 
@@ -136,7 +141,7 @@ private struct TreeLeafDetails: View {
             TreeSection(name: "Without an answer", text: item.silent)
             TreeSection(name: "Known", text: item.known)
             TreeSection(name: "Note", text: item.note)
-            if !item.links.isEmpty { TreeLinks(name: "Artifacts", links: item.links.map { ($0.name, $0.url) }, open: model.onLink) }
+            if !item.links.isEmpty { TreeLinks(name: "Artifacts", links: item.links) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -144,13 +149,15 @@ private struct TreeLeafDetails: View {
 
 /// A branch: how far it is, and everything on it by what it needs.
 private struct TreeBranchDetails: View {
-    @ObservedObject var model: TreeCanvasModel
+    let model: TreeCanvasModel
+    let tree: QuestionTree
     let index: Int
+    let filter: QuestionTree.Filter?
 
     var body: some View {
-        let node = model.tree.nodes[index]
+        let node = tree.nodes[index]
         let tally = node.tally
-        let leaves = model.tree.leaves(under: index)
+        let leaves = tree.leaves(under: index)
         VStack(alignment: .leading, spacing: 16) {
             TreeTags(tags: [
                 .init("questions \(tally.questions)", ink: tally.questions > 0 ? .ask : nil), .init("checks \(tally.checks)", ink: tally.checks > 0 ? .ask : nil),
@@ -159,12 +166,14 @@ private struct TreeBranchDetails: View {
             if tally.answersPercent != nil || tally.workPercent != nil {
                 VStack(spacing: 12) {
                     if let percent = tally.answersPercent { TreeBar(name: "Your answers", percent: percent, ink: .ask, words: "\(tally.settled) of \(tally.asked)") }
-                    if let percent = tally.workPercent { TreeBar(name: "Agents’ work", percent: percent, ink: .work, words: "\(tally.finished) of \(tally.pieces) done") }
+                    if let percent = tally.workPercent { TreeBar(name: "Agents' work", percent: percent, ink: .work, words: "\(tally.finished) of \(tally.pieces) done") }
                 }
             }
             parts(node)
             if !node.artifacts.isEmpty {
-                TreeLinks(name: "Artifacts", links: node.artifacts.map { ($0.branches.count > 1 ? "\($0.name) · \($0.branches.count) branches" : $0.name, $0.url) }, open: model.onLink)
+                TreeLinks(name: "Artifacts", links: node.artifacts.map {
+                    Question.Link(name: $0.branches.count > 1 ? "\($0.name) · \($0.branches.count) branches" : $0.name, url: $0.url)
+                })
             }
             list("Questions", leaves) { $0.state == .ask && !$0.isCheck }
             list("Checks by hand", leaves) { $0.state == .ask && $0.isCheck }
@@ -172,21 +181,29 @@ private struct TreeBranchDetails: View {
             list("Queued", leaves) { $0.state == .todo }
             list("Answered", leaves) { $0.state == .answered }
             list("Later", leaves) { $0.state == .later }
-            if tally.over > 0, model.filter != .done {
+            if tally.over > 0, filter != .done {
                 TreeRow(id: "done", name: "Done", symbol: "checkmark", ink: .done, trailing: "\(tally.over)") { model.set(.done) }
             }
+            TreeSection(name: "Published", lines: published(leaves))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// Whose leaves these are, when they last published them, and the build they ask to try things in.
+    private func published(_ leaves: [Int]) -> [String] {
+        let own = Set(leaves.compactMap { tree.nodes[$0].leaf?.source })
+        return tree.sources.filter { own.contains($0.id) && ($0.updated != nil || $0.build != nil) }.map { source in
+            source.name + ": " + [source.updated, source.build.map { "build \($0)" }].compactMap { $0 }.joined(separator: ", ")
+        }
+    }
+
     @ViewBuilder
     private func parts(_ node: QuestionTree.Node) -> some View {
-        let parts = node.children.filter { model.tree.nodes[$0].isBranch && model.tree.nodes[$0].tally.asked + model.tree.nodes[$0].tally.pieces > 0 }
+        let parts = node.children.filter { tree.nodes[$0].isBranch && tree.nodes[$0].tally.asked + tree.nodes[$0].tally.pieces > 0 }
         if !parts.isEmpty {
             VStack(alignment: .leading, spacing: 5) {
                 TreeSection.title("Parts")
-                ForEach(parts, id: \.self) { part in
-                    let node = model.tree.nodes[part]
+                ForEach(parts.map { tree.nodes[$0] }) { node in
                     TreeRow(id: node.id, name: node.name, trailing: (node.tally.workPercent ?? node.tally.answersPercent).map { "\($0)%" }, tally: node.tally) { model.go(to: node.id) }
                 }
             }
@@ -195,13 +212,13 @@ private struct TreeBranchDetails: View {
 
     @ViewBuilder
     private func list(_ name: String, _ leaves: [Int], _ isMeant: (QuestionTree.Leaf) -> Bool) -> some View {
-        let meant = leaves.filter { model.tree.nodes[$0].leaf.map(isMeant) == true }
+        let meant = leaves.filter { tree.nodes[$0].leaf.map(isMeant) == true }
         if !meant.isEmpty {
             // Two hundred of them are made as they scroll into sight.
             LazyVStack(alignment: .leading, spacing: 5) {
                 TreeSection.title(name)
-                ForEach(meant, id: \.self) { index in
-                    let node = model.tree.nodes[index], leaf = node.leaf!
+                ForEach(meant.map { tree.nodes[$0] }) { node in
+                    let leaf = node.leaf!
                     TreeRow(id: node.id, name: node.name, symbol: leaf.symbol, ink: TreeInk.of(leaf),
                             trailing: leaf.state == .work ? leaf.item.percent.map { "\($0)%" } : leaf.state == .ask ? leaf.item.minutes.map { "\($0) min" } : nil) { model.go(to: node.id) }
                 }
@@ -374,15 +391,15 @@ struct TreeRow: View {
 
 private struct TreeLinks: View {
     let name: String
-    let links: [(name: String, url: String)]
-    let open: (String) -> Void
+    let links: [Question.Link]
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             TreeSection.title(name)
             WrappingRow(spacing: 6) {
                 ForEach(links.indices, id: \.self) { index in
-                    Button { open(links[index].url) } label: {
+                    Button { QuestionLink.open(links[index], with: openURL) } label: {
                         Label(links[index].name, systemImage: "arrow.up.right").font(.system(size: 12, weight: .medium)).lineLimit(1)
                             .foregroundStyle(TreeInk.artifact.color)
                             .padding(.horizontal, 11).frame(height: 28)
@@ -390,7 +407,7 @@ private struct TreeLinks: View {
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .help(links[index].url)
+                    .help(links[index].name + "\n" + links[index].url)
                 }
             }
         }

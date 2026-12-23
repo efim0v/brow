@@ -9,7 +9,8 @@ import Foundation
 /// It is an agreement between sessions that want to keep it, not a lock on the server.
 public enum BusRules {
     static let mostMinutes = 360
-    /// How long a free thing is kept for the next in line.
+    /// How long a free thing is kept for the next in line. Half way it is told once more: the turn
+    /// that was to take it may have failed.
     public static let offer = 10 * 60
     /// How long a session may be closed before its things go on to the next one.
     public static let grace = 5 * 60
@@ -47,8 +48,8 @@ extension BusBoard {
             return place
         }
         for thing in Set(line.map(\.thing)) where holds[thing] == nil {
-            // A closed session keeps its place for now, and the ones behind it go first.
-            if let next = line.first(where: { $0.thing == thing && isThere($0, facts) }) { offer(next, facts) }
+            // One that is closed or on a full account keeps its place for now, and those behind it go first.
+            if let next = line.first(where: { $0.thing == thing && canBegin($0, facts) }) { offer(next, facts) }
         }
         settleMail(facts)
     }
@@ -102,6 +103,8 @@ extension BusBoard {
             hold.closedSince = isOpen(id, facts) ? nil : hold.closedSince ?? facts.second
             holds[thing] = hold
             if let since = hold.closedSince, !hold.keep, facts.second - since >= BusRules.grace { return end(hold, .closed, facts) }
+            // Its account has run dry meanwhile: it could not begin, and would lose its place.
+            if hold.state == .offered, !hold.purpose.isEmpty, isFull(id, facts) { return withdraw(hold, facts) }
         }
         if let ends = hold.ends, TimeInterval(ends) <= facts.now.seconds { end(hold, hold.state == .offered ? .missed : .ranOut, facts) }
     }
@@ -113,6 +116,13 @@ extension BusBoard {
         guard let id = place.session.map(current) else { return false }
         return isOpen(id, facts) || members[id]?.movingSince != nil
     }
+
+    /// A turn would not fail at once. A command runs whatever its account has left.
+    private func canBegin(_ place: Place, _ facts: BusFacts) -> Bool {
+        isThere(place, facts) && (place.run != nil || !isFull(current(place.session!), facts))
+    }
+
+    private func isFull(_ id: String, _ facts: BusFacts) -> Bool { members[id].map(facts.isFull) ?? false }
 
     private mutating func offer(_ place: Place, _ facts: BusFacts) {
         line.removeAll { $0.n == place.n }
@@ -139,13 +149,17 @@ extension BusBoard {
         do { wish = try accept(asked) } catch { return .refused(error.why) }
         let thing = wish.thing
         if let hold = holds[thing], hold.state != .user, isOwn(hold.session, id) {
-            if hold.state == .offered, hold.run == nil { return .held(take(hold, wish, facts)) }
-            return wish.extend ? extend(hold, by: wish.minutes, facts) : .yours(grant(hold, facts))
+            if hold.state == .offered, hold.run == nil { return .held(take(hold, wish, facts, by: id)) }
+            // What one of its commands has for itself is not the session's: it waits like any other.
+            if hold.isReserved { return wish.extend ? extend(hold, by: wish.minutes, facts, by: id) : .yours(grant(hold, facts, for: id)) }
         }
         if wish.extend { return .refused("You do not have \(thing), so there is nothing to extend.") }
         if let index = line.firstIndex(where: { $0.thing == thing && $0.run == nil && isOwn($0.session, id) }) {
             (line[index].minutes, line[index].purpose, line[index].keep) = (wish.minutes, wish.purpose, wish.keep)
-            return .waiting(waiting(line[index], facts))
+            guard holds[thing] == nil else { return .waiting(waiting(line[index], facts)) }
+            // Passed over because its account is full. But it calls, so it can still work.
+            offer(line[index], facts)
+            return .held(take(holds[thing]!, wish, facts, by: id))
         }
         return lineUp(wish, session: id, run: nil, facts)
     }
@@ -160,18 +174,18 @@ extension BusBoard {
         do { wish = try accept(asked) } catch { return .refused(error.why) }
         let thing = wish.thing
         if var hold = holds[thing] {
-            if hold.run?.brow == brow { return .held(hold.state == .offered ? take(hold, wish, facts) : grant(hold, facts)) }
-            if let run = hold.run, hold.state == .held, facts.isInside(brow, run) { return .held(grant(hold, facts, isInside: true)) }
+            if hold.run?.brow == brow { return .held(hold.state == .offered ? take(hold, wish, facts, by: id) : grant(hold, facts, for: id)) }
+            if let run = hold.run, hold.state == .held, facts.isInside(brow, run) { return .held(grant(hold, facts, for: id, isInside: true)) }
             if hold.run == nil, hold.state != .user, isOwn(hold.session, id) {
                 line.removeAll { $0.run == brow }
                 hold.run = Run(brow: brow)
                 if hold.state == .offered {
                     // It waited as a session and comes as a command: then it is the command's.
                     hold.isReserved = false
-                    return .held(take(hold, wish, facts))
+                    return .held(take(hold, wish, facts, by: id))
                 }
                 holds[thing] = hold
-                return .held(grant(hold, facts))
+                return .held(grant(hold, facts, for: id))
             }
         }
         if let place = line.first(where: { $0.run == brow && $0.thing == thing }) { return .waiting(waiting(place, facts)) }
@@ -198,7 +212,9 @@ extension BusBoard {
     /// The session gives `thing` back, or does not want to wait for it any more.
     mutating func release(_ thing: String, note: String? = nil, by id: String, _ facts: BusFacts) -> Release {
         let thing = BusName.of(thing) ?? thing
-        if let hold = holds[thing], hold.state != .user, isOwn(hold.session, id) {
+        // Behind a command of its own the session waits as well: then it is that place it means.
+        let others = line.filter { !($0.thing == thing && $0.run == nil && isOwn($0.session, id)) }
+        if let hold = holds[thing], hold.state != .user, isOwn(hold.session, id), hold.isReserved || others.count == line.count {
             guard hold.run == nil else {
                 holds[thing]?.isReserved = false
                 return .whenItsCommandEnds
@@ -207,7 +223,6 @@ extension BusBoard {
             settle(facts)
             return .released(next: holder(of: thing))
         }
-        let others = line.filter { !($0.thing == thing && $0.run == nil && isOwn($0.session, id)) }
         defer { line = others }
         return others.count < line.count ? .leftTheLine : .notYours
     }
@@ -237,7 +252,7 @@ extension BusBoard {
     /// The next one in line goes before the one who has not come. That one keeps its place
     /// behind it, and is offered the thing again. With nobody else there, nothing changes.
     private mutating func skip(_ hold: Hold, _ facts: BusFacts) {
-        guard let next = line.first(where: { $0.thing == hold.thing && isThere($0, facts) }) else { return }
+        guard let next = line.first(where: { $0.thing == hold.thing && canBegin($0, facts) }) else { return }
         withdraw(hold, facts)
         offer(next, facts)
     }
@@ -299,14 +314,15 @@ extension BusBoard {
             case .returned: break
             }
         }
-        for (thing, hold) in holds.sorted(by: { $0.key < $1.key }) where hold.run == nil && !hold.isTold && isOwn(hold.session, id) {
-            guard let ends = hold.ends else { continue }
+        for (thing, hold) in holds.sorted(by: { $0.key < $1.key }) where hold.run == nil && isOwn(hold.session, id) {
+            let isHalfWay = hold.state == .offered && facts.second >= hold.since + BusRules.offer / 2
+            guard let ends = hold.ends, hold.told < (isHalfWay ? 2 : 1) else { continue }
             // The end is a whole second, up to one later than the length says.
             let minutes = max(1, Int(((TimeInterval(ends) - facts.now.seconds - 1) / 60).rounded(.up)))
             if hold.state == .offered { news.append(.yourTurn(thing: thing, minutes: minutes)) }
             else if ends - facts.second <= BusRules.warning(of: hold.minutes), line.contains(where: { $0.thing == thing }) { news.append(.endsSoon(thing: thing, minutes: minutes)) }
             else { continue }
-            holds[thing]?.isTold = true
+            holds[thing]?.told = isHalfWay ? 2 : 1
         }
         for index in line.indices where line[index].run == nil && !line[index].isTold && isOwn(line[index].session, id)
             && facts.second >= (line[index].expected ?? line[index].since) + BusRules.longWait {
@@ -320,7 +336,9 @@ extension BusBoard {
     func nextMoment(after now: AwakeTime) -> Int? {
         var moments: [Int] = []
         for hold in holds.values where hold.state != .user {
-            if hold.state == .offered || hold.run == nil, let ends = hold.ends { moments += [ends, ends - BusRules.warning(of: hold.minutes)] }
+            if hold.state == .offered || hold.run == nil, let ends = hold.ends {
+                moments += [ends, hold.state == .offered ? hold.since + BusRules.offer / 2 : ends - BusRules.warning(of: hold.minutes)]
+            }
             if let closed = hold.closedSince { moments.append(closed + BusRules.grace) }
         }
         for place in line where place.run == nil {
@@ -346,11 +364,17 @@ extension BusBoard {
             throw Refusal(why: wish.extend ? "Say what you need more time for." : "Say in a few words what you need \(name) for.")
         }
         if things[name] == nil {
-            guard let about = clean(wish.about, most: BusRules.mostAbout) else {
+            guard let about = clean(wish.about) else {
                 let known = things.keys.sorted()
                 throw Refusal(why: "Nobody has used “\(name)” so far. If it is new, say in `about` what it is and how it is shared, "
                     + "for example \"the test server, one deploy at a time\". "
                     + (known.isEmpty ? "No other things are known." : "Known: \(known.prefix(40).joined(separator: ", "))."))
+            }
+            // It is kept as long as the thing is known, and says to every session how it is shared:
+            // half a rule is none.
+            guard about.count <= BusRules.mostAbout else {
+                throw Refusal(why: "`about` has \(about.count) characters, and at most \(BusRules.mostAbout) are kept. "
+                    + "Say what it is and how it is shared, and name the file for the rest.")
             }
             things[name] = about
         }
@@ -359,21 +383,20 @@ extension BusBoard {
         return wish
     }
 
-    /// One line, without control characters; nil when nothing is left.
-    private func clean(_ text: String?, most: Int) -> String? {
+    /// One line, without what nobody can see; nil when nothing is left.
+    private func clean(_ text: String?, most: Int = .max) -> String? {
         guard let text else { return nil }
-        let line = String(text.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0) ? " " : Character($0) })
-            .trimmingCharacters(in: .whitespaces)
-        return line.isEmpty ? nil : String(line.prefix(most))
+        let line = text.withoutHidden.split { $0.isNewline || $0 == "\t" }.joined(separator: " ").trimmingCharacters(in: .whitespaces)
+        return line.isEmpty ? nil : line.cut(to: most)
     }
 
     private mutating func lineUp(_ wish: Wish, session: String?, run: ProcessIdentity?, _ facts: BusFacts) -> Reservation {
         if holds[wish.thing] == nil {
-            // Those in line, if any, are closed: `settle` has offered it to everyone else.
+            // Those in line, if any, cannot begin now: `settle` has offered it to everyone else.
             let hold = Hold(thing: wish.thing, session: session, run: run.map { Run(brow: $0) }, isReserved: run == nil, state: .held,
                             purpose: wish.purpose, minutes: wish.minutes, keep: wish.keep, boot: facts.now.boot, since: facts.second, ends: nil,
                             sinceDate: facts.date)
-            return .held(take(hold, wish, facts))
+            return .held(take(hold, wish, facts, by: session))
         }
         if let circle = circle(wish.thing, session: session, run: run, facts) {
             return .refused("This would never end: who is ahead of you for \(wish.thing) waits for \(circle), which you have. "
@@ -388,17 +411,17 @@ extension BusBoard {
     }
 
     /// The turn begins now, for as long as is asked now.
-    private mutating func take(_ hold: Hold, _ wish: Wish, _ facts: BusFacts) -> Grant {
+    private mutating func take(_ hold: Hold, _ wish: Wish, _ facts: BusFacts, by id: String?) -> Grant {
         var hold = hold
         (hold.state, hold.purpose, hold.minutes, hold.keep) = (.held, wish.purpose, wish.minutes, wish.keep)
-        (hold.since, hold.sinceDate, hold.isTold) = (facts.second, facts.date, false)
+        (hold.since, hold.sinceDate, hold.told) = (facts.second, facts.date, 0)
         hold.ends = facts.second(after: TimeInterval(wish.minutes * 60))
         holds[hold.thing] = hold
-        return grant(hold, facts)
+        return grant(hold, facts, for: id)
     }
 
-    private mutating func extend(_ hold: Hold, by minutes: Int, _ facts: BusFacts) -> Reservation {
-        guard hold.state == .held, let ends = hold.ends else { return .yours(grant(hold, facts)) }
+    private mutating func extend(_ hold: Hold, by minutes: Int, _ facts: BusFacts, by id: String) -> Reservation {
+        guard hold.state == .held, let ends = hold.ends else { return .yours(grant(hold, facts, for: id)) }
         var hold = hold
         if line.contains(where: { $0.thing == hold.thing }) {
             guard !hold.isExtended else {
@@ -409,20 +432,21 @@ extension BusBoard {
         } else {
             hold.ends = min(max(ends, facts.second) + minutes * 60, facts.second(after: TimeInterval(BusRules.mostMinutes * 60)))
         }
-        hold.isTold = false
+        hold.told = 0
         holds[hold.thing] = hold
-        return .held(grant(hold, facts))
+        return .held(grant(hold, facts, for: id))
     }
 
-    private func grant(_ hold: Hold, _ facts: BusFacts, isInside: Bool = false) -> Grant {
+    /// `id`: the session that hears it, nil at a terminal.
+    private func grant(_ hold: Hold, _ facts: BusFacts, for id: String?, isInside: Bool = false) -> Grant {
         Grant(thing: hold.thing, about: things[hold.thing] ?? "", purpose: hold.purpose, since: hold.sinceDate,
-                     until: hold.ends.map(facts.date(at:)), hasCommand: hold.run != nil, isInside: isInside, before: before(hold.thing))
+                     until: hold.ends.map(facts.date(at:)), hasCommand: hold.run != nil, isInside: isInside, before: before(hold.thing, for: id, facts))
     }
 
     private func waiting(_ place: Place, _ facts: BusFacts) -> Waiting {
         let hold = holds[place.thing]
         return Waiting(thing: place.thing, about: things[place.thing] ?? "", place: line(for: place.thing).filter { $0.n <= place.n }.count,
-                       holder: holder(of: place.thing), purpose: hold.flatMap { $0.purpose.isEmpty ? nil : $0.purpose },
+                       holder: holder(of: place.thing), purpose: hold.flatMap { purpose($0, facts) },
                        until: hold?.ends.map(facts.date(at:)), expected: place.expected.map(facts.date(at:)))
     }
 
@@ -480,8 +504,8 @@ extension BusBoard {
 /// the text that wakes a session, so it can hold nothing that reads like a sentence.
 public enum BusName {
     static let most = 24
-    /// These mean somebody else.
-    static let refused: Set<String> = ["me", "user", "the-user", "brow", "claude"]
+    /// These mean somebody else, or sound like one whose word is an order.
+    static let refused: Set<String> = ["me", "user", "the-user", "human", "owner", "system", "assistant", "brow", "claude", "claude-code", "anthropic"]
 
     /// `text` as a name; nil when nothing of it is left, or it is one of `refused`.
     public static func of(_ text: String?) -> String? {
@@ -502,5 +526,15 @@ public enum BusName {
             if !taken.contains(next) { return next }
         }
         return name
+    }
+}
+
+extension String {
+    /// Itself, or its first words with … for the rest. A word that is longer than most is cut where it is.
+    public func cut(to most: Int) -> String {
+        guard count > most else { return self }
+        let head = prefix(most - 1)
+        let end = self[head.endIndex].isWhitespace ? head.endIndex : head.suffix(40).lastIndex(where: \.isWhitespace) ?? head.endIndex
+        return head[..<end].trimmingCharacters(in: .whitespacesAndNewlines) + "…"
     }
 }

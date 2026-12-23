@@ -9,7 +9,7 @@ import SwiftUI
 
 /// The canvas on the screen: takes the pointer, the trackpad and the keys, and draws a frame for
 /// each refresh of the display as long as something moves. When nothing does, nothing runs.
-final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLinkDelegate {
+final class TreeCanvasView: NSView, TreeCanvas, CAMetalDisplayLinkDelegate {
     private let model: TreeCanvasModel
     private(set) var motion: TreeMotion
     private let sheet = CAMetalLayer()
@@ -36,8 +36,9 @@ final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLi
 
     init(model: TreeCanvasModel) {
         self.model = model
-        motion = TreeMotion(camera: model.memory.camera ?? TreeCamera())
-        hasPlace = model.memory.camera != nil
+        model.keepCamera()
+        motion = TreeMotion(camera: model.camera ?? TreeCamera())
+        hasPlace = model.camera != nil
         super.init(frame: .zero)
         wantsLayer = true
         layerContentsRedrawPolicy = .never
@@ -65,7 +66,7 @@ final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLi
 
     private var now: TimeInterval { CACurrentMediaTime() }
     private var backing: CGFloat { window?.backingScaleFactor ?? 2 }
-    var camera: TreeCamera { motion.destination }
+    var camera: TreeCamera? { hasPlace ? motion.destination : nil }
 
     /// What of the canvas the side panel leaves free.
     private var room: CGRect { CGRect(x: 0, y: 0, width: max(200, bounds.width - model.covered(in: bounds.width)), height: bounds.height) }
@@ -79,7 +80,7 @@ final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLi
         super.viewDidMoveToWindow()
         link?.invalidate()
         link = nil
-        guard window != nil else { model.rememberNow(); return }
+        guard window != nil else { keep(); return }
         guard sheet.device != nil else { return }
         let link = CAMetalDisplayLink(metalLayer: sheet)
         link.delegate = self
@@ -98,7 +99,7 @@ final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLi
         guard size != before else { return }
         fitSheet()
         // The first size it gets is the one it is to be seen in.
-        if !hasPlace || before == .zero { settleCamera(first: before == .zero) }
+        if !hasPlace || before == .zero { settleCamera() }
     }
 
     private func fitSheet() {
@@ -109,28 +110,24 @@ final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLi
         wake()
     }
 
-    private func settleCamera(first: Bool) {
+    private func settleCamera() {
         guard model.isReady, bounds.width > 0 else { return }
         if hasPlace { motion.look(motion.camera.kept(model.layout.size, in: clear)) } else {
-            motion.look(whole)
+            motion.look(opening)
             hasPlace = true
         }
-        // At once, not a refresh later: this is the picture the page opens with.
-        if first, let drawable = sheet.nextDrawable() { draw(at: now, on: drawable, since: now) }
+        // The first picture comes with the next refresh, like every other one: once a link brings the
+        // drawables, asking the layer for one of its own is an exception.
+        wake()
         // Not from inside the layout that gave it its size.
         DispatchQueue.main.async { [weak self] in self.map { $0.onZoom($0.motion.camera.zoom) } }
         letters(soon: false)
     }
 
-    private var whole: TreeCamera {
-        let lit = model.lit
-        guard model.filter != nil, !lit.isNull else { return .whole(model.layout.size, in: clear) }
-        // Under a filter what it means can be read, however tall the tree is.
-        let camera = TreeCamera.whole(model.layout.size, in: clear)
-        guard camera.zoom < 0.5, let first = model.layout.places.first(where: { $0.isShown && $0.isLit && $0.frame.width == TreeLayout.leafWidth }) else { return camera }
-        let zoom: CGFloat = 0.7
-        return TreeCamera(zoom: zoom, offset: CGPoint(x: min(clear.midX - lit.midX * zoom, clear.maxX - 28 - first.frame.maxX * zoom), y: clear.minY + 60 - first.frame.minY * zoom))
-    }
+    private var whole: TreeCamera { .whole(model.layout.size, in: clear) }
+    private var opening: TreeCamera { .opening(model.layout.size, nodes: model.meant, first: model.first, in: clear) }
+    /// The smallest zoom by hand: a tree that needs a smaller one to be seen whole can have it.
+    private var least: CGFloat { min(TreeCamera.zooms.lowerBound, whole.zoom) }
 
     // MARK: - What the model says
 
@@ -144,7 +141,7 @@ final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLi
             hovered = nil
             if model.scene?.tells == true { motion.tell(at: time) }
             placesAreOld = true
-            if wasEmpty { settleCamera(first: true) }
+            if wasEmpty { settleCamera() } else { stayAtTheTree() }
             letters(soon: true)
         case .nodes(let keeps):
             if let keeps, motion.nodes.indices.contains(keeps), model.layout.places.indices.contains(keeps) {
@@ -155,15 +152,17 @@ final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLi
             }
             motion.move(to: model.layout, at: time)
             placesAreOld = true
+            stayAtTheTree()
         case .select:
             motion.select(model.selected.flatMap(model.tree.index(of:)), at: time)
         case .show(let index):
             let next = shown(index, from: motion.destination)
             if next != motion.destination { fly(to: next) }
+        case .opening: fly(to: opening)
         case .whole: fly(to: whole)
-        case .zoom(let factor): fly(to: motion.destination.zoomed(to: motion.destination.zoom * factor, about: middle).kept(model.layout.size, in: clear))
+        case .zoom(let factor): fly(to: motion.destination.zoomed(to: motion.destination.zoom * factor, about: middle, least: least).kept(model.layout.size, in: clear))
         }
-        accessibilityIsOld = true
+        tellVoiceOver(move)
         wake()
     }
 
@@ -173,9 +172,15 @@ final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLi
         return camera.showing(places[index].frame, with: children.reduce(nil) { $0?.union($1) ?? $1 }, in: clear)
     }
 
+    /// A smaller tree may have left the part one looks at.
+    private func stayAtTheTree() {
+        let kept = motion.destination.kept(model.layout.size, in: clear)
+        if hasPlace, kept != motion.destination { fly(to: kept) }
+    }
+
     private func fly(to camera: TreeCamera) {
         motion.fly(to: camera, middle: middle, at: now)
-        placesAreOld = placesAreOld || reducesMotion
+        showMap()
         wake()
     }
 
@@ -189,10 +194,13 @@ final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLi
 
     private func rest() {
         link?.isPaused = true
-        hint?.cancel()
-        onHint(nil)
-        model.rememberNow()
+        mapping?.cancel()
+        setHint(nil)
+        keep()
     }
+
+    /// Not the way a page was left that another one has followed already.
+    private func keep() { if model.canvas === self { model.rememberNow() } }
 
     func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
         let start = now, time = update.targetPresentationTimestamp
@@ -205,6 +213,40 @@ final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLi
         placesAreOld = true
         letters(soon: false)
         model.remember()
+        settleMap()
+        // What moved away from under the pointer is not what it points at any more.
+        if press == nil { hover(pointer) }
+    }
+
+    // MARK: The overview
+
+    /// It lies over the tree: when everything stands still and there are nodes under it, it goes, and is
+    /// back as soon as something moves or the pointer comes near.
+    private var mapping: DispatchWorkItem?
+
+    private var coversNodes: Bool {
+        let under = motion.camera.inTree(map.frame)
+        return model.layout.places.contains { $0.isShown && $0.frame.intersects(under) }
+    }
+    private var isAtMap: Bool { pointer.map(map.frame.insetBy(dx: -24, dy: -24).contains) ?? false }
+
+    private func showMap() {
+        mapping?.cancel()
+        guard !motion.showsMap else { return }
+        motion.showMap(true, at: now)
+        wake()
+    }
+
+    private func settleMap() {
+        mapping?.cancel()
+        guard motion.showsMap, coversNodes, !isAtMap else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.isShowing, !self.isRunning, self.coversNodes, !self.isAtMap else { return }
+            self.motion.showMap(false, at: self.now)
+            self.wake()
+        }
+        mapping = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: work)
     }
 
     private func zoomed() {
@@ -251,6 +293,7 @@ final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLi
         let view = TreeCanvasView(model: model)
         view.frame.size = size
         if let index = model.selected.flatMap(model.tree.index(of:)) { view.motion.look(view.shown(index, from: view.motion.camera)) }
+        if view.coversNodes { view.motion.showMap(false, at: -1) }
         return view
     }
 
@@ -303,6 +346,7 @@ final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLi
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         let point = point(event)
+        pointer = point
         setHint(nil)
         var press = Press(what: map.frame.contains(point) ? .map : .canvas, from: point, last: point)
         press.trail = [(point, event.timestamp)]
@@ -313,6 +357,7 @@ final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLi
     override func mouseDragged(with event: NSEvent) {
         guard var press else { return }
         let point = point(event)
+        pointer = point
         if press.what == .map { lookAt(map.inTree(point)); return }
         if !press.moved, hypot(point.x - press.from.x, point.y - press.from.y) < 4 { return }
         if !press.moved { NSCursor.closedHand.set() }
@@ -356,6 +401,7 @@ final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLi
 
     private func drag(by way: CGSize) {
         motion.look(motion.camera.moved(by: way).kept(model.layout.size, in: clear))
+        showMap()
         wake()
     }
 
@@ -366,7 +412,8 @@ final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLi
     }
 
     func zoom(by factor: CGFloat, about point: CGPoint) {
-        motion.look(motion.camera.zoomed(to: motion.camera.zoom * factor, about: point).kept(model.layout.size, in: clear))
+        motion.look(motion.camera.zoomed(to: motion.camera.zoom * factor, about: point, least: least).kept(model.layout.size, in: clear))
+        showMap()
         wake()
     }
 
@@ -397,6 +444,9 @@ final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLi
 
     // MARK: Hover
 
+    /// Where the pointer is on the canvas, whatever moves under it.
+    private var pointer: CGPoint?
+
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
@@ -409,6 +459,10 @@ final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLi
     override func mouseExited(with event: NSEvent) { hover(nil); NSCursor.arrow.set() }
 
     private func hover(_ point: CGPoint?) {
+        // Its tracking area reaches under the side panel, where the pointer means the panel.
+        let point = point.flatMap { room.contains($0) ? $0 : nil }
+        pointer = point
+        if isAtMap { showMap() } else { settleMap() }
         let onMap = point.map(map.frame.contains) ?? false
         let place = point.map(motion.camera.inTree)
         let index = onMap ? nil : place.flatMap(model.layout.node(at:))
@@ -443,7 +497,12 @@ final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLi
     // MARK: - VoiceOver
 
     private var accessibilityIsOld = true
-    private var elements: [NSAccessibilityElement] = []
+    /// By the node's id: VoiceOver stays on the element it is at while the tree changes around it.
+    private var elements: [String: TreeNodeElement] = [:]
+    /// The choice VoiceOver has heard of.
+    private var told: String?
+    /// What VoiceOver is told with; a test listens here.
+    var tell: (Any, NSAccessibility.Notification) -> Void = NSAccessibility.post(element:notification:)
 
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .outline }
@@ -451,34 +510,61 @@ final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLi
 
     /// Made only when something asks for them, for the nodes that are open.
     override func accessibilityChildren() -> [Any]? {
-        guard accessibilityIsOld else { place(elements); return elements }
-        accessibilityIsOld = false
-        elements = model.layout.shown.map { index in
-            let node = TreeNodeElement(index: index) { [weak self] in self?.model.click(index) }
-            node.setAccessibilityParent(self)
-            node.setAccessibilityRole(.button)
-            node.setAccessibilityLabel(model.tree.spoken(index, isOpen: model.layout.places[index].opens ? model.layout.places[index].isOpen : nil))
-            node.setAccessibilitySelected(model.tree.nodes[index].id == model.selected)
-            return node
+        let shown = model.layout.shown.map(element)
+        if accessibilityIsOld {
+            accessibilityIsOld = false
+            // Two connected folders may use the same id.
+            elements = Dictionary(shown.map { ($0.id, $0) }) { first, _ in first }
         }
-        place(elements)
-        return elements
+        return shown
     }
 
-    private func place(_ elements: [NSAccessibilityElement]) {
-        for case let element as TreeNodeElement in elements where model.layout.places.indices.contains(element.index) {
-            let frame = motion.camera.onScreen(model.layout.places[element.index].frame)
-            element.setAccessibilityFrameInParentSpace(CGRect(x: frame.minX, y: bounds.height - frame.maxY, width: frame.width, height: frame.height))
+    override var accessibilityFocusedUIElement: Any? { spokenOf }
+
+    /// The chosen node, or the canvas.
+    private var spokenOf: Any {
+        if let index = model.selected.flatMap(model.tree.index(of:)) { return element(index) }
+        return self
+    }
+
+    private func element(_ index: Int) -> TreeNodeElement {
+        let id = model.tree.nodes[index].id, place = model.layout.places[index]
+        let element = elements[id] ?? TreeNodeElement(id: id) { [weak self] in
+            guard let self, let index = self.model.tree.index(of: id) else { return }
+            self.model.click(index)
+        }
+        if accessibilityIsOld || elements[id] == nil {
+            element.setAccessibilityParent(self)
+            element.setAccessibilityRole(.button)
+            element.setAccessibilityLabel(model.tree.spoken(index, isOpen: place.opens ? place.isOpen : nil))
+            element.setAccessibilitySelected(id == model.selected)
+        }
+        elements[id] = element
+        let frame = camera.map { $0.onScreen(place.frame) } ?? .zero
+        element.setAccessibilityFrameInParentSpace(CGRect(x: frame.minX, y: bounds.height - frame.maxY, width: frame.width, height: frame.height))
+        return element
+    }
+
+    /// The arrows move the choice and not VoiceOver's own cursor: it has to be told, or it says nothing.
+    private func tellVoiceOver(_ move: TreeMove) {
+        accessibilityIsOld = true
+        switch move {
+        case .select:
+            guard told != model.selected else { return }
+            told = model.selected
+            tell(spokenOf, .focusedUIElementChanged)
+        case .nodes, .scene: tell(self, .layoutChanged)
+        case .show, .opening, .whole, .zoom: break
         }
     }
 }
 
-private final class TreeNodeElement: NSAccessibilityElement {
-    let index: Int
+final class TreeNodeElement: NSAccessibilityElement {
+    let id: String
     private let press: () -> Void
 
-    init(index: Int, press: @escaping () -> Void) {
-        self.index = index
+    init(id: String, press: @escaping () -> Void) {
+        self.id = id
         self.press = press
         super.init()
     }

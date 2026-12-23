@@ -157,10 +157,9 @@ final class QuestionKeysTests: XCTestCase {
         defer { window.orderOut(nil) }
         section.start(model.home.all)
         func waitForTheField() async throws {
-            for _ in 0..<200 where !(window.firstResponder is NSText && section.form(for: section.card(section.front)!).isWriting) {
-                try await Task.sleep(nanoseconds: 20_000_000)
+            try await waitUntil("the field to have the keyboard") {
+                window.firstResponder is NSText && section.form(for: section.card(section.front)!).isWriting
             }
-            XCTAssertTrue(window.firstResponder is NSText)
         }
         try await Task.sleep(nanoseconds: 500_000_000)
         time += 1
@@ -254,7 +253,7 @@ final class QuestionKeysTests: XCTestCase {
             try press(panel, 125, "")
             try await Task.sleep(nanoseconds: 15_000_000)
         }
-        try await eventually { try self.offset(in: panel) > 300 }
+        try await waitUntil("the list to follow the marked row") { try offset(in: panel) > 300 }
     }
 
     func testTheNextPartIsInSight() async throws {
@@ -271,21 +270,13 @@ final class QuestionKeysTests: XCTestCase {
             try await Task.sleep(nanoseconds: 50_000_000)
         }
         XCTAssertEqual(section.form(for: question).part, 4)
-        try await eventually { try self.offset(in: panel) > 100 }
+        try await waitUntil("the page to follow to the next part") { try offset(in: panel) > 100 }
     }
 
     private func offset(in panel: NotchPanelController) throws -> CGFloat {
         func scrolls(_ view: NSView) -> [NSScrollView] { ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrolls) }
         // The note's own never scrolls here.
         return scrolls(panel.host).map { $0.contentView.bounds.origin.y }.max() ?? 0
-    }
-
-    private func eventually(_ isTrue: () throws -> Bool) async throws {
-        for _ in 0..<300 {
-            if try isTrue() { return }
-            try await Task.sleep(nanoseconds: 20_000_000)
-        }
-        XCTFail("never")
     }
 
     // MARK: - The review

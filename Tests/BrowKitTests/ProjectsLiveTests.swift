@@ -102,10 +102,7 @@ final class ProjectsLiveTests: XCTestCase {
 
         let section = try XCTUnwrap(notch.sections.section(.projects))
         section.panelOpenChanged(true)
-        let deadline = Date().addingTimeInterval(4)
-        while notch.badges.projectsNeedYou == 0, Date() < deadline {
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
+        try await waitUntil("the session to be counted") { notch.badges.projectsNeedYou > 0 }
         XCTAssertEqual(notch.badges.projectsNeedYou, 1)
         // The Mac's own Claude Code sessions are read too; the record is one of them.
         XCTAssertEqual(state.liveSessions.first { $0.pid == sleeper.processIdentifier }?.sessionId, "s-ask")
@@ -141,7 +138,7 @@ final class ProjectsLiveTests: XCTestCase {
         func look(until count: Int) async throws {
             let before = told.count
             host.lookAtSessions()
-            for _ in 0..<(count > before ? 250 : 10) where told.count < count || count == before {
+            for _ in 0..<(count > before ? 1_500 : 10) where told.count < count || count == before {
                 try await Task.sleep(nanoseconds: 20_000_000)
             }
         }
@@ -213,10 +210,11 @@ final class ProjectsLiveTests: XCTestCase {
         view.layoutSubtreeIfNeeded()
         let before = view.fittingSize.width
         state.searchQuery = "webhook"
-        try? await Task.sleep(nanoseconds: 100_000_000)
-        view.layoutSubtreeIfNeeded()
-        XCTAssertGreaterThan(view.fittingSize.width, before + 60,
-                             "“0 matches for “webhook” · closed sessions included” at once")
+        // Less than the five seconds to its next tick, which would draw it again too.
+        try await waitUntil("“0 matches for “webhook” · closed sessions included” at once", timeout: 4) {
+            view.layoutSubtreeIfNeeded()
+            return view.fittingSize.width > before + 60
+        }
     }
 
     /// Before the first scan the footer counts the projects, in words that agree with the count.

@@ -24,11 +24,14 @@ final class SessionCommandsTests: XCTestCase {
     override func tearDown() { try? FileManager.default.removeItem(at: home) }
 
     private func brow(_ arguments: String...) throws -> (code: Int32, output: String, error: String) {
+        try brow(arguments, ["BROW_STATE_DIR": home.appendingPathComponent("state").path])
+    }
+
+    private func brow(_ arguments: [String], _ variables: [String: String]) throws -> (code: Int32, output: String, error: String) {
         let process = Process()
         process.executableURL = try browTool()
         process.arguments = arguments
-        process.environment = ["HOME": home.path, "CFFIXED_USER_HOME": home.path, "PATH": "/usr/bin:/bin",
-                               "BROW_STATE_DIR": home.appendingPathComponent("state").path]
+        process.environment = ["HOME": home.path, "CFFIXED_USER_HOME": home.path, "PATH": "/usr/bin:/bin"].merging(variables) { $1 }
         let (out, err) = (Pipe(), Pipe())
         process.standardOutput = out
         process.standardError = err
@@ -62,6 +65,24 @@ final class SessionCommandsTests: XCTestCase {
 
         XCTAssertEqual(try brow("queue", copy, "--clear").code, 0)
         XCTAssertEqual(try brow("queue").output, "")
+    }
+
+    /// Neither the account a conversation goes on under nor its usage credits are an agent's to
+    /// choose, and least of all another session's.
+    func testAnAgentMovesNoSessionAndSetsNoQueue() throws {
+        let inside = ["CLAUDE_CODE_SESSION_ID": "cccccccc-0000-4000-8000-000000000003"]
+        let state = home.appendingPathComponent("Library/Application Support/Brow")
+        for arguments in [["move", first, "--to", "plum"], ["move", first], ["move", "--recover"], ["queue", first, "--set", "plum,credits"],
+                          ["queue", first, "--clear"]] {
+            let refused = try brow(arguments, inside)
+            XCTAssertEqual(refused.code, 1, "\(arguments)")
+            XCTAssertEqual(refused.error, "Only the user moves sessions and sets their accounts, in Brow or in a terminal of their own.\n")
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: state.path), "nothing was begun")
+        XCTAssertEqual(try brow(["queue", first], inside).output, "\(first)  no queue\n", "it may look")
+
+        XCTAssertEqual(try brow(["queue", first, "--set", "plum,credits"], [:]).output, "\(first)  plum → usage credits\n", "a person's terminal")
+        XCTAssertEqual(try brow(["queue", first, "--clear"], [:]).code, 0)
     }
 
     /// The plugin of a newer Brow, until that has been opened once: a hook that ends with 2 wakes

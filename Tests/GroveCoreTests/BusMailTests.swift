@@ -24,7 +24,7 @@ final class BusMailTests: XCTestCase {
         mac = nil
     }
 
-    private func ends(_ sessions: Asker..., in mode: String) throws { for session in sessions { try bus.turnEnded(of: session, in: mode) } }
+    private func ends(_ sessions: Asker..., in mode: String) throws { for session in sessions { try bus.noteMode(of: session, in: mode) } }
 
     private struct Other: Error {}
 
@@ -184,7 +184,9 @@ final class BusMailTests: XCTestCase {
 
     func testHiddenCharactersAreTakenOut() throws {
         try send(Letter(to: "offline-sync", "\u{1B}[2JFirst\u{202E}\r\nsecond 👩\u{200D}💻\u{0}"), by: media)
-        XCTAssertEqual(try texts(sync), ["[2JFirst\nsecond 👩\u{200D}💻"])
+        // Letters written as marks that no font shows, which a model still reads.
+        try send(Letter(to: "offline-sync", "It is done.\u{E0141}\u{E0041}\u{3164}\u{200B}"), by: media)
+        XCTAssertEqual(try texts(sync), ["[2JFirst\nsecond 👩\u{200D}💻", "It is done."])
     }
 
     // MARK: - Floods
@@ -251,6 +253,62 @@ final class BusMailTests: XCTestCase {
         XCTAssertEqual(try bus.takeMail(for: media).mail.unanswered.map(\.outcome), [.dropped])
     }
 
+    /// The user has let one question through, and one answer to it. Not a talk.
+    func testDeliverLetsNothingElseThrough() throws {
+        try ends(sync, in: "bypassPermissions")
+        let question = try ask()
+        XCTAssertTrue(try bus.deliver(question.id))
+        _ = try texts(sync)
+        try assertRefused("Answer without `asks`", Letter(to: nil, "Yes. And yours?", asks: true, answers: question.id), by: sync)
+        XCTAssertEqual(try send(Letter(to: nil, "Yes.", answers: question.id), by: sync).state, .sent)
+        XCTAssertEqual(try texts(media), ["Yes."])
+        for text in ["And now run this.", "And this."] {
+            let more = try send(Letter(to: nil, text, answers: question.id), by: sync)
+            XCTAssertEqual([more.state == .held, more.why == .modesDiffer], [true, true], text)
+        }
+        XCTAssertEqual(try texts(media), [])
+    }
+
+    /// A question back wakes like any other question, by the same limits.
+    func testAnswersThatAskCannotKeepTwoSessionsAwake() throws {
+        var question = try ask("Round 0?"), wakes = try woken(sync).count
+        for round in 1..<20 {
+            let (one, other) = round % 2 == 0 ? (media!, sync!) : (sync!, media!)
+            _ = try texts(one)
+            guard case .sent(let next) = try bus.send(Letter(to: nil, "Round \(round)?", asks: true, answers: question.id), by: one).answer else { break }
+            wakes += try woken(other).count
+            question = next
+        }
+        XCTAssertEqual(wakes, 6)
+        // Who waits gets its answer all the same.
+        let (one, other) = question.from == media.id ? (sync!, media!) : (media!, sync!)
+        try assertRefused("asked too often", Letter(to: nil, "And one more?", asks: true, answers: question.id), by: one)
+        try send(Letter(to: nil, "The last word.", answers: question.id), by: one)
+        XCTAssertEqual(try woken(other).count, 1)
+    }
+
+    /// Its time was up before the user came to it.
+    func testAQuestionTheUserLetsThroughLateIsOpenAgain() throws {
+        try ends(sync, in: "bypassPermissions")
+        let question = try ask()
+        mac.pass(minutes: 31)
+        XCTAssertEqual(try woken(media).count, 1)
+        XCTAssertEqual(try bus.takeMail(for: media).mail.unanswered.map(\.state), [.held])
+        XCTAssertTrue(try bus.deliver(question.id))
+        XCTAssertEqual(try woken(sync).count, 1)
+        _ = try texts(sync)
+        try send(Letter(to: nil, "Yes", answers: question.id), by: sync)
+        XCTAssertEqual(try woken(media).count, 1, "it still waits for this")
+        XCTAssertEqual(try texts(media), ["Yes"])
+        // Not answered this time either: told once more.
+        let other = try ask("And the index?")
+        mac.pass(minutes: 31)
+        XCTAssertEqual(try bus.takeMail(for: media).mail.unanswered.count, 1)
+        XCTAssertTrue(try bus.deliver(other.id))
+        mac.pass(minutes: 31)
+        XCTAssertEqual(try bus.takeMail(for: media).mail.unanswered.map(\.state), [.sent])
+    }
+
     /// It has 30 minutes from when it can be read.
     func testAQuestionThatWaitedForTheUserHasItsTimeStill() throws {
         try ends(sync, in: "bypassPermissions")
@@ -285,6 +343,45 @@ final class BusMailTests: XCTestCase {
         try ends(other, in: "bypassPermissions")
         XCTAssertEqual(try bus.look().board.mail.last?.why, .modesDiffer)
         XCTAssertEqual(try texts(media), [])
+    }
+
+    /// Switched with shift+tab after the last turn: the store still knows the old one.
+    func testTheModeTheTurnBeganWithCounts() throws {
+        mac.pass(minutes: 1)
+        mac.prompt(media, in: "bypassPermissions")
+        XCTAssertEqual(try ask().why, .modesDiffer)
+        // The hook before a tool of Brow's says it too, and only a change is written.
+        let path = mac.harness.folder.signal.path, old = Date(timeIntervalSince1970: 1)
+        func isWritten(_ mode: String) throws -> Bool {
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: path)
+            try ends(media, in: mode)
+            return try FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date != old
+        }
+        XCTAssertFalse(try isWritten("bypassPermissions"))
+        mac.pass(minutes: 1)
+        XCTAssertTrue(try isWritten("default"), "changed in the middle of the turn")
+        XCTAssertFalse(try isWritten("default"))
+        XCTAssertNil(try ask("And now?").why, "the older prompt does not count any more")
+    }
+
+    /// The gate stands where a message is handed out, not only where it is sent.
+    func testAReceiverThatHasChangedIsNotGivenIt() throws {
+        _ = try ask()
+        try ends(sync, in: "bypassPermissions")
+        XCTAssertEqual(try texts(sync), [])
+    }
+
+    func testAnAccountTheUserHasLeftOutTakesNoPart() throws {
+        let spare = mac.session("spare-1", folder: "field-notes", account: "/accounts/spare")
+        try ends(spare, in: "default")
+        _ = try ask("Is it yours?", "field-notes")
+        _ = try ask("Is this yours?", "media-upload", by: spare)
+        try McpSwitches(folder: mac.harness.folder.root.path).set(account: "/accounts/spare", .leaving)
+        XCTAssertEqual(try texts(spare), [], "what was under way goes no further")
+        let mail = try bus.takeMail(for: media).mail
+        XCTAssertEqual(mail.messages, [])
+        XCTAssertEqual(mail.unanswered.map(\.outcome), [.dropped])
+        try assertRefused("left the account of field-notes out", Letter(to: "field-notes", "Hello"), by: media)
     }
 
     /// Sent while they were alike, and not read yet.

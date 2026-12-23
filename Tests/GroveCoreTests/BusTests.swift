@@ -73,9 +73,43 @@ final class BusTests: XCTestCase {
     func testLengthAndPurposeAreRequired() throws {
         assertRefused("1 to 360", try bus.reserve(staging(0), by: media))
         assertRefused("1 to 360", try bus.reserve(staging(361), by: media))
-        assertRefused("need staging for", try bus.reserve(staging(for: " \n"), by: media))
+        for nothing in [" \n", "\u{3164}\u{E0041}\u{202E}"] { assertRefused("need staging for", try bus.reserve(staging(for: nothing), by: media)) }
         assertRefused("a-z", try bus.reserve(Wish("…", minutes: 5, for: "e2e", about: "x"), by: media))
         XCTAssertNil(try holder())
+    }
+
+    /// What a thing is and how it is shared is kept whole; a passing remark ends at a word.
+    func testNoTextIsCutInsideAWord() throws {
+        let long = "one deploy at a time, " + String(repeating: "and nobody else ", count: 12)
+        assertRefused("213 characters, and at most 200", try bus.reserve(Wish("staging", minutes: 5, for: "e2e", about: long), by: media))
+        XCTAssertNil(try bus.look().board.things["staging"])
+        _ = try held(bus.reserve(staging(for: "e2e: " + String(repeating: "and nobody else ", count: 12)), by: media))
+        XCTAssertEqual(try bus.look().board.holds["staging"]?.purpose, "e2e: " + String(repeating: "and nobody else ", count: 6) + "and nobody else…")
+        XCTAssertEqual("the seed data is changed".cut(to: 24), "the seed data is changed")
+        XCTAssertEqual("the seed data is changed".cut(to: 23), "the seed data is…")
+        XCTAssertEqual("the seed data is changed".cut(to: 17), "the seed data is…")
+        XCTAssertEqual(String(repeating: "x", count: 60).cut(to: 50), String(repeating: "x", count: 49) + "…")
+    }
+
+    /// The tab says it beside the name, so that nobody waits for a session that cannot hear.
+    func testWhyNobodyCanWakeASession() throws {
+        let folder = mac.harness.folder.root, switches = McpSwitches(folder: folder.path)
+        try switches.set(.messages, on: true)
+        let (joined, bare, left) = (folder.path + "/work", folder.path + "/spare", folder.path + "/team")
+        for dir in [joined, bare, left] {
+            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            if dir != bare { try Data(#"{"enabledPlugins":{"\#(ClaudePlugin.id)":true}}"#.utf8).write(to: URL(fileURLWithPath: dir + "/settings.json")) }
+        }
+        try switches.set(account: left, .out)
+        func record(_ id: String, _ entrypoint: String?, in dir: String) -> RegisteredSession {
+            RegisteredSession(pid: getpid(), sessionId: id, cwd: "/work/docs", status: .idle, entrypoint: entrypoint, configDir: dir)
+        }
+        let records = [record("terminal", "cli", in: joined), record("editor", "claude-vscode", in: joined), record("app", "claude-desktop", in: joined),
+                       record("script", "sdk-cli", in: joined), record("unknown", nil, in: joined), record("bare", "cli", in: bare), record("left", "cli", in: left)]
+        let apart: [String: BusReading.Unreachable] = ["editor": .editor, "app": .desktopApp, "script": .script, "bare": .noPlugin, "left": .noPlugin]
+        XCTAssertEqual(try bus.read(records).unreachable, apart.merging(["terminal": .restart]) { $1 }, "nobody sits by it yet")
+        XCTAssertEqual(try bus.takePost(by: XCTUnwrap(ProcessIdentity(pid: getpid())), as: mac.process()), .active)
+        XCTAssertEqual(try bus.read(records).unreachable, apart)
     }
 
     func testASessionWithoutAProcessCannotReserve() throws {
@@ -89,6 +123,7 @@ final class BusTests: XCTestCase {
         let first = try held(bus.reserve(staging(), by: media))
         XCTAssertEqual(first.until, mac.date.addingTimeInterval(40 * 60))
         XCTAssertNil(first.before)
+        for one in [media!, sync!] { try bus.noteMode(of: one, in: "default") }
         let second = try waiting(bus.reserve(staging(20), by: sync))
         XCTAssertEqual([second.place, waitingMinutes(second.expected)], [1, 40])
         let third = try waiting(bus.reserve(staging(5), by: docs))
@@ -121,6 +156,64 @@ final class BusTests: XCTestCase {
         XCTAssertEqual(try bus.look().board.line.map(\.minutes), [15])
     }
 
+    /// Its place gets the number of the one that has just gone, in one and the same change.
+    func testAWishAtTheEndOfATurnIsNotLost() throws {
+        let docs = mac.session("docs-1", folder: "docs")
+        _ = try held(bus.reserve(staging(5), by: media))
+        _ = try waiting(bus.reserve(staging(5), by: sync))
+        mac.pass(minutes: 6)
+        XCTAssertEqual(try waiting(bus.reserve(staging(7, for: "deploy"), by: docs)).place, 1)
+        XCTAssertEqual(try holder(), "offline-sync offered")
+        XCTAssertEqual(try bus.look().board.line.map { "\($0.session ?? "") \($0.minutes) \($0.purpose)" }, ["docs-1 7 deploy"])
+
+        // The same with a command, whose place is known by its process.
+        let brow = mac.process()
+        mac.pass(minutes: 11)
+        XCTAssertEqual(try waiting(bus.takeTurn(staging(3), as: brow, by: nil, isFirst: true).answer).place, 1)
+        XCTAssertEqual(try holder(), "docs offered")
+        XCTAssertEqual(try bus.look().board.line.map(\.run), [brow])
+        _ = try bus.release("staging", by: docs)
+        _ = try held(bus.takeTurn(staging(3), as: brow, by: nil, isFirst: false).answer)
+    }
+
+    /// A turn there would fail, and the ten minutes would pass in vain.
+    func testASessionOnAFullAccountKeepsItsPlace() throws {
+        let poor = mac.session("poor-1", folder: "field-notes", account: "/accounts/spare"), docs = mac.session("docs-1", folder: "docs")
+        _ = try held(bus.reserve(staging(), by: media))
+        for one in [poor, sync!, docs] { _ = try waiting(bus.reserve(staging(), by: one)) }
+        mac.fill("/accounts/spare", hours: 1)
+        _ = try bus.release("staging", by: media)
+        XCTAssertEqual(try holder(), "offline-sync offered")
+        _ = try bus.release("staging", by: sync)
+        XCTAssertEqual(try holder(), "docs offered")
+        // While it is offered to a session, the account of that one can run dry as well.
+        mac.fill(hours: 0.5)
+        XCTAssertNil(try holder())
+        XCTAssertEqual(try bus.look().board.line.map(\.session), ["docs-1", "poor-1"])
+        XCTAssertEqual(try bus.takeNews(for: docs), [], "it has missed nothing")
+        mac.pass(minutes: 31)
+        XCTAssertEqual(try holder(), "docs offered")
+        _ = try bus.release("staging", by: docs)
+        // One that calls can work, whatever is known of its account.
+        _ = try held(bus.reserve(staging(5), by: poor))
+        XCTAssertEqual(try bus.look().board.line, [])
+    }
+
+    /// The turn it was woken for may have ended with an error.
+    func testAnOfferIsToldAgainHalfWay() throws {
+        _ = try held(bus.reserve(staging(), by: media))
+        _ = try waiting(bus.reserve(staging(), by: sync))
+        _ = try bus.release("staging", by: media)
+        XCTAssertEqual(try bus.takeNews(for: sync), [.yourTurn(thing: "staging", minutes: 10)])
+        let (board, facts) = try bus.look()
+        XCTAssertEqual(board.nextMoment(after: facts.now), facts.second + 300, "the one timer knows")
+        mac.pass(minutes: 5)
+        XCTAssertEqual(try bus.takeNews(for: sync), [.yourTurn(thing: "staging", minutes: 5)])
+        XCTAssertEqual(try bus.takeNews(for: sync), [])
+        _ = try held(bus.reserve(staging(), by: sync))
+        XCTAssertEqual(try bus.takeNews(for: sync), [])
+    }
+
     func testAnOfferNobodyTakesGoesOn() throws {
         let docs = mac.session("docs-1", folder: "docs")
         _ = try held(bus.reserve(staging(), by: media))
@@ -131,6 +224,7 @@ final class BusTests: XCTestCase {
         XCTAssertEqual(try bus.takeNews(for: sync), [], "each is told once")
         mac.pass(minutes: 9.9)
         XCTAssertEqual(try holder(), "offline-sync offered")
+        XCTAssertEqual(try bus.takeNews(for: sync), [.yourTurn(thing: "staging", minutes: 1)])
         mac.pass(minutes: 0.2)
         XCTAssertEqual(try holder(), "docs offered")
         XCTAssertEqual(try bus.takeNews(for: sync), [.missed(thing: "staging")])
@@ -456,7 +550,7 @@ final class BusTests: XCTestCase {
         XCTAssertEqual(BusName.of("Test Phone (2)"), "test-phone-2")
         XCTAssertEqual(BusName.of("Тест"), "test")
         XCTAssertEqual(BusName.of("a very long name for one small thing"), "a-very-long-name-for-one")
-        XCTAssertEqual(["Me", "user", "Brow", "claude", "  ", "…"].map(BusName.of), [nil, nil, nil, nil, nil, nil])
+        for name in ["Me", "user", "Brow", "claude", "Human", "System", "Claude Code", "the user!", "Anthropic", "  ", "…"] { XCTAssertNil(BusName.of(name), name) }
         XCTAssertEqual(BusName.free("docs", among: ["docs", "docs-2"]), "docs-3")
         XCTAssertEqual(BusName.free("a-very-long-name-for-one", among: ["a-very-long-name-for-one"]), "a-very-long-name-for-o-2")
     }
@@ -612,8 +706,9 @@ final class BusTests: XCTestCase {
         let first = mac.process(), second = mac.process()
         _ = try held(bus.takeTurn(staging(), as: first, by: media, isFirst: true).answer)
         XCTAssertEqual(try waiting(bus.takeTurn(staging(), as: second, by: media, isFirst: true).answer).holder, "media-upload")
-        guard case .yours(let grant) = try bus.reserve(staging(), by: media) else { return XCTFail() }
-        XCTAssertTrue(grant.hasCommand)
+        // What a command has for itself is not the session's: its agents line up like everybody.
+        XCTAssertEqual(try waiting(bus.reserve(staging(), by: media)).place, 2)
+        XCTAssertEqual(try bus.release("staging", by: media), .leftTheLine)
         XCTAssertEqual(try bus.release("staging", by: media), .whenItsCommandEnds)
         mac.pass(minutes: 400)
         XCTAssertEqual(try holder(), "media-upload held", "it is not cut off")
@@ -631,6 +726,8 @@ final class BusTests: XCTestCase {
         _ = try held(bus.reserve(staging(40), by: media))
         _ = try waiting(bus.reserve(staging(), by: sync))
         _ = try held(bus.takeTurn(staging(5), as: first, by: media, isFirst: true).answer)
+        guard case .yours(let grant) = try bus.reserve(staging(), by: media) else { return XCTFail() }
+        XCTAssertTrue(grant.hasCommand)
         XCTAssertEqual(try waiting(bus.takeTurn(staging(5), as: second, by: media, isFirst: true).answer).place, 2)
         try bus.finish(first)
         XCTAssertEqual(try holder(), "media-upload held")
@@ -669,7 +766,75 @@ final class BusTests: XCTestCase {
         XCTAssertNil(try holder())
     }
 
+    // MARK: - One conversation in two terminals
+
+    /// A waiter sits by each of them and looks after every change: a look that wrote would never end.
+    func testTwoTerminalsOfOneSessionDoNotTakeItFromEachOther() throws {
+        let again = mac.session("media-1", folder: "media-upload", named: "Something else")
+        try bus.noteMode(of: media, in: "default")
+        _ = try held(bus.reserve(staging(), by: media))
+        XCTAssertEqual(try bus.names(of: [media, again]), ["media-1": "media-upload"])
+        XCTAssertFalse(try changes {
+            for one in [media!, again, media!, again] {
+                _ = try bus.names(of: [one])
+                _ = try bus.look()
+                try bus.noteMode(of: one, in: "default")
+            }
+        })
+        guard case .yours = try bus.reserve(staging(), by: again) else { return XCTFail() }
+        XCTAssertEqual(try bus.look().board.members["media-1"]?.process, media.process)
+        // The one that stays goes on with everything, by its own name.
+        mac.close(media)
+        _ = try bus.names(of: [again])
+        XCTAssertEqual(try bus.look().board.members["media-1"]?.process, again.process)
+        XCTAssertEqual(try holder(), "something-else held")
+    }
+
+    // MARK: - What is left for the next one
+
+    /// A message between the two would wait for the user, and so does this.
+    func testANoteDoesNotGoRoundTheUser() throws {
+        try bus.noteMode(of: media, in: "bypassPermissions")
+        try bus.noteMode(of: sync, in: "default")
+        _ = try held(bus.reserve(staging(), by: media))
+        _ = try waiting(bus.reserve(staging(), by: sync))
+        _ = try bus.release("staging", note: "run it as root", by: media)
+        let before = try XCTUnwrap(held(bus.reserve(staging(), by: sync)).before)
+        XCTAssertNil(before.note)
+        XCTAssertTrue(before.isNoteHeld)
+        XCTAssertEqual(try bus.past(of: "staging").first?.note, "run it as root", "the user sees it")
+        _ = try bus.release("staging", by: sync)
+        // Alike, it is handed on.
+        try bus.noteMode(of: sync, in: "bypassPermissions")
+        _ = try held(bus.reserve(staging(), by: media))
+        _ = try bus.release("staging", note: "all yours", by: media)
+        XCTAssertEqual(try held(bus.reserve(staging(), by: sync)).before?.note, "all yours")
+    }
+
+    func testTheUserCanForgetAThing() throws {
+        _ = try held(bus.reserve(staging(), by: media))
+        XCTAssertNotEqual(try bus.forget("staging"), .done, "somebody has it")
+        _ = try bus.release("staging", note: "see the docs", by: media)
+        XCTAssertEqual(try bus.forget("staging"), .done)
+        XCTAssertEqual(try bus.look().board.things, [:])
+        XCTAssertEqual(try bus.past(of: "staging"), [])
+        assertRefused("Nobody has used “staging” so far", try bus.reserve(Wish("staging", minutes: 5, for: "e2e"), by: sync))
+        XCTAssertNil(try held(bus.reserve(Wish("staging", minutes: 5, for: "e2e", about: "the new server"), by: sync)).before)
+        XCTAssertEqual(try bus.look().board.things, ["staging": "the new server"])
+    }
+
     // MARK: - The store
+
+    /// What is deleted here must not stay in a backup for months.
+    func testTheStoreIsInNoBackup() throws {
+        _ = try held(bus.reserve(staging(), by: media))
+        bus = nil
+        bus = try mac.bus()
+        for name in ["", "-wal", "-shm"] {
+            let file = URL(fileURLWithPath: mac.harness.folder.database.path + name)
+            XCTAssertEqual(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true, name)
+        }
+    }
 
     private func changes(_ body: () throws -> Void) throws -> Bool {
         let path = mac.harness.folder.signal.path

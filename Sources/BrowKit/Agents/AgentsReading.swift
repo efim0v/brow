@@ -32,6 +32,17 @@ public struct AgentSession: Sendable, Hashable, Identifiable {
     }
 }
 
+/// Why nobody can wake a session: what is written to it waits until it looks by itself.
+public enum AgentReach: Sendable, Hashable, CaseIterable {
+    /// Brow's plugin is not in its account.
+    case noPlugin
+    case editor, desktopApp
+    /// `claude -p`, or a program that uses Claude Code.
+    case script
+    /// Open since before Brow was let in.
+    case restart
+}
+
 /// Who has a thing, had it or waits for it.
 public enum AgentParty: Sendable, Hashable {
     case session(AgentSession)
@@ -151,15 +162,18 @@ public struct SharedThing: Sendable, Equatable, Identifiable {
         public let how: How
         /// What it started may still be going on there.
         public let mayStillRun: Bool
+        /// What its session left for the next one. Between some it is not handed on, but the user sees it.
+        public let note: String?
         var block: String
 
-        public init(who: AgentParty, purpose: String, from: Date, to: Date, how: How, mayStillRun: Bool = false) {
+        public init(who: AgentParty, purpose: String, from: Date, to: Date, how: How, mayStillRun: Bool = false, note: String? = nil) {
             self.who = who
             self.purpose = purpose
             self.from = from
             self.to = to
             self.how = how
             self.mayStillRun = mayStillRun
+            self.note = note
             block = SharedThing.block(who, from)
         }
 
@@ -190,6 +204,9 @@ public struct SharedThing: Sendable, Equatable, Identifiable {
     var isInUse: Bool { hold != nil }
     /// Whose turn it is can be skipped: somebody waits who could go first.
     var canSkip: Bool { hold?.state == .offered && !line.isEmpty }
+
+    /// Nobody would miss it.
+    var canForget: Bool { hold == nil && line.isEmpty }
 
     /// When each place in line gets its turn, if everyone takes as long as they said; nil while
     /// the user keeps it, who said nothing.
@@ -335,14 +352,17 @@ public struct AgentsReading: Sendable, Equatable {
     public var sessions: [AgentSession]
     /// Open since before Brow was let in: they neither hear nor take turns until they are restarted.
     public var needRestart: [AgentSession]
+    /// All open sessions nobody can wake, by id.
+    public var unreachable: [String: AgentReach]
 
     public init(things: [SharedThing] = [], talks: [AgentTalk] = [], held: [HeldMessage] = [], sessions: [AgentSession] = [],
-                needRestart: [AgentSession] = []) {
+                needRestart: [AgentSession] = [], unreachable: [String: AgentReach] = [:]) {
         self.things = things
         self.talks = talks
         self.held = held
         self.sessions = sessions
         self.needRestart = needRestart
+        self.unreachable = unreachable
     }
 
     var inUse: Int { things.filter(\.isInUse).count }

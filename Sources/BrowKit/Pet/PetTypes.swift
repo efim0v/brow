@@ -305,7 +305,7 @@ public struct PetMeal: Sendable, Hashable {
     public var chews: Int
     /// The plate held 8 points or more: always full, a longer swallow, a round belly for 20 minutes.
     public var feast: Bool
-    /// What the plate held, in food points: the panel's "Ate 3 %".
+    /// What the plate held, in food points: the panel's "Ate 3%".
     public var points: Double
     /// Planned as Reduce Motion's meal: a crossfade to a chewing pose, the chews, a crossfade back.
     /// Stamped when it is planned, so a setting changed mid-meal cannot change its length.

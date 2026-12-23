@@ -299,22 +299,6 @@ final class LimitsStoreTests: XCTestCase {
         XCTAssertEqual(LimitsHistory.entries(directory: appDir).map(\.five), [40, 16])
     }
 
-    /// Polls a main-actor condition on the REAL clock (the injected one is frozen by
-    /// design) while the store's tasks run. Every wait has a reason, so a timeout names
-    /// what never happened instead of failing on an assertion three lines later.
-    private func waitUntil(_ what: String, timeout: TimeInterval = 30,
-                           file: StaticString = #filePath, line: UInt = #line,
-                           _ condition: () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition() {
-            if Date() > deadline {
-                XCTFail("timed out waiting for \(what)", file: file, line: line)
-                return
-            }
-            try await Task.sleep(nanoseconds: 2_000_000)
-        }
-    }
-
     /// Gives an abandoned cycle every chance to write before asserting that it did not.
     private func settle() async {
         for _ in 0..<10 { await Task.yield() }

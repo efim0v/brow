@@ -14,16 +14,26 @@ public struct BusReading: Sendable, Equatable {
     public let talks: [BusTalk]
     /// The messages that wait for the user, the oldest first: `Bus.deliver` and `Bus.drop`.
     public let held: [BusBoard.Message]
-    /// The open sessions nobody can wake, by id: they were there before Brow was let in, and
-    /// have to be restarted, or told `/reload-plugins`.
-    public let unreachable: [String]
+    /// The open sessions nobody can wake, by id.
+    public let unreachable: [String: Unreachable]
     /// The wall clock at second 0 awake.
     private let zero: Date
+
+    /// Why nobody can wake a session: what is written to it waits until it looks by itself.
+    public enum Unreachable: Sendable {
+        /// Brow is not in its account, so it cannot look either.
+        case noPlugin
+        case editor, desktopApp
+        /// `claude -p`, or a program that uses Claude Code.
+        case script
+        /// It was there before Brow was let in, and has to be restarted, or told `/reload-plugins`.
+        case restart
+    }
 
     /// The wall clock's time at a second of the board, if the Mac does not sleep until then.
     public func date(at seconds: Int) -> Date { zero.addingTimeInterval(TimeInterval(seconds)) }
 
-    fileprivate init(board: BusBoard, past: [String: [BusBoard.Past]], messages: [BusBoard.Message], unreachable: [String], zero: Date) {
+    fileprivate init(board: BusBoard, past: [String: [BusBoard.Past]], messages: [BusBoard.Message], unreachable: [String: Unreachable], zero: Date) {
         self.board = board
         self.past = past
         talks = BusTalk.of(messages, on: board)
@@ -82,13 +92,20 @@ extension Bus {
         let (board, facts) = try look()
         let hearing = try store.hearing()
         let switches = McpSwitches(folder: store.db.folder.root.path)
-        let unreachable = records.filter { record in
-            // Only where Brow is in, and in a terminal: nobody else could ever hear.
-            guard record.kind == nil || record.kind == "interactive", record.entrypoint == "cli", switches.isOn(.messages),
-                  switches.letsIn(record.configDir), ClaudePlugin.isOn(configDir: record.configDir) else { return false }
-            return ProcessIdentity(pid: record.pid).map { !hearing.contains($0) } ?? false
+        let sessions = switches.isOn(.messages) ? records.filter { $0.kind == nil || $0.kind == "interactive" } : []
+        let isIn = Dictionary(uniqueKeysWithValues: Set(sessions.map(\.configDir)).map { ($0, switches.letsIn($0) && ClaudePlugin.isOn(configDir: $0)) })
+        var unreachable: [String: BusReading.Unreachable] = [:]
+        for record in sessions {
+            switch record.entrypoint {
+            case _ where isIn[record.configDir] != true: unreachable[record.sessionId] = .noPlugin
+            case nil: break
+            case "cli": if let process = ProcessIdentity(pid: record.pid), !hearing.contains(process) { unreachable[record.sessionId] = .restart }
+            case "claude-vscode": unreachable[record.sessionId] = .editor
+            case "claude-desktop": unreachable[record.sessionId] = .desktopApp
+            default: unreachable[record.sessionId] = .script
+            }
         }
         return BusReading(board: board, past: try board.things.keys.reduce(into: [:]) { $0[$1] = try past(of: $1, most: most) },
-                          messages: try messages(), unreachable: unreachable.map(\.sessionId).sorted(), zero: facts.date(at: 0))
+                          messages: try messages(), unreachable: unreachable, zero: facts.date(at: 0))
     }
 }

@@ -61,10 +61,13 @@ struct AccountQueueStrip: View {
     var body: some View {
         let names = names
         let order = order
+        // Once for a drawing: the line, its tooltip and VoiceOver say the same of an account.
+        let standings = standings(of: names)
+        let help = help(names, order, standings)
         Button { state.openQueue(of: ref) } label: {
             HStack(spacing: 4) {
                 ForEach(names.prefix(Self.shown + 1).map { Step(name: $0, isAgain: order.isBefore($0)) }) { item in
-                    step(item.name, isFirst: item.name == names.first).transition(stepTransition)
+                    step(item.name, isFirst: item.name == names.first, standing: standings[item.name]).transition(stepTransition)
                 }
                 if names.count > Self.shown + 1 {
                     Text("+\(names.count - Self.shown - 1)").foregroundStyle(PanelWhite.tertiary(increased)).fixedSize()
@@ -122,9 +125,12 @@ struct AccountQueueStrip: View {
         return names
     }
 
-    private func standing(_ name: String) -> AccountStanding? {
-        state.workspacesAccount(named: name).map {
-            queues.standing(of: $0, for: ref.sessionId, runningAs: current, folder: ref.cwd, models: models)
+    /// Of every account that is drawn or told.
+    private func standings(of names: [String]) -> [String: AccountStanding] {
+        names.prefix(Self.told).reduce(into: [:]) { standings, name in
+            standings[name] = state.workspacesAccount(named: name).map {
+                queues.standing(of: $0, for: ref.sessionId, runningAs: current, folder: ref.cwd, models: models)
+            }
         }
     }
 
@@ -132,8 +138,7 @@ struct AccountQueueStrip: View {
         Text("›").foregroundStyle(PanelWhite.tertiary(increased)).fixedSize()
     }
 
-    private func step(_ name: String, isFirst: Bool) -> some View {
-        let standing = standing(name)
+    private func step(_ name: String, isFirst: Bool, standing: AccountStanding?) -> some View {
         let account = state.workspacesAccount(named: name)
         return HStack(spacing: 4) {
             if !isFirst { arrow }
@@ -164,16 +169,18 @@ struct AccountQueueStrip: View {
     private static let told = 12
 
     /// The whole line in words, nothing cut.
-    var help: String {
+    var help: String { help(names, order, standings(of: names)) }
+
+    private func help(_ names: [String], _ order: QueueOrder, _ standings: [String: AccountStanding]) -> String {
         let now = queues.now()
-        let names = names
         let more = names.count > Self.told ? ["then \(names.count - Self.told) more"] : []
         let steps = names.prefix(Self.told).enumerated().map { index, name -> String in
             let shown = state.displayName(forAccountNamed: name)
-            let standing = standing(name)
+            let standing = standings[name]
             let meter = standing?.meter.map { ", \($0.label) \(Int($0.used.rounded()))%" } ?? ""
             let reason = standing?.reason(name: shown, now: now).map { ", \($0)" } ?? ""
-            return (index == 0 ? "Runs on " : "then ") + shown + meter + reason
+            let signIn = standing?.signInText(now: now).map { ", \($0)" } ?? ""
+            return (index == 0 ? "Runs on " : "then ") + shown + meter + reason + signIn
         }
         return (steps + more + (order.endsOnCredits ? ["then usage credits"] : [])).joined(separator: "; ")
     }

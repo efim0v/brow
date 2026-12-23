@@ -7,6 +7,15 @@ import GroveCore
 // `brow move` and `brow queue`: the engine that moves sessions between
 // accounts, for scripts and for trying it out. The app uses the same types.
 
+/// An agent can run this tool too. Where a conversation goes on, and on whose limits, is the
+/// user's to say: below a Claude Code session none of the user's own sessions is moved, opened
+/// or given a queue. State of a script's own (`BROW_STATE_DIR`) is free.
+private func isTheUser() -> Bool {
+    guard agent() != nil else { return true }
+    eprint("Only the user moves sessions and sets their accounts, in Brow or in a terminal of their own.")
+    return false
+}
+
 // MARK: - accounts and sessions
 
 /// Workspaces' accounts, then the account folders it does not list, under their own names.
@@ -82,6 +91,7 @@ private func conversations() -> Conversations { Conversations.reader()() }
 func cmdMove(_ rest: [String]) async -> Int32 {
     guard let parsed = parseArgs(rest, flagNames: ["--json", "--new-tab", "--recover", "--dry-run"],
                                  optionNames: ["--to", "--continue"]) else { return 2 }
+    guard parsed.flags.contains("--dry-run") || isTheUser() else { return 1 }
     let folders = SessionFolders.live()
     let accounts = knownAccounts()
     let asJSON = parsed.flags.contains("--json")
@@ -315,6 +325,7 @@ func cmdQueue(_ rest: [String]) async -> Int32 {
         return 1
     }
     if parsed.flags.contains("--clear") || parsed.options["--set"] != nil {
+        guard isTheUser() else { return 1 }
         var chosen: [String] = []
         var steps = parsed.flags.contains("--clear") ? [] : (parsed.options["--set"] ?? "").split(separator: ",").map(String.init)
         let endsOnCredits = steps.last == creditsStep

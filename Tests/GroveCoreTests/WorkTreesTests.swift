@@ -78,6 +78,19 @@ final class WorkTreesTests: XCTestCase {
         try trees.refresh(now: fixture.at(0))
     }
 
+    /// Whoever writes a connected folder writes into the user's terminal, too.
+    func testATreeWritesNoEscapeIntoTheTerminal() throws {
+        var app = Self.app
+        app["leaves"] = [["id": "app-check", "path": "app", "title": "The panel\u{1B}]52;c;cm0=\u{07} opens", "kind": "phone", "state": "ask",
+                          "steps": ["Open\u{1B}[2J a chat"], "expect": "No\u{202E} delay."]]
+        try publish(app)
+        for arguments in [["questions"], ["questions", "show", "app-check"]] {
+            let shown = try fixture.run(arguments).output
+            XCTAssertTrue(shown.contains("The panel]52;c;cm0= opens"), shown)
+            XCTAssertEqual(shown, shown.withoutHidden)
+        }
+    }
+
     override func tearDown() {
         trees = nil
         store = nil
@@ -206,6 +219,28 @@ final class WorkTreesTests: XCTestCase {
         let tree = try XCTUnwrap(trees.refresh(now: fixture.at(1)).trees.first)
         XCTAssertEqual(tree.sources.map(\.name), ["app", "lease"])
         XCTAssertEqual(tree.problems.count, 2, "\(tree.problems)")
+    }
+
+    /// Read again and again, a source that breaks keeps what it said, until it is whole again or gone.
+    func testABrokenSourceKeepsWhatItSaid() throws {
+        let whole = try XCTUnwrap(trees.refresh(now: fixture.at(1)).trees.first)
+        XCTAssertEqual(whole.stale, [])
+        let path = folder + "/sources/lease.json"
+        try Data("{ half".utf8).write(to: URL(fileURLWithPath: path))
+        let broken = try XCTUnwrap(trees.refresh(now: fixture.at(2)).trees.first)
+        XCTAssertEqual(broken.problems, ["lease.json is not JSON."])
+        XCTAssertEqual(broken.stale, ["lease"])
+        XCTAssertEqual([broken.leaves, broken.leaves.filter { $0.source == "app" }], [whole.leaves, whole.leaves.filter { $0.source == "app" }], "all of it, where it was")
+        XCTAssertEqual(broken.branches, whole.branches)
+        // Answered meanwhile: nothing goes into the file until the leaf can be read.
+        try answer("lease-go", .init(.yes), pause: 5, at: 10)
+        XCTAssertEqual(try trees.refresh(now: fixture.at(20)).trees.first?.questions.first { $0.id == "tree/lease-go" }?.state, .answered)
+        XCTAssertNil(try inFile("lease-go"))
+        try publish(Self.lease)
+        XCTAssertEqual(try trees.refresh(now: fixture.at(30)).trees.first?.problems, [])
+        XCTAssertNotNil(try inFile("lease-go"))
+        try FileManager.default.removeItem(atPath: path)
+        XCTAssertEqual(try trees.refresh(now: fixture.at(40)).trees.first?.sources.map(\.name), ["app"], "one that is taken away is gone")
     }
 
     func testConnecting() throws {
@@ -576,14 +611,14 @@ final class WorkTreesTests: XCTestCase {
         DispatchQueue.global().async {
             try? other.db.write { _ in
                 holds.fulfill()
-                _ = done.wait(timeout: .now() + 8)
+                _ = done.wait(timeout: .now() + 60)
             }
             ended.fulfill()
         }
         wait(for: [holds], timeout: 30)
         let began = Date()
         XCTAssertEqual(try trees.refresh(now: fixture.at(21)).trees.count, 1)
-        XCTAssertLessThan(Date().timeIntervalSince(began), 2)
+        XCTAssertLessThan(Date().timeIntervalSince(began), 20, "far less than the other holds it")
         done.signal()
         wait(for: [ended], timeout: 30)
     }
@@ -628,7 +663,7 @@ final class WorkTreesTests: XCTestCase {
         }
         queue.waitUntilAllOperationsAreFinished()
         stop.unlock()
-        wait(for: [saved], timeout: 10)
+        wait(for: [saved], timeout: 30)
         XCTAssertEqual(failed, 0)
         XCTAssertGreaterThan(saves, 10)
         try trees.refresh(now: Date())

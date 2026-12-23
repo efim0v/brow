@@ -134,7 +134,8 @@ struct SessionMoveLine: View {
                 note("Going back to \(name(move.from))…", color: accent)
             case .moved(let at, let pause, let left):
                 HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    note(SessionMove.movedText(from: name(move.from), at: at, pause: pause, now: queues.now()) + (left.map { ". \($0)" } ?? ""), color: accent)
+                    note(SessionMove.movedText(from: name(move.from), at: at, pause: pause, now: queues.now()) + (left.map { ". \($0)" } ?? ""),
+                         color: accent, lines: left == nil ? 1 : 5)
                     if left != nil { close }
                 }
             case .failed(let reason, let inNewTab):
@@ -194,14 +195,14 @@ struct SessionMoveLine: View {
 
     // MARK: - Pieces
 
-    private func note(_ text: String, color: Color) -> some View {
+    private func note(_ text: String, color: Color, lines: Int = 1) -> some View {
         Text(text).font(.system(size: 11)).monospacedDigit().foregroundStyle(color)
-            .lineLimit(1).truncationMode(.tail).help(text)
+            .lineLimit(lines).truncationMode(.tail).fixedSize(horizontal: false, vertical: lines > 1).help(text)
     }
 
     private func sentence(_ text: String) -> some View {
         Text(text).font(.system(size: 11.5)).foregroundStyle(Color.white.opacity(0.9))
-            .lineLimit(4).fixedSize(horizontal: false, vertical: true).help(text)
+            .lineLimit(8).fixedSize(horizontal: false, vertical: true).help(text)
     }
 
     private func problem<Fix: View>(_ text: String, @ViewBuilder fix: () -> Fix) -> some View {

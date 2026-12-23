@@ -60,12 +60,8 @@ public struct WeekCardModel: Sendable, Equatable {
             overall = [aggregate.fiveHour.map { stat("5h", $0) }, stat("Weekly", aggregate.weekly)].compactMap { $0 }
             if let scoped = aggregate.weeklyScoped { overall?.append(stat(scoped.model, scoped.percentage)) }
         }
-        let f = DateFormatter()
-        f.dateFormat = "d MMM yyyy, HH:mm"
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = timeZone
         return WeekCardModel(overall: overall, accounts: accounts, more: rows.count - accounts.count,
-                             stamp: f.string(from: now))
+                             stamp: DateFormats.text(now, "d MMM yyyy, HH:mm", timeZone: timeZone))
     }
 
     /// "Account N" by position in `rows`, or — only with `cardShowNames` on — the name

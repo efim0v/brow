@@ -101,7 +101,7 @@ final class AnswerFormModel: ObservableObject {
         func verdict(_ value: Row.Value, _ number: Int, _ text: String) -> Row { Row(value: value, number: number, text: text, suggested: false) }
         guard isPicked else {
             switch question.kind {
-            case .check: return [verdict(.works, 1, "Works"), verdict(.doesNotWork, 2, "Doesn’t work")]
+            case .check: return [verdict(.works, 1, "Works"), verdict(.doesNotWork, 2, "Doesn't work")]
             case .reading: return [verdict(.noChanges, 1, "No changes"), verdict(.hasChanges, 2, "Has changes")]
             case .approval, .choice: return [verdict(.yes, 1, "Yes"), verdict(.no, 2, "No")]
             }

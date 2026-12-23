@@ -2,16 +2,17 @@
 // Copyright (C) 2026 Artem Efimov
 
 import Foundation
+import GroveCore
 
 /// The sentences of the Agents section, for the eye and for VoiceOver.
 enum AgentsWords {
-    /// "19:34", as the user's clock is set.
-    static func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+    /// "19:34": as every page of Brow writes a time, whatever the Mac's language and region.
+    static func time(_ date: Date) -> String { text(date, "HH:mm") }
 
-    /// "19:34" today, "20 Dec, 19:34" on another day.
-    static func moment(_ date: Date, at now: Date) -> String { Calendar.current.isDate(date, inSameDayAs: now) ? time(date) : "\(day(date)), \(time(date))" }
+    /// "19:34" today, "20 Dec 19:34" on another day.
+    static func moment(_ date: Date, at now: Date) -> String { text(date, Calendar.current.isDate(date, inSameDayAs: now) ? "HH:mm" : "d MMM HH:mm") }
 
-    /// In a sentence: "at 19:34", "on 20 Dec, 19:34".
+    /// In a sentence: "at 19:34", "on 20 Dec 19:34".
     static func spokenMoment(_ date: Date, at now: Date) -> String {
         (Calendar.current.isDate(date, inSameDayAs: now) ? "at " : "on ") + moment(date, at: now)
     }
@@ -19,10 +20,12 @@ enum AgentsWords {
     /// Its day too, once that is not today.
     static func range(_ from: Date, _ to: Date?, at now: Date) -> String {
         guard let to, !Calendar.current.isDate(to, inSameDayAs: now) else { return range(from, to) }
-        return Calendar.current.isDate(from, inSameDayAs: to) ? "\(day(from)), \(range(from, to))" : "\(moment(from, at: now)) – \(moment(to, at: now))"
+        return Calendar.current.isDate(from, inSameDayAs: to) ? "\(text(from, "d MMM")) \(range(from, to))" : "\(moment(from, at: now)) – \(moment(to, at: now))"
     }
 
-    private static func day(_ date: Date) -> String { date.formatted(.dateTime.day().month(.abbreviated)) }
+    private static func text(_ date: Date, _ format: String) -> String {
+        DateFormats.text(date, format)
+    }
 
     static func range(_ from: Date, _ to: Date?) -> String {
         "\(time(from)) – \(to.map(time) ?? "until you give it back")"
@@ -136,8 +139,32 @@ enum AgentsWords {
 
     // MARK: - Messages
 
-    static func spoken(_ talk: AgentTalk, at now: Date) -> String {
-        func who(_ session: AgentSession) -> String { session.name + (session.account.map { ", " + $0.title } ?? "") }
+    /// Beside the name of a session nobody can wake.
+    static func word(_ reach: AgentReach) -> String {
+        switch reach {
+        case .noPlugin: return "no plugin"
+        case .editor: return "editor"
+        case .desktopApp: return "desktop"
+        case .script: return "script"
+        case .restart: return "restart"
+        }
+    }
+
+    static func why(_ reach: AgentReach) -> String {
+        let looks = "so Brow cannot wake it. It sees a message when it next calls Brow."
+        switch reach {
+        case .noPlugin: return "Brow is not in its account, so it sees no messages. Turn it on in Settings, under Claude."
+        case .editor: return "It runs in an editor, " + looks
+        case .desktopApp: return "It runs in the desktop app, " + looks
+        case .script: return "A script runs it, " + looks
+        case .restart: return "It has been open since before Brow was let in. Restart it, or type /reload-plugins in it, and Brow can wake it."
+        }
+    }
+
+    static func spoken(_ talk: AgentTalk, at now: Date, unreachable: [String: AgentReach] = [:]) -> String {
+        func who(_ session: AgentSession) -> String {
+            [session.name, session.account?.title, unreachable[session.id].map(word)].compactMap { $0 }.joined(separator: ", ")
+        }
         guard let last = talk.last else { return "\(who(talk.a)) and \(who(talk.b))" }
         let end = last.state == .unanswered ? ". No answer" : ""
         return "\(who(talk.a)), and \(who(talk.b)). \((last.fromA ? talk.a : talk.b).name) wrote \(spokenMoment(last.at, at: now)): \(last.text)\(end)"

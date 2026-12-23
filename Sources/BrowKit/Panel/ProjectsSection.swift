@@ -83,7 +83,7 @@ final class ProjectsSection: NotchSection {
 
     func handleKey(_ key: NotchKey) -> Bool {
         guard let state = host.state, host.activation == .on else { return false }
-        if case .queue = state.route, let queueKey = Self.queueKey(key) { return state.queueKey(queueKey) }
+        if let queueKey = Self.queueKey(key, in: state.route) { return state.queueKey(queueKey) }
         switch key {
         case .find:
             guard state.route.isSearched else { return false }
@@ -127,11 +127,17 @@ final class ProjectsSection: NotchSection {
         }
     }
 
-    private static func queueKey(_ key: NotchKey) -> QueueKey? {
+    /// The keys of a list of accounts. ↩ is the launch form's own button, so there only space chooses.
+    private static func queueKey(_ key: NotchKey, in route: Route) -> QueueKey? {
+        switch route {
+        case .queue: break
+        case .launch where key != .open: break
+        default: return nil
+        }
         switch key {
         case .up: return .up
         case .down: return .down
-        case .open: return .toggle
+        case .open, .text(" "): return .toggle
         case .raise: return .raise
         case .lower: return .lower
         default: return nil
@@ -339,7 +345,7 @@ struct ProjectsFooterStatus: View {
     static func line(host: WorkspacesHost, state: AppState, now: Date) -> String {
         if host.activation == .paused { return "Paused while Grove runs" }
         switch state.route {
-        case .launch: return "↩ start · esc back"
+        case .launch: return state.launchRequest?.isResume == true ? "space add or remove · ↩ resume" : "space add or remove · ↩ start"
         case .createWorkspace: return "tab next · ↩ create · esc back"
         case .projectSettings, .statsSettings: return "esc back"
         case .session(let id): return state.sessionPage.page.flatMap { $0.id == id ? $0.footer(now: now) : nil } ?? "esc back"

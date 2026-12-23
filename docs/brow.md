@@ -77,7 +77,9 @@ Workspaces, which is the panel's Projects side, is in
 - In the panel, every account carries three buttons: copy the command that runs
   Claude Code as that account (`CLAUDE_CONFIG_DIR='…' claude`), sign in again, and
   open that account's browser profile. The launch command also sits in each
-  account's Settings card.
+  account's Settings card. In the last two days of a sign-in the account says until
+  when (*Sign in again by Thursday*), with the command for a new one to copy. Claude
+  Code keeps that day beside the token, and Brow reads the two together.
 - The open panel is one window for everything: while Workspaces is on, a switch at
   its top goes between **Limits** and **Projects** (⌘1, ⌘2). It is as wide as the page
   in front needs — narrow for Limits and the lists, wider for a project and its forms,
@@ -136,7 +138,11 @@ Workspaces, which is the panel's Projects side, is in
   else as "Account 2" by its place in the panel; never by its email or folder.
   Notifications are local (`UserNotifications`); macOS is asked for permission
   when the toggle is turned on.
-- **Settings → General → Ears** chooses where the two readouts sit on a built-in
+- Two more notices there are on by default, and about sessions: one when a session
+  has stood still for two minutes on a question to you, and one when a message
+  between two sessions waits for your word ([bus.md](bus.md)). Both come only
+  while the panel is closed, and macOS is asked when the first one is due.
+- **Settings → General → Readouts** chooses where the two readouts sit on a built-in
   display: `Beside the notch` (default — one wing each side, the notch itself left
   clear) or `Below the notch` (one centred row in a 22 pt strip under it). It takes
   effect as you click; an external display always shows the pill.

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Artem Efimov
 
 import Foundation
+import GroveCore
 
 /// What the words are about at one instant, from the brain (`PetBrain.status(at:)`): the panel header
 /// and VoiceOver say it, the rig never reads it.
@@ -161,11 +162,11 @@ public enum PetText {
         window.map { percent($0 == .sevenDay ? points / PetTuning.Food.perWeeklyPoint : points) }
     }
 
-    /// Aggregate points as the readout's percent, rounded: `3 %`, `<1 %` below half a point.
+    /// Aggregate points as the readout's percent, rounded: `3%`, `<1%` below half a point.
     static func percent(_ points: Double) -> Part {
-        guard points >= PetTuning.Words.lessThanOne else { return Part("<1 %", spoken: "less than 1 percent") }
+        guard points >= PetTuning.Words.lessThanOne else { return Part("<1%", spoken: "less than 1 percent") }
         let whole = Int(points.rounded())
-        return Part("\(whole) %", spoken: "\(whole) percent")
+        return Part("\(whole)%", spoken: "\(whole) percent")
     }
 
     /// `Formatting.age`, with its units spelled out for VoiceOver.
@@ -197,15 +198,8 @@ public enum PetText {
         guard let date else { return Part("wakes when it resets") }
         var calendar = calendar
         calendar.timeZone = timeZone
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        if calendar.isDate(date, inSameDayAs: now) {
-            formatter.dateFormat = "HH:mm"
-            return Part("wakes at \(formatter.string(from: date))")
-        }
-        formatter.dateFormat = "d MMM HH:mm"
-        return Part("wakes \(formatter.string(from: date))")
+        return Part(calendar.isDate(date, inSameDayAs: now) ? "wakes at \(DateFormats.text(date, "HH:mm", timeZone: timeZone))"
+                    : "wakes \(DateFormats.text(date, "d MMM HH:mm", timeZone: timeZone))")
     }
 
     static func moment(_ line: PetMomentLine, names: [String: String]) -> String {
@@ -216,8 +210,8 @@ public enum PetText {
             let percent = Int(used.rounded())
             // Among several accounts the name comes last, so a long one is what the one-line header
             // cuts, never the number.
-            if names.count > 1, let name = names[account] { return "Good week: \(percent) % used · \(name)" }
-            return "Good week: \(percent) % of the weekly limit used"
+            if names.count > 1, let name = names[account] { return "Good week: \(percent)% used · \(name)" }
+            return "Good week: \(percent)% of the weekly limit used"
         case .renewed(let account, let kind, let model, let others):
             return renewed(kind, model: model, name: names.count > 1 ? names[account] : nil, others: others)
         }

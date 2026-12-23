@@ -25,6 +25,13 @@ final class QueueModelTests: XCTestCase {
 
     private func line(_ standing: AccountStanding) -> String { standing.line(name: "Personal", plan: "Max", now: now, timeZone: utc) }
 
+    /// With one account there is nothing to click.
+    func testTheOnlyAccountIsNotAskedForAnOrder() {
+        XCTAssertEqual(QueueWords.withoutQueue(on: "Work"), "Click the accounts this session may go on with after Work, in the order to use them.")
+        XCTAssertEqual(QueueWords.withoutQueue(on: "Work", hasOthers: false),
+                       "There is no other account to go on with. You can add one in Settings › Accounts.")
+    }
+
     func testAnAccountWithRoomSaysItsPlanAndWhenItsNearestLimitResets() {
         let free = standing(limits(fiveHour: (12, "2026-12-24T03:00:00Z"), week: (34, "2026-12-27T17:00:00Z")))
         XCTAssertEqual(free.place, .ready)
@@ -162,8 +169,8 @@ final class QueueModelTests: XCTestCase {
 
     func testASessionInTheMiddleOfSomethingIsAskedAbout() {
         let running = SessionPreview(prompt: "p", reply: nil, tool: "Bash", title: nil, turn: .tool, at: nil, pendingInput: "npm test")
-        XCTAssertEqual(question(.working, running), "This stops “npm test”, and Claude goes on as Personal.")
-        XCTAssertEqual(question(.working), "Claude is working: this stops its turn, and it goes on as Personal.")
+        XCTAssertEqual(question(.working, running), "This stops “npm test”, and Claude continues on Personal.")
+        XCTAssertEqual(question(.working), "Claude is working: this stops its turn, and it continues on Personal.")
         XCTAssertNotNil(question(.needsPermission, running))
         XCTAssertNotNil(question(.asksYou))
         XCTAssertNil(question(.yourTurn), "it waits for its user: nothing is lost")
@@ -172,8 +179,8 @@ final class QueueModelTests: XCTestCase {
             SessionMove.question(state: state, preview: preview, work: work, hasBackgroundCommand: false, full: full, to: "Personal")
         }
         let work = StoppedWork(agents: 1, hasLoop: true, commands: ["make", "tail -f log", "top"])
-        XCTAssertEqual(asked(.working, running, work), "This stops “npm test”, 1 agent, “make”, 2 more commands and its loop. Claude takes this up again as Personal.")
-        XCTAssertEqual(asked(.working, nil, StoppedWork(hasWorkflow: true)), "Claude is working: this stops its turn and a workflow. Claude takes this up again as Personal.")
+        XCTAssertEqual(asked(.working, running, work), "This stops “npm test”, 1 agent, “make”, 2 more commands and its loop. Claude takes this up again on Personal.")
+        XCTAssertEqual(asked(.working, nil, StoppedWork(hasWorkflow: true)), "Claude is working: this stops its turn and a workflow. Claude takes this up again on Personal.")
         XCTAssertEqual(asked(.yourTurn, nil, StoppedWork(), full: "Personal is full"),
                        "Personal is full: the session would soon stand still there. Move it all the same?")
     }

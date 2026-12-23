@@ -63,6 +63,11 @@ public final class AddAccountFlow: ObservableObject {
         "\(environmentPrefix(dir: dir, home: home)) claude"
     }
 
+    /// The one that signs in again, for a terminal of the user's own: `login` opens Terminal.
+    public static func signInCommand(dir: String, home: String = NSHomeDirectory()) -> String {
+        launchCommand(dir: dir, home: home) + " auth login"
+    }
+
     /// The line for a shell profile (`~/.zshrc`): with it, a sign-in started from
     /// ANY terminal or from cmux goes to the account's own browser profile.
     public static var shellProfileLine: String? {

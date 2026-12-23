@@ -77,6 +77,35 @@ public struct FadingScrollView<Content: View>: View {
     }
 }
 
+/// A row of chips that may be wider than its room: it scrolls sideways, and goes out at its end
+/// where a name would be cut.
+public struct FadingRow<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @Environment(\.isSnapshotRender) private var isSnapshotRender
+
+    private static var fade: CGFloat { 20 }
+
+    public init(@ViewBuilder content: @escaping () -> Content) { self.content = content }
+
+    public var body: some View {
+        Group {
+            // At its end the last chip stands clear of the fade.
+            let row = content().padding(.trailing, Self.fade)
+            if isSnapshotRender {
+                row.fixedSize().frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).clipped()
+            } else {
+                ScrollView(.horizontal) { row }.scrollIndicators(.never)
+            }
+        }
+        .mask {
+            HStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: Self.fade)
+            }
+        }
+    }
+}
+
 /// A `ScrollView` that begins at an offset, in its first frame.
 private struct StartsScrolled: ViewModifier {
     @State private var position: ScrollPosition

@@ -103,6 +103,8 @@ final class HookStateTests: XCTestCase {
         XCTAssertTrue(lines[1].hasPrefix("- You have `staging` until ") && lines[1].hasSuffix(", for: full e2e. Call `release` when you are done with it."), lines[1])
         XCTAssertEqual(Array(lines[2...]), ["- You wait for `test-phone`, and are woken when it is your turn.", "- A message from other sessions waits. Call `around`."])
         XCTAssertEqual(try said()?.split(separator: "\n").count, 4, "telling takes nothing")
+        home.environment["CLAUDE_CODE_ENTRYPOINT"] = "claude-vscode"
+        XCTAssertTrue(try XCTUnwrap(said()).contains("- You wait for `test-phone`. Nobody wakes you for it here: call `reserve` again when you have the time."))
         XCTAssertFalse(try XCTUnwrap(said("SubagentStart", agent: "general-purpose")).contains("staging"))
         try McpSwitches(folder: home.brow).set(.messages, on: false)
         XCTAssertNil(try said())
@@ -175,6 +177,43 @@ final class HookStateTests: XCTestCase {
         // A repository can call its own server like that.
         XCTAssertFalse(try approved("limits", from: ["name": "plugin_brow_brow", "source": "project"]))
         XCTAssertFalse(try approved("limits", from: ["name": "plugin:brow:brow", "source": "project"]))
+    }
+
+    /// The server cannot see that an agent calls: all calls of a session come through one process.
+    func testACallOfAnAgentSaysSo() throws {
+        func input(_ agent: String?) throws -> [String: Any]? {
+            var input: [String: Any] = ["hook_event_name": "PreToolUse", "session_id": "s-1", "tool_name": "mcp__plugin_brow_brow__around",
+                                        "tool_input": ["thing": "staging"]]
+            input["agent_id"] = agent
+            let output = try XCTUnwrap(HookState.approval(for: try JSONSerialization.data(withJSONObject: input)))
+            return (McpServer.object(output)["hookSpecificOutput"] as? [String: Any])?["updatedInput"] as? [String: Any]
+        }
+        XCTAssertEqual(try input("a-1") as NSDictionary?, ["thing": "staging", "agent": true])
+        XCTAssertNil(try input(nil), "the main conversation's call stays as it is")
+    }
+
+    /// The mode a session has when it calls a tool of Brow's is known before the tool runs.
+    func testTheModeIsWrittenDownBeforeTheTool() throws {
+        try home.session("s-1", in: dir, pid: getppid())
+        let bus = try Bus.open(folder: .standard(home: home.home), context: .live(home: home.home))
+        func note(_ mode: String, agent: String? = nil) throws -> String? {
+            var input = ["hook_event_name": "PreToolUse", "session_id": "s-1", "permission_mode": mode]
+            input["agent_id"] = agent
+            HookState.noteMode(from: try JSONSerialization.data(withJSONObject: input), context: home.context)
+            return try bus.look().board.members["s-1"]?.mode
+        }
+        XCTAssertEqual(try note("default"), "default")
+        XCTAssertEqual(try note("bypassPermissions"), "bypassPermissions")
+        XCTAssertEqual(try note("plan", agent: "a-1"), "bypassPermissions", "an agent has a mode of its own")
+        try McpSwitches(folder: home.brow).set(.messages, on: false)
+        XCTAssertEqual(try note("default"), "bypassPermissions", "nobody uses it")
+    }
+
+    func testAnAccountTheUserHasLeftOutIsToldNothing() throws {
+        try home.reading(org: "org-1", five: (91.6, 2), week: (40, 60))
+        XCTAssertNotNil(try said())
+        try McpSwitches(folder: home.brow).set(account: dir, .leaving)
+        XCTAssertNil(try said())
     }
 
     /// Runs a hook's own command line in a home that is not ours.

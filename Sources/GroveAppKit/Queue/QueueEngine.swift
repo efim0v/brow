@@ -33,10 +33,7 @@ public struct SessionEngine: SessionMoving {
                      news: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd {
         do {
             let mover = try await make()
-            guard let registered = accounts.flatMap(\.allConfigDirs).lazy
-                .flatMap({ SessionRegistry.sessions(configDir: AccountQueue.key($0)) }).first(where: { $0.sessionId == session }) else {
-                return .kept("It does not run any more.")
-            }
+            guard let registered = Self.registered(session, accounts) else { return .kept("It does not run any more.") }
             news(.step(.checking))
             let plan = try await mover.plan(registered, to: account, accounts: accounts, newTab: newTab)
             let journals = MoveJournals(folders: folders)
@@ -48,6 +45,16 @@ public struct SessionEngine: SessionMoving {
         } catch {
             return Self.end(error)
         }
+    }
+
+    public func losses(_ session: String, to account: AccountConfig, accounts: [AccountConfig]) async -> [String] {
+        guard let mover = try? await make(), let registered = Self.registered(session, accounts) else { return [] }
+        return await mover.losses(registered, to: account, accounts: accounts)
+    }
+
+    private static func registered(_ session: String, _ accounts: [AccountConfig]) -> RegisteredSession? {
+        accounts.flatMap(\.allConfigDirs).lazy
+            .flatMap { SessionRegistry.sessions(configDir: AccountQueue.key($0)) }.first { $0.sessionId == session }
     }
 
     public func resume(_ session: String, cwd: String, on account: AccountConfig, accounts: [AccountConfig], options: ResumeOptions, saying: SessionMover.Saying?,
@@ -105,12 +112,12 @@ public struct SessionEngine: SessionMoving {
     }
 
     private static func end(_ journal: MoveJournal) -> MoveEnd {
-        let problem = journal.problem ?? "The move was stopped."
+        let problem = journal.problem ?? "The move was stopped.", note = journal.notes?.joined(separator: " ")
         switch journal.step {
-        case .moved: return .moved(session: journal.newSession, pause: journal.gap, note: journal.notes?.first)
+        case .moved: return .moved(session: journal.newSession, pause: journal.gap, note: note)
         case .kept: return .kept(problem)
         case .lost: return .lost(problem)
-        default: return .returned(problem)
+        default: return .returned(problem, note: note)
         }
     }
 

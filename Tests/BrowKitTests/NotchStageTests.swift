@@ -232,10 +232,9 @@ final class NotchStageTests: XCTestCase {
             for stage in [true, false] {
                 seen.bottoms = []
                 take(stage, page, in: panel)
-                await pause(0.8)
-                let end = try XCTUnwrap(seen.bottoms.last)
-                if stage { XCTAssertGreaterThan(end, small + 100) } else { XCTAssertEqual(end, small, accuracy: 0.5) }
                 let far = NotchGeometry.stage(on: MadeUpLimits.screen14).height - panelBottomGap(small, panel)
+                await settle(until: { seen.bottoms.last.map { abs($0 - (stage ? far : small)) < 0.5 } ?? false })
+                XCTAssertEqual(try XCTUnwrap(seen.bottoms.last), stage ? far : small, accuracy: 0.5)
                 let count = seen.bottoms.filter { $0 > small + 10 && $0 < far - 10 }.count
                 if stage { between.there += count } else { between.back += count }
             }

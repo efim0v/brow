@@ -87,9 +87,6 @@ public struct WorkspacesFolders: Sendable, Equatable {
             : ClaudeRetention(managedDirectory: claudeManagedDir, preferences: { .absent })
     }
 
-    /// The default account's folder: `<home>/.claude`.
-    public var defaultClaudeDir: String { home + "/.claude" }
-
     /// `configDir`'s `.claude.json`, with these folders' home.
     public func claudeJSONPath(configDir: String) -> String { GroveCore.claudeJSONPath(configDir: configDir, home: home) }
 

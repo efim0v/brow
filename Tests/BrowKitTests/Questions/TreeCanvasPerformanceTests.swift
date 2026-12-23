@@ -101,8 +101,7 @@ final class TreeCanvasPerformanceTests: XCTestCase {
         defer { window.contentView = nil; window.close() }
         model.click(1)
         XCTAssertTrue(view.isRunning)
-        for _ in 0..<300 where view.isRunning { try await Task.sleep(for: .milliseconds(20)) }
-        XCTAssertFalse(view.isRunning)
+        try await waitUntil("the canvas to come to rest") { !view.isRunning }
         model.click(1)
         view.isShowing = false
         XCTAssertFalse(view.isRunning, "nor while the panel is closed around it")

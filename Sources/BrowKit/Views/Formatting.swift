@@ -25,10 +25,7 @@ public enum Formatting {
         }
         // The date, not the weekday: "resets 22 Sep 02:00". A weekday reads as a
         // guess about which week; a date is the fact.
-        let f = DateFormatter()
-        f.dateFormat = "d MMM HH:mm"
-        f.locale = Locale(identifier: "en_US_POSIX")
-        return "resets \(f.string(from: reset))"
+        return "resets \(DateFormats.text(reset, "d MMM HH:mm"))"
     }
 
     /// `in 3 d 4 h` / `in 4 h 12 min` / `in 12 min` / `now` — for the calendar's detail line.

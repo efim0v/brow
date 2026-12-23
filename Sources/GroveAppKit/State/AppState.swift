@@ -971,6 +971,7 @@ extension AppState {
             skipPermissions: effectiveSkipPermissions(cwd: cwd),
             target: .cmux)
         launchRequest?.endsOnCredits = sessionId.flatMap { queues.queues[$0]?.endsOnCredits } ?? false
+        queues.focus = nil
         // The form is a screen of its own, pushed over the one it was asked from.
         if route != .launch {
             launchOrigin = route

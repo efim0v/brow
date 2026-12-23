@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Artem Efimov
 
 import AppKit
+import GroveCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -57,10 +58,6 @@ enum WeekCardExport {
 
     /// "Claude Code usage 2026-10-15.png".
     static func fileName(now: Date, timeZone: TimeZone = .current) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd"
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = timeZone
-        return "Claude Code usage \(f.string(from: now)).png"
+        "Claude Code usage \(DateFormats.text(now, "yyyy-MM-dd", timeZone: timeZone)).png"
     }
 }

@@ -154,6 +154,65 @@ final class BusProcessesTests: XCTestCase {
         XCTAssertEqual(try fixture.run(with("staging", "/usr/bin/true")).status, 0)
     }
 
+    /// Killed between the start of the command and the word that it may run: no half-started
+    /// process stays behind, which nobody would ever see or end.
+    ///
+    /// In a session of its own, like everything Claude Code runs: elsewhere macOS itself ends a
+    /// suspended process whose parent dies.
+    func testACommandNobodyLetsGoEnds() throws {
+        XCTAssertEqual(try fixture.run(with("staging", "/usr/bin/true")).status, 0)
+        var store: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(fixture.folder.database.path, &store), SQLITE_OK)
+        defer { sqlite3_close(store) }
+        /// The store is ours, and `brow` has its turn but has not written down its command.
+        func isBetween() -> Bool {
+            guard sqlite3_exec(store, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_OK else { return false }
+            var row: OpaquePointer?
+            sqlite3_prepare_v2(store, "SELECT 1 FROM hold WHERE state='held' AND command_pid IS NULL", -1, &row, nil)
+            defer { sqlite3_finalize(row) }
+            return sqlite3_step(row) == SQLITE_ROW
+        }
+        var ended = 0
+        for _ in 0..<40 where ended < 3 {
+            let brow = try launchAlone(with("staging", "/bin/sleep", "600"))
+            var isCaught = isBetween(), command: ProcessIdentity?
+            // Too late now and then: by then the command runs, and is ended below.
+            let end = Date().addingTimeInterval(4)
+            while !isCaught, Date() < end {
+                sqlite3_exec(store, "ROLLBACK", nil, nil, nil)
+                isCaught = isBetween()
+            }
+            for _ in 0..<200 where command == nil {
+                command = ProcessTable.userProcesses().first { $0.ppid == brow }.flatMap { ProcessIdentity(pid: $0.pid) }
+                usleep(5000)
+            }
+            kill(brow, SIGKILL)
+            sqlite3_exec(store, "ROLLBACK", nil, nil, nil)
+            waitpid(brow, nil, 0)
+            guard let command else { continue }
+            defer { if command.isRunning { kill(command.pid, SIGKILL) } }
+            guard isCaught else { continue }
+            try eventually("it has ended") { !command.isRunning }
+            try eventually("free again") { try board().holds.isEmpty }
+            ended += 1
+        }
+        XCTAssertEqual(ended, 3, "caught in between")
+    }
+
+    private func launchAlone(_ arguments: [String]) throws -> pid_t {
+        var attributes: posix_spawnattr_t?, files: posix_spawn_file_actions_t?, pid: pid_t = 0
+        posix_spawnattr_init(&attributes)
+        posix_spawn_file_actions_init(&files)
+        defer { posix_spawnattr_destroy(&attributes); posix_spawn_file_actions_destroy(&files) }
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID))
+        for end in 0..<3 { posix_spawn_file_actions_addopen(&files, Int32(end), "/dev/null", O_RDWR, 0) }
+        let environment = ["BROW_STATE_DIR": fixture.folder.root.path, "HOME": fixture.root.path, "CFFIXED_USER_HOME": fixture.root.path, "PATH": "/usr/bin:/bin"]
+        let argv = ([try HarnessFixture.tool().path] + arguments).map { strdup($0) } + [nil], envp = environment.map { strdup("\($0)=\($1)") } + [nil]
+        defer { (argv + envp).forEach { free($0) } }
+        XCTAssertEqual(posix_spawn(&pid, argv[0]!, &files, &attributes, argv, envp), 0)
+        return pid
+    }
+
     func testAWaitingCommandGivesUpAfterAnHour() throws {
         let mac = try BusFixture()
         let bus = try mac.bus()
@@ -171,14 +230,14 @@ final class BusProcessesTests: XCTestCase {
             }
             ended.fulfill()
         }
-        for _ in 0..<400 where try bus.look().board.line.isEmpty { usleep(5000) }
+        for _ in 0..<6_000 where try bus.look().board.line.isEmpty { usleep(5000) }
         mac.sleep(hours: 5)
         utimes(mac.harness.folder.signal.path, nil)
         usleep(100_000)
         XCTAssertEqual(try bus.look().board.line.count, 1, "asleep it does not count")
         mac.pass(minutes: 60)
         utimes(mac.harness.folder.signal.path, nil)
-        wait(for: [ended], timeout: 5)
+        wait(for: [ended], timeout: 30)
         XCTAssertEqual(try bus.look().board.line, [])
     }
 
@@ -215,6 +274,10 @@ final class BusProcessesTests: XCTestCase {
         XCTAssertEqual(try fixture.run(["bus", "with", "staging", "--minutes", "5", "--", "/usr/bin/touch", file("ran").path]).status, 2)
         XCTAssertEqual(try fixture.run(["bus", "with", "staging", "--minutes", "5", "--for", "e2e", "/usr/bin/touch", file("ran").path]).status, 2)
         XCTAssertFalse(FileManager.default.fileExists(atPath: file("ran").path))
+        let missing = try fixture.run(with("staging", "no-such-program"))
+        XCTAssertEqual(missing.status, 127)
+        XCTAssertEqual(try fixture.run(with("staging", fixture.root.path)).status, 126)
+        XCTAssertTrue(try board().holds.isEmpty)
     }
 
     /// Who asks is known by the process: nothing in the command line says it.

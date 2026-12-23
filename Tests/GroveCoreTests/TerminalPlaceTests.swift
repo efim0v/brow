@@ -69,6 +69,15 @@ final class TerminalPlaceTests: XCTestCase {
         XCTAssertFalse(TerminalApps.newTabInITerm(line: "x").contains("activate"))
     }
 
+    func testTheScriptsReadOneTerminalAndBringNothingForward() throws {
+        for (app, words) in [(TerminalPlace.App.terminal, "contents of tab i of w"), (.iTerm, "text of s")] {
+            let script = try XCTUnwrap(TerminalApps.screenScript(for: app, tty: "/dev/ttys008"))
+            XCTAssertTrue(script.contains(#"is "/dev/ttys008" then return \#(words)"#), script)
+            for word in ["activate", "select", "frontmost", "do script", "write"] { XCTAssertFalse(script.contains(word), "\(app): \(word)") }
+            XCTAssertNil(TerminalApps.screenScript(for: app, tty: "/dev/ttys008\" & (do shell script \"x\")"))
+        }
+    }
+
     private let tree = """
     {"windows":[{"id":"W","workspaces":[
       {"id":"WS-1","panes":[{"surfaces":[{"id":"S-1","tty":"ttys003"},{"id":"S-2","tty":null}]}]},
@@ -91,6 +100,23 @@ final class TerminalPlaceTests: XCTestCase {
             ["rpc", "system.tree", #"{"all":true}"#],
             ["rpc", "surface.send_text", #"{"surface_id":"S-3","text":"\u0015brow run ab12\r","workspace_id":"WS-2"}"#],
         ], "no selecting, no focus")
+    }
+
+    func testCmuxIsReadByTheTerminalsDevice() async throws {
+        let (cmux, runner) = cmux([ProcessResult(exitCode: 0, stdout: tree, stderr: ""), ProcessResult(exitCode: 0, stdout: "❯ ahoy\n", stderr: "")])
+        let place = TerminalPlace(tty: "/dev/ttys008", app: .cmux, shell: .current)
+        let screen = await TerminalApps(cmux: cmux).screen(of: place)
+        XCTAssertEqual(screen, "❯ ahoy\n")
+        XCTAssertEqual(runner.invocations.last?.args, ["read-screen", "--workspace", "WS-2", "--surface", "S-3"])
+    }
+
+    /// Its AppleScript can type there and cannot read.
+    func testWithTheSocketClosedNothingIsRead() async throws {
+        let denied = ProcessResult(exitCode: 1, stdout: "", stderr: "Error: Failed to write to socket (Broken pipe, errno 32)\n")
+        let (cmux, _) = cmux([denied, denied], greeting: "ERROR: Access denied — only processes started inside cmux can connect",
+                             scripting: MockScripting(running: true))
+        let screen = await TerminalApps(cmux: cmux).screen(of: TerminalPlace(tty: "/dev/ttys008", app: .cmux, shell: .current, surfaceHint: "S-3"))
+        XCTAssertNil(screen)
     }
 
     func testWithTheSocketClosedTheSurfaceTheSessionNamedIsTypedInto() async throws {

@@ -55,9 +55,11 @@ public struct ProjectSessionRow: Sendable, Equatable, Identifiable {
         self.card = card
     }
 
-    /// The same row in another state: the live layer updates rows in place.
+    /// The same row in another state: the live layer updates rows in place. One without a title is
+    /// listed by what was last typed into it.
     public func with(state: SessionState, preview: SessionPreview?, lastActivity: Date) -> ProjectSessionRow {
-        ProjectSessionRow(sessionId: sessionId, title: title, cwd: cwd, location: location, accountName: accountName,
+        let title = title == self.preview?.prompt ? preview?.title ?? preview?.prompt ?? title : title
+        return ProjectSessionRow(sessionId: sessionId, title: title, cwd: cwd, location: location, accountName: accountName,
                           lastActivity: lastActivity, state: state, cmuxWorkspaceId: cmuxWorkspaceId,
                           preview: preview, gitBranch: preview?.gitBranch ?? gitBranch, transcriptPath: transcriptPath,
                           card: card)

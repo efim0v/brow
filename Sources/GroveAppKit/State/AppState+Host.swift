@@ -151,6 +151,12 @@ extension AppState {
     /// card that opened its page.
     public func session(id: String) -> SessionRef? { pageHead(of: id)?.ref }
 
+    /// What a session is called in a notification, which whoever looks at the screen can read. One
+    /// without a title is listed by what was last typed into it; here it goes by its folder.
+    public func noticeTitle(of ref: SessionRef) -> String {
+        ref.title == pageHead(of: ref.sessionId)?.preview?.prompt ? (ref.cwd as NSString).lastPathComponent : ref.title
+    }
+
     // MARK: - A session's menu
 
     /// Copies the session's id.

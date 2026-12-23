@@ -140,7 +140,15 @@ public final class SessionQueues: ObservableObject {
     /// The card a session is shown on: its own, or the one of the session it was moved from.
     func card(of session: String) -> String { cards[session] ?? session }
 
-    private var names: QueueNames { QueueNames(accounts: state?.config.accounts ?? []) }
+    /// Made anew only when the accounts have changed.
+    var names: QueueNames {
+        let accounts = state?.config.accounts ?? []
+        if let keptNames, keptNames.accounts == accounts { return keptNames }
+        let names = QueueNames(accounts: accounts)
+        keptNames = names
+        return names
+    }
+    private var keptNames: QueueNames?
 
     public func order(of session: String, runningAs account: String?) -> QueueOrder { names.order(queues[session], current: account) }
 
@@ -190,17 +198,22 @@ public final class SessionQueues: ObservableObject {
         edit(.move(account, to: index + step), of: ref.sessionId, runningAs: ref.accountName)
     }
 
-    /// ↑ and ↓ in the editor.
-    func moveFocus(by step: Int, in ref: SessionRef) {
+    /// ↑ and ↓ in a list of accounts: the editor's, which always ends on the credits, or the form's.
+    func moveFocus(by step: Int, in order: QueueOrder, showsCredits: Bool = true) {
         guard let state else { return }
-        let order = order(of: ref.sessionId, runningAs: ref.accountName)
+        let credits = showsCredits ? [QueueListRow.credits] : []
         let unused = state.accounts.map(\.config.name).filter { !order.accounts.contains($0) }
-        let rows = order.endsOnCredits ? order.accounts + [QueueListRow.credits] + unused : order.accounts + unused + [QueueListRow.credits]
+        let rows = order.endsOnCredits ? order.accounts + credits + unused : order.accounts + unused + credits
         guard let index = focus.flatMap({ rows.firstIndex(of: $0) }) else {
             focus = step > 0 ? rows.first : rows.last
             return
         }
         focus = rows[min(max(index + step, 0), rows.count - 1)]
+    }
+
+    /// The launch form shows the step on credits only of a queue that has it: it is added in the editor.
+    func showsCredits(in request: LaunchRequest) -> Bool {
+        request.sessionId.map { order(of: $0, runningAs: nil).endsOnCredits } ?? false
     }
 
     func name(ofFolder folder: String) -> String? { names.name(ofFolder: folder) }
@@ -224,13 +237,13 @@ public final class SessionQueues: ObservableObject {
     /// The other running sessions that use an account: a closed one spends nothing.
     func others(on account: AccountConfig, besides session: String?) -> AccountStanding.Others {
         guard let state else { return .init() }
-        let folders = Set(account.allConfigDirs.map(AccountQueue.key))
+        let names = names
         var others = AccountStanding.Others()
         var seen: Set<String> = []
         for process in state.liveSessions where !process.isAutomated && !process.sessionId.isEmpty
             && process.sessionId != session && seen.insert(process.sessionId).inserted {
             if process.accountName == account.name { others.running += 1 }
-            else if queues[process.sessionId]?.accounts.contains(where: folders.contains) == true { others.queued += 1 }
+            else if queues[process.sessionId]?.accounts.contains(where: { names.name(ofFolder: $0) == account.name }) == true { others.queued += 1 }
         }
         return others
     }
@@ -311,7 +324,7 @@ public final class SessionQueues: ObservableObject {
     /// something under way or the account is full. `onCredits`: the click was on a button that
     /// says so.
     public func move(_ ref: SessionRef, to account: String, newTab: Bool = false, onCredits: Bool = false) {
-        guard mover != nil, let state, account != ref.accountName else { return }
+        guard let mover, let state, account != ref.accountName else { return }
         let card = card(of: ref.sessionId)
         guard moves[card]?.isUnderWay != true else { return }
         let process = state.liveSessions.first { $0.sessionId == ref.sessionId }
@@ -319,12 +332,13 @@ public final class SessionQueues: ObservableObject {
         let sessionState = row?.state ?? (process.map { SessionState.of($0) } ?? .closed)
         var move = SessionMove(card: card, session: ref.sessionId, from: ref.accountName, to: account, title: ref.title,
                                cwd: ref.cwd, phase: .running(.checking), state: sessionState)
-        guard state.config.accounts.contains(where: { $0.name == account }) else { return refuse(ref, to: account) }
+        let accounts = state.config.accounts
+        guard let target = accounts.first(where: { $0.name == account }) else { return refuse(ref, to: account) }
         let name = state.displayName(forAccountNamed: account)
         let full = onCredits ? nil : reason(against: account, for: ref).flatMap { $0.isFull ? "\(name) is \($0.words)" : nil }
-        func question(_ work: StoppedWork) -> String? {
-            SessionMove.question(state: sessionState, preview: row?.preview, work: work, hasBackgroundCommand: process?.status == "shell",
-                                 full: full, to: name)
+        func question(_ work: StoppedWork, _ losses: [String] = []) -> String? {
+            SessionMove.question(state: sessionState, preview: row?.preview, work: work, losses: losses,
+                                 hasBackgroundCommand: process?.status == "shell", full: full, to: name)
         }
         // Asked and answered already.
         if newTab { return begin(move, newTab: true) }
@@ -335,14 +349,16 @@ public final class SessionQueues: ObservableObject {
             if move.isUnderWay { begin(move, newTab: false) }
             return
         }
-        // What runs behind its turn stands in its files.
-        let dirs = state.config.accounts.sorted { ($0.name == ref.accountName ? 0 : 1) < ($1.name == ref.accountName ? 0 : 1) }.flatMap(\.allConfigDirs)
+        // What runs behind its turn stands in its files, what would be lost also in its terminal.
+        let dirs = accounts.sorted { ($0.name == ref.accountName ? 0 : 1) < ($1.name == ref.accountName ? 0 : 1) }.flatMap(\.allConfigDirs)
         let read = work
         looks[card] = Task { [weak self] in
-            let work = await Task.detached(priority: .userInitiated) { read(ref.sessionId, ref.cwd, dirs, process.pid) }.value
+            async let losses = mover.losses(ref.sessionId, to: target, accounts: accounts)
+            async let work = Task.detached(priority: .userInitiated) { read(ref.sessionId, ref.cwd, dirs, process.pid) }.value
+            let found = await (work, losses)
             guard let self, !Task.isCancelled, var asked = moves[card] else { return }
             looks[card] = nil
-            if let question = question(work) {
+            if let question = question(found.0, found.1) {
                 asked.phase = .asking(question)
                 if moves[card] != asked { show(asked, on: card) }
             } else {
@@ -454,7 +470,8 @@ public final class SessionQueues: ObservableObject {
             if let queue = queues.removeValue(forKey: move.session), queues[session] == nil { queues[session] = queue }
         case .kept(let reason): move.phase = .failed("\(reason) Nothing was changed.", inNewTab: false)
         case .keptUnlessInNewTab(let reason): move.phase = .failed(reason, inNewTab: true)
-        case .returned(let reason): move.phase = .failed("\(reason) It is back on \(account), where it was.", inNewTab: false)
+        case .returned(let reason, let note):
+            move.phase = .failed("\(reason) It is back on \(account), where it was." + (note.map { " " + $0 } ?? ""), inNewTab: false)
         case .lost(let reason): move.phase = .lost(reason)
         }
         if !move.isMoved, let copy = move.newSession {
@@ -463,7 +480,7 @@ public final class SessionQueues: ObservableObject {
         }
         show(move, on: card)
         switch move.phase {
-        case .moved: announce("\(move.wasClosed ? "Opened on" : "Moved to") \(name(of: move.to))")
+        case .moved(_, _, let note): announce("\(move.wasClosed ? "Opened on" : "Moved to") \(name(of: move.to))" + (note.map { ". \($0)" } ?? ""))
         case .failed(let reason, _), .lost(let reason): announce(reason)
         case .asking, .running, .returning, .arrived: break
         }

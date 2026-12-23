@@ -38,9 +38,11 @@ public struct ResumeOptions: Sendable, Equatable {
         self.areChosen = areChosen
     }
 
-    /// The flags, and how the session stands besides.
-    func applied(to last: ClaudeLaunchFlags.Now) -> (flags: ClaudeLaunchFlags, now: ClaudeLaunchFlags.Now) {
+    /// The flags, and how the session stands besides. `notes`: the folder of the project's notes
+    /// it goes on with, when that is not its account's own.
+    func applied(to last: ClaudeLaunchFlags.Now, notes: String? = nil) -> (flags: ClaudeLaunchFlags, now: ClaudeLaunchFlags.Now) {
         var arguments = effort.map { ["--effort", $0] } ?? []
+        if let notes, let own = try? LaunchSettings.arguments(["autoMemoryDirectory": notes]) { arguments += own }
         var now = last
         if areChosen {
             if let model { arguments += ["--model", model] }
@@ -90,8 +92,6 @@ extension SessionMover {
         let asks: Bool
         /// As far as its transcript says it is on a login of the account, not on a key of the shell's.
         let isOnALogin: Bool
-        public var session: String { move.session.sessionId }
-        public var to: AccountConfig { move.to }
         /// It opens under its own account, as itself.
         public var isOwn: Bool { AccountQueue.key(move.from.configDir) == AccountQueue.key(move.to.configDir) }
     }
@@ -108,12 +108,33 @@ extension SessionMover {
         // Also one nobody has opened yet, left behind by a move that was cut off.
         while let last = found, let move = moves[last.id], last.lastActivity <= move.at, seen.insert(move.to).inserted,
               let copy = claude.session(id: move.to, cwd: last.cwd, accounts: accounts) { found = copy }
-        guard let session = found, let transcript = session.transcriptPath else { return nil }
+        return found.flatMap { closed($0, accounts: accounts) }
+    }
+
+    private func closed(_ session: ClaudeSession, accounts: [AccountConfig]) -> ClosedSession? {
+        guard let transcript = session.transcriptPath else { return nil }
         // Several accounts may share the folder: the one it belongs to reaches it as well.
         let suffix = "/projects/" + transcript.split(separator: "/").suffix(2).joined(separator: "/")
         let dirs = (accounts.first { $0.name == session.accountName }?.allConfigDirs ?? []).map(AccountQueue.key)
         guard let dir = dirs.first(where: { access($0 + suffix, R_OK) == 0 }) else { return nil }
         return ClosedSession(id: session.id, cwd: session.cwd, configDir: dir, transcript: dir + suffix)
+    }
+
+    /// The project's notes of a conversation that moves have brought to the account it is closed
+    /// under: those of the account it began under, which it has read and written since. While it ran
+    /// its settings named them; now only the recorded moves lead there. nil: its account's own are
+    /// right, because it has some or because there are none elsewhere.
+    private func notes(of session: ClosedSession, in folder: String, accounts: [AccountConfig]) throws -> String? {
+        let root = try setup.store.conversations().root(of: session.id)
+        guard root != session.id, let first = ClaudeService().session(id: root, cwd: folder, accounts: accounts),
+              let home = closed(first, accounts: accounts)?.configDir else { return nil }
+        func memory(_ configDir: String) -> String {
+            SessionSettings(configDir: configDir, folder: folder, given: .init(arguments: [], folder: folder)).memory
+        }
+        func hasNotes(_ configDir: String) -> Bool {
+            (try? FileManager.default.contentsOfDirectory(atPath: memory(configDir)))?.contains { $0.hasSuffix(".md") } ?? false
+        }
+        return hasNotes(home) && !hasNotes(session.configDir) ? memory(home) : nil
     }
 
     /// Checks everything opening `session` as `target` depends on, without touching it. Throws
@@ -132,7 +153,7 @@ extension SessionMover {
             .first { ClaudeService.mangle($0) == name } ?? session.cwd
         guard access(cwd, X_OK) == 0 else { throw MoveProblem.folderGone(cwd) }
 
-        let (flags, now) = options.applied(to: state.now)
+        let (flags, now) = options.applied(to: state.now, notes: try notes(of: session, in: cwd, accounts: accounts))
         let readiness = AccountReadiness.of(configDir: target.configDir, folder: cwd, skipsPermissions: flags.needsBypass(now: now),
                                             previous: isOwn ? nil : session.configDir, home: setup.home)
         let moved = try setup.store.conversations()
@@ -251,7 +272,7 @@ extension SessionMover {
         let plan = resumed.move
         do {
             // The supervisor waits for the command, and has it even if this process goes away.
-            try hold(run, "Opening this session as \(plan.to.name)…", fallback: command)
+            try hold(run, "Opening this session on \(plan.to.name)…", fallback: command)
             try await opening("\(shellQuote(setup.tool.path)) run \(run)", plan.title, plan.cwd)
         } catch {
             return (error as? LocalizedError)?.errorDescription ?? String(describing: error)

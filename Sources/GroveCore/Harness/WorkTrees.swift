@@ -18,6 +18,8 @@ public final class WorkTrees: @unchecked Sendable {
     /// Runs between a look at the answers and the write that follows from it: where a test lets
     /// the page save.
     var afterLook: (() -> Void)?
+    /// The published files as they were when they could last be read, by folder and source.
+    private let last = LastReadings()
 
     public init(store: HarnessStore) { self.store = store }
 
@@ -146,7 +148,7 @@ public final class WorkTrees: @unchecked Sendable {
     public func refresh(now: Date = Date()) throws -> State {
         let folders = try folders()
         guard !folders.isEmpty else { return State() }
-        var looks = folders.map(Look.init)
+        var looks = folders.map { Look(folder: $0, last: last) }
         if let state = try db.read({ _ in try looks.allSatisfy { try isSettled($0, now) } ? try state(of: looks.map(\.tree)) : nil }) { return state }
         return try db.write { db in
             var returned: [String] = []
@@ -168,24 +170,41 @@ public final class WorkTrees: @unchecked Sendable {
         }
     }
 
+    private final class LastReadings: @unchecked Sendable {
+        private let lock = NSLock()
+        private var files: [String: [String: Data]] = [:]
+
+        func read(_ folder: String) -> WorkTree {
+            lock.withLock { WorkTree.read(folder: folder, answers: [:], last: &files[folder, default: [:]]) }
+        }
+    }
+
     /// One folder as it was read: its published files, and the answers next to them.
     private struct Look {
         var tree: WorkTree
         /// nil: the file could not be read, and nothing is decided.
         var answers: [String: Any]?
         private var stamp: [String]
+        private let last: LastReadings
         private var file: String { WorkTree.answersFile(tree.folder) }
+        /// What can be decided about: not a source nobody can read now. Its answers wait until it says
+        /// what it asks.
+        var decidable: [Question] {
+            tree.questions.filter { if case .tree(_, let source, _) = $0.origin { return !tree.stale.contains(source) } else { return true } }
+        }
+        var sources: Set<String> { Set(tree.sources.map(\.name)).subtracting(tree.stale) }
 
-        init(folder: String) {
+        init(folder: String, last: LastReadings) {
+            self.last = last
             // Before the reading: a change that comes in between shows as one.
             stamp = Self.stamp(of: folder)
-            tree = WorkTree.read(folder: folder, answers: [:])
+            tree = last.read(folder)
             readAnswers()
         }
 
         /// The answers always, for they are small; the published files when they have changed.
         mutating func lookAgain() throws {
-            if Self.stamp(of: tree.folder) == stamp { readAnswers() } else { self = Look(folder: tree.folder) }
+            if Self.stamp(of: tree.folder) == stamp { readAnswers() } else { self = Look(folder: tree.folder, last: last) }
         }
 
         private mutating func readAnswers() {
@@ -265,8 +284,8 @@ public final class WorkTrees: @unchecked Sendable {
             .map { ($0.text("source") ?? "", $0.text("hash")) })
         guard look.tree.sources.allSatisfy({ hashes[$0.name] == $0.hash }) else { return false }
         guard let answers = look.answers else { return true }
-        let asking = Set(look.tree.questions.map(\.id))
-        let sources = Set(look.tree.sources.map(\.name))
+        let asking = Set(look.decidable.map(\.id))
+        let sources = look.sources
         return try seen(folder) == Self.digests(answers) && given(in: folder).allSatisfy { given in
             guard asking.contains(WorkTree.idPrefix + given.leaf) else { return !sources.contains(given.row.text("source") ?? "") }
             return given.isWritten ? WorkTree.value(answers[given.leaf]) == given.value : (given.row.date("release_at") ?? .distantPast) > now
@@ -308,7 +327,7 @@ public final class WorkTrees: @unchecked Sendable {
     private func settle(_ look: inout Look, now: Date) throws -> [String] {
         guard let answers = look.answers else { return [] }
         let folder = look.tree.folder
-        let questions = Dictionary(look.tree.questions.map { ($0.id, $0) }) { first, _ in first }
+        let questions = Dictionary(look.decidable.map { ($0.id, $0) }) { first, _ in first }
         let seen = try self.seen(folder)
         let before = Self.digests(answers)
         /// `mark`: what is noted about a repair, once it is in the file.
@@ -329,7 +348,7 @@ public final class WorkTrees: @unchecked Sendable {
         }
 
         // A leaf that asks no more has been dealt with; the file may have been unreadable, too.
-        let sources = Set(look.tree.sources.map(\.name))
+        let sources = look.sources
         let current = try self.given(in: folder).filter { given in
             if questions[WorkTree.idPrefix + given.leaf] != nil { return true }
             if given.row.text("source").map(sources.contains) ?? false { try forget(given) }
@@ -519,11 +538,12 @@ public final class WorkTrees: @unchecked Sendable {
         try db.rows("SELECT MIN(release_at) AS t FROM tree_answer WHERE written_at IS NULL").first?.date("t")
     }
 
-    /// The leaf as its file has it at this moment.
+    /// The leaf as its file has it at this moment. One whose file cannot be read now can be answered all
+    /// the same; the answer waits until it can.
     private func find(_ id: String) throws -> (question: Question, folder: String, source: String, leaf: String) {
         let id = id.hasPrefix(WorkTree.idPrefix) ? id : WorkTree.idPrefix + id
         for folder in try folders() {
-            guard let question = WorkTree.read(folder: folder, answers: [:]).questions.first(where: { $0.id == id }),
+            guard let question = last.read(folder).questions.first(where: { $0.id == id }),
                   case .tree(_, let source, let leaf) = question.origin else { continue }
             return (question, folder, source, leaf)
         }

@@ -79,6 +79,24 @@ final class SessionPageReaderTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: harness.database.path), "looking made a store")
     }
 
+    /// The store was deleted while the page was open, and the session has asked again.
+    func testItsQuestionsAreThoseOfTheStoreThatIsThereNow() async throws {
+        func ask(_ title: String) throws {
+            _ = try HarnessStore(folder: harness).ask([NewQuestion(title: title, why: "The two maps differ.", parts: [.init(options: [.init(key: "1", text: "Blue"), .init(key: "2", text: "Green")])])],
+                                                      from: Asker(id: id))
+        }
+        let reader = reader(nil)
+        try ask("Which map first?")
+        let first = await reader.questions()
+        XCTAssertEqual(first?.open.map(\.title), ["Which map first?"])
+        try FileManager.default.removeItem(at: harness.root)
+        let none = await reader.questions()
+        XCTAssertEqual(none, SessionQuestions())
+        try ask("Which font?")
+        let next = await reader.questions()
+        XCTAssertEqual(next?.open.map(\.title), ["Which font?"])
+    }
+
     func testItsQuestionsAndTheAnswersItHasNotHad() async throws {
         let store = try HarnessStore(folder: harness), long = Date().addingTimeInterval(-600)
         func question(_ title: String, holds: Bool = false) -> NewQuestion {

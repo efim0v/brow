@@ -21,6 +21,9 @@ final class PanelPagesTests: XCTestCase {
         OneWindowSessionsRenderTests.screen13, MadeUpLimits.screen14,
         ScreenMetrics(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080), topLeftArea: nil, topRightArea: nil,
                       menuBarHeight: 24),
+        // The 13" MacBook Air with Larger Text in its display settings.
+        ScreenMetrics(frame: CGRect(x: 0, y: 0, width: 1024, height: 665), topLeftArea: CGRect(x: 0, y: 640, width: 447, height: 25),
+                      topRightArea: CGRect(x: 577, y: 640, width: 447, height: 25), menuBarHeight: 25),
     ]
 
     /// Every page but Limits, its real controls in an offscreen window, needs no more than the
@@ -69,6 +72,8 @@ final class PanelPagesTests: XCTestCase {
     /// Every page as the open panel draws it, real controls included, for review:
     ///
     ///     PANEL_PAGES_DIR=/path/to/renders PANEL_PAGES_SUFFIX=after …
+    ///
+    /// `PANEL_PAGES_SCREEN` is one of `screens` by its number, `PANEL_PAGES_SCALE` 1 for a display that is not Retina.
     func testRenderEveryPage() async throws {
         let environment = ProcessInfo.processInfo.environment
         guard let path = environment["PANEL_PAGES_DIR"], !path.isEmpty else {
@@ -76,8 +81,10 @@ final class PanelPagesTests: XCTestCase {
         }
         let out = URL(fileURLWithPath: path, isDirectory: true)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+        let screen = environment["PANEL_PAGES_SCREEN"].flatMap(Int.init).map { Self.screens[$0] } ?? MadeUpLimits.screen14
+        let scale = environment["PANEL_PAGES_SCALE"].flatMap(Double.init) ?? 2
         for page in PanelPages.Page.allCases {
-            let (world, notch) = try PanelPages.open(page, now: now)
+            let (world, notch) = try PanelPages.open(page, now: now, screen: screen)
             var scan: Task<Void, Never>?
             if page == .stats {
                 // A scan already under way makes the tab's own wait for it (as `DemoScreenshotTests` does).
@@ -91,7 +98,7 @@ final class PanelPagesTests: XCTestCase {
                 .padding(EdgeInsets(top: 0, leading: 40, bottom: 24, trailing: 40))
                 .background(Color(red: 0xF3 / 255, green: 0xE8 / 255, blue: 0xD2 / 255))
             try PanelPages.shoot(view, size: CGSize(width: window.width + 80, height: window.height + 24),
-                                 settle: { PanelPages.fillBranches(world.state) },
+                                 scale: scale, settle: { PanelPages.fillBranches(world.state) },
                                  to: out.appendingPathComponent("\(page.rawValue)-\(environment["PANEL_PAGES_SUFFIX"] ?? "after").png"))
             scan?.cancel()
             await scan?.value

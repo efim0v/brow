@@ -77,6 +77,16 @@ final class PetSensesTests: XCTestCase {
         try handle.close()
     }
 
+    /// The file is watched a moment from now, which nothing tells: writes until one is sensed.
+    private func expectPromptOnceWatched(_ description: String, _ path: String) throws {
+        let before = prompts, deadline = Date().addingTimeInterval(30)
+        while prompts == before, Date() < deadline {
+            try append(path)
+            pastTheBurst()
+        }
+        XCTAssertEqual(prompts, before + 1, description)
+    }
+
     /// Long enough after a prompt for the next write to be a prompt of its own.
     private func pastTheBurst() {
         RunLoop.main.run(until: Date().addingTimeInterval(PetTuning.Eager.promptBurst + 0.1))
@@ -106,14 +116,20 @@ final class PetSensesTests: XCTestCase {
         FileManager.default.createFile(atPath: account + "/history.jsonl", contents: Data("{}\n".utf8))
         let watching = watchers()
         watching.watch(configDirs: [account])
-        prompts = 0
-        try expectPrompt("three quick appends") {
-            for _ in 0..<3 {
-                try append(account + "/history.jsonl")
-                RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+        // On a busy Mac two of them can be a burst apart: then they were not quick, and are written again.
+        var slowest: TimeInterval
+        repeat {
+            (prompts, slowest) = (0, 0)
+            try expectPrompt("three quick appends") {
+                for _ in 0..<3 {
+                    let start = Date()
+                    try append(account + "/history.jsonl")
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+                    slowest = max(slowest, Date().timeIntervalSince(start))
+                }
             }
-        }
-        pastTheBurst()
+            pastTheBurst()
+        } while slowest > PetTuning.Eager.promptBurst / 2
         XCTAssertEqual(prompts, 1)
         try expectPrompt("one later") { try append(account + "/history.jsonl") }
         XCTAssertEqual(prompts, 2)
@@ -147,8 +163,7 @@ final class PetSensesTests: XCTestCase {
         // It becomes a file of the account's own: from then on it counts.
         try FileManager.default.removeItem(atPath: account + "/history.jsonl")
         FileManager.default.createFile(atPath: account + "/history.jsonl", contents: Data())
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        try expectPrompt("its own file now") { try append(account + "/history.jsonl") }
+        try expectPromptOnceWatched("its own file now", account + "/history.jsonl")
     }
 
     /// Replaced by a rename, the file is watched again a second later; the replacement itself is not a
@@ -164,8 +179,7 @@ final class PetSensesTests: XCTestCase {
         XCTAssertEqual(rename(account + "/history.new", path), 0)
         RunLoop.main.run(until: Date().addingTimeInterval(PetTuning.Eager.watcherReopen + 0.4))
         XCTAssertEqual(prompts, 0, "the rename and the reopen are not prompts")
-        try expectPrompt("the new file") { try append(path) }
-        XCTAssertEqual(prompts, 1)
+        try expectPromptOnceWatched("the new file", path)
     }
 
     func testTwoSpellingsOfOneFolderAreOneWatcherAndStopClosesThemAll() throws {

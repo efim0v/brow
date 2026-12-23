@@ -63,6 +63,26 @@ final class QueueWatchTests: XCTestCase {
         XCTAssertTrue(state.queues.moves.isEmpty)
     }
 
+    /// A session without a title is listed by what was last typed into it.
+    func testANotificationNeverShowsWhatWasTyped() async throws {
+        start()
+        for (project, rows) in state.recentSessionsByProject {
+            state.recentSessionsByProject[project] = rows.map { row in
+                guard row.sessionId == MadeUpQueue.session else { return row }
+                let typed = ["The key is under the mat", "The offer is 40 thousand"]
+                    .map { SessionPreview(prompt: $0, reply: nil, tool: nil, title: nil, turn: .unknown, at: nil) }
+                let untitled = ProjectSessionRow(sessionId: row.sessionId, title: "The key is under the mat", cwd: row.cwd, location: row.location,
+                                                 accountName: row.accountName, lastActivity: row.lastActivity, state: row.state, cmuxWorkspaceId: nil,
+                                                 preview: typed[0])
+                return untitled.with(state: row.state, preview: typed[1], lastActivity: row.lastActivity)
+            }
+        }
+        let ref = try XCTUnwrap(state.session(id: MadeUpQueue.session))
+        XCTAssertEqual(ref.title, "The offer is 40 thousand")
+        await look()
+        XCTAssertEqual(poster.posted.map(\.title), [(ref.cwd as NSString).lastPathComponent])
+    }
+
     func testBelowTheLineOrWithoutAQueueNothingIsSaid() async {
         start(work: 94)
         await look()

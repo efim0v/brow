@@ -5,7 +5,8 @@ import Foundation
 import GroveCore
 
 // `brow bus`: what sessions share, `brow bus with`: a command that waits for its turn, and
-// `brow bus wait`: the hook that sits by a session and wakes it.
+// `brow bus wait`: the hook that sits by a session and wakes it. `brow bus become` is a part of
+// `with`: see `ForegroundCommand`.
 
 private func busUsage() -> String {
     """
@@ -15,7 +16,8 @@ private func busUsage() -> String {
                Waits in line, runs the command when its turn has come, and gives the thing back
                when the command is over. Without a turn in 60 minutes, or when Brow's store
                cannot be reached, the command does not run and the exit code is \(BusCommand.notRun).
-               --about says what the thing is and how it is shared. Needed the first time.
+               --about says what the thing is and how it is shared, in at most 200 characters.
+               Needed the first time.
     """
 }
 
@@ -23,6 +25,7 @@ private func busUsage() -> String {
 func cmdBus(_ rest: [String]) -> Int32 {
     if rest.first == "with" { return busWith(Array(rest.dropFirst())) }
     if rest == ["wait"] { return busWait() }
+    if rest.starts(with: ForegroundCommand.become.dropFirst()) { ForegroundCommand.become(Array(rest.dropFirst())) }
     guard let parsed = parseArgs(rest, flagNames: ["--json", "--help"], optionNames: []), parsed.positionals.isEmpty else {
         eprint(busUsage())
         return 1                            // a hook's 2 would wake the session, see `main.swift`

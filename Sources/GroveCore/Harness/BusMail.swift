@@ -137,7 +137,12 @@ extension BusBoard {
             if mail[index].due != nil { mail[index].due = facts.second(after: TimeInterval(mail[index].minutes * 60)) }
             if mail[index].toldAt != nil { mail[index].toldAt = facts.second }
         }
-        for index in mail.indices where mail[index].readAt == nil {
+        for index in mail.indices where mail[index].readAt == nil && mail[index].state != .dropped {
+            // The user has left out the account of one of them: what is under way goes no further.
+            guard letsIn(mail[index].from, facts), letsIn(mail[index].to, facts) else {
+                drop(index)
+                continue
+            }
             // Modes change, and the one of a session that has just begun is not known at once. What
             // the user has let through stays so.
             switch (mail[index].state, mail[index].why) {
@@ -154,6 +159,23 @@ extension BusBoard {
         }
     }
 
+    func letsIn(_ session: String?, _ facts: BusFacts) -> Bool { session.flatMap { members[current($0)] }.map(facts.letsIn) ?? true }
+
+    /// What the user has typed since says anew how a session asks for permission.
+    private mutating func freshen(_ ids: [String], _ facts: BusFacts) {
+        for id in ids {
+            guard let member = members[id], let prompt = facts.prompted(member), member.mode == nil || prompt.at > member.modeAt ?? .distantPast else { continue }
+            members[id]?.mode = prompt.mode
+            members[id]?.modeAt = prompt.at
+        }
+    }
+
+    /// Whether what `from` left for whoever comes next may be shown to `id` without the user.
+    func reaches(_ id: String?, from: String?, _ facts: BusFacts) -> Bool {
+        guard let id, let from, !isOwn(from, id) else { return true }
+        return letsIn(from, facts) && gap(from, id, facts) == nil && (members[id].map(facts.inbound) ?? .accept) == .accept
+    }
+
     /// Whether the two may write to each other without the user: nil, or why not.
     private func gap(_ from: String, _ to: String, _ facts: BusFacts) -> Message.Why? {
         if facts.crossesModes { return nil }
@@ -168,8 +190,12 @@ extension BusBoard {
 
     private mutating func pass(_ index: Int, _ facts: BusFacts) {
         mail[index].state = .sent
-        // A question waits for its answer from when it can be read.
-        if mail[index].isOpen { mail[index].due = facts.second(after: TimeInterval(mail[index].minutes * 60)) }
+        mail[index].answers.map { answered($0) }
+        guard mail[index].asks else { return }
+        // A question waits for its answer from when it can be read. So one that has waited too long
+        // for the user is open again, although its sender was told that nobody has answered.
+        (mail[index].outcome, mail[index].sendersKnowledge) = (nil, .nothing)
+        mail[index].due = facts.second(after: TimeInterval(mail[index].minutes * 60))
     }
 
     func mailMoments() -> [Int] {
@@ -210,22 +236,35 @@ extension BusBoard {
             && facts.date.timeIntervalSince($0.sentAt) < BusRules.sameText }) else {
             return .refused("\(name(of: to)) got the same text from you less than an hour ago, so it was not sent again.")
         }
-        for id in [from, to] {
-            guard let member = members[id], member.mode == nil else { continue }
-            members[id]?.mode = facts.firstMode(member)
+        guard letsIn(to, facts) else {
+            return .refused("The user has left the account of \(name(of: to)) out of Brow, so nothing goes to it. Tell the user what it should know.")
         }
-        // The user has let the question through, and with it its answer.
-        let letThrough = question.flatMap { mail[$0].why }
+        freshen([from, to], facts)
+        // The one answer a question gets. Whatever comes after it, or asks something back, is a
+        // message like any other: two that go on answering each other would need nobody's leave,
+        // and keep each other awake.
+        let isTheAnswer = question.map { mail[$0].isOpen } ?? false && !letter.asks
+        // Who lets a question through wants its answer.
+        let letThrough = isTheAnswer ? question.flatMap { mail[$0].why } : nil
         let why = letThrough ?? obstacle(from, to, facts)
-        let isInTime = question.map { mail[$0].isOpen } ?? false
+        let wakes = isTheAnswer || (letter.asks && !isOftenWoken(to, from: from, facts))
+        if let question, mail[question].isOpen, letter.asks, !wakes || why != nil {
+            // Its sender would not hear of the answer, and wait on.
+            return .refused("\(name(of: to)) waits for this answer, and a question back would \(why == nil ? "not wake it: it was asked too often this hour" : "have to wait for the user"). "
+                + "Answer without `asks`.")
+        }
         let message = Message(id: id, from: from, to: to, text: text, asks: letter.asks, answers: question.map { mail[$0].id }, sentAt: facts.date,
                               state: why == nil || letThrough != nil ? .sent : .held, why: why,
-                              // One answer to one question is never one too many.
-                              wakes: question == nil ? letter.asks && !isOftenWoken(to, from: from, facts) : isInTime || letter.asks,
-                              minutes: minutes, boot: facts.now.boot, due: letter.asks ? facts.second(after: TimeInterval(minutes * 60)) : nil)
+                              wakes: wakes, minutes: minutes, boot: facts.now.boot, due: letter.asks ? facts.second(after: TimeInterval(minutes * 60)) : nil)
         mail.append(message)
-        if let question { (mail[question].outcome, mail[question].sendersKnowledge) = (.answered, .hasRead) }
+        // One that waits for the user may never come: the question goes on until it does.
+        if message.state == .sent { message.answers.map { answered($0) } }
         return .sent(message)
+    }
+
+    private mutating func answered(_ question: String) {
+        guard let index = mail.firstIndex(where: { $0.id == question }) else { return }
+        (mail[index].outcome, mail[index].sendersKnowledge) = (.answered, .hasRead)
     }
 
     private func isOftenWoken(_ to: String, from: String, _ facts: BusFacts) -> Bool {
@@ -240,8 +279,7 @@ extension BusBoard {
 
     /// Without what cannot be seen: such characters only serve to hide something.
     private static func readable(_ text: String) -> String? {
-        let hidden = CharacterSet.controlCharacters.subtracting(CharacterSet(charactersIn: "\n\t\u{200D}"))
-        let seen = String(String.UnicodeScalarView(text.unicodeScalars.filter { !hidden.contains($0) })).trimmingCharacters(in: .whitespacesAndNewlines)
+        let seen = text.withoutHidden.trimmingCharacters(in: .whitespacesAndNewlines)
         return seen.isEmpty ? nil : seen
     }
 
@@ -284,9 +322,13 @@ extension BusBoard {
 
     mutating func drop(_ id: String) -> Bool {
         guard let index = mail.firstIndex(where: { $0.id == id && $0.state == .held }) else { return false }
+        drop(index)
+        return true
+    }
+
+    private mutating func drop(_ index: Int) {
         mail[index].state = .dropped
         if mail[index].isOpen { mail[index].outcome = .dropped }
-        return true
     }
 
     // MARK: - What a session has to hear

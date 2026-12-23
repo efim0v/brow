@@ -129,16 +129,8 @@ public func languageBars(_ stats: CodeStats, metric: LanguageMetric = .code) -> 
 
 // MARK: - Headline totals
 
-/// Thousands-grouped integer: 12481 -> "12,481". Deterministic (POSIX locale).
-func groupedThousands(_ n: Int) -> String {
-    let formatter = NumberFormatter()
-    formatter.numberStyle = .decimal
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.usesGroupingSeparator = true
-    formatter.groupingSeparator = ","
-    formatter.groupingSize = 3
-    return formatter.string(from: NSNumber(value: n)) ?? "\(n)"
-}
+/// Thousands-grouped integer: 12481 -> "12,481". The same on every Mac.
+func groupedThousands(_ n: Int) -> String { SessionPageText.whole(n) }
 
 // MARK: - Per-file directory tree (folders + files with summed LOC)
 
@@ -655,10 +647,7 @@ public func monthLabelPositions(_ bars: [StackedDayBar], slotWidth: CGFloat) -> 
     let cal = GitStatsService.gmtCalendar
     // Span >1 calendar year → include the year so "Jun '25" vs "Jun '26" don't collide.
     let years = Set(bars.map { cal.component(.year, from: $0.date) })
-    let f = DateFormatter()
-    f.locale = Locale(identifier: "en_US_POSIX")
-    f.timeZone = TimeZone(identifier: "GMT")
-    f.dateFormat = years.count > 1 ? "MMM ''yy" : "MMM"
+    let f = DateFormats.formatter(years.count > 1 ? "MMM ''yy" : "MMM", timeZone: .gmt)
 
     var labels: [MonthLabel] = []
     var previousKey: DateComponents? = nil
@@ -702,7 +691,7 @@ public func niceTicks(peak: Int, count: Int = 4) -> [Int] {
 }
 
 /// The per-day tooltip for a tapped stacked bar: a short GMT date plus that day's total
-/// codebase size ("Jun 14 · 48,790 lines"). A day before any repo had code reads
+/// codebase size ("14 Jun · 48,790 lines"). A day before any repo had code reads
 /// "· no code yet". Pure + deterministic (POSIX, GMT) so it's unit-testable.
 public func stackedDayReadout(_ bar: StackedDayBar) -> String {
     let date = shortDayDateText(bar.date)
@@ -711,14 +700,10 @@ public func stackedDayReadout(_ bar: StackedDayBar) -> String {
     return "\(date) · \(lines) lines"
 }
 
-/// "Jun 14" style short date for a bar's GMT start-of-day. Deterministic
+/// "14 Jun" style short date for a bar's GMT start-of-day. Deterministic
 /// (POSIX locale, GMT) so snapshots and tests are stable.
 public func shortDayDateText(_ date: Date) -> String {
-    let f = DateFormatter()
-    f.locale = Locale(identifier: "en_US_POSIX")
-    f.timeZone = TimeZone(identifier: "GMT")
-    f.dateFormat = "MMM d"
-    return f.string(from: date)
+    DateFormats.text(date, "d MMM", timeZone: .gmt)
 }
 
 // MARK: - Per-repo color ramp (distinct, readable on dark)

@@ -22,6 +22,7 @@ struct McpReading {
     let account: String
     let limits: [Limit]
     let hasNoFiveHourLimit: Bool
+    let credits: UsageCredits?
     let readAt: Date?
     let isBrowRunning: Bool
 
@@ -50,6 +51,7 @@ struct McpReading {
         return McpReading(org: org, account: McpAccounts(context, limits: file).name(of: org),
                           limits: snapshot.map(limits) ?? [],
                           hasNoFiveHourLimit: snapshot?.noFiveHourLimit ?? false,
+                          credits: snapshot?.credits,
                           readAt: snapshot?.fetchedAt,
                           isBrowRunning: written.map { now.timeIntervalSince($0) < browIsRunningWithin } ?? false)
     }
@@ -175,11 +177,6 @@ enum McpText {
     }
 
     static func formatter(_ format: String, _ zone: TimeZone) -> DateFormatter {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = zone
-        formatter.dateFormat = format
-        return formatter
+        DateFormats.formatter(format, timeZone: zone)
     }
 }

@@ -41,7 +41,10 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
 
     /// The bus, opened once. After an error it is opened anew: the file may have been put right.
     private func ask<T>(_ body: (Bus) throws -> T) throws -> T {
-        let (kept, dirs) = lock.withLock { (opened, accounts.keys.sorted()) }
+        let (kept, dirs) = lock.withLock {
+            if opened?.store.isGone == true { opened = nil }
+            return (opened, accounts.keys.sorted())
+        }
         let bus = try kept ?? Bus.open(folder: folder, context: context ?? .live(configDirs: dirs))
         do {
             let answer = try body(bus)
@@ -82,7 +85,8 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
                     HeldMessage(id: message.id, from: names.session(message.from), to: names.session(message.to), text: message.text,
                                 at: message.sentAt, why: Self.why(message.why))
                 },
-                sessions: names.open, needRestart: reading.unreachable.map(names.session))
+                sessions: names.open, needRestart: reading.unreachable.filter { $0.value == .restart }.keys.sorted().map(names.session),
+                unreachable: reading.unreachable.mapValues(Self.reach))
         }
     }
 
@@ -138,7 +142,7 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
         }
         return SharedThing.Past(who: names.party(past.session), purpose: past.purpose, from: past.from, to: past.to, how: how,
                                 // Of a command it is known; of what a session started it is not.
-                                mayStillRun: past.wasNeverGivenBack && (past.command?.isRunning ?? true))
+                                mayStillRun: past.wasNeverGivenBack && (past.command?.isRunning ?? true), note: past.note)
     }
 
     private static func state(_ state: BusTalk.Line.State) -> AgentTalk.Message.State {
@@ -146,6 +150,16 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
         case .read: return .read
         case .delivered: return .unread
         case .unanswered: return .unanswered
+        }
+    }
+
+    private static func reach(_ why: BusReading.Unreachable) -> AgentReach {
+        switch why {
+        case .noPlugin: return .noPlugin
+        case .editor: return .editor
+        case .desktopApp: return .desktopApp
+        case .script: return .script
+        case .restart: return .restart
         }
     }
 
@@ -177,6 +191,8 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
     func keepForUser(_ thing: String, from hold: SharedThing.Hold?) throws {
         try hear(try ask { try $0.keepForUser(thing, seen: Self.seen(hold)) })
     }
+
+    func forget(_ thing: String) throws { try hear(try ask { try $0.forget(thing) }) }
 
     private static func seen(_ hold: SharedThing.Hold?) -> Seen {
         guard let hold else { return .free }

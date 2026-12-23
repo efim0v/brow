@@ -570,17 +570,6 @@ final class AppStateCodeStatsTests: XCTestCase {
                      "branch override cleared on removeProject")
     }
 
-    /// Polls `condition` on the main actor until true or a timeout, yielding to let
-    /// the rescan `Task` (launched by `setStatsFolderExcluded`) run to completion.
-    private func waitUntil(timeout: TimeInterval = 30,
-                           _ condition: @escaping () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition() {
-            if Date() > deadline { XCTFail("waitUntil timed out"); return }
-            try await Task.sleep(nanoseconds: 20_000_000)  // 20ms
-        }
-    }
-
     func testRefreshCodeStatsUnknownProjectIsNoOp() async {
         let state = makeState()
         await state.refreshCodeStats(projectID: UUID())

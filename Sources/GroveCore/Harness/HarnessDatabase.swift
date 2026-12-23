@@ -122,6 +122,12 @@ public final class HarnessDatabase: @unchecked Sendable {
     private let reader: Connection
 
     public static let wait: TimeInterval = 10
+    /// How long the file of the last changes (`-wal`) may become. SQLite begins it anew by itself,
+    /// but only while nobody reads: with the waiters of many sessions that moment may not come, and
+    /// the file would keep the length it had once.
+    private static let longestLog = 4 << 20
+    /// How long a change then waits for those who read. They are quick; if not, the next one tries.
+    private static let waitForReaders: TimeInterval = 0.1
 
     /// Table, columns, and what follows the columns. Only ever add to it: what a file lacks is
     /// added when it is opened (`prepareTables`), there is no version to raise.
@@ -133,8 +139,8 @@ public final class HarnessDatabase: @unchecked Sendable {
         ("session", [("id", "TEXT PRIMARY KEY"), ("moved_to", "TEXT"), ("moved_at", "INTEGER"),
                      ("arrived_at", "INTEGER"), ("config_dir", "TEXT"), ("cwd", "TEXT"), ("seen_at", "INTEGER"),
                      ("moved_from", "TEXT"), ("name", "TEXT"), ("name_given", "TEXT"), ("pid", "INTEGER"), ("pid_started", "INTEGER"),
-                     // `mode`: how it asked for permission when its last turn ended.
-                     ("moving_awake", "INTEGER"), ("moving_boot", "TEXT"), ("mode", "TEXT")], ""),
+                     // `mode`: how it asked for permission at `mode_at`, by its hooks.
+                     ("moving_awake", "INTEGER"), ("moving_boot", "TEXT"), ("mode", "TEXT"), ("mode_at", "INTEGER")], ""),
         ("question", [("id", "TEXT PRIMARY KEY"), ("session", "TEXT"), ("topic", "TEXT"), ("kind", "TEXT"),
                       ("title", "TEXT"), ("why", "TEXT"), ("parts", "TEXT"), ("steps", "TEXT"), ("expect", "TEXT"),
                       ("build", "TEXT"), ("link", "TEXT"), ("holds", "INTEGER"), ("minutes", "INTEGER"),
@@ -218,6 +224,17 @@ public final class HarnessDatabase: @unchecked Sendable {
         reader = try Connection(file, named: path, wait: wait)
         _ = try reader.rows("PRAGMA query_only=ON")
         try prepareTables()
+        // Not in Time Machine: what is deleted here would stay there for months. SQLite makes the
+        // two companions anew now and then, so this looks each time.
+        for name in ["", "-wal", "-shm"] { Self.leaveOutOfBackups(URL(fileURLWithPath: file + name)) }
+    }
+
+    private static func leaveOutOfBackups(_ file: URL) {
+        var file = file
+        guard (try? file.resourceValues(forKeys: [.isExcludedFromBackupKey]))?.isExcludedFromBackup == false else { return }
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? file.setResourceValues(values)
     }
 
     private static func makePrivate(_ path: String) throws {
@@ -262,7 +279,11 @@ public final class HarnessDatabase: @unchecked Sendable {
     /// One change, whole or not at all. The write lock is held from the first read on.
     func write<T>(_ body: (HarnessDatabase) throws -> T) throws -> T {
         let result = try writer.transaction("BEGIN IMMEDIATE") { try body(self) }
-        if result.changed { utimes(folder.signal.path, nil) }
+        if result.changed {
+            // Before the others are called to read.
+            if logLength > Self.longestLog { writer.waiting(Self.waitForReaders) { emptyLog() } }
+            utimes(folder.signal.path, nil)
+        }
         return result.value
     }
 
@@ -278,6 +299,15 @@ public final class HarnessDatabase: @unchecked Sendable {
     /// the database. Not inside a change. Another process that reads just now keeps it there.
     func emptyLog() { _ = try? writer.rows("PRAGMA wal_checkpoint(TRUNCATE)") }
 
+    private var logLength: Int {
+        var info = stat()
+        return stat(folder.database.path + "-wal", &info) == 0 ? Int(info.st_size) : 0
+    }
+
+    /// The file was deleted, or another is in its place: what is read here is of the past, and what
+    /// is written here nobody will ever see. Whoever keeps a store open asks before using it.
+    public var isGone: Bool { reader.isGone }
+
     /// What a query finds. Inside a change it sees the change, else the last commit.
     func rows(_ sql: String, _ arguments: [SQLValue] = []) throws -> [SQLRow] {
         try (writer.isMine ? writer : reader).rows(sql, arguments)
@@ -291,12 +321,30 @@ private final class Connection {
     private var depth = 0
     /// The file as the user knows it, for what is said about it.
     private let name: String
+    private let wait: TimeInterval
 
     init(_ file: String, named name: String, wait: TimeInterval) throws {
         self.name = name
+        self.wait = wait
         let opened = sqlite3_open_v2(file, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_NOFOLLOW, nil)
         guard opened == SQLITE_OK else { throw problem(opened) }
-        sqlite3_busy_timeout(handle, Int32(wait * 1000))
+        setWait(wait)
+    }
+
+    private func setWait(_ seconds: TimeInterval) { sqlite3_busy_timeout(handle, Int32(seconds * 1000)) }
+
+    /// Runs `body` with another patience for the file.
+    func waiting(_ seconds: TimeInterval, _ body: () -> Void) {
+        lock.lock()
+        defer { lock.unlock() }
+        setWait(min(seconds, wait))
+        defer { setWait(wait) }
+        body()
+    }
+
+    var isGone: Bool {
+        var moved: Int32 = 0
+        return sqlite3_file_control(handle, "main", SQLITE_FCNTL_HAS_MOVED, &moved) == SQLITE_OK && moved != 0
     }
 
     deinit { sqlite3_close_v2(handle) }

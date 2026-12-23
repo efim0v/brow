@@ -29,7 +29,7 @@ extension McpTool {
         summary: "Get your turn with something only one session can use at a time, before you use it.",
         arguments: ["thing": ["type": "string", "description": "Its name in the project, like staging or test-phone."],
                     "minutes": ["type": "integer"], "for": ["type": "string", "description": "What you do with it, in a few words."],
-                    "about": ["type": "string", "description": "What it is and how it is shared. The first time only."],
+                    "about": ["type": "string", "description": "What it is and how it is shared, in one line. The first time only."],
                     "keep": ["type": "boolean", "description": "Also when this session is closed."],
                     "extend": ["type": "boolean", "description": "`minutes` more for what you have."]],
         required: ["thing", "minutes", "for"], readOnly: false,
@@ -51,8 +51,9 @@ extension McpTool {
         }
         let accounts = McpAccounts(context), switches = McpSwitches(folder: context.browFolder)
         do {
-            let bus = try Bus.open(folder: .live(home: context.home, environment: context.environment),
-                                   context: .live(configDirs: accounts.extraDirs, home: context.home))
+            var harness = HarnessContext.live(configDirs: accounts.extraDirs, home: context.home)
+            harness.useLimits(of: context)
+            let bus = try Bus.open(folder: .live(home: context.home, environment: context.environment), context: harness)
             var tools = BusTools(
                 bus: bus, asker: Asker(session), timeZone: context.timeZone,
                 neighbours: {
@@ -60,7 +61,7 @@ extension McpTool {
                         .flatMap { SessionRegistry.sessions(configDir: $0, isLive: context.isLive) }
                         .filter { $0.kind == nil || $0.kind == "interactive" }.map(BusTools.Neighbour.init)
                 },
-                fullUntil: { McpReading.of(configDir: $0, context: context)?.fullUntil(context.now()) })
+                isAgent: context.isAgent, afterTurn: context.afterTurn)
             var taken = BusMail()
             tools.onTaken = { taken = $0 }
             let answer = try tools.call(tool, arguments)

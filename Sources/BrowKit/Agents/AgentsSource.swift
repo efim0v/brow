@@ -26,6 +26,8 @@ public protocol AgentsSource: Sendable {
     func give(_ thing: String, from hold: SharedThing.Hold?, to session: String) throws
     /// Nobody gets the thing until `takeBack`.
     func keepForUser(_ thing: String, from hold: SharedThing.Hold?) throws
+    /// Forgets a thing nobody has or waits for, and what was said about it.
+    func forget(_ thing: String) throws
 }
 
 extension AgentsSource {
@@ -36,6 +38,7 @@ extension AgentsSource {
         case .free(let name, let hold): try takeBack(name, from: hold)
         case .give(let name, let hold, let session): try give(name, from: hold, to: session.id)
         case .keep(let name, let hold): try keepForUser(name, from: hold)
+        case .forget(let name): try forget(name)
         }
     }
 }
@@ -53,10 +56,15 @@ final class AgentsWorker: @unchecked Sendable {
     private let source: AgentsSource
     // The rest is touched on `queue` only.
     private var watching: AnyObject?
+    private var pace = Pace.atOnce
     private var isDue = false
 
-    /// A burst of changes is one look.
-    static let settle: TimeInterval = 0.1
+    /// A burst of changes is one look, so long after the first of them.
+    enum Pace: TimeInterval {
+        case atOnce = 0.1
+        /// While nobody looks at it, and only what waits for the user is told.
+        case soon = 1
+    }
 
     init(source: AgentsSource) { self.source = source }
 
@@ -72,16 +80,20 @@ final class AgentsWorker: @unchecked Sendable {
         }
     }
 
-    /// nil: stop watching.
-    func watch(_ onChange: (@MainActor @Sendable () -> Void)?) {
+    /// nil: stop watching. While it watches already, only the pace is another one.
+    func watch(_ pace: Pace?, _ onChange: @escaping @MainActor @Sendable () -> Void) {
         queue.async { [self] in
-            watching = nil
-            guard let onChange else { return }
+            guard let pace else {
+                watching = nil
+                return
+            }
+            self.pace = pace
+            guard watching == nil else { return }
             watching = source.watch { [weak self] in
                 self?.queue.async {
                     guard let self, !self.isDue else { return }
                     self.isDue = true
-                    self.queue.asyncAfter(deadline: .now() + Self.settle) {
+                    self.queue.asyncAfter(deadline: .now() + self.pace.rawValue) {
                         self.isDue = false
                         guard self.watching != nil else { return }
                         DispatchQueue.main.async { MainActor.assumeIsolated { onChange() } }

@@ -37,6 +37,7 @@ struct SharedThingRows: Equatable {
     func spots(isGiving: Bool) -> [AgentsSpot] {
         var spots: [AgentsSpot] = thing.hold?.who.session.map { [.holder($0)] } ?? []
         if canFree { spots.append(.free) }
+        if thing.canForget { spots.append(.forget) }
         spots.append(.give)
         if isGiving {
             spots += receivers.map { .receiver($0) }
@@ -68,6 +69,7 @@ struct SharedThingView: View {
             }
             Spacer(minLength: 0)
         }
+        .environment(\.unreachable, model.reading.unreachable)
     }
 
     private func page(_ rows: SharedThingRows) -> some View {
@@ -112,6 +114,11 @@ struct SharedThingView: View {
                         Button(hold.who == .you ? "Give it back" : hold.state == .offered ? "Skip it" : "Free it") { section.press(.free) }
                             .buttonStyle(QuestionButtonStyle(isFocused: section.focus == .free)).fixedSize().id(AgentsSpot.free)
                     }
+                    if thing.canForget {
+                        Button("Forget it") { section.press(.forget) }
+                            .buttonStyle(QuestionButtonStyle(isFocused: section.focus == .forget)).fixedSize().id(AgentsSpot.forget)
+                            .help("Whoever wants it next says anew what it is")
+                    }
                     Button("Give it to…") { section.press(.give) }
                         .buttonStyle(QuestionButtonStyle(isFocused: section.focus == .give)).fixedSize().id(AgentsSpot.give)
                         .accessibilityValue(section.isGiving ? "Unfolded" : "Folded")
@@ -131,6 +138,7 @@ struct SharedThingView: View {
                         AccountDot(session)
                         SessionName(session: session, isFocused: section.focus == .holder(session)) { section.press(.holder(session)) }
                             .id(AgentsSpot.holder(session)).layoutPriority(1)
+                        ReachWord(session)
                     } else {
                         Text(hold.who == .you ? "You" : "A terminal").font(.system(size: 13.5, weight: .bold)).foregroundStyle(NotchTheme.primary())
                     }
@@ -194,6 +202,7 @@ struct SharedThingView: View {
                             HStack(spacing: 6) {
                                 AccountDot(session)
                                 Text(session.name)
+                                ReachWord(session)
                             }
                         }
                         .buttonStyle(QuestionButtonStyle(isFocused: section.focus == .receiver(session)))
@@ -280,7 +289,10 @@ private struct TurnRow: View {
                     .frame(width: 20, height: 20).background(Circle().fill(NotchTheme.cream))
                 AccountDot(turn.who.session)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(turn.who.name).font(.system(size: 12.5, weight: .bold)).foregroundStyle(NotchTheme.primary())
+                    HStack(spacing: 6) {
+                        Text(turn.who.name).font(.system(size: 12.5, weight: .bold)).foregroundStyle(NotchTheme.primary())
+                        ReachWord(turn.who.session)
+                    }
                     let detail = ["\(turn.purpose.isEmpty ? "" : turn.purpose + ", ")\(AgentsWords.minutes(turn.minutes))",
                                   turn.who.session?.account?.title].compactMap { $0 }.joined(separator: " · ")
                     Text(detail).font(.system(size: 11)).foregroundStyle(NotchTheme.secondary()).help(detail)
@@ -307,17 +319,27 @@ private struct PastRow: View {
     var body: some View {
         let detail = past.purpose.isEmpty ? "" : " · \(past.purpose)"
         Button(action: perform) {
-            HStack(spacing: 9) {
-                Text(AgentsWords.range(past.from, past.to, at: now)).monospacedDigit().foregroundStyle(NotchTheme.secondary()).frame(minWidth: 86, alignment: .leading).layoutPriority(2)
-                Text.named(past.who.name == "you" ? "You" : past.who.name, detail).help(past.who.name + detail)
-                Spacer(minLength: 8)
-                Text(AgentsWords.how(past)).font(.system(size: 11.5)).foregroundStyle(NotchTheme.secondary()).layoutPriority(1)
+            VStack(alignment: .leading, spacing: 0) {
+                turn(detail)
+                if let note = past.note {
+                    Text("Left a note: \(note)").font(.system(size: 11.5)).foregroundStyle(NotchTheme.secondary()).lineLimit(4)
+                        .fixedSize(horizontal: false, vertical: true).help(note).padding(.horizontal, 11).padding(.bottom, 7)
+                }
             }
-            .font(.system(size: 12.5)).lineLimit(1).padding(.horizontal, 11).frame(height: 29)
             .agentRow("agents \(past.block)", isFocused: isFocused)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
+    }
+
+    private func turn(_ detail: String) -> some View {
+        HStack(spacing: 9) {
+            Text(AgentsWords.range(past.from, past.to, at: now)).monospacedDigit().foregroundStyle(NotchTheme.secondary()).frame(minWidth: 86, alignment: .leading).layoutPriority(2)
+            Text.named(past.who.name == "you" ? "You" : past.who.name, detail).help(past.who.name + detail)
+            Spacer(minLength: 8)
+            Text(AgentsWords.how(past)).font(.system(size: 11.5)).foregroundStyle(NotchTheme.secondary()).layoutPriority(1)
+        }
+        .font(.system(size: 12.5)).lineLimit(1).padding(.horizontal, 11).frame(height: 29)
     }
 }
 

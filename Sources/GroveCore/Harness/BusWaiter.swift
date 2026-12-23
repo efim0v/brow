@@ -53,7 +53,9 @@ public struct BusWaiter {
     public init(folder: HarnessFolder = .live(), configDirs: [String] = [], limits: McpContext = McpContext(), say: @escaping (String) -> Void) {
         self.folder = folder
         self.configDirs = configDirs
-        context = .live(configDirs: configDirs)
+        var context = HarnessContext.live(configDirs: configDirs, home: limits.home)
+        context.useLimits(of: limits)
+        self.context = context
         self.limits = limits
         self.say = say
     }
@@ -83,7 +85,7 @@ public struct BusWaiter {
         switch hook?["hook_event_name"] as? String {
         case "SessionStart": try bus.store.sessionStarted(session, now: context.date())
         // Whether another one waits here already or not: this is when it is said.
-        case "Stop": if let mode = hook?["permission_mode"] as? String { try bus.turnEnded(of: session, in: mode) }
+        case "Stop": if let mode = hook?["permission_mode"] as? String { try bus.noteMode(of: session, in: mode) }
         default: break
         }
     }
@@ -114,7 +116,8 @@ public struct BusWaiter {
             // Being written just now.
             return .sleep(until: Int(now.seconds) + 5, now: now, watching: [])
         }
-        guard isWanted(record.configDir) else { return .end(0) }
+        // The next turn has one that sits by the new store.
+        guard isWanted(record.configDir), !bus.store.isGone else { return .end(0) }
         switch try patiently(claude, { try bus.takePost(by: claude, as: me) }) {
         case .none: return .end(0)
         case .reserve(let active): return .sleep(until: nil, now: now, watching: [active])
@@ -148,7 +151,8 @@ public struct BusWaiter {
         let (board, facts) = try bus.look()
         var look = Look(next: board.nextMoment(after: facts.now), now: facts.now)
         func again(at date: Date) { look.next = min(look.next ?? .max, facts.second(at: date)) }
-        look.processes = board.line.filter { $0.run == nil && board.isOwn($0.session, board.current(session.id)) }.flatMap { board.processes(behind: $0.thing) }
+        let places = board.line.filter { $0.run == nil && board.isOwn($0.session, board.current(session.id)) }
+        look.processes = places.flatMap { board.processes(behind: $0.thing) }
         var hasAnswers = false
         if switches.isOn(.questions) {
             try bus.store.settle(now: facts.date)
@@ -156,9 +160,10 @@ public struct BusWaiter {
             hasAnswers = try bus.store.waitingAnswers(for: session.id, now: facts.date) > 0 && !bus.store.hasWaitingCall(session.id)
         }
         let hasNews = switches.isOn(.messages) && Bus.hasNews(for: session, isWorking: record.status == .busy, on: board, facts)
-        guard hasAnswers || hasNews else { return look }
-        // A turn would fail. What there is stays, and is told after the reset.
-        if let full = McpReading.of(configDir: record.configDir, context: limits)?.fullUntil(facts.date) {
+        guard hasAnswers || hasNews || !places.isEmpty else { return look }
+        // A turn would fail. What there is stays, and is told after the reset. Until then its
+        // place in line is passed over.
+        if let full = context.fullUntil(record.configDir) {
             again(at: full)
             return look
         }

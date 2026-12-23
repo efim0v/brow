@@ -52,7 +52,7 @@ struct NotchRender {
     /// instant the outline starts to open, and before that the pet is on its ledge. Set after
     /// opening: opening publishes the words of a pet that has not started.
     func pose(expanded: Bool, at progress: CGFloat = 1) {
-        pet.panel.header = PetText.Header(word: "Content", detail: "Ate 3 % · 2 min ago", moment: nil)
+        pet.panel.header = PetText.Header(word: "Content", detail: "Ate 3% · 2 min ago", moment: nil)
         pet.panel.meter = 22
         let layer = pet.layer
         layer.timeline.segments = [PetSegment(start: 0, behaviour: .idle(.content))]

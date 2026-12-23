@@ -132,7 +132,7 @@ The tool does not read the app's settings: `create` and `workspaces` use the def
 
 - **Claude Code asks once per account whether you trust a folder.** Brow does not answer for you: it says which folder to open once, and as whom. A closed session opens in a new terminal, so there you answer the question itself, and Brow waits for it.
 - **A session that was working is told to go on**, and what was stopped: subagents, workflows and background commands by name. That includes one whose turn is over and that waits for one of these, for a `/loop`, or for a limit with Brow's `wait` tool. It gets the messages you had sent and it had not read yet, too. One that was waiting for you is told nothing. `--continue always` and `--continue never` decide it yourself.
-- **What only you can bring back.** The process ends, and with it whatever is typed in the input box and not sent, and a command of your own started with `!`. `brow move` says so before it ends the session, and so does `--dry-run`. Claude is told of the command and does not run it again. A slash command you had sent ahead does not run in the copy; the move ends with a line that names it.
+- **What only you can bring back.** The process ends, and with it a command of your own started with `!`. What is typed in the input box and not sent goes along where Brow can read it off the terminal, and else ends too: a pasted image, a long paste, a box higher than the window. `brow move` says so before it ends the session, and so does `--dry-run`. Claude is told of the command and does not run it again. A slash command you had sent ahead does not run in the copy; the move ends with a line that names it.
 - **What the copy keeps.** The conversation, its scheduled jobs and its goal, the points `/rewind` goes back to, long tool results and subagents. Should Claude Code leave the jobs, the goal or the points out, the move says which.
 - **Where it starts again.** In cmux, Terminal and iTerm2, Brow types one line into the shell the session has left, once that shell is at its prompt. Anywhere else, and where the session was not started from a shell, it cannot; `--new-tab` opens it in a new tab instead. A session started with `brow run -- claude …` needs no typing in any terminal: `brow run` stays between the shell and the session and starts the next one itself.
 - **A closed session** opens with the same command, in the terminal you type it in: `brow move <session>`. Without `--to` it takes the account the **Resume** button would, its own included. Nothing is ended, it is never opened twice, and it waits for you unless you add `--continue always`. `--new-tab` opens it in a new tab instead. If it does not open, it is closed as before, and the copy and the tasks that came with it are removed again.
@@ -150,7 +150,7 @@ The tool does not read the app's settings: `create` and `workspaces` use the def
               {"kind": "model", "model": "opus", "used": 60, "resetsAt": "2026-10-20T09:00:00Z"}]}]
 ```
 
-Nothing moves by itself: these commands do what they are told, when they are told.
+Nothing moves by itself: these commands do what they are told, when they are told. And they take it from you alone: in the shell of a Claude Code session `brow move` and `--set` do nothing, so no agent ends a session, or lets one spend usage credits, by itself.
 
 ## Why not Claude Code's built-in worktrees?
 

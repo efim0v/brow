@@ -300,19 +300,25 @@ final class BusAgentsTests: XCTestCase {
     /// the switch elsewhere turns it over.
     @MainActor
     func testTheSectionIsThereBeforeItIsOn() async throws {
-        final class Switch: @unchecked Sendable { var isOn = false }
+        final class Switch: @unchecked Sendable { var isOn = false, fails = true }
         let turned = Switch(), store = try MadeUpLimits.store(now: MadeUpLimits.morning(), appDir: folder.root.path)
         let host = AgentsHost(model: MadeUpAgents.model(nil))
         host.model.isShown = false
         func until(_ condition: () -> Bool) async {
             for _ in 0..<600 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
         }
-        host.start(store: store, isOn: { _ in turned.isOn }, turnOn: { turned.isOn = true })
+        host.start(store: store, isOn: { turned.isOn }, turnOn: {
+            if turned.fails { throw BusAgents.Refused("There is no plugin in this copy.") }
+            turned.isOn = true
+        })
         await until { host.model.isShown }
         XCTAssertTrue(host.model.isShown)
         XCTAssertFalse(host.model.isOn)
         host.section.press(.main)
-        await until { turned.isOn }
+        XCTAssertFalse(host.model.isOn, "it could not be turned on")
+        XCTAssertEqual(host.model.note, "There is no plugin in this copy.")
+        turned.fails = false
+        host.section.press(.main)
         XCTAssertTrue(host.model.isOn && turned.isOn)
         turned.isOn = false
         host.toolsChanged()

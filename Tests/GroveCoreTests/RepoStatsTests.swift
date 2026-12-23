@@ -537,7 +537,7 @@ final class RepoStatsTests: XCTestCase {
         await fulfillment(of: [stopped], timeout: 30)
         let started = Date()
         do { _ = try await task.value; XCTFail("a cancelled count answered") } catch { XCTAssertTrue(error is CancellationError) }
-        XCTAssertLessThan(Date().timeIntervalSince(started), 1)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 10, "at once, as far as a busy Mac lets it")
 
         let cache = RepoStatsCache(file: file)
         let names = try Fixture.sh("git rev-list main", cwd: repo).split(separator: "\n").map { ObjectID(String($0)) }

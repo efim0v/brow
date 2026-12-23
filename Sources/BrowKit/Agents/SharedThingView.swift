@@ -99,7 +99,7 @@ struct SharedThingView: View {
     private func now(_ rows: SharedThingRows) -> some View {
         let thing = rows.thing
         AgentCaption(title: "NOW")
-        AgentCard {
+        QuestionList {
             VStack(alignment: .leading, spacing: 0) {
                 holder(thing).frame(height: 18)
                 TimeStrip(thing: thing, now: model.now).padding(.top, 6).padding(.bottom, 5)
@@ -181,7 +181,7 @@ struct SharedThingView: View {
 
     private func tray(_ rows: SharedThingRows) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            AgentDivider()
+            RowDivider()
             VStack(alignment: .leading, spacing: 7) {
                 Text(rows.receivers.isEmpty ? "No other session is open." : "It goes before everyone in line and has 10 minutes to start.")
                     .font(.system(size: 11.5)).foregroundStyle(NotchTheme.secondary())
@@ -219,11 +219,11 @@ struct SharedThingView: View {
     private func next(_ thing: SharedThing) -> some View {
         let starts = thing.turns(at: model.now)
         AgentCaption(title: "NEXT")
-        AgentCard {
+        QuestionList {
             if thing.line.isEmpty { Text("Nobody waits.").font(.system(size: 12.5)).foregroundStyle(NotchTheme.secondary()).padding(.horizontal, 11).padding(.vertical, 9) }
             ForEach(Array(thing.line.enumerated()), id: \.element.block) { index, turn in
                 VStack(spacing: 0) {
-                    if index > 0 { AgentDivider() }
+                    if index > 0 { RowDivider() }
                     TurnRow(turn: turn, number: index + 1, start: AgentsWords.start(starts.map { $0[index] }, isNext: index == 0, in: thing, at: model.now),
                             isFocused: turn.who.session.map { section.focus == .session($0, row: turn.block) } ?? false) {
                         if let session = turn.who.session { section.press(.session(session, row: turn.block)) }
@@ -239,10 +239,10 @@ struct SharedThingView: View {
     @ViewBuilder
     private func before(_ rows: SharedThingRows) -> some View {
         AgentCaption(title: "BEFORE")
-        AgentCard {
+        QuestionList {
             ForEach(rows.before) { past in
                 VStack(spacing: 0) {
-                    if past.id != rows.before.first?.id { AgentDivider() }
+                    if past.id != rows.before.first?.id { RowDivider() }
                     PastRow(past: past, now: model.now, isFocused: past.who.session.map { section.focus == .session($0, row: past.block) } ?? false) {
                         if let session = past.who.session { section.press(.session(session, row: past.block)) }
                     }
@@ -251,7 +251,7 @@ struct SharedThingView: View {
                 .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: -10)), removal: .opacity))
             }
             if rows.hiddenBefore > 0 {
-                AgentDivider()
+                RowDivider()
                 MoreRow(title: section.unfolded.contains(.before) ? "Fewer" : "\(rows.hiddenBefore) more", isOpen: section.unfolded.contains(.before),
                         isFocused: section.focus == .more(.before)) { section.press(.more(.before)) }
                     .id(AgentsSpot.more(.before))

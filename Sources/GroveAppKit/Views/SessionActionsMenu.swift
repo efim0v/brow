@@ -101,6 +101,17 @@ public enum SessionMenu {
                                      enabled: !ref.isLive) {
             state.beginConfigure(session: ref.session)
         })
+        if ref.isLive, state.queues.mover != nil, !others.isEmpty {
+            items.append(SessionMenuItem(id: "move-to", title: "Move to", kind: .submenu(others.map { account in
+                SessionMenuItem(id: "move-to-" + account.id, title: account.name,
+                                detail: state.limits(for: account.config)?.label, dot: account.dot) {
+                    state.queues.move(ref, to: account.config.name)
+                }
+            })))
+        }
+        if !others.isEmpty {
+            items.append(SessionMenuItem(id: "queue", title: "Accounts for this session…") { state.openQueue(of: ref) })
+        }
         if !ref.isLive, !others.isEmpty {
             items.append(SessionMenuItem(id: "resume-as", title: "Resume as", kind: .submenu(others.map { account in
                 SessionMenuItem(id: "resume-as-" + account.id, title: account.name,
@@ -139,8 +150,9 @@ public enum SessionMenu {
         state.purgeTranscript(id: ref.sessionId)
     }
 
-    /// ↩ on a session: Go to it while it runs, Resume it as its own account when it does not.
-    public static func primary(_ ref: SessionRef, state: AppState) {
+    /// ↩ on a session: Go to it while it runs, Resume it as its own account when it does not;
+    /// `sending`, with the user's answers it has not had.
+    public static func primary(_ ref: SessionRef, state: AppState, sending: Bool = false) {
         if ref.isLive {
             let row = ProjectSessionRow(sessionId: ref.sessionId, title: ref.title, cwd: ref.cwd,
                                         location: (ref.cwd as NSString).lastPathComponent,
@@ -151,7 +163,9 @@ public enum SessionMenu {
             let account = state.config.accounts.first { $0.name == ref.accountName }
                 ?? state.defaultLaunchAccount
                 ?? AccountConfig(name: "default", configDir: "~/.claude")
-            Task { await state.resumeSession(ref.session, as: account) }
+            let id = ref.sessionId, folder = state.harness
+            let answers: @Sendable () async -> String? = { await SessionPageReader.answers(for: id, account: account, folder: folder) }
+            Task { await state.resumeSession(ref.session, as: account, saying: sending ? answers : nil) }
         }
     }
 }

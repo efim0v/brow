@@ -207,6 +207,8 @@ public struct ProcessIdentity: Codable, Sendable, Equatable, Hashable {
         self.init(pid: pid, startedAt: started.timeIntervalSince1970)
     }
 
+    public var startDate: Date { Date(timeIntervalSince1970: startedAt) }
+
     public static var current: ProcessIdentity {
         ProcessIdentity(pid: getpid()) ?? ProcessIdentity(pid: getpid(), startedAt: 0)
     }

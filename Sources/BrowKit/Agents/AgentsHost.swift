@@ -13,7 +13,7 @@ public final class AgentsHost {
     private(set) lazy var section = AgentsSection(model: model)
     private var watch: AnyCancellable?
     private var bus: BusAgents?
-    private var isOn: (@Sendable (_ configDirs: [String]) -> Bool)?
+    private var isOn: (@Sendable () -> Bool)?
     private var accounts: AnyCancellable?
     private var lookedInto: [String] = []
 
@@ -49,9 +49,9 @@ public final class AgentsHost {
 
     /// Starts to follow Brow's accounts, their names and colours.
     ///
-    /// `isOn`: whether Claude may use Brow to write between the sessions of these accounts; it
-    /// reads files, so it is asked away from the main thread. `turnOn` makes it so.
-    func start(store: LimitsStore, isOn: @escaping @Sendable (_ configDirs: [String]) -> Bool, turnOn: @escaping () async throws -> Void) {
+    /// `isOn`: whether Claude may use Brow to write between sessions; it reads a file, so it is
+    /// asked away from the main thread. `turnOn` makes it so, or throws a sentence for the user.
+    func start(store: LimitsStore, isOn: @escaping @Sendable () -> Bool, turnOn: @escaping @MainActor () throws -> Void) {
         self.isOn = isOn
         let look = { [weak self, weak store] in
             guard let self, let store else { return }
@@ -62,11 +62,9 @@ public final class AgentsHost {
         accounts = store.objectWillChange.debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
             .sink { _ in MainActor.assumeIsolated { look() } }
         model.onTurnOn = { [weak self] in
-            Task {
-                do { try await turnOn() } catch {
-                    self?.model.isOn = false
-                    self?.model.say(error.localizedDescription)
-                }
+            do { try turnOn() } catch {
+                self?.model.isOn = false
+                self?.model.say(error.localizedDescription)
             }
         }
     }
@@ -91,7 +89,7 @@ public final class AgentsHost {
         guard dirs != lookedInto, let isOn else { return }
         lookedInto = dirs
         Task { [weak self] in
-            let isOn = await Task.detached(priority: .utility) { isOn(dirs) }.value
+            let isOn = await Task.detached(priority: .utility) { isOn() }.value
             // Meanwhile somebody may have asked again.
             guard let self, self.lookedInto == dirs else { return }
             if self.model.isOn != isOn { self.model.isOn = isOn }
@@ -101,7 +99,7 @@ public final class AgentsHost {
         }
     }
 
-    /// After somebody put Brow's tools into an account or switched them.
+    /// After the user changed what Claude may do with Brow.
     func toolsChanged() {
         let dirs = lookedInto
         lookedInto = []

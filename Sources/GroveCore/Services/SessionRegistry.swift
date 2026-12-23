@@ -47,10 +47,12 @@ public struct RegisteredSession: Sendable, Equatable {
     public let procStart: String?
     /// The config dir the record was found in: the account the session runs as.
     public let configDir: String
+    /// A job of this conversation goes on in the background, in a process of its own.
+    public let hasBackgroundTwin: Bool
 
     public init(pid: Int32, sessionId: String, cwd: String, status: Status?, waitingFor: String? = nil,
                 kind: String? = nil, entrypoint: String? = nil, name: String? = nil, isNamedByUser: Bool = false, startedAt: Date? = nil,
-                statusUpdatedAt: Date? = nil, procStart: String? = nil, configDir: String) {
+                statusUpdatedAt: Date? = nil, procStart: String? = nil, configDir: String, hasBackgroundTwin: Bool = false) {
         self.pid = pid
         self.sessionId = sessionId
         self.cwd = cwd
@@ -64,6 +66,7 @@ public struct RegisteredSession: Sendable, Equatable {
         self.statusUpdatedAt = statusUpdatedAt
         self.procStart = procStart
         self.configDir = configDir
+        self.hasBackgroundTwin = hasBackgroundTwin
     }
 }
 
@@ -73,13 +76,22 @@ public enum SessionRegistry {
     /// running session, no subprocess.
     public static func sessions(configDir: String,
                                 isLive: (RegisteredSession) -> Bool = SessionRegistry.isLive) -> [RegisteredSession] {
+        recordPaths(configDir: configDir)
+            .compactMap { record(atPath: $0, configDir: configDir) }
+            .filter(isLive)
+            .sorted { $0.pid < $1.pid }
+    }
+
+    /// The records in `configDir`, live or left behind, in no order. For a caller that looks often and
+    /// opens only what was written since.
+    public static func recordPaths(configDir: String) -> [String] {
         let dir = (configDir as NSString).expandingTildeInPath + "/sessions"
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir) else { return [] }
-        return names.filter(isRecordName).compactMap { name in
-            guard let data = FileManager.default.contents(atPath: dir + "/" + name),
-                  let record = parse(data, configDir: configDir), isLive(record) else { return nil }
-            return record
-        }.sorted { $0.pid < $1.pid }
+        return ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter(isRecordName).map { dir + "/" + $0 }
+    }
+
+    /// One record as it is on disk, nil when it does not parse; whether it is live is `isLive`'s to say.
+    public static func record(atPath path: String, configDir: String) -> RegisteredSession? {
+        FileManager.default.contents(atPath: path).flatMap { parse($0, configDir: configDir) }
     }
 
     /// `<pid>.json` and nothing else: the folder also holds each session's inbox key
@@ -121,7 +133,7 @@ public enum SessionRegistry {
             startedAt: date(object["startedAt"]),
             statusUpdatedAt: date(object["statusUpdatedAt"]),
             procStart: object["procStart"] as? String,
-            configDir: configDir)
+            configDir: configDir, hasBackgroundTwin: object["parkedJobId"] is String)
     }
 
     static func date(_ value: Any?) -> Date? {

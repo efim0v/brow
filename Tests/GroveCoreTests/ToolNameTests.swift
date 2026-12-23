@@ -45,6 +45,7 @@ final class ToolNameTests: XCTestCase {
         XCTAssertFalse(text.contains("grove"))
         XCTAssertTrue(text.contains("  brow doctor [--json]"))
         XCTAssertTrue(text.contains("  brow session <id> [--json]"))
-        XCTAssertTrue(text.contains("  brow mcp install <account folder>..."))
+        XCTAssertTrue(text.contains("  brow plugin install <account folder>..."))
+        XCTAssertTrue(text.contains("  brow move <session> --to <account>"))
     }
 }

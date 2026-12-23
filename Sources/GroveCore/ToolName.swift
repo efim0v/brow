@@ -22,7 +22,8 @@ public enum ToolName {
     /// The tool's help text, for the name it was run as. Grove's scripts and their readers
     /// know Grove's subcommands: what `brow` has learned since is told under its own name.
     public static func usage(_ name: String) -> String {
-        name == primary ? [groveUsage(name), sessionUsage(name), mcpUsage(name), busUsage(name)].joined(separator: "\n\n") : groveUsage(name)
+        guard name == primary else { return groveUsage(name) }
+        return [groveUsage(name), sessionUsage(name), sessionsUsage(name), mcpUsage(name), busUsage(name)].joined(separator: "\n\n")
     }
 
     private static func sessionUsage(_ name: String) -> String {
@@ -32,13 +33,24 @@ public enum ToolName {
         """
     }
 
+    private static func sessionsUsage(_ name: String) -> String {
+        """
+        moving a running Claude Code session to another account:
+          \(name) move <session> --to <account> [--new-tab] [--continue if-working|always|never] [--dry-run] [--json]
+          \(name) move --recover [--json]     Settle moves that were cut off in the middle.
+          \(name) queue [<session>] [--set <account>,<account> | --clear] [--json]
+          \(name) queue <session> --next --readings <file.json>|- [--json]
+          \(name) run -- <command>            Run a session so that it can be moved without typing into its terminal.
+        """
+    }
+
     private static func mcpUsage(_ name: String) -> String {
         """
-        tools for Claude Code sessions:
-          \(name) mcp                                     The server itself. Claude Code starts it.
-          \(name) mcp install <account folder>...         Add it to these accounts.
-          \(name) mcp remove <account folder>...
-          \(name) mcp status <account folder>... [--json]
+        Claude Code (Settings › Claude does this for all accounts):
+          \(name) plugin install <account folder>...    Let the sessions of these accounts use Brow.
+          \(name) plugin remove <account folder>...
+          \(name) plugin status <account folder>... [--json]
+          \(name) mcp | \(name) hook state                The plugin's own: its tools, and what a session is told at its start.
         """
     }
 

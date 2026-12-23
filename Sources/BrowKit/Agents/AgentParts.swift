@@ -56,28 +56,6 @@ struct AgentButtonStyle: ButtonStyle {
     }
 }
 
-/// Rows in one card.
-struct AgentCard<Content: View>: View {
-    @ViewBuilder let content: () -> Content
-    @Environment(\.colorSchemeContrast) private var systemContrast
-    @Environment(\.renderContrast) private var renderContrast
-
-    var body: some View {
-        let increased = (renderContrast ?? systemContrast) == .increased
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        VStack(alignment: .leading, spacing: 0, content: content)
-            // As wide as the page, however little it says.
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(shape.fill(NotchTheme.card(increased)))
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(NotchTheme.cardEdge(increased), lineWidth: 1))
-    }
-}
-
-struct AgentDivider: View {
-    var body: some View { Rectangle().fill(NotchTheme.hairline()).frame(height: 1) }
-}
-
 /// SHARED and what it means, over a group of rows.
 struct AgentCaption: View {
     let title: String
@@ -108,27 +86,6 @@ struct AccountDot: View {
     }
 }
 
-/// Whether the pointer is over something.
-///
-/// The panel follows the pointer itself and says which of the frames its rows report is under it
-/// (`NotchCardHover`): SwiftUI's `onHover` does not fire there.
-private struct AgentPointer: ViewModifier {
-    let id: String
-    @Binding var isOver: Bool
-    @State private var isHovered = false
-    @Environment(\.hostHoveredSession) private var hostHovered
-    @Environment(\.renderHoveredSession) private var renderHovered
-
-    func body(content: Content) -> some View {
-        content
-            .background(GeometryReader { geo in
-                Color.clear.preference(key: SessionCardFrames.self, value: [id: geo.frame(in: .named(SessionCardFrames.hostSpace))])
-            })
-            .onHover { isHovered = $0 }
-            .onChange(of: isHovered || hostHovered == id || renderHovered == id, initial: true) { isOver = $1 }
-    }
-}
-
 /// A row that does something: lit under the pointer, ringed while the keys are on it.
 private struct AgentRowStyle: ViewModifier {
     let id: String
@@ -142,13 +99,12 @@ private struct AgentRowStyle: ViewModifier {
             .background(shape.fill(Color.white.opacity(isOver ? 0.045 : 0)))
             .overlay(shape.strokeBorder(NotchTheme.cream, lineWidth: 1.5).opacity(isFocused ? 1 : 0))
             .contentShape(Rectangle())
-            .agentPointer(id, $isOver)
+            .pointerOver(id, $isOver)
     }
 }
 
 extension View {
-    /// `id`: one of its own among everything on the page, for these two.
-    func agentPointer(_ id: String, _ isOver: Binding<Bool>) -> some View { modifier(AgentPointer(id: id, isOver: isOver)) }
+    /// `id`: one of its own among everything on the page.
     func agentRow(_ id: String, isFocused: Bool = false, radius: CGFloat = 11) -> some View {
         modifier(AgentRowStyle(id: id, isFocused: isFocused, radius: radius))
     }

@@ -71,14 +71,14 @@ struct AgentsHomeView: View {
     @ViewBuilder
     private func shared(_ rows: AgentsHomeRows) -> some View {
         AgentCaption(title: "SHARED", detail: "who has what, and until when")
-        AgentCard {
+        QuestionList {
             if rows.things.isEmpty, rows.freeThings.isEmpty {
                 Text("No session has reserved anything yet.").font(.system(size: 12.5)).foregroundStyle(NotchTheme.secondary())
                     .padding(.horizontal, 11).frame(height: 36)
             }
             ForEach(rows.things) { thing in
                 VStack(spacing: 0) {
-                    if thing.id != rows.things.first?.id { AgentDivider() }
+                    if thing.id != rows.things.first?.id { RowDivider() }
                     ThingRow(thing: thing, now: model.now, isFocused: section.focus == .thing(thing.name)) { section.press(.thing(thing.name)) }
                 }
                 .id(AgentsSpot.thing(thing.name))
@@ -86,7 +86,7 @@ struct AgentsHomeView: View {
             }
             if !rows.freeThings.isEmpty {
                 let isOpen = section.unfolded.contains(.things)
-                if !rows.things.isEmpty { AgentDivider() }
+                if !rows.things.isEmpty { RowDivider() }
                 MoreRow(title: rows.moreThings, isOpen: isOpen, isFocused: section.focus == .more(.things)) { section.press(.more(.things)) }
                     .id(AgentsSpot.more(.things))
                 if isOpen {
@@ -110,10 +110,10 @@ struct AgentsHomeView: View {
         }
         ForEach(rows.talks) { talk in
             VStack(spacing: 0) {
-                AgentDivider()
+                RowDivider()
                 TalkRow(talk: talk, now: model.now, flight: model.flights[talk.id], isOpen: section.talk == talk.id,
                         isFocused: section.focus == .talk(talk.id), section: section)
-                if talk.id == rows.talks.last?.id { AgentDivider() }
+                if talk.id == rows.talks.last?.id { RowDivider() }
             }
             .id(AgentsSpot.talk(talk.id))
             .transition(AgentMotion.comesAndGoes(reduceMotion))
@@ -129,7 +129,8 @@ struct AgentsHomeView: View {
     private var off: some View {
         AgentPagePlain(title: "Let your sessions work together",
                        sentences: ["They can write to each other, on any account, and take turns with what they share: a test server, a staging server, this Mac's builds.",
-                                   "A message can wake a session, and that uses its limits. No message counts as your permission."],
+                                   "A message can wake a session, and that uses its limits. No message counts as your permission.",
+                                   "This puts Brow's plugin into Claude Code. What it may do there, and on which accounts, is in Settings."],
                        button: "Turn on", isFocused: section.focus == .main) { section.press(.main) } extra: { EmptyView() }
     }
 

@@ -55,7 +55,7 @@ final class PanelPlacesTests: XCTestCase {
         questions.model.isOn = true
         await settle(until: { notch.sections.tabs == [.questions] })
         XCTAssertEqual(notch.sections.tabs, [.questions])
-        XCTAssertEqual(notch.badges.questions, NotchMark(needsYou: 2, quiet: 3))
+        XCTAssertEqual(notch.badges.questions, NotchMark(needsYou: 2, quiet: questions.model.open.count))
 
         agents.model.isShown = true
         agents.model.show(AgentsReading(things: [MadeUpAgents.thing("test-box", held: MadeUpAgents.checkout)]))

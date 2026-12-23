@@ -132,7 +132,7 @@ public final class HarnessDatabase: @unchecked Sendable {
         // `pid_started`, here and below: microseconds since 1970, as the kernel has it.
         ("session", [("id", "TEXT PRIMARY KEY"), ("moved_to", "TEXT"), ("moved_at", "INTEGER"),
                      ("arrived_at", "INTEGER"), ("config_dir", "TEXT"), ("cwd", "TEXT"), ("seen_at", "INTEGER"),
-                     ("name", "TEXT"), ("name_given", "TEXT"), ("pid", "INTEGER"), ("pid_started", "INTEGER"),
+                     ("moved_from", "TEXT"), ("name", "TEXT"), ("name_given", "TEXT"), ("pid", "INTEGER"), ("pid_started", "INTEGER"),
                      ("moving_awake", "INTEGER"), ("moving_boot", "TEXT")], ""),
         ("question", [("id", "TEXT PRIMARY KEY"), ("session", "TEXT"), ("topic", "TEXT"), ("kind", "TEXT"),
                       ("title", "TEXT"), ("why", "TEXT"), ("parts", "TEXT"), ("steps", "TEXT"), ("expect", "TEXT"),

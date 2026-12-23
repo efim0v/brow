@@ -281,7 +281,7 @@ struct SessionName: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .agentPointer("agents name \(row) \(session.id)", $isOver)
+        .pointerOver("agents name \(row) \(session.id)", $isOver)
         .help("Opens \(session.name)")
         .accessibilityHint("Opens the session")
     }

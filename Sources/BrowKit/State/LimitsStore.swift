@@ -1241,6 +1241,8 @@ extension LimitsStore: AccountLimitsProviding {
         return AccountLabel(name: row.name, plan: row.account.knownPlan)
     }
 
+    public func isSignedOut(forConfigDirs dirs: [String]) -> Bool { row(forConfigDirs: dirs)?.needsSignIn ?? false }
+
     private func row(forConfigDirs dirs: [String]) -> AccountRow? {
         let wanted = Set(dirs.map(WorkspacesAccountJoin.normalized))
         return allRows.first { row in

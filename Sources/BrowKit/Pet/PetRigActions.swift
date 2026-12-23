@@ -102,7 +102,7 @@ enum PetRigActions {
         case .boop:
             if let start, let m = restingMood(before: start, scene: scene), m == .stuffed || m == .famished { return .mood(m) }
             return .content
-        case .celebrate, .freshWindow: return .happy
+        case .celebrate: return .happy
         case .fallAsleep: return keyed(e, [(0, .heavy, 0.25), (B.fallAsleepYawn, .drowsy, 0.5),
                                            (B.fallAsleepYawn + B.fallAsleepDroop, .asleep, B.fallAsleepCurl)])
         case .asleep, .rollOver: return .asleep
@@ -122,6 +122,7 @@ enum PetRigActions {
         case .dozeIn: return keyed(e, [(0, .content, 0.1), (0.2, .dozing, 1.7)])
         case .doze: return .dozing
         case .welcomeBack: return keyed(e, [(0, .dozing, 0.1), (0.25, .content, 0.5)])
+        case .feeling(let feeling): return PetRigFeelings.posture(feeling, elapsed: e)
         case .off: return .content
         }
     }
@@ -262,7 +263,7 @@ enum PetRigActions {
         case .satisfied(.lick): return 0.2
         case .satisfied: return 0.25
         case .boop: return 0.08
-        case .celebrate, .freshWindow: return 0.2
+        case .celebrate: return 0.2
         case .fallAsleep: return 0.3
         case .asleep: return 0.6
         case .drowsy: return 1.8
@@ -277,6 +278,7 @@ enum PetRigActions {
         case .dozeIn: return 0.3
         case .doze: return 0.5
         case .intro: return 0.2
+        case .feeling(let feeling): return PetRigFeelings.blendIn(feeling)
         }
     }
 
@@ -371,8 +373,6 @@ enum PetRigActions {
             var drum = 0.0
             for c in [0.3, 0.6, 0.9, 1.2] { drum -= 0.025 * PetCurve.bump(e, c - 0.08, c + 0.16) }
             return hopRoot(e, at: 1.5, crouch: 0.24, air: 0.48, height: 2.7 * s, dx: 0, k: 0.6) + (0, 0, drum)
-        case .freshWindow:
-            return hopRoot(e, at: 0.24, crouch: 0.18, air: 0.4, height: 2.1 * s, dx: 0, k: 0.6)
         case .fallAsleep:
             let inhale = PetCurve.envelope(e, 0, 0.35, 0.6, 0.85, up: PetEase.inOutSine, down: PetEase.inOutSine)
             let sink = PetCurve.ramp(e, 1.0, 1.8) * (1 - PetCurve.ramp(e, 1.8, 2.6))
@@ -399,6 +399,8 @@ enum PetRigActions {
         case .welcomeBack:
             let stretch = PetCurve.envelope(e, 0.35, 0.75, 0.95, 1.35, up: PetEase.outCubic, down: PetEase.inOutSine)
             return (0, 0, -0.03 * (1 - PetCurve.ramp(e, 0, 0.3)) + 0.09 * stretch - 0.03 * PetCurve.bump(e, 1.3, 1.6))
+        case .feeling(let feeling):
+            return PetRigFeelings.root(feeling, elapsed: e, room: room)
         case .drowsy:
             let yawn = PetCurve.envelope(e, 0.9, 1.55, 2.0, 2.55, up: PetEase.inOutSine, down: PetEase.inOutSine)
             return (0, 0, 0.03 * yawn)
@@ -607,9 +609,9 @@ enum PetRigActions {
         case .boop(let giggle): return [(0.02, .jiggle, -3.0), (0.02, .brows, 9)] + (giggle ? [(0.32, .jiggle, -1.0), (0.62, .jiggle, -1.0)] : [])
         case .celebrate(.streak): return [(0.96, .jiggle, -0.7), (twirl.land, .jiggle, -0.6)]
         case .celebrate(.goodWeek): return [(2.22, .jiggle, -0.6)]
-        case .freshWindow: return [(0.82, .jiggle, -0.5)]
         case .wake: return [(B.wakeStir + 1.4, .jiggle, -1.2)]
         case .leaveDen(let stretch): return stretch ? [(B.leaveDenPeek + B.leaveDenOut + 1.4, .jiggle, -1.0)] : []
+        case .feeling(let feeling): return PetRigFeelings.impulses(feeling)
         case .intro: return []
         default: return []
         }
@@ -621,6 +623,8 @@ enum PetRigActions {
         case .idle, .settled, .eager, .asleep, .hibernating, .stirring, .denWait, .doze, .unsureIdle, .off:
             return nil
         case .eat(let meal) where meal.reduceMotion:
+            return nil
+        case .feeling(let feeling) where feeling.duration == nil:
             return nil
         default:
             break
@@ -777,13 +781,6 @@ enum PetRigActions {
             let up = PetCurve.envelope(e, 1.6, 1.9, 2.15, 2.45)
             p.armL += 0.9 * up; p.armR += 0.9 * up
             p.happy = max(p.happy, 0.9 * PetRigMoodBeats.eyes(e, open: 2.1, close: 2.55))
-        case .freshWindow:
-            p.turn += 0.4 * dir * PetCurve.envelope(e, 0, 0.12, 0.3, 0.5)
-            p.lookX += 0.8 * dir * PetCurve.envelope(e, 0, 0.08, 0.3, 0.45)
-            p.browLiftL += 0.8 * PetCurve.envelope(e, 0.05, 0.12, 0.25, 0.4)
-            p.browLiftR += 0.8 * PetCurve.envelope(e, 0.05, 0.12, 0.25, 0.4)
-            let up = PetCurve.envelope(e, 0.35, 0.55, 0.65, 0.85)
-            p.armL += 0.7 * up; p.armR += 0.7 * up
         case .fallAsleep:
             fallAsleep(&p, e: e)
         case .drowsy:
@@ -849,6 +846,8 @@ enum PetRigActions {
             p.browLiftL += (side < 0 ? 0.6 : -0.1) * tilt
             p.browLiftR += (side > 0 ? 0.6 : -0.1) * tilt
             p.mouthWide = PetCurve.mix(p.mouthWide, 0.5, 0.6 * tilt)
+        case .feeling(let feeling):
+            PetRigFeelings.act(feeling, &p, e: e, room: room, scene: scene)
         case .idle, .settled, .eager, .stirring, .denWait, .doze, .off:
             break
         }
@@ -1124,6 +1123,7 @@ enum PetRigActions {
         var base = p
         base.cheekPuff = 0; base.mouthOpen = 0; base.squeeze = 0; base.chew = 0; base.tongue = 0; base.flash = 0
         base.lump = -1
+        base.flush = 0; base.tears = 0; base.pool = 0; base.teeth = 0; base.browBold = 0; base.auraLight = 0
         var cut = base
         let r = root(prev.behaviour, elapsed: length, room: room)
         cut.x += r.dx; cut.lift += r.lift; cut.squash += r.squash
@@ -1138,13 +1138,15 @@ enum PetRigActions {
             PetRigMoodBeats.apply(&cut, beat: PetRigBeat(segments: scene.timeline.segments, index: i - 1, t: beat.start), scene: atCut)
         }
         let k = 1 - PetEase.smooth(beat.elapsed / 0.2)
+        if p.aura == nil { p.aura = cut.aura }
         for key in fadeChannels { p[keyPath: key] += (cut[keyPath: key] - base[keyPath: key]) * k }
     }
 
     static let fadeChannels: [WritableKeyPath<PetBody, Double>] = [
         \.x, \.lift, \.squash, \.lean, \.tilt, \.nod, \.turn, \.cheekPuff, \.mouthOpen, \.mouthWide, \.smile, \.squeeze,
         \.eyeSize, \.browLiftL, \.browLiftR, \.browTiltL, \.browTiltR, \.armL, \.armR, \.chew, \.tongue, \.happy, \.flash,
-        \.glow, \.thumbL, \.thumbR, \.winkL, \.winkR, \.shine,
+        \.glow, \.thumbL, \.thumbR, \.winkL, \.winkR, \.shine, \.flush, \.tears, \.pool, \.teeth, \.browBold, \.auraLight,
+        \.footL, \.footR, \.tremor,
     ]
 
     /// A feast leaves the belly round, easing back over 20 minutes.

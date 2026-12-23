@@ -97,7 +97,7 @@ final class SettingsJoinTests: XCTestCase {
     func testThePanelsLinksLandOnTheirTabs() {
         XCTAssertEqual(SettingsPane(.workspaces), .workspaces)
         XCTAssertEqual(SettingsPane(.accounts), .accounts)
-        XCTAssertEqual(SettingsPane.allCases.map(\.title), ["General", "Accounts", "Workspaces", "About"])
+        XCTAssertEqual(SettingsPane.allCases.map(\.title), ["General", "Accounts", "Claude", "Workspaces", "About"])
     }
 
     /// brow#8: the toggle is on only when macOS says so. Waiting for approval is off,

@@ -152,7 +152,7 @@ struct SharedThingView: View {
                 let isWords = hold.state == .offered || hold.isMoving
                 Text(isWords ? end.text : AgentsWords.range(hold.from, hold.until)).font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
                     .foregroundStyle(end.tone == .soon ? AgentMotion.warn : NotchTheme.primary())
-                    .contentTransition(reduceMotion ? .opacity : .numericText()).help(end.text)
+                    .contentTransition(reduceMotion ? .opacity : .changes).help(end.text)
                     .id(isWords).transition(AgentMotion.trades(reduceMotion)).layoutPriority(1)
             } else {
                 Text("Free").fontWeight(.semibold).foregroundStyle(ThingEnd.free)
@@ -285,7 +285,7 @@ private struct TurnRow: View {
         Button(action: perform) {
             HStack(spacing: 9) {
                 Text("\(number)").font(.system(size: 11, weight: .bold)).monospacedDigit().foregroundStyle(NotchTheme.ink)
-                    .contentTransition(reduceMotion ? .opacity : .numericText(countsDown: true))
+                    .contentTransition(reduceMotion ? .opacity : .changes)
                     .frame(width: 20, height: 20).background(Circle().fill(NotchTheme.cream))
                 AccountDot(turn.who.session)
                 VStack(alignment: .leading, spacing: 1) {
@@ -299,7 +299,7 @@ private struct TurnRow: View {
                 }
                 Spacer(minLength: 8)
                 Text(start).font(.system(size: 11.5)).monospacedDigit().foregroundStyle(NotchTheme.secondary())
-                    .contentTransition(reduceMotion ? .opacity : .numericText()).layoutPriority(1)
+                    .contentTransition(reduceMotion ? .opacity : .changes).layoutPriority(1)
             }
             .lineLimit(1).padding(.horizontal, 11).padding(.vertical, 7)
             .agentRow("agents \(turn.block)", isFocused: isFocused)

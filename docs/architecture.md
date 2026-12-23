@@ -70,7 +70,7 @@ A page out of view is not in the tree of views: what has to be there on the way 
 
 1. In Questions or Agents: a case in `QuestionsPage` or `AgentsPage`, a view in its own file that gets the section and its model, and a line in the section's switch over its pages. In Projects: a `Route`, with its way back and width, and a line in `RootView`.
 2. If other sections open it: a case in `PanelPlace`, and its section's `show`.
-3. The view fills the size it is given and never asks for more. A list on it that Back returns to is `FadingScrollView(remembersPlace: true)`. It goes places with `section.open(…)` and `section.goBack()`; keys and Esc of its own it takes with `takesKeys`.
+3. The view fills the size it is given and never asks for more. A list on it that Back returns to is `FadingScrollView(remembersPlace: true)`. It goes places with `section.open(…)` and `section.goBack()`; keys and Esc of its own it takes with `takesKeys`. A number or a line that says something else now changes with `.contentTransition(.changes)`, never with `.numericText`, which costs memory that does not come back.
 4. If it needs the screen: `wantsStage` in its section.
 5. A new section: a host that registers a `NotchSection` while there is something to show and sets its `NotchMark` (`QuestionsHost` is the smallest one).
 6. Made-up data in `Tests/BrowKitTests/Support`, one file per page, and a case in `PanelPages.Page`: `PanelPagesTests` then measures the page on four screens and renders it.

@@ -65,7 +65,7 @@ struct QuestionRow<Actions: View>: View {
                 actions().transition(.opacity)
             } else if let trailing {
                 Text(trailing).font(.system(size: 11.5)).monospacedDigit().foregroundStyle(NotchTheme.secondary())
-                    .lineLimit(1).fixedSize().contentTransition(.numericText())
+                    .lineLimit(1).fixedSize().contentTransition(.changes)
             }
             Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(NotchTheme.secondary())
         }
@@ -159,11 +159,11 @@ struct QuestionPageHead<Trailing: View>: View {
             if let onBack { BackButton(action: onBack) }
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.system(size: onBack == nil ? 16 : 14, weight: .bold)).foregroundStyle(NotchTheme.primary())
-                    .lineLimit(1).contentTransition(.numericText()).help(title)
+                    .lineLimit(1).contentTransition(.changes).help(title)
                     .accessibilityAddTraits(.isHeader)
                 if let subtitle {
                     Text(subtitle).font(.system(size: onBack == nil ? 12 : 11.5)).monospacedDigit().foregroundStyle(NotchTheme.secondary())
-                        .lineLimit(1).contentTransition(.numericText()).help(subtitle)
+                        .lineLimit(1).contentTransition(.changes).help(subtitle)
                 }
             }
             Spacer(minLength: 8)
@@ -298,7 +298,7 @@ struct LeavingStrip: View {
         return HStack(spacing: 8) {
             Text(Self.words(leaving, left: waits ? nil : seconds))
                 .font(.system(size: 12)).monospacedDigit().foregroundStyle(NotchTheme.cream).lineLimit(1).truncationMode(.middle)
-                .contentTransition(.numericText())
+                .contentTransition(.changes)
             Spacer(minLength: 8)
             Button("Undo") { Task { if let id = await model.undo(leaving.group) { onUndo(id) } } }
                 .buttonStyle(QuestionButtonStyle(small: true)).help("Takes the answers back (⌘Z)")

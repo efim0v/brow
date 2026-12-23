@@ -344,7 +344,10 @@ private final class Connection {
 
     var isGone: Bool {
         var moved: Int32 = 0
-        return sqlite3_file_control(handle, "main", SQLITE_FCNTL_HAS_MOVED, &moved) == SQLITE_OK && moved != 0
+        let said = sqlite3_file_control(handle, "main", SQLITE_FCNTL_HAS_MOVED, &moved)
+        // The Mac's own SQLite sees a deletion by itself a moment later, and from then on refuses
+        // every call with this code (SQLITE_IOERR_VNODE).
+        return said == SQLITE_OK ? moved != 0 : said == SQLITE_IOERR | 27 << 8
     }
 
     deinit { sqlite3_close_v2(handle) }

@@ -24,6 +24,13 @@ public struct WhileShowing: TimelineSchedule {
     }
 }
 
+extension ContentTransition {
+    /// For a number or a line that says something else now. Not `.numericText`: each frame of it
+    /// draws every digit in a size of its own, and CoreGraphics keeps the picture of each one for
+    /// as long as the app runs. One line that has changed thirty times has taken 300 MB (macOS 27.2).
+    public static let changes = ContentTransition.interpolate
+}
+
 /// Three quarters of a circle, turning once every 1.6 s. Core Animation turns it, not the app.
 struct TurningArc: NSViewRepresentable {
     let color: Color

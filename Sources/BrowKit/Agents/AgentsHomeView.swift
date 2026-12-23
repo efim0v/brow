@@ -291,7 +291,7 @@ struct ThingEnd: View {
         let end = AgentsWords.trailing(thing, at: now)
         Text(end.text).font(.system(size: 12.5, weight: .semibold)).monospacedDigit().lineLimit(1)
             .foregroundStyle(end.tone == .free ? Self.free : end.tone == .soon ? AgentMotion.warn : NotchTheme.primary())
-            .contentTransition(reduceMotion ? .opacity : .numericText(countsDown: true))
+            .contentTransition(reduceMotion ? .opacity : .changes)
             .animation(.easeOut(duration: 0.3), value: end.text)
     }
 

@@ -84,7 +84,7 @@ struct QueueAccountRow<Grip: View>: View {
             if let position {
                 Text("\(position)").font(.system(size: 11.5, weight: .bold)).monospacedDigit()
                     .foregroundStyle(SessionColors.ink)
-                    .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(position)))
+                    .contentTransition(reduceMotion ? .opacity : .changes)
                     .transition(.opacity)
             }
         }
@@ -107,7 +107,7 @@ struct QueueMeter: View {
                 Text(meter.label).font(.system(size: 11)).foregroundStyle(PanelWhite.tertiary(increased)).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 2)
                 Text("\(used)%").font(.system(size: 11, weight: .semibold)).monospacedDigit().fixedSize()
-                    .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(used)))
+                    .contentTransition(reduceMotion ? .opacity : .changes)
             }
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.12))

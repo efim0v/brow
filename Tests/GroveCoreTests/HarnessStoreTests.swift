@@ -167,6 +167,8 @@ final class HarnessStoreTests: XCTestCase {
         for name in try files.contentsOfDirectory(atPath: fixture.folder.root.path) { try files.removeItem(atPath: fixture.folder.root.path + "/" + name) }
         let new = try fixture.store()
         XCTAssertTrue(store.isGone, "another file is there now")
+        usleep(300_000)
+        XCTAssertTrue(store.isGone, "also when SQLite has seen it")
         XCTAssertFalse(new.isGone)
     }
 

@@ -265,7 +265,7 @@ private struct AgentsFooterStatus: View {
         Text(words)
             .font(.system(size: 10.5)).monospacedDigit().lineLimit(1)
             .foregroundStyle(NotchTheme.secondary())
-            .contentTransition(reduceMotion ? .opacity : .numericText())
+            .contentTransition(reduceMotion ? .opacity : .changes)
             .animation(.easeOut(duration: 0.2), value: words)
             .help(restart ?? words)
             .onChange(of: model.note) { _, note in if let note { AccessibilityNotification.Announcement(note).post() } }

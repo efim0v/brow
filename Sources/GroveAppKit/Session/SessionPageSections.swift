@@ -301,7 +301,7 @@ struct SessionPageTokens: View {
         Text(value.map(TokenCount.short) ?? "…")
             .font(.system(size: 12.5, weight: isPart ? .regular : .semibold)).monospacedDigit()
             .foregroundStyle(value ?? 0 == 0 ? PanelWhite.tertiary(increased) : isPart ? PanelWhite.secondary(increased) : Color.white.opacity(0.94))
-            .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(value ?? 0)))
+            .contentTransition(reduceMotion ? .opacity : .changes)
             .frame(width: Self.column, alignment: .trailing)
             .help(value.map(SessionPageText.whole) ?? "")
             .transition(.opacity)
@@ -310,7 +310,7 @@ struct SessionPageTokens: View {
     private func counting(_ part: Double) -> some View {
         Text(part > 0 ? "counting… \(Int(part * 100))%" : "counting…")
             .font(.system(size: 12)).monospacedDigit().foregroundStyle(PanelWhite.secondary(increased))
-            .contentTransition(reduceMotion ? .opacity : .numericText(value: part))
+            .contentTransition(reduceMotion ? .opacity : .changes)
             .transition(.opacity.animation(Animation.easeOut(duration: 0.12).speed(1 / SessionScreen.pace)))
             .accessibilityHidden(true)
     }
@@ -379,7 +379,7 @@ struct SessionPageSubagents: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(parts.joined(separator: " · "))
                 .font(.system(size: 11.5)).monospacedDigit().foregroundStyle(PanelWhite.secondary(increased))
-                .contentTransition(reduceMotion ? .opacity : .numericText())
+                .contentTransition(reduceMotion ? .opacity : .changes)
                 .fixedSize()
         }
         .padding(.horizontal, 10).frame(height: 34)

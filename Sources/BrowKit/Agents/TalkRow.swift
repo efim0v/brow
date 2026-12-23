@@ -48,7 +48,7 @@ struct TalkRow: View {
                 }
                 if let last {
                     Text(AgentsWords.age(last.at, at: now)).font(.system(size: 11)).monospacedDigit().foregroundStyle(NotchTheme.secondary())
-                        .contentTransition(reduceMotion ? .opacity : .numericText())
+                        .contentTransition(reduceMotion ? .opacity : .changes)
                 }
             }
             .lineLimit(1)

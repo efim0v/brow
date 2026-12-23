@@ -448,12 +448,12 @@ enum PetRigFeelings {
             let size = (1.15 + 0.5 * r(5)) * s
             let crown = Double(zone.anchor.y) - 21 * s
             let room = max(0, crown - Double(zone.bounds.minY) - 1.4 * size - 0.5)
-            let spread = side * (6 + 13 * (Double(i) + r(1)) / Double(count)) * s
+            let spread = side * (1 + 9 * (Double(i) + r(1)) / Double(count)) * s
             let reach = still ? 1 : 1 - exp(-age / (0.18 + 0.16 * r(8)))
             // From where the hands are to a height of its own under the ceiling.
             let from = 5 * s, rise = min((5 + 4 * r(2)) * s, room * (0.2 + 0.8 * r(2)))
             let fall = still ? 0 : (9 + 6 * r(3)) * s * max(0, age - 0.18)
-            var x = Double(zone.anchor.x) + spread * reach + (still ? 0 : 1.2 * s * sin(2 * .pi * (1.2 + r(4)) * age))
+            var x = Double(zone.anchor.x) + side * 9.5 * s + spread * reach + (still ? 0 : 1.2 * s * sin(2 * .pi * (1.2 + r(4)) * age))
             var y = crown + from - (from + rise) * reach + fall
             y = min(PetRigParticles.belowCeiling(y, Double(zone.bounds.minY) + size), Double(zone.anchor.y) - 0.6 * s)
             x = PetCurve.clamp(x, Double(zone.bounds.minX) + 1.3 * size + 0.6, Double(zone.bounds.maxX) - 1.3 * size - 0.6)

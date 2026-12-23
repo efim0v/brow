@@ -69,12 +69,14 @@ final class PetFeelingLooksTests: XCTestCase {
     func testTheConfettiOpensUnderTheStripsCeiling() throws {
         let strip = try XCTUnwrap(zones.strip)
         let script = PetZoneSweepTests.script(for: .feeling(.renewal(PetRenewalShow(kind: .weekly, colors: [1]))))
-        for tau in [1.05, 1.15, 1.25, 1.35] {
+        for tau in [0.95, 1.05, 1.15, 1.25, 1.35] {
             let scraps = script.pose(PetRig(), at: 5 + tau, zones: zones).particles.filter { $0.kind == .confetti && $0.opacity > 0.3 }
             XCTAssertGreaterThanOrEqual(scraps.count, 6)
             let tops = scraps.map { Double($0.position.y) - $0.size - Double(strip.bounds.minY) }
             XCTAssertLessThanOrEqual(tops.filter { $0 < 2 }.count, 3, "\(tau) s: \(tops)")
-            XCTAssertGreaterThan((tops.max() ?? 0) - (tops.min() ?? 0), 3, "\(tau) s: \(tops)")
+            if tau > 1 { XCTAssertGreaterThan((tops.max() ?? 0) - (tops.min() ?? 0), 3, "\(tau) s: \(tops)") }
+            let onTheFace = scraps.filter { abs($0.position.x - strip.anchor.x) < 6 * strip.scale }
+            XCTAssertTrue(onTheFace.isEmpty, "\(tau) s: thrown clear of its face")
         }
     }
 

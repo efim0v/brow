@@ -40,7 +40,7 @@ $ brow bus
 
 An agent that needs the server for more than one command calls `reserve`. It gets the thing at once, or a place in line, and then it can do other work or end its turn: when its turn has come, Brow wakes it and keeps the thing for it for 10 minutes.
 
-- It says for how long. When the time is over, the thing goes to the next one; five minutes before, it is told so if somebody waits. While others wait it can have half an hour more, once.
+- It says for how long. When the time is over, the thing goes to the next one; five minutes before (of a short turn, half way) it is told so if somebody waits. While others wait it can have half an hour more, once.
 - A session that is closed loses its things after 5 minutes, unless it has asked to `keep` them.
 - Whoever has it next is told who had it before, what they left as a note, and whether they gave it back or just ended. In the second case something of them may still be running there.
 - When Brow moves a session to another account, its things and its places in line go along.
@@ -93,10 +93,10 @@ Do not add a permission rule that allows `brow bus with` in general: it runs any
 
 ## Where it is written down
 
-In `~/Library/Application Support/Brow/harness.db`, on this Mac only. What sessions write to each other is deleted after 7 days, and at once with **Clear now** in Settings; it is overwritten, not only marked as free. Any program that runs as you can read and change that file, as it can your transcripts: Brow does not prove who wrote something.
+In `~/Library/Application Support/Brow/harness.db`, on this Mac only. What sessions write to each other is deleted after 7 days, and at once with **Delete now** in Settings; it is overwritten, not only marked as free. Any program that runs as you can read and change that file, as it can your transcripts: Brow does not prove who wrote something.
 
 ## Who decides
 
 The rules are `Sources/GroveCore/Harness/BusRules.swift`, pure functions on a `BusBoard`. `Bus` reads the board from `harness.db`, brings it up to date, applies one change and writes what is different, in one transaction that holds the write lock from its first read. The thing is the key of the table `hold`, so two holders cannot be written down. Times that decide are counted by the clock that stands while the Mac sleeps (`AwakeTime`); the wall clock is only shown.
 
-Messages follow the same way: `BusMail.swift` has their rules, `BusTools` what an agent says and gets, `BusWaiter` the process that wakes. `Bus.read` gives a screen all there is in one value, with what waits for the user; `deliver`, `drop` and `clearMessages` are what the user can do about it. Every change touches `harness.changed`, and everyone who waits sleeps on that file: the app only writes and never talks to a session.
+Messages follow the same way: `BusMail.swift` has their rules, `BusTools` what an agent says and gets, `BusWaiter` the process that wakes. `Bus.read` gives a screen all there is in one value, with what waits for the user; `deliver`, `drop` and `deleteMessages` are what the user can do about it. Every change touches `harness.changed`, and everyone who waits sleeps on that file: the app only writes and never talks to a session.

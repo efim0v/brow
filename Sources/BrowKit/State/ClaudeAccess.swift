@@ -77,6 +77,19 @@ public final class ClaudeAccess: ObservableObject {
     public var crossesModes: Bool { switches.crossesModes }
     public func setCrossesModes(_ on: Bool) { set { try switches.setCrossesModes(on) } }
 
+    /// Deletes what sessions have written to each other so far. False: `problem` says why not.
+    public func deleteMessages() async -> Bool {
+        let folder = switches.folder
+        do {
+            try await Task.detached { try Bus.deleteMessages(in: folder) }.value
+            problem = nil
+            return true
+        } catch {
+            problem = "Brow could not delete the messages: \(Self.words(error))"
+            return false
+        }
+    }
+
     @discardableResult
     private func set(_ change: () throws -> Void) -> Bool {
         objectWillChange.send()

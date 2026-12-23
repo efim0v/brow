@@ -162,7 +162,13 @@ public struct Bus: Sendable {
 
     /// Deletes what sessions wrote to each other, read or not. Whoever waits for an answer is told
     /// that there will be none.
-    public func clearMessages() throws {
+    public static func deleteMessages(in folder: HarnessFolder) throws {
+        // Where nobody has written anything there is no store, and none is made for this.
+        guard FileManager.default.fileExists(atPath: folder.database.path) else { return }
+        try Bus.open(folder: folder).deleteMessages()
+    }
+
+    func deleteMessages() throws {
         try store.db.write { db in
             try db.run("DELETE FROM message WHERE outcome IS NOT NULL OR COALESCE(asks,0)!=1")
             try db.run("UPDATE message SET text='', state=?, outcome=?", [.text(BusBoard.Message.State.dropped.rawValue), .text(BusBoard.Message.Outcome.dropped.rawValue)])

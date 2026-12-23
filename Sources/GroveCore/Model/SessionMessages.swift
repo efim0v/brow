@@ -15,13 +15,22 @@ public struct SessionMessage: Sendable, Equatable, Codable {
 
     public let author: Author
     public let text: String
+    /// More of it, at most `TranscriptTail.longLength` characters; nil when `text` is all.
+    public let whole: String?
     /// When it was written; for a prompt typed while Claude worked, when it was typed.
     public let at: Date?
 
-    public init(author: Author, text: String, at: Date?) {
+    public init(author: Author, text: String, whole: String? = nil, at: Date?) {
         self.author = author
         self.text = text
+        self.whole = whole
         self.at = at
+    }
+
+    /// From a line of up to `TranscriptTail.longLength` characters.
+    init(author: Author, line: String, at: Date?) {
+        let text = TranscriptTail.oneLine(line) ?? line
+        self.init(author: author, text: text, whole: text == line ? nil : line, at: at)
     }
 }
 

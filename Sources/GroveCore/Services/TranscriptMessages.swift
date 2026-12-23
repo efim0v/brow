@@ -280,7 +280,7 @@ public final class TranscriptMessages: @unchecked Sendable {
                 if let event = queueEvent(object, at: at) { queue.note(older: event) }
             case "assistant":
                 if let text = TranscriptTail.Message(object, assistant: true).reply {
-                    messages.add(older: SessionMessage(author: .claude, text: text, at: at))
+                    messages.add(older: SessionMessage(author: .claude, line: text, at: at))
                 }
             case "user":
                 let entry = TranscriptTail.Message(object, assistant: false)
@@ -305,8 +305,8 @@ public final class TranscriptMessages: @unchecked Sendable {
             queue.note(older: .delivered(flat(command ?? texts.joined(separator: " ")), delivery))
             guard let prompt else { return }
             switch prompt.sender {
-            case .you: messages.add(older: SessionMessage(author: .you, text: prompt.text, at: at))
-            case .peer(let name): messages.add(older: SessionMessage(author: .peer(name), text: prompt.text, at: at))
+            case .you: messages.add(older: SessionMessage(author: .you, line: prompt.text, at: at))
+            case .peer(let name): messages.add(older: SessionMessage(author: .peer(name), line: prompt.text, at: at))
             }
         }
 
@@ -317,7 +317,7 @@ public final class TranscriptMessages: @unchecked Sendable {
                 // A command by itself is no prompt (`promptLine`), and is not delivered as typed.
                 guard let content, let text = TranscriptTail.promptLine(content),
                       !(text.hasPrefix("/") && !text.contains(" ")) else { return nil }
-                return .typed(SessionMessage(author: .you, text: text, at: at), key: key(content))
+                return .typed(SessionMessage(author: .you, line: text, at: at), key: key(content))
             case "remove":
                 // Taken up mid-turn: its message follows, and says so.
                 guard let content, object["reason"] as? String != "absorbed_mid_turn" else { return nil }

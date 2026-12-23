@@ -232,6 +232,27 @@ final class TranscriptMessagesTests: XCTestCase {
         XCTAssertEqual(found.replies.last?.at, Date(timeIntervalSince1970: 1_792_000_303))
     }
 
+    /// A card has a line of it, the session's page more; and both know when it was said.
+    func testMoreOfALongMessageIsKept() throws {
+        let url = file()
+        var b = TranscriptBuilder()
+        b.prompt("Short", at: 0)
+        b.reply(Array(repeating: "word", count: 100).joined(separator: "\n"), at: 5)
+        b.prompt(Array(repeating: "much", count: 1_000).joined(separator: " "), at: 10)
+        try b.write(to: url)
+        let all = read(url, prompts: 5).messages.all
+        XCTAssertEqual(all.map(\.text.count), [200, 200, 5], "cut at a word, and an ellipsis")
+        XCTAssertEqual(all[1].whole, Array(repeating: "word", count: 100).joined(separator: " "))
+        XCTAssertEqual(all[0].whole?.count, 1_200)
+        XCTAssertTrue(all[0].whole?.hasSuffix("much\u{2026}") == true, "it says that there is more still")
+        XCTAssertNil(all[2].whole)
+
+        let preview = try XCTUnwrap(TranscriptTail.preview(path: url.path))
+        XCTAssertEqual(preview.prompt, all[0].text)
+        XCTAssertEqual(preview.promptAt, all[0].at)
+        XCTAssertEqual(preview.replyAt, all[1].at)
+    }
+
     // MARK: - How far, and what it costs
 
     func testAPromptFarOutsideTheWindowIsFoundAndRemembered() throws {

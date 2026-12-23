@@ -145,4 +145,5 @@ final class MadeUpBus: AgentsSource, @unchecked Sendable {
     func keepForUser(_ thing: String, from hold: SharedThing.Hold?) throws {
         try act("keep \(thing)") { AgentsChange.keep(thing, hold).apply(to: &$0, at: MadeUpAgents.now) }
     }
+    func forget(_ thing: String) throws { try act("forget \(thing)") { AgentsChange.forget(thing).apply(to: &$0, at: MadeUpAgents.now) } }
 }

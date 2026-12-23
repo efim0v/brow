@@ -26,6 +26,8 @@ public protocol AgentsSource: Sendable {
     func give(_ thing: String, from hold: SharedThing.Hold?, to session: String) throws
     /// Nobody gets the thing until `takeBack`.
     func keepForUser(_ thing: String, from hold: SharedThing.Hold?) throws
+    /// Forgets a thing nobody has or waits for, and what was said about it.
+    func forget(_ thing: String) throws
 }
 
 extension AgentsSource {
@@ -36,6 +38,7 @@ extension AgentsSource {
         case .free(let name, let hold): try takeBack(name, from: hold)
         case .give(let name, let hold, let session): try give(name, from: hold, to: session.id)
         case .keep(let name, let hold): try keepForUser(name, from: hold)
+        case .forget(let name): try forget(name)
         }
     }
 }

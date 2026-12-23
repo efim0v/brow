@@ -27,18 +27,31 @@ final class PanelPagesTests: XCTestCase {
     /// width the panel gives it — on every screen, with a graph 46 lanes wide, branch names of 65
     /// characters and long repository names. What needs more is drawn centred and cut off on both
     /// sides, checkboxes and buttons included.
+    ///
+    /// Every width the panel gives a page on some screen is measured once. A page knows the screen by
+    /// nothing else: its section knows its panel as a `NotchPresenting`, which has no size to ask for.
     func testEveryPageFitsTheWidthItIsGiven() throws {
+        var cases: [(name: String, granted: CGFloat, page: PanelPages.Placed)] = []
+        defer { for one in cases { one.page.close() } }
+        var kept: [Any] = []
         for page in PanelPages.Page.allCases where page != .limits {
+            let (world, notch) = try PanelPages.open(page, now: now, screen: Self.screens[0], ownWindow: false)
+            notch.layOut()
+            kept += [world, notch.controller]
+            var widths: Set<CGFloat> = []
             for screen in Self.screens {
-                let (world, notch) = try PanelPages.open(page, now: now, screen: screen)
+                notch.controller.screen = { screen }
+                notch.controller.render()
                 let layout = NotchShellLayout(frames: notch.controller.model.frames, showsSwitch: true, showEars: true)
                 let granted = layout.contentWidth
+                guard widths.insert(granted).inserted else { continue }
                 let bare = try PanelPages.screen(page, world: world, notch: notch.controller)
-                XCTAssertLessThanOrEqual(PanelPages.neededWidth(world.state, screen: bare, granted: granted), granted + 0.5,
-                                         "\(page) on \(Int(screen.frame.width)) pt")
-                withExtendedLifetime(world) {}
+                cases.append(("\(page) on \(Int(screen.frame.width)) pt", granted, PanelPages.Placed(world.state, screen: bare, granted: granted)))
             }
         }
+        PanelPages.Placed.wait(for: cases.map(\.page))
+        for one in cases { XCTAssertLessThanOrEqual(one.page.neededWidth, one.granted + 0.5, one.name) }
+        withExtendedLifetime(kept) {}
     }
 
     /// The two forms with a branch picker in every repository's row fit the narrowest page too,

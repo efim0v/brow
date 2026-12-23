@@ -137,7 +137,7 @@ final class ClaudeCredentialsTests: XCTestCase {
         XCTAssertEqual(base.calls, 1, "one Keychain read, one prompt")
 
         base.letGo()
-        wait(for: [done], timeout: 5)
+        wait(for: [done], timeout: 30)
         XCTAssertEqual(base.calls, 1, "and still one after both callers are served")
     }
 

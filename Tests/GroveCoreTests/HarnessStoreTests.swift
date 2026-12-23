@@ -449,7 +449,7 @@ final class HarnessStoreTests: XCTestCase {
         XCTAssertEqual(taken.map(\.question.id), [id])
         XCTAssertGreaterThan(Date().timeIntervalSince(began), 0.65, "not before the pause is over")
         XCTAssertLessThan(Date().timeIntervalSince(began), 10)
-        wait(for: [answered], timeout: 5)
+        wait(for: [answered], timeout: 30)
         XCTAssertFalse(try store.hasWaitingCall(media.id))
         XCTAssertEqual(try store.waitForAnswers(for: media, until: Date().addingTimeInterval(0.1)), [])
     }

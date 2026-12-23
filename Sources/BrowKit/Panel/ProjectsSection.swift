@@ -260,7 +260,7 @@ private struct SearchControl: View {
     var focused: FocusState<Bool>.Binding
     let isSnapshotRender: Bool
     static let width: CGFloat = 168
-    static let minWidth: CGFloat = 96
+    static let minWidth: CGFloat = 88
 
     var body: some View {
         if search.isOpen || !state.searchQuery.isEmpty {

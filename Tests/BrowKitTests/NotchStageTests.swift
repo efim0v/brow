@@ -180,6 +180,29 @@ final class NotchStageTests: XCTestCase {
         XCTAssertEqual(sizes.seen, [layout.contentSize])
     }
 
+    /// The black hangs from the screen's edge in every frame, there and back: the window has its new
+    /// height long before the outline does.
+    func testTheOutlineHangsFromTheEdgeAllTheWay() async throws {
+        let (panel, page, _) = try controller()
+        panel.openPinned(on: .questions)
+        let window = try window(panel)
+        window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        await pause(0.8)
+        for stage in [true, false] {
+            take(stage, page, in: panel)
+            for _ in 0..<12 {
+                await pause(0.03)
+                let host = panel.host, bounds = host.bounds
+                let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: bounds))
+                host.cacheDisplay(in: bounds, to: rep)
+                let top = try XCTUnwrap(rep.colorAt(x: rep.pixelsWide / 2 + 20, y: 2))
+                XCTAssertEqual(top.alphaComponent, 1, "\(stage ? "growing" : "shrinking")")
+            }
+        }
+    }
+
     // MARK: - Pinned while it is
 
     /// However it got there: the pin button only says so, and the pointer leaving does nothing.

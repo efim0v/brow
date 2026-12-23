@@ -240,8 +240,11 @@ struct NotchRootView: View {
         }
         // The closing spring, both ways: past its end there is no window to draw in.
         .animation(NotchPanelController.closeAnimation, value: model.pageTurns)
-        .frame(minWidth: frames.expanded.width, maxWidth: .infinity,
-               minHeight: frames.expanded.height, maxHeight: .infinity, alignment: .top)
+        // It takes the host's size, whatever that is: a root larger than its host, for the moment the
+        // window is not as large as the stage yet, is centred in it, and the outline would spring
+        // down from there and not from the screen's edge.
+        .frame(minWidth: 0, idealWidth: frames.expanded.width, maxWidth: .infinity,
+               minHeight: 0, idealHeight: frames.expanded.height, maxHeight: .infinity, alignment: .top)
         .coordinateSpace(.named(SessionCardFrames.hostSpace))
     }
 }

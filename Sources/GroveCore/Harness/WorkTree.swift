@@ -202,10 +202,12 @@ public struct WorkTree: Sendable, Equatable {
         }
         var ids: Set<String> = []
         for (source, object) in files {
+            // Said once: an agent that leaves a field out leaves it out everywhere.
+            var unread = 0
             for leaf in object["leaves"] as? [[String: Any]] ?? [] {
                 guard let id = leaf["id"] as? String, let title = leaf["title"] as? String, let kind = leaf["kind"] as? String,
                       let state = leaf["state"] as? String, let path = leaf["path"] as? String else {
-                    tree.problems.append("\(source).json has a leaf without an id, a path, a title, a kind or a state.")
+                    unread += 1
                     continue
                 }
                 guard ids.insert(id).inserted else {
@@ -224,6 +226,10 @@ public struct WorkTree: Sendable, Equatable {
                     item.asks = true
                 }
                 tree.leaves.append(item)
+            }
+            if unread > 0 {
+                let what = unread == 1 ? "a leaf" : "\(unread) leaves"
+                tree.problems.append("\(source).json has \(what) without an id, a path, a title, a kind or a state.")
             }
         }
         tree.take(answers)

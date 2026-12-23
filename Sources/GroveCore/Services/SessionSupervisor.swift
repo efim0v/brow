@@ -121,6 +121,10 @@ public struct SupervisorRuns: Sendable {
     /// unless a hold there still waits for one that is being started.
     public func live() -> [Run] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        // Asked for by a mover that has gone since, and never come up.
+        for id in names.filter({ $0.hasSuffix(".hold.json") }).map({ String($0.dropLast(".hold.json".count)) }) where !names.contains(id + ".json") {
+            if let hold = self.hold(id), !hold.mover.isRunning, Date().timeIntervalSince1970 - hold.at > SessionSupervisor.holdLimit { forget(id) }
+        }
         return names.filter { $0.hasSuffix(".json") && Self.isID(String($0.dropLast(5))) }.sorted().compactMap { name in
             guard let run = PrivateFile.read(Run.self, from: folder.appendingPathComponent(name)) else { return nil }
             if run.supervisor.isRunning { return run }
@@ -206,9 +210,12 @@ public final class SessionSupervisor {
         runs.record(state)
         defer { runs.forget(id) }
 
-        var next = command ?? (runs.hold(id) != nil || runs.hasNext(id) ? wait(startedWaiting: Date()) : nil)
+        let isExpected = runs.hold(id) != nil || runs.hasNext(id)
+        var next = command ?? (isExpected ? wait(startedWaiting: Date()) : nil)
         if next == nil, command == nil, !Self.isStopped {
-            complain("nothing to run for \(id)")
+            restoreTerminal()
+            // Called off, it is for the one who did it to say why.
+            if !isExpected { complain("nothing to run for \(id)") }
             return 1
         }
         while let current = next {

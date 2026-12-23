@@ -112,7 +112,8 @@ public struct SessionEngine: SessionMoving {
     }
 
     public func recover() async -> [(session: String, from: String, to: String, cwd: String, end: MoveEnd)] {
-        guard let mover = try? await make() else { return [] }
+        // Asked often, and hardly ever is there anything.
+        guard MoveJournals(folders: folders).all().contains(where: { !$0.step.isOver }), let mover = try? await make() else { return [] }
         return await mover.recover().map { ($0.oldSession, $0.from, $0.to, $0.cwd, Self.end($0)) }
     }
 
@@ -128,7 +129,7 @@ public struct SessionEngine: SessionMoving {
 
     /// The engine's own reason, closed with a full stop: another sentence follows it.
     static func sentence(_ error: Error) -> String {
-        let text = ((error as? LocalizedError)?.errorDescription ?? String(describing: error)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = error.inWords.trimmingCharacters(in: .whitespacesAndNewlines)
         return text.isEmpty || ".!?…".contains(text.last!) ? text : text + "."
     }
 }

@@ -47,7 +47,7 @@ extension SessionQueues {
         return Set(state.config.accounts.filter { found[$0.name].map(isMeant) ?? false }.flatMap(\.allConfigDirs))
     }
 
-    private func isBusy(_ session: String) -> Bool { reopening.contains(session) || moves[card(of: session)]?.isUnderWay == true }
+    func isBusy(_ session: String) -> Bool { reopening.contains(session) || moves[card(of: session)]?.isUnderWay == true }
 
     /// Opens a closed session as another account: its card shows the way as it does for one
     /// that runs. `opening`: the terminal it comes up in.
@@ -71,7 +71,7 @@ extension SessionQueues {
         reopening.insert(ref.sessionId)
         defer { reopening.remove(ref.sessionId) }
         await pendingSave?.value
-        switch await mover.resume(ref.sessionId, cwd: ref.cwd, on: account, accounts: state.config.accounts, options: options, saying: saying,
+        switch await mover.resume(ref.sessionId, cwd: ref.cwd, on: called(account), accounts: state.config.accounts.map { called($0) }, options: options, saying: saying,
                                   opening: opening, news: { _ in }) {
         case .moved: return nil
         case .kept(let reason), .keptUnlessInNewTab(let reason), .returned(let reason, _), .lost(let reason): return reason
@@ -128,11 +128,19 @@ extension AppState {
                 actionError = "A session can't be opened as another account here."
                 return
             }
+            let queues = queues
+            guard !queues.isBusy(ref.sessionId) else { return }
+            queues.reopening.insert(ref.sessionId)
             let words = await saying?(ref.sessionId, account)
             let hasStarted = await launchClaude(cwd: ref.cwd, title: request.title, account: account, resume: ref.sessionId, model: request.model,
                                                 effort: request.effort, skipPermissions: request.skipPermissions,
                                                 arguments: words.map { [$0.text] } ?? [], target: target)
             if hasStarted { await words?.started() }
+            // Nobody waits here until it is up, as the engine does: until then a second click would open it twice.
+            Task {
+                if hasStarted { try? await Task.sleep(for: .seconds(10)) }
+                queues.reopening.remove(ref.sessionId)
+            }
             return
         }
         guard isOwn else { return queues.resume(ref, on: account.name, options: options, saying: saying, opening: opening) }

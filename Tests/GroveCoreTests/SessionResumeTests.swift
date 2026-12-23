@@ -464,4 +464,29 @@ final class SessionResumeTests: XCTestCase {
         XCTAssertEqual(settled.map(\.step), [.kept])
         try assertUntouched()
     }
+
+    /// Brow went away while the copy started, and comes back the next day. The supervisor had
+    /// opened the copy all the same: with something said in it, it is the conversation.
+    func testADayLaterTheConversationIsWhereItWentOn() async throws {
+        let mover = try mover(), copy = "bbbbbbbb-0000-4000-8000-000000000002", made = Date(timeIntervalSinceNow: -24 * 3600)
+        for (isUsed, old, knows) in [(true, ProcessIdentity(pid: 99_999, startedAt: 1), true), (true, .nobody, true),
+                                     (true, ProcessIdentity(pid: 99_999, startedAt: 1), false), (false, ProcessIdentity(pid: 99_999, startedAt: 1), true)] {
+            try write(copy, second, "Paint the boat", at: isUsed ? made.addingTimeInterval(60).formatted(.iso8601) : "2026-10-15T00:00:00.000Z")
+            try store.recordMove(from: session, to: copy)
+            let at = made.timeIntervalSince1970
+            // A journal that could not be written any more knows nothing of the copy.
+            try MoveJournals(folders: folders).write(MoveJournal(
+                id: UUID().uuidString.lowercased(), step: knows ? .starting : .ending, at: at, times: knows ? [MoveJournal.Step.copied.rawValue: at] : [:],
+                mover: ProcessIdentity(pid: 1, startedAt: 1), root: session, oldSession: session, newSession: copy, old: old, from: first.configDir,
+                to: second.configDir, cwd: work, transcript: transcript(session, first), place: nil, run: SupervisorRuns.newID(), wasWorking: false,
+                original: nil, copy: nil))
+            let settled = await mover.recover()
+            XCTAssertEqual(settled.map(\.step), [isUsed ? .moved : .lost])
+            XCTAssertEqual(try store.currentSession(of: session), isUsed ? copy : session, "where the lists have it")
+            XCTAssertEqual(exists(transcript(copy, second)), isUsed)
+            XCTAssertTrue(exists(transcript(session, first)))
+            try? store.cancelMove(from: session)
+            try? FileManager.default.removeItem(atPath: transcript(copy, second))
+        }
+    }
 }

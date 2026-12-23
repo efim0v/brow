@@ -149,7 +149,7 @@ struct WorkspacesScreen: View {
     private func onCards(_ rows: [SessionLine]) -> [(card: String, row: SessionLine)] {
         let listed = Set(rows.map(\.ref.sessionId))
         return rows.compactMap { row in
-            state.queues.card(of: row.ref.sessionId, isLive: row.ref.isLive, among: listed).map { ($0, row) }
+            state.queues.card(of: row.ref.sessionId, isLive: row.ref.isLive, lastActivity: row.ref.lastActivity, among: listed).map { ($0, row) }
         }
     }
 

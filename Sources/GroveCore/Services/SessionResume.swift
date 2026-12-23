@@ -234,7 +234,7 @@ extension SessionMover {
             try record(journal)
             try enter(.starting, &journal, progress)
         } catch {
-            await giveUp(&journal, because: String(describing: error), progress)
+            await giveUp(&journal, because: error.inWords, progress)
             return journal
         }
         // What was under way when it was closed, its last day's: which of its processes that was
@@ -258,7 +258,7 @@ extension SessionMover {
         do {
             guard let held = try journals.lock(plan.root) else { return MoveProblem.alreadyOpening.description }
             lock = held
-        } catch { return String(describing: error) }
+        } catch { return error.inWords }
         // Until its record says that it runs: another start looks at nothing else.
         defer { withExtendedLifetime(lock) {} }
         guard !Self.isRunning(session, in: resumed.accounts) else { return MoveProblem.isRunning.description }
@@ -281,7 +281,7 @@ extension SessionMover {
             try hold(run, "Opening this session on \(plan.to.name)…", fallback: command)
             try await opening("\(shellQuote(setup.tool.path)) run \(run)", plan.title, plan.cwd)
         } catch {
-            return (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            return error.inWords
         }
         guard await wait(patience.start, for: { runs.run(run)?.supervisor.isRunning == true }) else {
             return "There was no terminal to start the session in."

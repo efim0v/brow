@@ -40,6 +40,9 @@ public struct CopyRehearsal: Sendable {
     /// Copies the conversation from where it lies, outside the account it goes to, as Brow did
     /// before 0.6. For a test: Claude Code then leaves things out, and that has to be noticed.
     var isLent = true
+    /// A copy that failed as a whole is tried again after this long: the Mac may have been busy, or
+    /// asleep in the middle of it.
+    var patience: TimeInterval = 3600
 
     /// Versions kept on file: people go back to an earlier one.
     private static let keep = 10
@@ -68,12 +71,16 @@ public struct CopyRehearsal: Sendable {
 
     /// The same, after trying the version if nobody has. nil: there is nothing to try, or no room.
     public func outcome() async -> Outcome? {
-        if let known = known() {
+        if let known = settled() {
             // Left there by a run that was cut off.
             if access(folders.rehearsal.path, F_OK) == 0, let lock = try? lock() { withExtendedLifetime(lock) { clean() } }
             return known
         }
-        return await run { known() }
+        return await run { settled() }
+    }
+
+    private func settled() -> Outcome? {
+        known().flatMap { $0.lost == [.conversation] && Date().timeIntervalSince1970 - $0.at > patience ? nil : $0 }
     }
 
     /// Tries the installed version again, whatever is on file.

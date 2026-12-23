@@ -99,6 +99,18 @@ final class CopyRehearsalTests: XCTestCase {
         XCTAssertEqual(second, outcome)
         XCTAssertEqual(runs.count, 1, "a failure is a result")
         XCTAssertFalse(isLeftBehind)
+        // For a while: it may have been the Mac's.
+        var later = rehearsal
+        later.patience = -1
+        try install("2.1.360", .goalless)
+        try PrivateFile.write([CopyRehearsal.Outcome](), to: folders.rehearsals)
+        _ = await later.outcome()
+        XCTAssertEqual(runs.count, 2)
+        _ = await later.outcome()
+        XCTAssertEqual(runs.count, 2, "what a copy lacks is a fact")
+        try install("2.1.361", .failing)
+        for _ in 1...2 { _ = await later.outcome() }
+        XCTAssertEqual(runs.count, 4, "that there was none may pass")
     }
 
     func testOneThatHangsIsEnded() async throws {

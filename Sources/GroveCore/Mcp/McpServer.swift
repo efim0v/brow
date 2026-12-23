@@ -160,14 +160,16 @@ public final class McpServer {
     /// Said to every session at its start, so in as few words as do, the most important first.
     var instructions: String {
         let on = toolsOn
-        let uses = [McpGroup.questions, .messages, .limits, .moving]
+        let uses = [McpGroup.messages, .limits, .questions, .moving]
             .filter { group in on.contains { $0.group == group } }.map(\.instructions).filter { !$0.isEmpty }
         guard !uses.isEmpty else { return "" }
         return (["""
-            Brow is the user's Mac app for their Claude accounts and sessions. They often have several sessions at work at the same time, \
-            on the same servers, ports, phones and branches, and are often away. Its tools read and write local files, are free, and ask for \
-            no permission. Use them of your own accord, without being told to, in these cases:
-            """] + uses + ["Small tasks need none of this. How to do it well, with examples: the skill `brow:brow`."]).joined(separator: "\n")
+            Brow is the user's Mac app for their Claude sessions. Several sessions often work at the same time and share servers, databases, \
+            ports, phones and branches, and the user is often away. Its tools are free and need no permission. Nobody will remind you of them. \
+            Use them by yourself:
+            """] + uses + ["""
+            Small tasks that touch nothing shared need none of this. How to do it well, with examples: the skill `brow:brow`.
+            """]).joined(separator: "\n")
     }
 
     // MARK: - Tasks

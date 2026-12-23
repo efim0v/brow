@@ -56,12 +56,14 @@ final class CutOffTests: XCTestCase {
     /// Whatever the end has stopped, Claude Code says itself, also of a command nobody had asked
     /// to be put in the background. What ended before that is no news.
     func testTheEndsOwnWordNamesWhatItStopped() throws {
+        // What was sent to the API is written down again, without a date.
+        let sent = #"{"type":"api-request-blob","sessionId":"A","hash":"x","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"npm run dev","run_in_background":true}}]}}"#
         let lines = [
             call("t0", "echo old", background: true, at: -10), answer("t0", task: "b0", at: -9),
             call("t1", "npm run dev", background: true, at: 1), answer("t1", task: "b1", at: 2),
             call("t2", "make boats", at: 3), answer("t2", task: "b2", at: 4),
             call("t3", "tail -f tide.log", tool: "Monitor", at: 5),
-            call("t4", "sleep 5", background: true, at: 6), answer("t4", task: "b4", at: 7), notice("t4", task: "b4", "completed", at: 12),
+            call("t4", "sleep 5", background: true, at: 6), answer("t4", task: "b4", at: 7), notice("t4", task: "b4", "completed", at: 12), sent,
             call("t5", "sleep 6", background: true, at: 8), answer("t5", task: "b5", at: 9), notice("t5", task: "b5", "killed", at: 13),
             notice("t1", task: "b1", "killed", at: 101), notice("t2", task: "b2", "killed", at: 101), notice("t3", task: "b3", "stopped", at: 101),
             notice("agents-own", task: "b9", "killed", at: 101),

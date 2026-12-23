@@ -397,12 +397,12 @@ CLAUDE_CONFIG_DIR="$to" claude --resume "$new"</code></pre>
               <tr><th scope="row">The conversation</th><td>All of it since the last <code>/compact</code>. What came before stays in the original, and Claude can look it up there.</td></tr>
               <tr><th scope="row">Goal and scheduled jobs</th><td>Yes, if the file was in the other account’s folder first, as above. Brow does that too.</td></tr>
               <tr><th scope="row">Task list</th><td>Yes, once its folder is copied.</td></tr>
-              <tr><th scope="row">The project’s memory notes</th><td>Brow copies them. By hand, they stay in the old account. If both accounts have a note of the same name, the other account’s own is kept.</td></tr>
+              <tr><th scope="row">The project’s memory notes</th><td>Brow brings them along. By hand, they stay in the old account.</td></tr>
               <tr><th scope="row">Flags you started it with</th><td>Brow passes them on. By hand, add them to the last line.</td></tr>
               <tr><th scope="row">A permission question on screen</th><td>It’s asked again, and it waits for you.</td></tr>
               <tr><th scope="row">A question from Claude</th><td>It’s asked again. If you gave the session a list of accounts in Brow and don’t answer within ten minutes, Claude decides by itself.</td></tr>
               <tr><th scope="row">What you typed while a command was running</th><td>Yes, pictures too.</td></tr>
-              <tr><th scope="row">A git worktree it works in</th><td>The files and the branch stay where they are. By hand, open the copy in the worktree’s folder, or the next edit lands in the main checkout.</td></tr>
+              <tr><th scope="row">A git worktree it works in</th><td>The files and the branch stay where they are. By hand, open the copy in the worktree’s folder, or the next edit lands in the main checkout. Claude can’t leave the worktree by itself any more.</td></tr>
               <tr class="part"><th scope="colgroup" colspan="2">Stops, and Claude can pick it up</th></tr>
               <tr><th scope="row">Subagents</th><td>They go on from the step they were at, if Claude is told to.</td></tr>
               <tr><th scope="row">Workflows</th><td>Started again. Agents that were done don’t run twice.</td></tr>
@@ -410,11 +410,12 @@ CLAUDE_CONFIG_DIR="$to" claude --resume "$new"</code></pre>
               <tr><th scope="row">A command in the middle of its work</th><td>It’s cut off, and Claude may run all of it again.</td></tr>
               <tr class="part"><th scope="colgroup" colspan="2">Stays behind</th></tr>
               <tr><th scope="row">The answer being written</th><td>The half that was there is gone. Claude writes it again.</td></tr>
+              <tr><th scope="row">A <code>!</code> command that is running</th><td>It’s stopped, and nobody starts it again. That’s up to you.</td></tr>
               <tr><th scope="row">What you typed while Claude was writing</th><td>Not sent, and not copied. The same goes for a draft in the input box.</td></tr>
               <tr><th scope="row"><code>/rewind</code> for files</th><td>The save points stay with the original session.</td></tr>
               <tr><th scope="row">Folders from <code>/add-dir</code></th><td>Add them again. Claude Code forgets them on any resume.</td></tr>
               <tr><th scope="row">Ultracode</th><td>Switch it on again.</td></tr>
-              <tr><th scope="row">MCP servers and plugins</th><td>The other account uses its own.</td></tr>
+              <tr><th scope="row">MCP servers, connectors and plugins</th><td>The other account uses its own.</td></tr>
               <tr><th scope="row">Earlier thinking</th><td>Not passed on to another account. Claude also reads the whole conversation once more, which costs a bit of the new account’s limit.</td></tr>
               <tr><th scope="row">The sign-in</th><td>Never. Each account has its own.</td></tr>
             </tbody>

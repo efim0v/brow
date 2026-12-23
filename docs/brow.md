@@ -52,7 +52,8 @@ Turned on with **Settings → Claude → Let Claude use Brow**.
 - For a small matter Claude can say what it will do by when if you don't answer. Those are
   listed under **Decided without you**.
 - Claude Code's own permission questions stay in the terminal. Brow says in which.
-- A tree of your own from a folder is connected with `brow questions connect <folder>`.
+- A tree your agents publish in a folder of its own is connected in Settings → Claude →
+  **Work trees**, or with `brow questions connect <folder>`.
 
 ## Agents
 

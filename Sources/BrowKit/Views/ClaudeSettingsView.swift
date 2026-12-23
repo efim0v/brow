@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Artem Efimov
 
+import AppKit
 import GroveCore
 import SwiftUI
 
@@ -10,6 +11,8 @@ struct ClaudeSettingsTab: View {
     @ObservedObject var store: LimitsStore
     /// The groups that have tools. A switch for nothing is not shown.
     var groups = Set(McpTools.all.map(\.group))
+    /// nil where there is no Questions tab (tests): no folder can be connected to it.
+    var questions: QuestionsModel?
     @State private var hasDeletedMessages = false
 
     var body: some View {
@@ -64,6 +67,7 @@ struct ClaudeSettingsTab: View {
                     }
                 }
             }
+            if let questions { WorkTreesSection(questions: questions) }
         }
         .formStyle(.grouped)
         .onAppear { access.refresh() }
@@ -134,5 +138,47 @@ struct ClaudeSettingsTab: View {
 
     private func warning(_ text: String) -> some View {
         Text(text).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The folders of published work trees. What such a folder's own page shows in the browser is the tree in
+/// Questions then, whether or not Claude may use Brow.
+struct WorkTreesSection: View {
+    @ObservedObject var questions: QuestionsModel
+    @State private var problem: String?
+
+    var body: some View {
+        Section {
+            ForEach(questions.trees, id: \.folder) { tree in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text((tree.folder as NSString).abbreviatingWithTildeInPath).lineLimit(1).truncationMode(.middle).help(tree.folder)
+                        if let unread = tree.problems.first { FailureNote(text: unread) } else {
+                            Text(tree.sources.map(\.title).joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                    }
+                    Spacer()
+                    Button("Disconnect") { Task { problem = await questions.disconnect(tree.folder) } }.controlSize(.small)
+                }
+            }
+            Button("Connect a folder…", action: choose)
+            if let problem { FailureNote(text: problem) }
+        } header: {
+            Text("Work trees")
+        } footer: {
+            Text("If your agents publish a tree of their work in a folder, Brow shows it in Questions. Your answers go into the same file as those you give on its page in the browser.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func choose() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Connect"
+        panel.message = "Pick the folder that has “sources” with the published trees in it."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task { problem = await questions.connect(url.path) }
     }
 }

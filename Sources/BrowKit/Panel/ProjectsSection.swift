@@ -149,6 +149,7 @@ final class ProjectsSection: NotchSection {
     func panelOpenChanged(_ open: Bool) {
         guard open, let state = host.state, host.activation == .on else { return }
         state.queues.refresh()
+        state.queues.rehearse()
         Task { await state.refreshLive() }
     }
 

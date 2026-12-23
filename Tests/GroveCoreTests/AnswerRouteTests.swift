@@ -56,6 +56,23 @@ final class AnswerRouteTests: XCTestCase {
         XCTAssertEqual(lines, ["Brow: 1 answer from the user waits. Call \"answers\".", "Brow: 1 answer from the user still waits. Call \"answers\"."])
     }
 
+    /// It comes the same way, but it is the session's own decision and not the user's word.
+    func testWhatNobodyAnsweredInTimeIsNotCalledTheUsersAnswer() throws {
+        var question = HarnessFixture.choice("Metric units?")
+        question.withoutAnswer = .init(after: 3600, action: "Keep 25 MB", canBeUndone: true)
+        _ = try store.ask([question], from: media, now: fixture.at(0))
+        try store.settle(now: fixture.at(3601))
+        XCTAssertEqual(try store.claimKnock(for: media.id, now: fixture.at(3601))?.text, "Brow: 1 question of yours was not answered in time. Call \"answers\".")
+        for hasTools in [true, false] {
+            let prompt = try XCTUnwrap(store.startPrompt(for: media, hasTools: hasTools, now: fixture.at(3602))).text
+            XCTAssertTrue(prompt.hasPrefix("1 question you left in Brow was not answered in time."), prompt)
+        }
+        // With one the user has answered, that one is told of.
+        try answered(at: 3700)
+        XCTAssertEqual(try store.claimKnock(for: media.id, now: fixture.at(5000))?.text, "Brow: 1 answer from the user waits. Call \"answers\".")
+        XCTAssertEqual(try store.takeAnswers(for: media, now: fixture.at(5001)).count, 2, "one call brings both")
+    }
+
     func testAReadAnswerIsNotToldAbout() throws {
         try answered(at: 0)
         _ = try store.takeAnswers(for: media, now: fixture.at(20))

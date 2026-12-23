@@ -17,8 +17,8 @@ struct QuestionTreeView: View {
     private var canvas: TreeCanvasModel { section.canvas }
 
     var body: some View {
-        TreePage(model: canvas, problem: model.problem, close: section.goBack) { question in
-            AnswerForm(model: section.form(for: question), later: section.later(question))
+        TreePage(model: canvas, problem: model.problem, close: section.goBack, change: section.change) { question in
+            AnswerForm(model: section.form(for: question), later: question.state == .open ? section.later(question) : [])
                 .onChange(of: question.id, initial: true) { _, id in model.forget(id) }
         } strip: {
             QuestionTroubles(model: model) { section.lookAgain($0) }

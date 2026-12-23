@@ -52,6 +52,7 @@ final class QueueWatch {
         state.queues.onFirstQueue = { [weak self] in self?.enqueue { poster in
             if await poster.authorization() == .notDetermined { _ = await poster.requestAuthorization() }
         } }
+        state.queues.noticesAreOff = { await poster.authorization() == .denied }
         (poster as? NotificationAnswering)?.onAnswer = { [weak self] in self?.answer($0, isAction: $1) }
     }
 
@@ -92,6 +93,12 @@ final class QueueWatch {
         isCleared = true
         let ids = state.queues.queues.keys.filter { told[$0] == nil }.sorted().map(Self.id)
         if !ids.isEmpty { enqueue { $0.removePending(ids: ids); $0.removeDelivered(ids: ids) } }
+    }
+
+    /// Projects are switched off, and nobody looks after its notices any more.
+    func end() {
+        changes = nil
+        for session in Array(told.keys) { forget(session) }
     }
 
     // MARK: - Telling

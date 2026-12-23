@@ -49,7 +49,7 @@ An agent that needs the server for more than one command calls `reserve`. It get
 
 ## Messages
 
-`send` writes to one session, by its name. A question wants an answer, within 30 minutes if nothing else is said (at most 12 hours). When none comes, the session that asked is told so and goes on; what comes later is still delivered. An agent that a session has started sees who is there and what they share, but not the messages, answers and news for its session: they are for the main conversation, and would be lost in an agent.
+`send` writes to one session, by its name. A question wants an answer, within 30 minutes if nothing else is said (at most 12 hours). When none comes, the session that asked is told so and goes on; what comes later is still delivered. An answer names its question (`answers`); without it, word to a session whose question has been read and is open counts as the answer, or it would wake nobody. An agent that a session has started sees who is there and what they share, but not the messages, answers and news for its session: they are for the main conversation, and would be lost in an agent.
 
 **Which ones wait for you.** Claude Code asks for permission before it does something, unless it was started to skip that. A message between one session that asks and one that skips it is held in Brow until you let it go or drop it: otherwise a session that has read a harmful page could steer another one that may do anything. The same when Brow does not know yet how a session is set, which is so until its first tool call of Brow's or the end of its first turn. The one answer to a question you have let through needs no second look; whatever comes after it, or asks something back, does. If the time for an answer is over before you let the question through, it begins again then.
 
@@ -73,13 +73,14 @@ A plugin hook starts `brow bus wait` next to each session in a terminal. It slee
 Brow: 1 message from media-upload waits. Call "around".
 Brow: staging is free and kept for you for 10 minutes. Call "reserve".
 Brow: 2 answers from the user wait. Call "answers".
+Brow: 1 question of yours was not answered in time. Call "answers".
 ```
 
 The line is Brow's own and holds nothing of what a session wrote, except names of the form `a-z`, `0-9` and `-`. Before it stands one sentence that says what Brow is and how to load its tools: Claude Code tells a session neither when it is woken right after `/clear`.
 
 | Wakes an idle session | Does not |
 |---|---|
-| your answer to its question | a message that asks nothing |
+| your answer to its question, or that it was not answered in time | a message that asks nothing |
 | a question to it | |
 | the answer to a question of its own, or that none has come | |
 | its turn with a thing | |

@@ -248,13 +248,15 @@ final class ClaudeAccessTests: XCTestCase {
         XCTAssertTrue(ClaudeSettingsTab.explanation(isOn: true).contains("to the accounts below"))
     }
 
-    func testRenderTheTab() throws {
+    func testRenderTheTab() async throws {
         guard let dir = ProcessInfo.processInfo.environment["CLAUDE_RENDERS_DIR"], !dir.isEmpty else { throw XCTSkip("set CLAUDE_RENDERS_DIR") }
         let store = try MadeUpLimits.store(now: Date(), appDir: try Fixture.tempDir("claude-render").path)
         let folders = store.allRows.map(\.account.configDir)
         let access = access(MadeUpPlugin())
+        let world = try QuestionsWorld(tree: true)
+        await world.read()
         func render(_ name: String, _ appearance: NSAppearance.Name = .darkAqua) throws {
-            try RenderKit.renderInWindow(ClaudeSettingsTab(access: access, store: store, groups: Set(McpGroup.allCases)).frame(width: 620, height: 640).padding(),
+            try RenderKit.renderInWindow(ClaudeSettingsTab(access: access, store: store, groups: Set(McpGroup.allCases), questions: world.model).frame(width: 620, height: 640).padding(),
                                          appearance: appearance, to: URL(fileURLWithPath: dir).appendingPathComponent(name))
         }
         try render("claude-off.png")

@@ -162,7 +162,8 @@ final class SessionPageModelTests: XCTestCase {
         script.steps = [0, 0.2, 0.1, 0.6]
         script.countTakes = .milliseconds(400)
         var seen: [Double] = []
-        let watch = model.$page.sink { if case .counting(let part)? = $0?.count { seen.append(part) } }
+        // The page is published for other reasons too, with the same count as before.
+        let watch = model.$page.sink { if case .counting(let part)? = $0?.count, part != seen.last { seen.append(part) } }
         defer { watch.cancel() }
         var following = Task { await model.follow(id, reader: script) { nil } }
         await until("it is counted") { model.page?.usage != nil }
@@ -337,6 +338,26 @@ final class SessionPageModelTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(600))
         try append(to: signal)
         await until("answered") { model.page?.questions.isEmpty == true }
+        following.cancel()
+        await following.value
+    }
+
+    /// Deleted and made anew between two looks, the store has the same path and is another file.
+    func testTheQuestionsOfANewStoreAreHeard() async throws {
+        let script = Script(), model = SessionPageModel()
+        let signal = try transcript()
+        script.files = [signal.path]
+        let following = Task { await model.follow(id, reader: script) { nil } }
+        await until("read") { script.asked.questions > 0 }
+        try await untilQuiet(script)
+        var before = script.asked.questions
+        try FileManager.default.removeItem(at: signal)
+        try Data().write(to: signal)
+        await until("heard that it went") { script.asked.questions > before }
+        try await untilQuiet(script)
+        before = script.asked.questions
+        try append(to: signal)
+        await until("heard the new one", within: 5) { script.asked.questions > before }
         following.cancel()
         await following.value
     }

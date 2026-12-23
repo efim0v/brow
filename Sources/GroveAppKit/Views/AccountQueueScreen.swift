@@ -31,6 +31,7 @@ struct AccountQueueScreen: View {
             if let ref {
                 FadingScrollView { editor(ref).padding(.bottom, 10) }
                     .onAppear { queues.readObstacles(in: ref.cwd, skipsPermissions: state.effectiveSkipPermissions(cwd: ref.cwd)) }
+                    .task { await queues.askAboutNotices() }
             } else {
                 Text("This session is not here any more.").font(.system(size: 12)).foregroundStyle(.secondary).padding(.horizontal, 2)
                 Spacer(minLength: 0)
@@ -131,14 +132,8 @@ struct AccountQueueScreen: View {
                  : QueueWords.withoutQueue(on: state.displayName(forAccountNamed: ref.accountName), hasOthers: state.accounts.contains { !order.accounts.contains($0.config.name) }))
                 .foregroundStyle(.secondary)
                 .contentTransition(.opacity)
-            if order.endsOnCredits {
-                let note = QueueWords.creditsNote(credits, on: last)
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text("\(note.text) \(Text(LocalizedStringKey("[\(note.link)](\(Self.creditsPage.absoluteString))")))")
-                        .foregroundStyle(.secondary).tint(accent)
-                }
-                .transition(.opacity)
-            }
+            if order.accounts.count > 1, queues.isSilent { note(QueueWords.silent, .noticesInSystemSettings) }
+            if order.endsOnCredits { note(QueueWords.creditsNote(credits, on: last), Self.creditsPage) }
             ForEach(order.accounts, id: \.self) { name in
                 if let signIn = standing(name, ref)?.signIn,
                    let text = QueueWords.signIn(signIn, of: state.displayName(forAccountNamed: name), now: queues.now()) {
@@ -157,6 +152,14 @@ struct AccountQueueScreen: View {
         .font(.system(size: 11.5))
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 3).padding(.top, 9)
+    }
+
+    private func note(_ note: (text: String, link: String), _ page: URL) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text("\(note.text) \(Text(LocalizedStringKey("[\(note.link)](\(page.absoluteString))")))")
+                .foregroundStyle(.secondary).tint(accent)
+        }
+        .transition(.opacity)
     }
 }
 

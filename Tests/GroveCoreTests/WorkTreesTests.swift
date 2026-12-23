@@ -221,6 +221,12 @@ final class WorkTreesTests: XCTestCase {
         XCTAssertEqual(tree.problems.count, 2, "\(tree.problems)")
     }
 
+    /// An agent that leaves a field out leaves it out everywhere: thirteen lines that say the same hide the rest.
+    func testLeavesThatCannotBeReadAreCounted() throws {
+        try publish(["contract": 1, "source": "short", "leaves": (1...13).map { ["id": "short-\($0)", "title": "A thing", "kind": "task", "state": "todo"] }])
+        XCTAssertEqual(try trees.refresh(now: fixture.at(1)).trees.first?.problems, ["short.json has 13 leaves without an id, a path, a title, a kind or a state."])
+    }
+
     /// Read again and again, a source that breaks keeps what it said, until it is whole again or gone.
     func testABrokenSourceKeepsWhatItSaid() throws {
         let whole = try XCTUnwrap(trees.refresh(now: fixture.at(1)).trees.first)

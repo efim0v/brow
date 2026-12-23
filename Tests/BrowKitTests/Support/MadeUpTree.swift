@@ -187,7 +187,7 @@ enum MadeUpTree {
 
         mutating func source(_ name: String, _ title: String, session: String) {
             current = name
-            tree.sources.append(.init(name: name, title: title, updated: "22.12 18:40", hash: name, session: session))
+            tree.sources.append(.init(name: name, title: title, updated: "22 Dec 18:40", hash: name, session: session))
         }
 
         mutating func branch(_ path: String, _ name: String) { tree.branches.append(.init(path: path, name: name, source: current)) }

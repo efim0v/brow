@@ -161,7 +161,8 @@ struct BusTools {
         switch answer {
         case .refused(let why): throw QuestionError.refused(why)
         case .sent(let message):
-            var output: [String: Any?] = ["sent": true, "id": message.asks ? message.id : nil]
+            var output: [String: Any?] = ["sent": true, "id": message.asks ? message.id : nil,
+                                          "answers": letter.answers == nil ? message.answers : nil]
             let to = board.current(message.to), other = open.first { $0.asker.id == to }
             if message.state == .held {
                 output["read"] = "when the user lets it through"

@@ -17,6 +17,9 @@ public final class QuestionsHost {
     private var watch: AnyCancellable?
     private var tellCards: (() -> Void)?
     private var lookedInto: [String] = []
+    /// A click on a notice that started Brow comes before the questions were read, and before there
+    /// is a tab for them.
+    private var early: String?
     /// Whether Claude may ask is known, and not only assumed.
     private var hasLooked = false
     /// Opens the settings where the user lets Claude ask.
@@ -42,6 +45,15 @@ public final class QuestionsHost {
         if notch.badges.questions != mark { notch.badges.questions = mark }
         tellCards?()
         if model.isOn { notch.sections.register(.questions, section) } else { notch.sections.unregister(.questions) }
+        if model.isRead, let early {
+            self.early = nil
+            notch.open(.question(early))
+        }
+    }
+
+    /// A click on the notice of a session that stands still.
+    func clicked(_ question: String) {
+        if model.isRead { notch?.open(.question(question)) } else { early = question }
     }
 
     // MARK: - In the app
@@ -78,7 +90,7 @@ public final class QuestionsHost {
             Task { await state.openSession(row) }
         }
         let notices = StandstillNotices(model: model, poster: poster, isAllowed: isAllowed)
-        poster.onOpen = { [weak self] id in self?.notch?.open(.question(id)) }
+        poster.onOpen = { [weak self] in self?.clicked($0) }
         self.notices = notices
         model.start()
     }
@@ -121,7 +133,8 @@ public final class QuestionsHost {
         for (index, row) in accounts.enumerated() {
             for dir in [row.account.configDir] + row.account.aliasDirs { around.colors[AccountQueue.key(dir)] = index }
             let full = [row.snapshot?.fiveHour, row.snapshot?.sevenDay].compactMap { window -> Date? in
-                guard let window, window.usedPercentage >= 100, let reset = RateLimitModel.resetInstant(window.resetsAt), reset > now else { return nil }
+                // As the queue and whoever wakes a session count it: from there on its answers are kept.
+                guard let window, window.usedPercentage >= AccountQueue.threshold, let reset = RateLimitModel.resetInstant(window.resetsAt), reset > now else { return nil }
                 return reset
             }.max()
             for dir in [row.account.configDir] + row.account.aliasDirs { around.fullUntil[dir] = full }

@@ -87,6 +87,16 @@ final class HookStateTests: XCTestCase {
         XCTAssertEqual(try said(), "Brow, now:\n- The user has answered a question of yours. Call `answers` first.", "telling takes nothing")
     }
 
+    func testAQuestionThatNobodyAnsweredInTime() throws {
+        let store = try HarnessStore(folder: .standard(home: home.home))
+        var question = NewQuestion(title: "Metric units?", why: "They are on every page.", kind: .choice,
+                                   parts: [.init(options: [.init(key: "1", text: "Yes"), .init(key: "2", text: "No")], advice: .option("1"))])
+        question.withoutAnswer = .init(after: 3600, action: "Yes", canBeUndone: true)
+        _ = try store.ask([question], from: Asker(id: "s-1", configDir: dir), now: home.clock.now.addingTimeInterval(-3601))
+        try store.settle(now: home.clock.now)
+        XCTAssertEqual(try said(), "Brow, now:\n- A question of yours was not answered in time. Call `answers` first.")
+    }
+
     /// After `/clear` and after compacting a session has what it had, and does not know.
     func testWhatItSharesWithOthers() throws {
         try home.session("s-1", in: dir, pid: getpid())

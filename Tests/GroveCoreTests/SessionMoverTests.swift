@@ -751,10 +751,14 @@ final class SessionMoverTests: XCTestCase {
     /// What stands in the box then is Claude Code's own.
     func testWithoutAKeyThereIsNothing() async throws {
         let terminal = try start()
+        try add([#"{"type":"user","timestamp":"\#(now)","message":{"role":"user","content":"What next?"}}"#,
+                 #"{"type":"assistant","timestamp":"\#(now)","message":{"role":"assistant","content":[{"type":"text","text":"The stern."}]}}"#], to: session, first)
         let mover = try mover(terminal, screen: box("❯\u{A0}yes, paint it"))
         let plan = try await mover.plan(current(), to: second, accounts: [first, second])
         XCTAssertEqual(plan.losses, [])
         _ = try await mover.move(plan)
+        // As long as one would take to be typed.
+        try await Task.sleep(nanoseconds: 300_000_000)
         terminal.send("ahoy\n")
         terminal.wait(for: "heard ahoy")
         XCTAssertFalse(terminal.output.contains("paint it"))

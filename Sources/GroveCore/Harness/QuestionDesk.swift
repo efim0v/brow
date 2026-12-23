@@ -87,6 +87,15 @@ public final class QuestionDesk: @unchecked Sendable {
         var state = QuestionsState()
         try store.settle(now: now)
         state.trees = try trees.refresh(now: now)
+        // A tree's leaf is rewritten in its file, and an agent can be quicker than the draft.
+        let begun = try store.draftRevisions()
+        if !begun.isEmpty {
+            let rewritten = (state.trees.questions + (try store.asked())).filter { question in
+                question.state == .open && begun[question.id].map { $0 != question.revision } ?? false
+            }
+            for question in rewritten { try store.rewritten(question.id, now: now) }
+            if !rewritten.isEmpty { state.trees = try trees.refresh(now: now) }
+        }
         state.hasFolders = try !trees.folders().isEmpty
         state.everAsked = try store.asked()
         for index in state.everAsked.indices {
@@ -115,9 +124,15 @@ public final class QuestionDesk: @unchecked Sendable {
 
     /// The user's answer. With `pause` it can be undone that long; `letGo` ends the wait sooner.
     public func answer(_ question: Question, with reply: Reply, pause: TimeInterval = HarnessStore.pause, now: Date = Date()) throws {
-        switch question.origin {
-        case .brow: try store.answer(question.id, with: reply, revision: question.revision, pause: pause, now: now)
-        case .tree: try trees.answer(question.id, with: reply, revision: question.revision, pause: pause, now: now)
+        do {
+            switch question.origin {
+            case .brow: try store.answer(question.id, with: reply, revision: question.revision, pause: pause, now: now)
+            case .tree: try trees.answer(question.id, with: reply, revision: question.revision, pause: pause, now: now)
+            }
+        } catch QuestionError.changed {
+            // Its card says so, also when the user has gone on to another one by now.
+            try store.db.write { _ in try store.cameBack(question.id, .changed, now) }
+            throw QuestionError.changed
         }
     }
 
@@ -141,7 +156,9 @@ public final class QuestionDesk: @unchecked Sendable {
     }
 
     public func keep(_ draft: ReplyDraft?, for question: Question, now: Date = Date()) throws {
-        try store.setDraft(draft.flatMap { $0.isEmpty ? nil : $0 }, for: question.id, now: now)
+        try store.setDraft(draft.flatMap { $0.isEmpty ? nil : $0 }, for: question.id, revision: question.revision, now: now)
+        // They have begun again, with the question as it is now.
+        if question.cameBack != nil { try store.noticed(question.id) }
     }
 }
 

@@ -18,9 +18,9 @@ final class ResumeAccountTests: XCTestCase {
         .init(isSignedIn: signedIn, windows: windows, credits: credits)
     }
     private func pick(_ readings: [String: AccountQueue.Reading], queue: AccountQueue? = nil, models: Set<ModelFamily> = [],
-                      blocked: Set<String> = []) -> String {
+                      blocked: Set<String> = [], asking: Set<String> = []) -> String {
         AccountQueue.toResume(own: "/a/pear", queue: queue, offered: ["/a/pear", "/a/plum", "/a/fig", "/a/quince"], readings: readings,
-                              models: models, blocked: blocked, now: now)
+                              models: models, blocked: blocked, asking: asking, now: now)
     }
 
     func testItsOwnAccountWhileThatHasRoom() {
@@ -73,5 +73,18 @@ final class ResumeAccountTests: XCTestCase {
         XCTAssertEqual(pick(readings, queue: AccountQueue(["/a/pear", "/a/plum"], endsOnCredits: true)), "/a/plum")
         XCTAssertEqual(pick(readings, queue: AccountQueue(["/a/plum", "/a/pear"], endsOnCredits: true)), "/a/pear")
         XCTAssertEqual(pick(readings, queue: AccountQueue(["/a/pear", "/a/plum"])), "/a/pear", "and stays when it does not")
+    }
+
+    /// A question of Claude Code's is answered in the terminal: such an account comes after those
+    /// without one, and before staying where nothing goes on.
+    func testAnAccountThatAsksFirstComesAfterThoseThatDoNot() {
+        let full = reading(week(99)), free = reading(week(0)), half = reading(week(50))
+        XCTAssertEqual(pick(["/a/pear": full, "/a/plum": free, "/a/fig": half], asking: ["/a/plum"]), "/a/fig")
+        XCTAssertEqual(pick(["/a/pear": full, "/a/plum": free], asking: ["/a/plum"]), "/a/plum")
+        XCTAssertEqual(pick(["/a/pear": half, "/a/plum": free], asking: ["/a/plum"]), "/a/pear")
+        let queue = AccountQueue(["/a/pear", "/a/plum", "/a/fig"], endsOnCredits: true)
+        XCTAssertEqual(pick(["/a/pear": full, "/a/plum": free, "/a/fig": half], queue: queue, asking: ["/a/plum"]), "/a/fig")
+        XCTAssertEqual(pick(["/a/pear": full, "/a/plum": free, "/a/fig": full], queue: queue, asking: ["/a/plum"]), "/a/plum", "before money is spent")
+        XCTAssertEqual(pick(["/a/pear": full, "/a/plum": full, "/a/fig": full], queue: queue, asking: ["/a/plum"]), "/a/fig")
     }
 }

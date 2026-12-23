@@ -42,7 +42,8 @@ final class SessionMoverTests: XCTestCase {
     override func tearDown() { try? FileManager.default.removeItem(at: root) }
 
     /// `claude`, as far as a move sees it: the login's status, a copy that says where it came
-    /// from, and a session that writes its record before it has looked for its conversation.
+    /// from, and a session that writes its record before it has looked for its conversation. With
+    /// `loses-keys` it throws away what is typed before it has, as Claude Code does.
     static let standIn = ##"""
     #!/usr/bin/perl
     use strict; use Time::HiRes qw(sleep time); $| = 1;
@@ -79,6 +80,7 @@ final class SessionMoverTests: XCTestCase {
     record(); sleep 0.15;
     if (-e "$dir/broken" or !-e "$dir/projects/$name/$id.jsonl") { unlink $record; print "No conversation found\n"; note("end", $id); exit 1 }
     my ($account) = $dir =~ /([^\/]+)$/;
+    if (-e "$dir/loses-keys") { require POSIX; POSIX::tcflush(0, POSIX::TCIFLUSH()) }
     print "on a key\n" if $ENV{ANTHROPIC_API_KEY};
     print "open $account ", join("|", @ARGV), "\n"; record(slurp("$dir/status") // "idle");
     while (my $line = <STDIN>) { chomp $line; last if $line eq "/exit"; print "heard $line\n" }
@@ -101,6 +103,8 @@ final class SessionMoverTests: XCTestCase {
     /// Types into the test's own terminal, as cmux and the others do into theirs.
     private struct Typing: TerminalTyping {
         let terminal: PtySession
+        let screen: String?
+        func screen(of place: TerminalPlace) async -> String? { screen }
         func canReach(_ place: TerminalPlace) async -> Bool { place.tty == terminal.tty }
         func type(_ line: String, in place: TerminalPlace) async throws { terminal.send("\u{15}\(line)\r") }
         func openTab(running line: String, title: String, cwd: String, app: TerminalPlace.App?) async throws {
@@ -108,11 +112,12 @@ final class SessionMoverTests: XCTestCase {
         }
     }
 
-    private func mover(_ terminal: PtySession, shell: Bool = false) throws -> SessionMover {
-        let shellIdentity = shell ? try XCTUnwrap(ProcessIdentity(pid: terminal.pid)) : nil
+    /// `screen`: what the terminal shows, where that can be read.
+    private func mover(_ terminal: PtySession, shell: Bool = false, screen: String? = nil) throws -> SessionMover {
+        let shellIdentity = shell || screen != nil ? try XCTUnwrap(ProcessIdentity(pid: terminal.pid)) : nil
         let tty = terminal.tty
         var setup = SessionMover.Setup(folders: folders, store: store, claude: claude.path, tool: try browTool(), home: root.path,
-                                       terminals: Typing(terminal: terminal))
+                                       terminals: Typing(terminal: terminal, screen: screen))
         setup.place = { _, _ in
             guard let shellIdentity else { throw TerminalPlace.Obstacle.unknownTerminal(name: "Lantern") }
             return TerminalPlace(tty: tty, app: .cmux, shell: shellIdentity)
@@ -668,17 +673,114 @@ final class SessionMoverTests: XCTestCase {
         XCTAssertEqual(problem, .halfInBackground)
     }
 
-    /// Text in the input box goes with the session, and nothing can fetch it.
+    // MARK: - What is typed and not sent
+
+    private func box(_ rows: String...) -> String {
+        let border = String(repeating: "─", count: 100)
+        return ([border] + rows + [border, "  ⏵⏵ auto mode on (shift+tab to cycle)"]).joined(separator: "\n")
+    }
+
+    /// Hits a key in the session, which is all the kernel tells of it.
+    private func type(_ terminal: PtySession) {
+        terminal.send("ahoy\n")
+        terminal.wait(for: "heard ahoy")
+    }
+
+    /// Every file under Brow's folder: the draft is in none of them once it is typed.
+    private func files() throws -> String {
+        let names = try FileManager.default.subpathsOfDirectory(atPath: folders.root.path)
+        return names.compactMap { FileManager.default.contents(atPath: folders.root.appendingPathComponent($0).path) }
+            .map { String(decoding: $0, as: UTF8.self) }.joined()
+    }
+
+    func testWhatIsTypedAndNotSentGoesAlong() async throws {
+        try mark("loses-keys", second)
+        let terminal = try start()
+        type(terminal)
+        let mover = try mover(terminal, screen: box("❯\u{A0}paint the stern", "", "  and the oars"))
+        let plan = try await mover.plan(current(), to: second, accounts: [first, second])
+        XCTAssertEqual(plan.losses, [])
+        let folder = folders.moves
+        let seen = Seen()
+        let journal = try await mover.move(plan) { step in
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
+                seen.add(step, String(decoding: FileManager.default.contents(atPath: folder.appendingPathComponent(name).path) ?? Data(), as: UTF8.self))
+            }
+        }
+        XCTAssertEqual(journal.step, .moved)
+        // As a terminal pastes it, line by line, and the last one waits for its user.
+        terminal.wait(for: "heard \u{1B}[200~paint the stern\u{1B}[201~\r\nheard \r\n")
+        XCTAssertFalse(terminal.output.contains("and the oars"), "not sent")
+        terminal.send("!\n")
+        terminal.wait(for: "heard \u{1B}[200~and the oars\u{1B}[201~!")
+        XCTAssertFalse(try arguments(second).joined().contains("stern"))
+        XCTAssertFalse(seen.all.contains { $0.1.contains("stern") }, "nor in the journal")
+        XCTAssertFalse(try files().contains("stern"), "nor anywhere else")
+    }
+
+    func testItComesBackWithASessionThatComesBack() async throws {
+        try mark("broken", second)
+        let terminal = try start()
+        try mark("loses-keys", first)
+        type(terminal)
+        let journal = try await move(mover(terminal, screen: box("❯\u{A0}paint the stern", "  and the oars")))
+        XCTAssertEqual(journal.step, .returned)
+        terminal.wait(for: "heard \u{1B}[200~paint the stern\u{1B}[201~\r\n")
+        terminal.send("!\n")
+        terminal.wait(for: "heard \u{1B}[200~and the oars\u{1B}[201~!")
+        XCTAssertFalse(try files().contains("stern"))
+    }
+
+    /// The mover died with the session ended: its supervisor has the draft, and starts it with it.
+    func testItComesBackWhenBrowIsGone() async throws {
+        let terminal = try start()
+        let old = try XCTUnwrap(ProcessIdentity(pid: current().pid))
+        let runs = SupervisorRuns(folders: folders)
+        let run = try XCTUnwrap(runs.supervising(old.pid))
+        let journal = try leave(.ended, old: old, run: run.id, copy: copyID)
+        let fallback = try SessionMover.prompted(XCTUnwrap(journal.original), nil, draft: "paint the stern\nand the oars")
+        try runs.setHold(.init(mover: nobody, message: "Moving…", fallback: fallback), for: run.id)
+        try mark("loses-keys", first)
+        kill(old.pid, SIGTERM)
+        eventually { !old.isRunning }
+        let settled = await (try mover(terminal)).recover()
+        XCTAssertEqual(settled.map(\.step), [.returned])
+        terminal.wait(for: "heard \u{1B}[200~paint the stern\u{1B}[201~\r\n")
+    }
+
+    /// What stands in the box then is Claude Code's own.
+    func testWithoutAKeyThereIsNothing() async throws {
+        let terminal = try start()
+        let mover = try mover(terminal, screen: box("❯\u{A0}yes, paint it"))
+        let plan = try await mover.plan(current(), to: second, accounts: [first, second])
+        XCTAssertEqual(plan.losses, [])
+        _ = try await mover.move(plan)
+        terminal.send("ahoy\n")
+        terminal.wait(for: "heard ahoy")
+        XCTAssertFalse(terminal.output.contains("paint it"))
+    }
+
+    func testADraftNobodyCanReadIsSaidToBeLost() async throws {
+        let terminal = try start()
+        type(terminal)
+        let lost = ["Anything typed and not sent is lost. Send it or copy it first."]
+        for screen in [box("❯\u{A0}[Pasted text #1 +29 lines]"), "", nil] {
+            let plan = try await mover(terminal, screen: screen).plan(current(), to: second, accounts: [first, second])
+            XCTAssertEqual(plan.losses, lost, screen ?? "no screen")
+        }
+        // For the question before the move, which nobody wants to wait for.
+        try mark("signed-out", second)
+        let losses = await (try mover(terminal)).losses(try current(), to: second, accounts: [first, second])
+        XCTAssertEqual(losses, lost, "Claude Code is not asked")
+    }
+
     func testAKeyAfterTheLastPromptMayBeADraft() async throws {
         let terminal = try start()
         let session = try current()
         let path = transcript(self.session, first)
-        terminal.send("ahoy\n")
-        terminal.wait(for: "heard ahoy")
+        type(terminal)
         XCTAssertLessThan(try XCTUnwrap(SessionMover.lastKey(of: session.pid)).distance(to: Date()), 5)
         XCTAssertTrue(SessionMover.mayHaveDraft(session.pid, transcript: path))
-        let plan = try await mover(terminal).plan(session, to: second, accounts: [first, second])
-        XCTAssertEqual(plan.losses, ["Anything typed and not sent is lost. Send it or copy it first."])
         try add([#"{"type":"user","timestamp":"\#(now)","message":{"role":"user","content":"ahoy"}}"#], to: self.session, first)
         XCTAssertFalse(SessionMover.mayHaveDraft(session.pid, transcript: path), "that was the prompt")
     }

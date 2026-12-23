@@ -385,6 +385,13 @@ public struct CmuxService: Sendable {
         }
     }
 
+    /// The text `surface` shows.
+    public func screen(of surface: CmuxSurface) async throws -> String {
+        // Its AppleScript has no word for it.
+        guard !surface.workspaceId.isEmpty else { throw GroveError.cmuxUnavailable("cmux keeps its socket to its own terminals") }
+        return try await runCmux(["read-screen", "--workspace", surface.workspaceId, "--surface", surface.id]).stdout
+    }
+
     /// Types `line` and Return into `surface`, wherever it is and without selecting it or
     /// bringing cmux forward. Ctrl-U first: keys the user hit in the meantime are not a part
     /// of the line. The caller makes sure a shell is at its prompt there.

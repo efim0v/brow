@@ -82,6 +82,28 @@ final class QueueRenderTests: XCTestCase {
         try draw("card-8-back", card(moving.state))
     }
 
+    /// What a move takes for good: before it, and all of it afterwards.
+    func testWhatAMoveCosts() async throws {
+        let session = MadeUpQueue.session
+        for (index, end) in [MoveEnd.moved(session: "s-checkout-2", pause: 3, note: "The scheduled jobs did not come along. Have Claude create them again. "
+                                            + "/deploy, which you had typed ahead, did not run. Type it again."),
+                             .returned("The session did not start.", note: "A command you had started with ! was stopped. Start it again.")].enumerated() {
+            let engine = StillEngine()
+            engine.losses = ["Your command “make run” stops. Start it again yourself.", "Anything typed and not sent is lost. Send it or copy it first."]
+            let state = try world(work: 96, mover: engine).state
+            state.queues.work = { _, _, _, _ in StoppedWork(agents: 2, commands: ["npm run dev"]) }
+            state.queues.move(accounts.ref(state), to: "work")
+            try await until { if case .asking(let question)? = state.queues.moves[session]?.phase { question.contains("make run") } else { false } }
+            if index == 0 { try draw("card-10-asked-what-is-lost", card(state)) }
+            state.queues.confirm(session)
+            try await until { !engine.asked.isEmpty }
+            if index == 0 { engine.say(.session("s-checkout-2")) }
+            engine.finish(end)
+            try await until { state.queues.moves[session]?.isUnderWay == false }
+            try draw(index == 0 ? "card-11-moved-with-notes" : "card-12-back-with-notes", card(state))
+        }
+    }
+
     func testTheEditor() throws {
         let world = try world()
         let state = world.state

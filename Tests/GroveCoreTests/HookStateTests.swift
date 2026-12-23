@@ -64,6 +64,27 @@ final class HookStateTests: XCTestCase {
         XCTAssertEqual(try said(), "Brow, now:\n- The user has answered a question of yours. Call `answers` first.", "telling takes nothing")
     }
 
+    /// After `/clear` and after compacting a session has what it had, and does not know.
+    func testWhatItSharesWithOthers() throws {
+        try home.session("s-1", in: dir, pid: getpid())
+        let bus = try Bus.open(folder: .standard(home: home.home), context: .live(home: home.home))
+        let me = Asker(id: "s-1", configDir: dir, cwd: "/tmp/shop", process: ProcessIdentity(pid: getpid()))
+        let other = Asker(id: "s-2", configDir: dir, cwd: "/tmp/docs", process: ProcessIdentity(pid: getppid()))
+        _ = try bus.reserve(Wish("staging", minutes: 40, for: "full e2e", about: "one deploy at a time"), by: me)
+        _ = try bus.reserve(Wish("test-phone", minutes: 40, for: "screenshots", about: "one app at a time"), by: other)
+        _ = try bus.reserve(Wish("test-phone", minutes: 40, for: "a build"), by: me)
+        try McpSwitches(folder: home.brow).setCrossesModes(true)
+        _ = try bus.send(Letter(to: "shop", "SECRET"), by: other)
+        let lines = try XCTUnwrap(said()).split(separator: "\n").map(String.init)
+        XCTAssertEqual(lines.count, 4)
+        XCTAssertTrue(lines[1].hasPrefix("- You have `staging` until ") && lines[1].hasSuffix(", for: full e2e. Call `release` when you are done with it."), lines[1])
+        XCTAssertEqual(Array(lines[2...]), ["- You wait for `test-phone`, and are woken when it is your turn.", "- A message from other sessions waits. Call `around`."])
+        XCTAssertEqual(try said()?.split(separator: "\n").count, 4, "telling takes nothing")
+        XCTAssertFalse(try XCTUnwrap(said("SubagentStart", agent: "general-purpose")).contains("staging"))
+        try McpSwitches(folder: home.brow).set(.messages, on: false)
+        XCTAssertNil(try said())
+    }
+
     func testWhatIsSwitchedOffIsNotSpokenOf() throws {
         try home.reading(org: "org-1", five: (97, 2))
         let switches = McpSwitches(folder: home.brow)
@@ -93,22 +114,16 @@ final class HookStateTests: XCTestCase {
         }
     }
 
-    /// What waits in the background and wakes an idle session with exit code 2. It joins the
-    /// plugin together with the bus's tools and not before: `brow` answers a command it does not
-    /// know with 2 as well, and would wake every session over and over.
-    private static let waiter = (events: ["SessionStart", "Stop"], timeout: 14 * 86_400,
-                                 command: #"[ "$CLAUDE_CODE_ENTRYPOINT" = cli ] || exit 0; b="$HOME/Library/Application Support/Brow/bin/brow"; "#
-                                     + #"[ -x "$b" ] || exit 0; exec "$b" bus wait"#)
-
-    /// Under `claude -p` Claude Code waits for a hook that may wake it, and never starts: hence
-    /// the guard the command begins with.
+    /// The one that waits is the one the code knows, everywhere it says. Under `claude -p` Claude Code
+    /// waits for a hook that may wake it, and never starts: hence the guard its command begins with.
     func testNothingThatWaitsRunsUnderPrint() throws {
         let waiters = try hooks().filter { $0.hook["asyncRewake"] != nil }
-        XCTAssertEqual(waiters.map(\.event), McpTools.all.contains { $0.name == "reserve" } ? Self.waiter.events : [])
+        XCTAssertEqual(waiters.map(\.event), BusWaiter.Hook.events)
         for waiter in waiters {
-            XCTAssertEqual(waiter.hook["command"] as? String, Self.waiter.command)
-            XCTAssertEqual(waiter.hook["timeout"] as? Int, Self.waiter.timeout)
+            XCTAssertNil(waiter.matcher)
+            XCTAssertEqual(waiter.hook as NSDictionary, BusWaiter.Hook.json as NSDictionary)
         }
+        XCTAssertTrue(BusWaiter.Hook.command.hasPrefix(#"[ "$CLAUDE_CODE_ENTRYPOINT" = cli ] || exit 0; "#))
         for hook in try hooks() where hook.hook["asyncRewake"] == nil {
             XCTAssertLessThanOrEqual(try XCTUnwrap(hook.hook["timeout"] as? Int), 3, "a session waits for it")
         }
@@ -131,8 +146,10 @@ final class HookStateTests: XCTestCase {
         process.environment = ["HOME": home, "PATH": "/usr/bin:/bin", "CLAUDE_CODE_ENTRYPOINT": entry]
         (process.standardOutput, process.standardError, process.standardInput) = (output, output, input)
         let start = Date()
+        // The hook may have ended before it could be told anything.
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         try process.run()
-        input.fileHandleForWriting.write(Data(#"{"hook_event_name":"SessionStart","session_id":"s-1"}"#.utf8))
+        try? input.fileHandleForWriting.write(contentsOf: Data(#"{"hook_event_name":"SessionStart","session_id":"s-1"}"#.utf8))
         try input.fileHandleForWriting.close()
         let said = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
@@ -158,7 +175,7 @@ final class HookStateTests: XCTestCase {
             }
         }
         try program("#!/bin/sh\necho \"$*\"\nexit 2\n")
-        let waiter = ["command": Self.waiter.command]
+        let waiter = ["command": BusWaiter.Hook.command]
         let cli = try run(waiter, home: base)
         XCTAssertEqual(cli.exit, 2, "how it wakes the session")
         XCTAssertEqual(cli.output, "bus wait\n")

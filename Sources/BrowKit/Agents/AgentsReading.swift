@@ -300,6 +300,8 @@ public struct HeldMessage: Sendable, Equatable, Identifiable {
         case modesDiffer
         /// Brow cannot tell whether they do.
         case modeUnknown
+        /// The settings of the receiver's account hold what other sessions write.
+        case receiverHolds
     }
 
     public let id: String

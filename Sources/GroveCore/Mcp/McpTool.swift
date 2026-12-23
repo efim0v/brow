@@ -134,6 +134,10 @@ public enum McpTools {
         .ask,
         .answers,
         .progress,
+        .around,
+        .send,
+        .reserve,
+        .release,
     ]
 }
 
@@ -144,9 +148,10 @@ public enum McpTools {
 /// in every session. One switched on is seen by the sessions that connect from then on: a
 /// session asks for the list once.
 public struct McpSwitches: Sendable {
-    private let file: String
+    private let folder: String
+    private var file: String { folder + "/mcp.json" }
 
-    public init(folder: String = HarnessFolder.live().root.path) { file = folder + "/mcp.json" }
+    public init(folder: String = HarnessFolder.live().root.path) { self.folder = folder }
 
     private func value<T>(_ key: String, _ type: T.Type) -> T? { McpFiles.object(file)[key] as? T }
 
@@ -187,6 +192,8 @@ public struct McpSwitches: Sendable {
             change(&object)
             return object
         }
+        // Whoever sits by a session (`BusWaiter`) goes when it is switched off.
+        utimes(HarnessFolder(root: URL(fileURLWithPath: folder, isDirectory: true)).signal.path, nil)
     }
 }
 

@@ -118,6 +118,46 @@ final class BusAgentsTests: XCTestCase {
         }
     }
 
+    func testMessagesWaitForTheUserAndThenGoOn() throws {
+        let notes = mac.session("s-1", folder: "release-notes"), checkout = mac.session("s-2", folder: "checkout-redesign")
+        _ = try bus.names(of: [notes, checkout])
+        _ = try bus.send(Letter(to: "checkout-redesign", "Can you publish the notes once your tests pass?", asks: true), by: notes)
+        _ = try bus.send(Letter(to: "checkout-redesign", "They are in the drafts."), by: notes)
+        let start = mac.now
+        mac.pass(minutes: 2)
+
+        var shown = try agents.read()
+        XCTAssertEqual(shown.held.map(\.text), ["Can you publish the notes once your tests pass?", "They are in the drafts."])
+        let first = try XCTUnwrap(shown.held.first)
+        XCTAssertEqual(first.from, AgentSession(id: "s-1", name: "release-notes", account: work))
+        XCTAssertEqual(first.to.name, "checkout-redesign")
+        XCTAssertEqual(first.why, .modeUnknown, "no turn of theirs has ended yet")
+        XCTAssertEqual(first.at.timeIntervalSince(start), 0, accuracy: 1)
+        XCTAssertEqual(shown.talks, [], "nobody got anything")
+
+        // The click shows what the bus says a moment later, but for the time.
+        AgentsChange.deliver(first).apply(to: &shown, at: mac.now)
+        try agents.deliver(first.id)
+        try agents.drop(shown.held[0].id)
+        var after = try agents.read()
+        XCTAssertEqual(after.held, [])
+        XCTAssertEqual(after.talks.map(\.id), shown.talks.map(\.id))
+        XCTAssertEqual(after.talks.first?.messages.map(\.text), ["Can you publish the notes once your tests pass?"], "what was dropped is nowhere")
+        XCTAssertEqual(after.talks.first?.messages.map(\.state), [.unread])
+        XCTAssertEqual(after.talks.first?.a.name, "release-notes")
+        for again in [agents.deliver, agents.drop] {
+            XCTAssertThrowsError(try again(first.id)) {
+                XCTAssertEqual($0.localizedDescription, "This message does not wait for you any more, so nothing was changed.")
+            }
+        }
+
+        _ = try bus.takeMail(for: checkout)
+        _ = try bus.send(Letter(to: nil, "They are out.", answers: first.id), by: checkout)
+        after = try agents.read()
+        XCTAssertEqual(after.talks.first?.messages.map(\.fromA), [true, false])
+        XCTAssertEqual(after.talks.first?.messages.map(\.state), [.read, .unread], "an answer to what the user let through goes by itself")
+    }
+
     /// What the section shows at the click is what the bus answers a moment later.
     func testTheClickShowsWhatTheBusWillSay() throws {
         let checkout = mac.session("s-1", folder: "checkout-redesign"), media = mac.session("s-2", folder: "media-upload")

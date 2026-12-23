@@ -17,8 +17,6 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
     private let records: @Sendable (_ configDirs: [String]) -> [RegisteredSession]
     private let lock = NSLock()
     private var accounts: [String: AgentSession.Account] = [:]
-    /// Which account a session ran on when it was last seen open. The bus does not say.
-    private var lastAccounts: [String: AgentSession.Account] = [:]
     private var opened: Bus?
 
     /// `context` nil: this Mac, with the accounts Brow knows.
@@ -62,60 +60,63 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
 
     func read() throws -> AgentsReading {
         try ask { bus in
-            let (board, facts) = try bus.look()
-            let names = Names(board: board, accounts: accountsOfSessions())
-            var things: [SharedThing] = []
-            for (name, about) in board.things.sorted(by: { $0.key < $1.key }) {
-                things.append(SharedThing(name: name, about: about, hold: board.holds[name].map { Self.hold($0, names, facts) },
-                                          line: board.line(for: name).map { Self.turn($0, names) },
-                                          past: try bus.past(of: name, most: Self.mostPast).map { Self.past($0, names) }))
-            }
-            // `talks`, `held` and `needRestart` are filled here when the bus has messages.
-            return AgentsReading(things: things, sessions: names.open)
-        }
-    }
-
-    /// The accounts of the sessions that are open now, and of those seen open before.
-    private func accountsOfSessions() -> (open: Set<String>, of: [String: AgentSession.Account]) {
-        let known = lock.withLock { accounts }
-        var open = Set<String>()
-        var now: [String: AgentSession.Account] = [:]
-        for record in records(known.keys.sorted()) {
-            open.insert(record.sessionId)
-            now[record.sessionId] = known[NotchBadges.key(record.configDir)]
-        }
-        return lock.withLock {
-            lastAccounts.merge(now) { $1 }
-            return (open, lastAccounts)
+            let known = lock.withLock { accounts }
+            let records = records(known.keys.sorted())
+            let reading = try bus.read(records, most: Self.mostPast)
+            let board = reading.board
+            let names = Names(board: board, accounts: known, records: Dictionary(records.map { ($0.sessionId, $0) }) { first, _ in first })
+            // The clock of a session on its way to another account stands.
+            let isMoving = board.holds.values.contains { board.movingSince($0) != nil }
+            let now = isMoving ? try bus.look().facts.now : nil
+            return AgentsReading(
+                things: board.things.sorted { $0.key < $1.key }.map { name, about in
+                    SharedThing(name: name, about: about, hold: board.holds[name].map { Self.hold($0, names, reading, now) },
+                                line: board.line(for: name).map { Self.turn($0, names) }, past: (reading.past[name] ?? []).map { Self.past($0, names) })
+                },
+                talks: reading.talks.map { talk in
+                    AgentTalk(names.session(talk.a), names.session(talk.b), talk.lines.map {
+                        .init(id: $0.id, fromA: $0.isFromA, text: $0.text, at: $0.at, state: Self.state($0.state))
+                    })
+                },
+                held: reading.held.map { message in
+                    HeldMessage(id: message.id, from: names.session(message.from), to: names.session(message.to), text: message.text,
+                                at: message.sentAt, why: Self.why(message.why))
+                },
+                sessions: names.open, needRestart: reading.unreachable.map(names.session))
         }
     }
 
     /// Who the ids on the board are. A session Brow has moved on is the one it became.
     private struct Names {
         let board: BusBoard
-        let accounts: (open: Set<String>, of: [String: AgentSession.Account])
+        let accounts: [String: AgentSession.Account]
+        /// The sessions that are open now.
+        let records: [String: RegisteredSession]
 
         func session(_ id: String) -> AgentSession {
-            let id = board.current(id)
-            return AgentSession(id: id, name: board.name(of: id), account: accounts.of[id])
+            let id = board.current(id), record = records[id]
+            // One the bus has not met has no name there yet.
+            let name = board.members[id] == nil ? record.flatMap { BusName.of($0.isNamedByUser ? $0.name : ($0.cwd as NSString).lastPathComponent) } : nil
+            let dir = record?.configDir ?? board.members[id]?.configDir
+            return AgentSession(id: id, name: name ?? board.name(of: id), account: dir.flatMap { accounts[NotchBadges.key($0)] })
         }
 
         func party(_ session: String?) -> AgentParty { session.map { .session(self.session($0)) } ?? .terminal }
 
         /// Open now and known to the bus: it can be told that it has something.
         var open: [AgentSession] {
-            board.members.keys.filter { accounts.open.contains($0) && board.current($0) == $0 }.map(session)
+            board.members.keys.filter { records[$0] != nil && board.current($0) == $0 }.map(session)
                 .sorted { ($0.name, $0.id) < ($1.name, $1.id) }
         }
     }
 
-    private static func hold(_ hold: BusBoard.Hold, _ names: Names, _ facts: BusFacts) -> SharedThing.Hold {
+    private static func hold(_ hold: BusBoard.Hold, _ names: Names, _ reading: BusReading, _ now: AwakeTime?) -> SharedThing.Hold {
         // While Brow moves a session its clock stands: as much is left as when the move began.
-        let stood = names.board.movingSince(hold).map { facts.now.since($0) }
-        let until = hold.ends.map { facts.date(at: $0).addingTimeInterval(stood ?? 0) }
+        let stood = names.board.movingSince(hold).flatMap { now?.since($0) }
+        let until = hold.ends.map { reading.date(at: $0).addingTimeInterval(stood ?? 0) }
         // `keep` outlives the session, a command goes on by itself. What comes first ends it.
         let closed = hold.keep || hold.run != nil || stood != nil ? nil : hold.closedSince.map { since in
-            let end = facts.date(at: since).addingTimeInterval(TimeInterval(BusRules.grace))
+            let end = reading.date(at: since).addingTimeInterval(TimeInterval(BusRules.grace))
             return until.map { min($0, end) } ?? end
         }
         return SharedThing.Hold(who: hold.state == .user ? .you : names.party(hold.session), purpose: hold.purpose,
@@ -138,6 +139,22 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
         return SharedThing.Past(who: names.party(past.session), purpose: past.purpose, from: past.from, to: past.to, how: how,
                                 // Of a command it is known; of what a session started it is not.
                                 mayStillRun: past.wasNeverGivenBack && (past.command?.isRunning ?? true))
+    }
+
+    private static func state(_ state: BusTalk.Line.State) -> AgentTalk.Message.State {
+        switch state {
+        case .read: return .read
+        case .delivered: return .unread
+        case .unanswered: return .unanswered
+        }
+    }
+
+    private static func why(_ why: BusBoard.Message.Why?) -> HeldMessage.Why {
+        switch why {
+        case .modesDiffer: return .modesDiffer
+        case .receiverHolds: return .receiverHolds
+        case .modeUnknown, nil: return .modeUnknown
+        }
     }
 
     /// The bus touches one file after every change, from whatever process.
@@ -176,7 +193,10 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
         }
     }
 
-    // The bus has no messages yet, so `read` shows none that could be let on or dropped.
-    func deliver(_ message: String) throws { throw Refused("This version of Brow cannot deliver messages yet.") }
-    func drop(_ message: String) throws { throw Refused("This version of Brow cannot drop messages yet.") }
+    func deliver(_ message: String) throws { try hear(try ask { try $0.deliver(message) }) }
+    func drop(_ message: String) throws { try hear(try ask { try $0.drop(message) }) }
+
+    private func hear(_ wasWaiting: Bool) throws {
+        guard wasWaiting else { throw Refused("This message does not wait for you any more, so nothing was changed.") }
+    }
 }

@@ -154,6 +154,7 @@ enum AgentsWords {
         switch why {
         case .modesDiffer: return "One of them works without asking you, the other asks first. So you decide."
         case .modeUnknown: return "Brow cannot tell whether both of them ask you before they act. So you decide."
+        case .receiverHolds: return "Your Claude Code settings keep messages from other sessions back. So you decide."
         }
     }
 

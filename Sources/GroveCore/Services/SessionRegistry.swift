@@ -70,6 +70,19 @@ public struct RegisteredSession: Sendable, Equatable {
     }
 }
 
+extension RegisteredSession {
+    /// Where Claude Code keeps the conversation; nil when there is nothing to read yet.
+    var transcript: String? {
+        let projects = AccountQueue.key(configDir) + "/projects/"
+        let file = "/" + sessionId + ".jsonl"
+        let expected = projects + ClaudeService.mangle(cwd) + file
+        if access(expected, R_OK) == 0 { return expected }
+        // A session that has gone into a worktree keeps its transcript where it began.
+        return ((try? FileManager.default.contentsOfDirectory(atPath: projects)) ?? [])
+            .map { projects + $0 + file }.first { access($0, R_OK) == 0 }
+    }
+}
+
 public enum SessionRegistry {
     /// The live sessions recorded in `configDir`. Files that don't parse, and records
     /// whose process is gone or is another process now, are left out. One small file per

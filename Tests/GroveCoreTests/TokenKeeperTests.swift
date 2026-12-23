@@ -198,7 +198,7 @@ final class TokenKeeperTests: XCTestCase {
                                  allowPromptFallback: { true }, now: { self.t0 })
         let out = await keeper.ensureFresh(configDir: "/d")
         XCTAssertEqual(out, .refreshedByPrompt)
-        XCTAssertEqual(runner.invocations.map(\.args), [["doctor"], ["-p", ".", "--model", "haiku", "--max-turns", "1"]])
+        XCTAssertEqual(runner.invocations.map(\.args), [["doctor"], ["-p", ".", "--model", "haiku", "--max-turns", "1"] + ClaudeLaunchFlags.withoutHooks])
     }
 
     func testNoFallbackWhenSettingOff() async {
@@ -516,7 +516,7 @@ final class TokenKeeperTests: XCTestCase {
         creds.expiry = clock.date.addingTimeInterval(60)
         let out = await keeper.ensureFresh(configDir: "/d")
         XCTAssertEqual(runner.invocations.suffix(2).map(\.args),
-                       [["doctor"], ["-p", ".", "--model", "haiku", "--max-turns", "1"]],
+                       [["doctor"], ["-p", ".", "--model", "haiku", "--max-turns", "1"] + ClaudeLaunchFlags.withoutHooks],
                        "doctor runs again and -p is no longer gated by the old failures")
         XCTAssertEqual(out, .failed("neither claude doctor nor claude -p refreshed the token"))
     }
@@ -811,7 +811,7 @@ final class TokenKeeperTests: XCTestCase {
         let out = await keeper.ensureFresh(configDir: "/d")
         XCTAssertEqual(out, .failed("neither claude doctor nor claude -p refreshed the token"))
         XCTAssertEqual(runner.invocations.map(\.args),
-                       [["doctor"], ["-p", ".", "--model", "haiku", "--max-turns", "1"]])
+                       [["doctor"], ["-p", ".", "--model", "haiku", "--max-turns", "1"] + ClaudeLaunchFlags.withoutHooks])
         let state = try XCTUnwrap(FileManager.default.contents(atPath: dir + "/token-attempts.json"))
         let attempt = try XCTUnwrap(try JSONDecoder().decode([String: TokenKeeper.Attempt].self, from: state)["/d"])
         XCTAssertEqual(attempt.failures, 1)

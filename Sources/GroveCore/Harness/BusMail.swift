@@ -32,7 +32,7 @@ public struct Letter: Sendable, Equatable {
     /// It wants an answer, within `minutes`.
     public var asks: Bool
     public var minutes: Int?
-    /// The question this answers. nil: the last one of that session that is read and still open, if there is one.
+    /// The question this answers. nil: the one of that session that is read and still open, if there is one.
     public var answers: String?
 
     public init(to: String?, _ text: String, asks: Bool = false, minutes: Int? = nil, answers: String? = nil) {
@@ -230,7 +230,12 @@ extension BusBoard {
         guard to != from else { return .refused("That is this session itself.") }
         // Often said without `answers`. As a note it would wake nobody, and the one that asked waits on.
         if question == nil, !letter.asks {
-            question = mail.lastIndex { $0.isOpen && $0.readAt != nil && $0.state == .sent && isOwn($0.to, from) && current($0.from) == to }
+            let open = mail.indices.filter { mail[$0].isOpen && mail[$0].readAt != nil && mail[$0].state == .sent && isOwn(mail[$0].to, from) && current(mail[$0].from) == to }
+            guard open.count < 2 else {
+                return .refused("\(name(of: to)) waits for \(open.count) answers. Say in `answers` which one this is: "
+                    + open.map { "\(mail[$0].id) (“\(mail[$0].text.prefix(60))”)" }.joined(separator: ", ") + ".")
+            }
+            question = open.first
         }
         if let question, current(mail[question].from) != to { return .refused("\(mail[question].id) is from \(name(of: mail[question].from)), not from \(name(of: to)).") }
         guard members[to].map(facts.inbound) != .refuse else {

@@ -57,6 +57,8 @@ final class SessionMoverTests: XCTestCase {
         my $text = slurp(after("--resume")) // do { print STDERR "No conversation found\n"; exit 1 };
         exit 0 if $is{"--no-session-persistence"};
         if (-e "$dir/no-copy") { print STDERR "Warning: something else\nDisk is full\n"; exit 1 }
+        exit 0 if -e "$dir/says-it-copied";
+        if (-e "$dir/slow-copy") { note("copying"); sleep 0.02 while -e "$dir/slow-copy" }
         my $id = after("--session-id"); (my $old = after("--resume")) =~ s/.*\/|\.jsonl$//g;
         spill("$dir/projects/$name/$id.jsonl", "{\"type\":\"derived-from\",\"v\":1,\"sessionId\":\"$id\",\"sessions\":[{\"id\":\"$old\",\"via\":\"fork\"}]}\n$text");
         note(after("--resume") =~ /^\Q$dir\E\/projects\/\Q$name\E\// ? "copy" : "copy-from-outside", $id); exit 0;
@@ -65,9 +67,11 @@ final class SessionMoverTests: XCTestCase {
     sub record { spill($record, "{\"pid\":$$,\"sessionId\":\"$id\",\"cwd\":\"$cwd\",\"kind\":\"interactive\",\"startedAt\":$at" . ($_[0] ? ",\"status\":\"$_[0]\"" : "") . "}") }
     $SIG{TERM} = sub { unlink $record; sleep 0.05; note("end", $id); exit 143 };
     note("start", $id);
+    if (-e "$dir/asks") { print "Do you trust this folder?\n"; my $yes = <STDIN> =~ /yes/; unlink "$dir/asks"; if (!$yes) { note("end", $id); exit 1 } }
     record(); sleep 0.15;
     if (-e "$dir/broken" or !-e "$dir/projects/$name/$id.jsonl") { unlink $record; print "No conversation found\n"; note("end", $id); exit 1 }
     my ($account) = $dir =~ /([^\/]+)$/;
+    print "on a key\n" if $ENV{ANTHROPIC_API_KEY};
     print "open $account ", join("|", @ARGV), "\n"; record(slurp("$dir/status") // "idle");
     while (my $line = <STDIN>) { chomp $line; last if $line eq "/exit"; print "heard $line\n" }
     unlink $record; note("end", $id); exit 5;
@@ -268,14 +272,16 @@ final class SessionMoverTests: XCTestCase {
                 for file in [name, "deep/" + name] { try Data(folder.lastPathComponent.utf8).write(to: folder.appendingPathComponent(file)) }
             }
         }
-        XCTAssertEqual(SessionMover.fill(theirs.path, from: mine.path, but: ["left"]), 0)
+        var added: [MoveJournal.Added] = []
+        XCTAssertEqual(SessionMover.fill(theirs.path, from: mine.path, but: ["left"], &added), 0)
+        XCTAssertEqual(Set(added.map(\.path)), Set(["a", "deep/a", "deep/left"].map { theirs.path + "/" + $0 }), "what was there is not its own")
         func text(_ name: String) -> String? { try? String(contentsOf: theirs.appendingPathComponent(name), encoding: .utf8) }
         XCTAssertEqual(["a", "b", "left", "deep/a", "deep/b", "deep/left"].map(text), ["mine", "theirs", nil, "mine", "theirs", "mine"])
-        XCTAssertEqual(SessionMover.fill(theirs.path, from: "/nowhere"), 0)
+        XCTAssertEqual(SessionMover.fill(theirs.path, from: "/nowhere", &added), 0)
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: theirs.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: theirs.path) }
         try Data("new".utf8).write(to: mine.appendingPathComponent("c"))
-        XCTAssertEqual(SessionMover.fill(theirs.path, from: mine.path, but: ["left"]), 1, "counted, and said")
+        XCTAssertEqual(SessionMover.fill(theirs.path, from: mine.path, but: ["left"], &added), 1, "counted, and said")
     }
 
     // MARK: - The queue

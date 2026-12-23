@@ -88,7 +88,7 @@ A tool finds out which session is calling from the process that started the serv
 
 ## Switching a group of tools off
 
-**What Claude may do** in Settings has a switch for each group. `~/Library/Application Support/Brow/mcp.json` holds what you have switched: `limits`, `questions`, `messages`, `moving`. All are on until you say otherwise, except `moving`, with which a session may move itself to another account.
+**What Claude may do** in Settings has a switch for each group. `~/Library/Application Support/Brow/mcp.json` holds what you have switched: `limits`, `questions`, `messages`. All are on until you say otherwise.
 
 ```json
 {"on": true, "groups": {"limits": false}}
@@ -117,7 +117,7 @@ extension McpTool {
 - `.delivery(_, lost:)` is an answer that is handed out once. `lost` runs when it did not arrive.
 - `.wait(payload:)` answers later. The server asks the tool's `follow` about the payload, which has to say everything about the wait, in 80 characters: a resumed session has a new server that remembers nothing.
 - `caller().session` is nil when the process could not be proven to be that session. A tool that acts for the session has to refuse then.
-- A session knows it as `mcp__plugin_brow_brow__hello`. It runs without a permission question unless its group is `moving` (`McpTool.isApproved`).
+- A session knows it as `mcp__plugin_brow_brow__hello`. It runs without a permission question (`McpTool.isApproved`).
 - When to use it goes into its group's instructions (`McpGroup.instructions`), how to use it well into the skill. Descriptions can be left out by Claude Code when a session has many tools, instructions are not.
 - Every session pays for the list and the instructions before it has done anything. `McpServerTests` keeps both small.
 

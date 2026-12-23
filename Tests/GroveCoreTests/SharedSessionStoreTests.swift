@@ -155,6 +155,44 @@ final class SharedSessionStoreTests: XCTestCase {
         XCTAssertTrue(log.contains { $0.contains("file-history") })
     }
 
+    /// Folders both sides have are joined, down to the last one; what differs is named.
+    func testLinkingJoinsAMemoryAndAnAgentsFolderAndNamesWhatItCannotJoin() throws {
+        let folder = ClaudeService.mangle("/Users/demo/Workspaces/feat-join")
+        try write("- [Boats](boats.md)\n- [Ropes](ropes.md)\n", at: canonicalDir, "projects/\(folder)/memory/MEMORY.md")
+        try write("- [Boats](boats.md)\n- [Sails](sails.md)\n", at: accountDir, "projects/\(folder)/memory/MEMORY.md")
+        try write("sails", at: accountDir, "projects/\(folder)/memory/sails.md")
+        try write("same", at: canonicalDir, "projects/\(folder)/s1/subagents/a.jsonl")
+        try write("same", at: accountDir, "projects/\(folder)/s1/subagents/a.jsonl")
+        try write("more", at: accountDir, "projects/\(folder)/s1/subagents/b.jsonl")
+        try write("theirs", at: canonicalDir, "projects/\(folder)/memory/ropes.md")
+        try write("mine", at: accountDir, "projects/\(folder)/memory/ropes.md")
+
+        var kept: [String] = [], backup = ""
+        try store.ensureWorkspaceLinked(accountDir: accountDir.path, canonicalDir: canonicalDir.path, mangledCwd: folder) { (kept, backup) = ($0, $1) }
+
+        XCTAssertEqual(try read(canonicalDir, "projects/\(folder)/memory/MEMORY.md"), "- [Boats](boats.md)\n- [Ropes](ropes.md)\n- [Sails](sails.md)\n")
+        XCTAssertEqual(try read(canonicalDir, "projects/\(folder)/memory/sails.md"), "sails")
+        XCTAssertEqual(try read(canonicalDir, "projects/\(folder)/s1/subagents/b.jsonl"), "more")
+        XCTAssertEqual(kept, ["memory/ropes.md"])
+        XCTAssertEqual(try String(contentsOfFile: backup + "/memory/ropes.md", encoding: .utf8), "mine")
+        XCTAssertEqual(try read(canonicalDir, "projects/\(folder)/memory/ropes.md"), "theirs")
+    }
+
+    func testABrokenProjectLinkIsNamedAndRepaired() throws {
+        let folder = ClaudeService.mangle("/Users/demo/Workspaces/feat-gone")
+        try store.ensureLinked(accountDir: accountDir.path, canonicalDir: canonicalDir.path)
+        try store.ensureWorkspaceLinked(accountDir: accountDir.path, canonicalDir: canonicalDir.path, mangledCwd: folder)
+        XCTAssertEqual(store.brokenLinks(accountDir: accountDir.path), 0)
+        try fm.removeItem(at: canonicalDir.appendingPathComponent("projects/\(folder)"))
+        try fm.removeItem(at: canonicalDir.appendingPathComponent("tasks"))
+        let issues = store.verify(accountDirs: [accountDir.path], canonicalDir: canonicalDir.path)
+        XCTAssertTrue(issues.contains { $0.contains("projects/\(folder) symlink is broken") }, "\(issues)")
+        XCTAssertEqual(store.brokenLinks(accountDir: accountDir.path), 2)
+        try store.repairLinks(accountDir: accountDir.path, canonicalDir: canonicalDir.path)
+        XCTAssertEqual(store.brokenLinks(accountDir: accountDir.path), 0)
+        XCTAssertEqual(store.verify(accountDirs: [accountDir.path], canonicalDir: canonicalDir.path), [])
+    }
+
     // MARK: - idempotent re-link
 
     func testEnsureLinkedIsIdempotent() throws {

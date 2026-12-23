@@ -50,6 +50,8 @@ enum QuestionsPage: Hashable {
 @MainActor
 final class QuestionsSection: ObservableObject, NotchSection {
     let model: QuestionsModel
+    /// The tree's canvas, as it was left: made with the first look at it.
+    private(set) lazy var canvas = TreeCanvasModel()
     weak var notch: NotchPresenting?
     @Published private(set) var page = QuestionsPage.home
     private(set) var forward = true

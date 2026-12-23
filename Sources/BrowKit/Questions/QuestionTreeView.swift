@@ -13,25 +13,32 @@ struct QuestionTreeView: View {
     /// The question or the branch to show; nil: all of it.
     let at: String?
 
+    private var canvas: TreeCanvasModel { section.canvas }
+
     var body: some View {
-        RoundedRectangle(cornerRadius: 14, style: .continuous)
-            .fill(NotchTheme.card())
-            .overlay {
-                Text(model.trees.isEmpty ? "No tree yet." : "\(model.trees.flatMap(\.items).count) pieces of work")
-                    .font(.system(size: 13)).foregroundStyle(NotchTheme.secondary())
-            }
+        TreePage(model: canvas, close: section.goBack) { question in
+            AnswerForm(model: AnswerFormModel(question: question))
+        } strip: { EmptyView() }
+        .onAppear {
+            canvas.onSession = { [weak section] in section?.open(.session($0)) }
+            canvas.load(parts)
+            if let at { canvas.go(to: at) }
+            section.takesKeys(on: .tree(at: at), canvas.press, escape: canvas.escape)
+        }
+        .onChange(of: at) { _, now in
+            if let now { canvas.go(to: now) }
+            section.takesKeys(on: .tree(at: now), canvas.press, escape: canvas.escape)
+        }
+        .onChange(of: parts) { _, now in canvas.load(now) }
     }
+
+    private var parts: QuestionTree.Parts { QuestionTree.Parts(trees: model.trees, questions: model.open) }
 }
 
-/// The tree's own controls, in the switch row: filters, search, the way back.
+/// The tree's own controls stand above its canvas (`TreePage`), where they have the whole width.
 struct QuestionTreeControls: View {
     let section: QuestionsSection
     @ObservedObject var model: QuestionsModel
 
-    var body: some View {
-        Button { section.goBack() } label: { NotchIconLabel(symbol: "arrow.down.right.and.arrow.up.left") }
-            .buttonStyle(.plain)
-            .help("Back (esc)")
-            .accessibilityLabel("Back")
-    }
+    var body: some View { EmptyView() }
 }

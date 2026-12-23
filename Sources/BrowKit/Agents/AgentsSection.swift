@@ -18,15 +18,47 @@ enum AgentsPage: Hashable {
     }
 }
 
+/// Everything in the section that can be pressed, by a click or by ↩.
+enum AgentsSpot: Hashable {
+    /// The one button of a page with nothing to list.
+    case main
+    case deliver(String), drop(String)
+    case thing(String)
+    case talk(String)
+    /// Shows the rest of a list, or folds it.
+    case more(AgentsFold)
+    /// The page of whoever has the thing.
+    case holder(AgentSession)
+    case free, give, keep
+    case receiver(AgentSession)
+    case session(AgentSession, row: String)
+}
+
+/// The lists that show their beginning first.
+enum AgentsFold: Hashable { case held, things, talks, receivers, before }
+
 /// The Agents section: what happens between sessions. Its pages are `AgentsHomeView` and
-/// `SharedThingView`.
+/// `SharedThingView`; what they do goes through here.
 @MainActor
 final class AgentsSection: ObservableObject, NotchSection {
     let model: AgentsModel
     weak var notch: NotchPresenting?
     @Published private(set) var page = AgentsPage.home
+    /// Where the keys are.
+    @Published private(set) var focus: AgentsSpot?
+    /// The pair whose messages are unfolded.
+    @Published private(set) var talk: String?
+    /// "Give it to…" is open.
+    @Published private(set) var isGiving = false
+    @Published private(set) var unfolded: Set<AgentsFold> = []
+    @Published private(set) var hasCopied = false
+
+    /// What the empty page suggests to say.
+    static let example = "Reserve the test server for 30 minutes before you run the tests, and release it when you are done."
 
     init(model: AgentsModel) { self.model = model }
+
+    // MARK: - Going about
 
     /// A page of this section, or any other place: Back on it returns here.
     func open(_ place: PanelPlace) { notch?.open(place) }
@@ -39,8 +71,114 @@ final class AgentsSection: ObservableObject, NotchSection {
 
     func turn(to next: AgentsPage) {
         guard next != page else { return }
+        // Back on the list the keys are where they left it.
+        if case .shared(let name) = page, next == .home, focus != nil { focus = .thing(name) } else { focus = nil }
+        isGiving = false
+        unfolded = []
+        model.forgetRefusal()
         page = next
         notch?.sections.pageChanged()
+    }
+
+    func press(_ spot: AgentsSpot) {
+        switch spot {
+        case .main: pressMain()
+        case .deliver(let id): held(id).map { model.perform(.deliver($0)) }
+        case .drop(let id): held(id).map { model.perform(.drop($0)) }
+        case .thing(let name): open(.shared(name))
+        case .talk(let id): talk = talk == id ? nil : id
+        case .more(let fold): unfolded.formSymmetricDifference([fold])
+        case .holder(let session), .session(let session, _): open(.session(session.id))
+        case .give: isGiving.toggle()
+        case .free: if let thing, let hold = thing.hold { act(.free(thing.name, hold)) }
+        case .keep: if let thing { act(.keep(thing.name, thing.hold)) }
+        case .receiver(let session): if let thing { act(.give(thing.name, thing.hold, to: session)) }
+        }
+    }
+
+    private func act(_ change: AgentsChange) {
+        isGiving = false
+        model.perform(change)
+    }
+
+    private func pressMain() {
+        if !model.isOn { model.turnOn() } else if model.problem != nil { model.refresh() } else { copy() }
+    }
+
+    private func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(Self.example, forType: .string)
+        hasCopied = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in MainActor.assumeIsolated { self?.hasCopied = false } }
+    }
+
+    private func held(_ id: String) -> HeldMessage? { model.reading.held.first { $0.id == id } }
+
+    /// The thing whose page is in front.
+    private var thing: SharedThing? {
+        guard case .shared(let name) = page else { return nil }
+        return model.reading.thing(name)
+    }
+
+    // MARK: - Keys
+
+    /// What the page in front has to press, from top to bottom.
+    var spots: [AgentsSpot] {
+        switch page {
+        case .home:
+            guard model.isOn, !model.reading.isEmpty else { return model.isOn && !model.isRead && model.problem == nil ? [] : [.main] }
+            return AgentsHomeRows(model.reading, at: model.now, unfolded: unfolded).spots
+        case .shared:
+            guard let thing else { return [] }
+            return SharedThingRows(thing, sessions: model.reading.sessions, unfolded: unfolded).spots(isGiving: isGiving)
+        }
+    }
+
+    func handleKey(_ key: NotchKey) -> Bool {
+        let spots = spots
+        switch key {
+        case .up, .down:
+            guard !spots.isEmpty else { return false }
+            let next = focus.flatMap(spots.firstIndex).map { $0 + (key == .down ? 1 : -1) }
+            focus = spots[min(max(next ?? 0, 0), spots.count - 1)]
+        case .open:
+            guard let focus, spots.contains(focus) else { return false }
+            press(focus)
+        case .right:
+            switch focus {
+            case .thing, .holder, .session: press(focus!)
+            case .talk(let id): talk = id
+            default: return move(1, in: spots)
+            }
+        case .left:
+            if case .talk(let id) = focus, talk == id { talk = nil } else { return move(-1, in: spots) }
+        case .delete:
+            switch focus {
+            case .deliver(let id), .drop(let id): press(.drop(id))
+            default: return false
+            }
+        default: return false
+        }
+        return true
+    }
+
+    /// ← and → go along the buttons of one row.
+    private func move(_ step: Int, in spots: [AgentsSpot]) -> Bool {
+        guard let focus, let index = spots.firstIndex(of: focus), spots.indices.contains(index + step), focus.isButton,
+              spots[index + step].isButton else { return false }
+        self.focus = spots[index + step]
+        return true
+    }
+
+    func escape() -> Bool {
+        if isGiving { isGiving = false; return true }
+        if page == .home {
+            if talk != nil { talk = nil; return true }
+            if focus != nil { focus = nil; return true }
+            return false
+        }
+        goBack()
+        return true
     }
 
     // MARK: - NotchSection
@@ -64,12 +202,17 @@ final class AgentsSection: ObservableObject, NotchSection {
 
     func footerStatus() -> AnyView { AnyView(AgentsFooterStatus(model: model)) }
     func refreshButton() -> AnyView { AnyView(EmptyView()) }
-    func refresh() {}
+    func refresh() { model.refresh() }
+    func panelOpenChanged(_ open: Bool) { model.panelChanged(open: open) }
+    func visibilityChanged(_ visible: Bool) { model.isInView(visible) }
+}
 
-    func escape() -> Bool {
-        guard page != .home else { return false }
-        goBack()
-        return true
+private extension AgentsSpot {
+    var isButton: Bool {
+        switch self {
+        case .deliver, .drop, .free, .give, .keep, .receiver: return true
+        case .main, .thing, .talk, .more, .holder, .session: return false
+        }
     }
 }
 
@@ -89,11 +232,22 @@ private struct AgentsSectionView: View {
 
 private struct AgentsFooterStatus: View {
     @ObservedObject var model: AgentsModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Text(model.shared.isEmpty ? "Nothing shared is in use"
-             : "\(model.shared.count) shared thing\(model.shared.count == 1 ? "" : "s") in use")
+        let words = model.note ?? (!model.isOn ? "Off until you turn it on" : model.isRead ? AgentsWords.footer(model.reading) : "")
+        Text(words)
             .font(.system(size: 10.5)).monospacedDigit().lineLimit(1)
             .foregroundStyle(NotchTheme.secondary())
+            .contentTransition(reduceMotion ? .opacity : .numericText())
+            .animation(.easeOut(duration: 0.2), value: words)
+            .help(restart ?? words)
+            .onChange(of: model.note) { _, note in if let note { AccessibilityNotification.Announcement(note).post() } }
+    }
+
+    private var restart: String? {
+        let names = model.reading.needRestart.map(\.name)
+        guard !names.isEmpty else { return nil }
+        return "Open since before Brow was let in: \(names.joined(separator: ", "))"
     }
 }

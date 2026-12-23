@@ -64,7 +64,7 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
     /// The questions agents leave, and what happens between sessions: each a section of the panel
     /// while there is something in it.
     private let questions = QuestionsHost()
-    private let agents = AgentsHost()
+    private let agents = AgentsHost.live()
     private var pet: PetController!
     private let clock = PanelClock()
     private var settingsWindow: NSWindow?
@@ -174,6 +174,7 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
         workspaces.start()
         questions.notch = panel
         agents.notch = panel
+        agents.start(store: store)
         // Off until the user turns it on; even then it reads only what the store has.
         notifier = LimitNotifier(poster: SystemNotifications.isSupported ? SystemNotifications() : UnavailableNotifications())
         notifier.start(store: store)

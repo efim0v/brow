@@ -330,6 +330,10 @@ guard let command = argv.first else {
     exit(2)
 }
 let rest = Array(argv.dropFirst())
+if ["--help", "-h"].contains(rest.first), let text = ToolName.usage(toolName, of: command) {
+    print(text)
+    exit(0)
+}
 let status: Int32
 switch command {
 case "scan":       status = await cmdScan(rest)

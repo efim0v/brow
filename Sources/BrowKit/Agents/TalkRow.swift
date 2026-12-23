@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Artem Efimov
 
+import GroveAppKit
 import SwiftUI
 
 /// Two sessions, the thread between them and the last thing said; unfolded, all of it.
@@ -46,7 +47,7 @@ struct TalkRow: View {
                 }
                 if let last {
                     Text(AgentsWords.age(last.at, at: now)).font(.system(size: 11)).monospacedDigit().foregroundStyle(NotchTheme.secondary())
-                        .contentTransition(reduceMotion ? .opacity : .numericText())
+                        .contentTransition(reduceMotion ? .opacity : .changes)
                 }
             }
             .lineLimit(1)

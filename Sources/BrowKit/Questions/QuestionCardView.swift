@@ -101,7 +101,7 @@ private struct QuestionCard: View {
             if let place = model.place(of: question.id), place.of > 1 {
                 step(-1, "chevron.left", "The question before (←)")
                 Text("\(place.number) of \(place.of)").font(.system(size: 11.5)).monospacedDigit().foregroundStyle(NotchTheme.secondary())
-                    .contentTransition(.numericText())
+                    .contentTransition(.changes)
                 step(1, "chevron.right", "The next question (→)")
             }
         }

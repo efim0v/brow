@@ -55,7 +55,7 @@ struct QuestionsReviewView: View {
                     .buttonStyle(.plain)
                 }
                 Spacer(minLength: 8)
-                Button { accept() } label: { KeyedLabel(text: "Accept \(taken)").contentTransition(.numericText()) }
+                Button { accept() } label: { KeyedLabel(text: "Accept \(taken)").contentTransition(.changes) }
                     .buttonStyle(QuestionButtonStyle(main: true, dimmed: taken == 0))
                     .animation(.easeOut(duration: 0.2), value: taken)
             }

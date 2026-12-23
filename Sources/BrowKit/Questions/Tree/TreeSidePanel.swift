@@ -258,9 +258,9 @@ struct TreeBar: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(name).font(.system(size: 13)).foregroundStyle(NotchTheme.primary())
                 Text("\(percent)%").font(.system(size: 15, weight: .semibold)).monospacedDigit().foregroundStyle(NotchTheme.primary())
-                    .contentTransition(.numericText(value: Double(percent)))
+                    .contentTransition(.changes)
                 Spacer(minLength: 0)
-                if let words { Text(words).font(.system(size: 12)).monospacedDigit().foregroundStyle(NotchTheme.secondary()).contentTransition(.numericText()) }
+                if let words { Text(words).font(.system(size: 12)).monospacedDigit().foregroundStyle(NotchTheme.secondary()).contentTransition(.changes) }
             }
             GeometryReader { room in
                 ZStack(alignment: .leading) {

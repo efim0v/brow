@@ -339,7 +339,7 @@ private struct AnswerFormButtons: View {
                 Button("All as suggested") { model.takeAllAdvised() }
                     .buttonStyle(QuestionButtonStyle())
             }
-            Button { model.answer() } label: { KeyedLabel(text: label).contentTransition(.numericText()) }
+            Button { model.answer() } label: { KeyedLabel(text: label).contentTransition(.changes) }
                 .buttonStyle(QuestionButtonStyle(main: true, dimmed: model.missing != nil))
                 .animation(.easeOut(duration: 0.2), value: label)
         }

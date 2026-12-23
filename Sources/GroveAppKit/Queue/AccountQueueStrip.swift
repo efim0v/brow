@@ -148,7 +148,7 @@ struct AccountQueueStrip: View {
                         .fontWeight(.semibold)
                         .foregroundStyle(meter.used >= 90 && !meter.stale ? QueueStyle.color(meter.used) : Color.white.opacity(0.94))
                         .fixedSize()
-                        .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(used)))
+                        .contentTransition(reduceMotion ? .opacity : .changes)
                         .animation(QueueStyle.motion(reduced: reduceMotion), value: used)
                 }
             } else {

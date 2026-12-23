@@ -7,7 +7,7 @@ import GroveCore
 // `brow ask` and `brow questions`: the questions sessions leave for the user, for scripts and
 // tests. The same calls as the tool server's.
 
-private func questionsUsage() -> String {
+func questionsUsage() -> String {
     """
     leave a question for the user (from a Claude Code session, or with --session):
       \(toolName) ask "<question>" --why <text> [--option <text>]... [--advice <n>|<text>] [--holds] [--minutes <n>]

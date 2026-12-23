@@ -63,6 +63,7 @@ public struct HarnessContext: Sendable {
     mutating func useLimits(of context: McpContext) { fullUntil = Self.fullUntil(context) }
 
     private static func fullUntil(_ context: McpContext) -> @Sendable (String) -> Date? {
+        // Nobody writes it from here on.
         nonisolated(unsafe) let context = context
         return { McpReading.of(configDir: $0, context: context)?.fullUntil(context.now()) }
     }
@@ -71,7 +72,7 @@ public struct HarnessContext: Sendable {
     /// Brow's tools. The user can change it before a turn, and a turn can take hours: each prompt
     /// they typed says it in the transcript. Not one from before this process: that says nothing
     /// about the flags of this one.
-    static func prompted(_ process: ProcessIdentity, _ configDir: String) -> Prompted? {
+    @Sendable static func prompted(_ process: ProcessIdentity, _ configDir: String) -> Prompted? {
         guard let path = SessionRegistry.session(of: process.pid, in: [configDir])?.transcript,
               let prompt = TranscriptState.lastPrompt(path: path), prompt.at >= process.startDate else { return nil }
         return prompt

@@ -215,10 +215,10 @@ final class QueueRenderTests: XCTestCase {
             editor.mouse(.leftMouseDown, at: handle)
             for step in 1...12 {
                 Task {
-                    try await self.pause(0.05 * Double(step))
+                    try? await self.pause(0.05 * Double(step))
                     editor.mouse(.leftMouseDragged, at: CGPoint(x: handle.x, y: handle.y + 6 * CGFloat(step)))
                     if step == 12 {
-                        try await self.pause(0.1)
+                        try? await self.pause(0.1)
                         editor.mouse(.leftMouseUp, at: CGPoint(x: handle.x, y: handle.y + 72))
                     }
                 }
@@ -244,10 +244,10 @@ final class QueueRenderTests: XCTestCase {
             state.queues.confirm(MadeUpQueue.session)
             for (index, news) in [MoveNews.step(.checking), .step(.ending), .step(.starting), .step(.going)].enumerated() {
                 Task {
-                    try await self.pause(0.05 + 0.55 * Double(index))
+                    try? await self.pause(0.05 + 0.55 * Double(index))
                     engine.say(news)
                     if index == 3 {
-                        try await self.pause(0.4)
+                        try? await self.pause(0.4)
                         engine.finish(.moved(session: "s-checkout-2", pause: 3, note: nil))
                     }
                 }

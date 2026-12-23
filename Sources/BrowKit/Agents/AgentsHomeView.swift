@@ -249,8 +249,7 @@ private struct ThingRow: View {
                     if let hold {
                         HStack(spacing: 7) {
                             if let session = hold.who.session { AccountDot(session) }
-                            (Text(hold.who.name).fontWeight(.semibold).foregroundStyle(NotchTheme.primary())
-                                + Text(hold.purpose.isEmpty ? "" : " · \(hold.purpose)").foregroundStyle(NotchTheme.secondary()))
+                            Text.named(hold.who.name, hold.purpose.isEmpty ? "" : " · \(hold.purpose)")
                                 .truncationMode(.tail).help(hold.purpose)
                         }
                         .id(hold.who.key)

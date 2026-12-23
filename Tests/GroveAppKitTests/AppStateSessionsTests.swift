@@ -164,7 +164,7 @@ final class AppStateSessionsTests: XCTestCase {
     }
 
     func testAWorkspacesResumeGoesToASessionThatRunsByNow() async throws {
-        let (state, runner, ref) = staleWorld()
+        let (state, runner, _) = staleWorld()
         state.allLiveProcessesOverride = [running]
         await state.goToSession(ClaudeSession(id: "s1", cwd: "/ws/a", title: nil, lastActivity: Date(), accountName: "work", gitBranch: nil))
         XCTAssertEqual(runner.calls(startingWith: "select-workspace").count, 1)

@@ -92,8 +92,6 @@ extension SessionMover {
         let asks: Bool
         /// As far as its transcript says it is on a login of the account, not on a key of the shell's.
         let isOnALogin: Bool
-        public var session: String { move.session.sessionId }
-        public var to: AccountConfig { move.to }
         /// It opens under its own account, as itself.
         public var isOwn: Bool { AccountQueue.key(move.from.configDir) == AccountQueue.key(move.to.configDir) }
     }

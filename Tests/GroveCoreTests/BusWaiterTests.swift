@@ -239,7 +239,7 @@ final class BusWaiterTests: XCTestCase {
         try waits(one, 1)
         XCTAssertNil(one.code(stop), "told often enough")
         let start = try one.hook("SessionStart", mode: nil)
-        try eventually("one of the two wakes it") { try [stop, start].contains { one.code($0) == BusWaiter.wakes } }
+        try eventually("one of the two wakes it") { [stop, start].contains { one.code($0) == BusWaiter.wakes } }
     }
 
     func testOnlyInATerminal() throws {

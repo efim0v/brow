@@ -42,6 +42,17 @@ final class SessionCommandsTests: XCTestCase {
         return (process.terminationStatus, String(decoding: output, as: UTF8.self), String(decoding: error, as: UTF8.self))
     }
 
+    func testEveryCommandAnswersHelp() throws {
+        for command in ["scan", "create", "doctor", "session", "move", "queue", "run", "plugin", "mcp", "hook", "ask", "questions", "bus"] {
+            for help in ["--help", "-h"] {
+                let answer = try brow(command, help)
+                XCTAssertEqual(answer.code, 0, "\(command) \(help)")
+                XCTAssertTrue(answer.output.contains("brow \(command)"), "\(command) \(help)")
+                XCTAssertEqual(answer.error, "", "\(command) \(help)")
+            }
+        }
+    }
+
     /// A branch the user has made says it comes from the first one too, and is no move of Brow's.
     func testAQueueIsTheConversationsAndNotABranchsOfIt() throws {
         XCTAssertEqual(try brow("queue", "aaaaaaaa", "--set", "plum,pear").output, "\(first)  plum → pear\n")

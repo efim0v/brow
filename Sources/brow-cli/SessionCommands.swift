@@ -172,7 +172,7 @@ func cmdMove(_ rest: [String]) async -> Int32 {
 /// In this terminal when there is one; the exit code is then the session's.
 private func resumeClosed(_ id: String, as target: AccountConfig?, accounts: [AccountConfig], mover: SessionMover, folders: SessionFolders,
                           continuing: SessionMover.Continuing, flags: Set<String>, report: (MoveJournal) -> Void) async throws -> Int32 {
-    guard let session = try mover.closedSession(id, accounts: accounts) else { throw MoveProblem.nothingSaved }
+    guard let session = try mover.closedSession(id, accounts: accounts) else { throw MoveProblem.nothingToOpen }
     let target = target ?? accountToResume(session, accounts: accounts, folders: folders)
     let plan = try await mover.plan(resuming: session, as: target, accounts: accounts)
     if flags.contains("--dry-run") {

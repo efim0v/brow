@@ -99,7 +99,7 @@ extension SessionMover {
     public func plan(resuming session: ClosedSession, as target: AccountConfig, accounts: [AccountConfig],
                      options: ResumeOptions = ResumeOptions()) async throws -> ResumePlan {
         guard !Self.isRunning(session.id, in: accounts + [target]) else { throw MoveProblem.isRunning }
-        guard access(session.transcript, R_OK) == 0 else { throw MoveProblem.nothingSaved }
+        guard access(session.transcript, R_OK) == 0 else { throw MoveProblem.nothingToOpen }
         let state = TranscriptState.read(path: session.transcript)
         guard state.credential ?? "login" == "login" else { throw MoveProblem.notOnALogin }
         // The folder its transcript's own is named after, or Claude Code does not find it.

@@ -51,7 +51,7 @@ public struct SessionEngine: SessionMoving {
         do {
             let mover = try await make()
             news(.step(.checking))
-            guard let closed = try mover.closedSession(session, cwd: cwd, accounts: accounts) else { throw MoveProblem.nothingSaved }
+            guard let closed = try mover.closedSession(session, cwd: cwd, accounts: accounts) else { throw MoveProblem.nothingToOpen }
             let plan = try await mover.plan(resuming: closed, as: account, accounts: accounts, options: options)
             // A copy was there already, not opened yet.
             if plan.isOwn {

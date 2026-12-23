@@ -821,6 +821,8 @@ public enum MoveProblem: Error, Sendable, Equatable, CustomStringConvertible {
     case alreadyThere(String)
     case alreadyMoving
     case nothingSaved
+    /// A closed session without a transcript Claude Code could open it from.
+    case nothingToOpen
     case notOnALogin
     case signedOut(String)
     case notReady(String, AccountReadiness.Obstacle)
@@ -853,6 +855,8 @@ public enum MoveProblem: Error, Sendable, Equatable, CustomStringConvertible {
         case .nothingSaved:
             return "There is no saved conversation to move. Either nothing has been said in this session yet, or its transcript"
                 + " was deleted: then it is only in the terminal, and closing the session loses it."
+        case .nothingToOpen:
+            return "There is no transcript of this session that can be opened."
         case .notOnALogin:
             return "This session runs on an API key or a cloud provider, not on an account."
         case .signedOut(let account):

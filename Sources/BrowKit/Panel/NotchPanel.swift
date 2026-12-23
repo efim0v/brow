@@ -525,6 +525,8 @@ public final class NotchPanelController: NotchPresenting {
     /// Limits section is laid out again for the new screen.
     public func relayout() {
         measured = nil
+        // An open panel only grows (`appliedHeight`), but a lower display has less room for it.
+        appliedHeight = 0
         narrowWork?.cancel(); narrowWork = nil
         formerOutline = nil
         render()

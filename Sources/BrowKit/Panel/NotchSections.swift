@@ -124,8 +124,10 @@ public final class NotchSections: ObservableObject {
     }
 
     public func unregister(_ tab: NotchTab) {
-        guard registered[tab] != nil else { return }
+        guard let gone = registered[tab] else { return }
         registered[tab] = nil
+        // The panel only tells the sections it has.
+        gone.visibilityChanged(false)
     }
 
     /// A section shows another page: the panel asks for its size again, at once, so the page is

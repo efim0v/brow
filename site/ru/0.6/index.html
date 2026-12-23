@@ -26,18 +26,18 @@
 <meta property="og:locale:alternate" content="zh_CN">
 <meta property="og:url" content="https://efimov.page/brow/ru/0.6/">
 <meta property="og:title" content="Brow 0.6: агенты Claude Code общаются между аккаунтами">
-<meta property="og:description" content="Агенты складывают вопросы в одно место, вы отвечаете из чёлки MacBook, и каждая сессия идёт дальше. Бесплатно, с открытым кодом.">
+<meta property="og:description" content="Агенты вешают вопросы на одно дерево, вы отвечаете из чёлки MacBook, и сессия идёт дальше. Бесплатно, с открытым кодом.">
 <meta property="og:image" content="https://efimov.page/brow/og-0.6-ru.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
-<meta property="og:image:alt" content="Brow 0.6: вопросы трёх сессий Claude Code одним деревом в панели под чёлкой MacBook, один вопрос раскрыт с вариантами ответа.">
+<meta property="og:image:alt" content="Brow 0.6: три проекта одним деревом в панели под чёлкой MacBook. Один вопрос открыт с вариантами ответа, на ветках видно, где работает сессия.">
 <meta property="article:published_time" content="null">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Brow 0.6: агенты Claude Code общаются между аккаунтами">
-<meta name="twitter:description" content="Агенты складывают вопросы в одно место, вы отвечаете из чёлки MacBook, и каждая сессия идёт дальше. Бесплатно, с открытым кодом.">
+<meta name="twitter:description" content="Агенты вешают вопросы на одно дерево, вы отвечаете из чёлки MacBook, и сессия идёт дальше. Бесплатно, с открытым кодом.">
 <meta name="twitter:image" content="https://efimov.page/brow/og-0.6-ru.png">
-<meta name="twitter:image:alt" content="Brow 0.6: вопросы трёх сессий Claude Code одним деревом в панели под чёлкой MacBook, один вопрос раскрыт с вариантами ответа.">
+<meta name="twitter:image:alt" content="Brow 0.6: три проекта одним деревом в панели под чёлкой MacBook. Один вопрос открыт с вариантами ответа, на ветках видно, где работает сессия.">
 
 <script type="application/ld+json">
 {
@@ -284,7 +284,6 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 
 /* The drawings: one screen, one black panel under its notch, in the colours of the app.
    They are the same in light and dark, as the pictures on the main page are. */
-.hero .prose { max-width: 52rem; } .hero .lead { max-width: 40rem; }
 .hero .spec > div:last-child { border-bottom: 0; }
 .kicker { margin-bottom: 12px; color: var(--muted); font-size: .9375rem; }
 .preview {
@@ -323,8 +322,6 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .tabs { display: flex; width: max-content; max-width: 100%; padding: 2px; border-radius: 14px; background: rgba(255, 255, 255, .09); color: var(--s); font-size: .8125rem; font-weight: 600; }
 .tabs span { padding: 4px 10px; border-radius: 12px; white-space: nowrap; }
 .tabs .on { background: rgba(255, 237, 200, .2); color: var(--p); }
-.tabs b { display: inline-block; min-width: 16px; margin-left: 3px; padding: 0 4px; border-radius: 8px; background: var(--need); color: #000; font-size: .6875rem; line-height: 16px; text-align: center; }
-.tabs b:empty { display: none; }
 .foot { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--hair); color: var(--s); font-size: .8125rem; }
 .cap { display: flex; flex-wrap: wrap; justify-content: space-between; margin: 16px 2px 6px; color: var(--t); font-size: .75rem; font-weight: 600; letter-spacing: .06em; }
 .cap span { letter-spacing: 0; }
@@ -361,12 +358,11 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .win header small { margin-left: auto; color: #6d5f49; font-size: .75rem; font-weight: 400; }
 .win .say { padding: 8px 11px 0; color: #5d4f39; }
 .win .say b { font-weight: 600; color: #2a2218; }
-.win .got { display: none; }
 .win .st { display: flex; align-items: center; gap: 6px; padding: 7px 11px 10px; font-weight: 600; }
 .win .st::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #e0a100; }
 .win .st .b { display: none; }
-.win.on .got, .win.on .st .b { display: block; }
-.win.free .st::before { background: #2f9e4f; }
+
+.win.on .st .b { display: block; }
 .win.on .st .a { display: none; }
 .win.on .st::before { background: #2f9e4f; }
 @media (max-width: 960px) {
@@ -377,36 +373,116 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
   .desk { gap: 8px; } .desk .panel { margin-bottom: 8px; }
   /* one line each, so that the panel and the sessions it answers are on one screen */
   .win { display: flex; align-items: center; justify-content: space-between; } .win header { border: 0; }
-  .win header small, .win .say, .win.on .got { display: none; } .win .st { padding: 8px 11px; font-weight: 400; }
+  .win header small, .win .say { display: none; } .win .st { padding: 8px 11px; font-weight: 400; }
 }
 @media (max-width: 640px) { h1 br, h2 br { display: none; } }
 
 @media (max-width: 420px) { .screen .tabs span { padding-inline: 8px; } }
 
-/* The tree of questions */
-.proj { display: flex; justify-content: space-between; margin: 14px 2px 2px; font-weight: 700; }
-.proj small { color: var(--s); font-size: .75rem; font-weight: 600; }
-.tree { margin: 0; padding: 0 0 0 7px; list-style: none; }
-.node { position: relative; padding: 6px 0 4px 18px; }
-.node::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 1px solid rgba(255, 255, 255, .26); }
-.node:last-child::before { bottom: auto; height: 17px; }
-.node::after { content: ""; position: absolute; left: 0; top: 16px; width: 11px; border-top: 1px solid rgba(255, 255, 255, .26); }
-.node .who { display: flex; justify-content: space-between; gap: 8px; color: var(--s); font-size: .8125rem; }
-.node .who small { font-size: .75rem; } .node[data-needs] .who small { color: var(--need); } .node.done .who small { display: none; }
-.node .qt { font-weight: 600; }
-.node .opts { display: none; overflow: hidden; margin: 7px 0 5px; border: 1px solid rgba(255, 255, 255, .1); border-radius: 11px; background: var(--card); }
-.node.open .opts { display: grid; }
-.screen .opts button { display: flex; gap: 10px; align-items: center; min-height: 38px; padding: 6px 11px; }
+/* The tree on its canvas. One em is a tenth of a small node's width: the canvas sets it from its
+   own width, and every place in the tree is written in it, so the tree fits without a script. */
+.hero .top { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px 56px; align-items: end; }
+.hero > .wrap { padding-top: 48px; }
+.hero h1 { margin-bottom: 0; }
+.hero .actions { margin-top: 20px; }
+@media (max-width: 960px) { .hero .top { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { .hero > .wrap { padding-top: 32px; } }
+.broad { width: min(100vw - 48px, 1320px); margin: 36px calc(50% - min(50vw - 24px, 660px)) 0; padding-bottom: 44px; }
+@media (max-width: 960px) { .broad { width: auto; margin-inline: 0; padding-inline: 10px; } }
+@media (max-width: 480px) { .broad { margin-inline: -8px; padding-inline: 8px; } }
+.board { padding: 13px 0 0; border-radius: 0 0 30px 30px; overflow: hidden; overflow: clip; }
+.board::before, .board::after { content: none; }
+.lip { position: absolute; left: 10px; top: 10px; width: 10px; height: 10px; background: radial-gradient(circle at 0 100%, transparent 9.5px, #000 10px); }
+.lip.r { left: auto; right: 10px; transform: scaleX(-1); }
+@media (max-width: 960px) { .lip { display: none; } }
+.board .ears { max-width: 27.5rem; margin: 0 auto; padding: 0 38px 8px; }
+.chips { display: flex; gap: 6px; padding: 0 14px 10px; font-size: .8125rem; font-weight: 500; }
+.screen .chips button, .screen .zoom button { min-height: 30px; padding: 3px 11px; border: 1px solid #2c2c2e; border-radius: 15px; background: #000; white-space: nowrap; }
+.chips button:hover, .zoom button:hover { border-color: #636366; }
+.chips i { display: inline-block; width: 7px; height: 7px; margin: 0 6px 1px 0; border-radius: 50%; background: #8e8e93; }
+.chips .ask { background: var(--need); } .chips .work { background: #0a84ff; } .chips .done { background: #30d158; }
+.chips b { margin-left: 2px; color: var(--s); font-weight: 400; }
+.screen .chips [aria-pressed="true"] { background: #f2f2f7; color: #000; } .chips [aria-pressed="true"] b { color: #48484a; }
+@media (max-width: 480px) { .chips { padding-inline: 10px; } .screen .chips button { padding-inline: 9px; } }
+@media (max-width: 1240px) { .chips [data-f="todo"] { display: none; } }
+.field { position: relative; container-type: inline-size; }
+.canvas {
+  position: relative; height: calc((var(--hs) + 6.4) * 1em); overflow: hidden; overflow: clip;
+  font-size: 10px; line-height: 1; touch-action: pan-y pinch-zoom; user-select: none; -webkit-user-select: none;
+}
+.js .canvas { cursor: grab; } .js .canvas.drag, .js .canvas.drag .nd { cursor: grabbing; }
+.world { position: absolute; left: 0; top: 0; width: 1px; height: 1px; transform-origin: 0 0; transform: translate(calc(100cqw - 47.6em), 1.4em); }
+.world::before { content: ""; position: absolute; inset: -50em -110em; width: 260em; height: 150em; background: radial-gradient(#232325 .1em, transparent .13em) 0 0 / 2.2em 2.2em; }
+.wires { position: absolute; left: 0; top: 0; width: 10em; height: 10em; overflow: visible; fill: none; stroke: #48484a; stroke-width: .13; }
+.wires path { transition: stroke .3s; } .wires .ok { stroke: #30d158; }
+.wires.wide { display: none; }
+.screen .nd {
+  position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: .7em;
+  width: calc(var(--c) * 1em); height: 2.7em; padding: 0 .8em; border: 1px solid #2c2c2e; border-radius: .8em;
+  background: #0b0b0c; color: #d1d1d6; line-height: 1.3; white-space: nowrap; transform: translate(calc(var(--a) * 1em), calc(var(--b) * 1em));
+}
+.screen .nd.far { display: none; }
+.nd > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 1.25em; }
+.nd:hover { border-color: #636366; }
+.nd small { font-size: 1.1em; color: var(--s); font-variant-numeric: tabular-nums; }
+.nd .g { flex: none; width: 1.7em; height: 1.7em; border: 1.4px solid #8e8e93; border-radius: .5em; color: #8e8e93; font: 700 1em/1.45em var(--sans); text-align: center; }
+.nd.ask { color: var(--p); } .ask .g { border-color: var(--need); color: var(--need); } .work .g { border-color: #409cff; color: #409cff; }
+.nd.done { color: #98989d; } .done .g { border-color: #30d158; color: #30d158; }
+.screen .br { background: #151517; color: var(--p); } .br > span { font-weight: 600; }
+.nd.sel { border-color: var(--cream); box-shadow: 0 0 0 .3em rgba(255, 237, 200, .16); }
+.nd .n { min-width: 1.65em; padding: 0 .35em; border-radius: .85em; background: var(--need); color: #000; font: 700 1.1em/1.65em var(--sans); text-align: center; }
+.nd .n:empty { display: none; }
+.nd em { display: flex; align-items: center; gap: .5em; padding: .2em .7em; border: 1px solid #2c2c2e; border-radius: 1em; background: #000; color: #c7c7cc; font-style: normal; }
+.nd em .d { width: .7em; height: .7em; } .nd em span { font-size: 1.1em; } .on-closed em { color: #98989d; } .on-closed .d { opacity: .5; }
+.nd .bar { flex: none; width: 3.4em; height: .4em; border-radius: .2em; background: #2c2c2e; overflow: hidden; } .bar i { display: block; height: 100%; background: #0a84ff; }
+/* a session is at work here */
+.screen .on-working { border-color: rgba(48, 209, 88, .6); }
+.on-working::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; box-shadow: 0 0 1.4em .2em rgba(48, 209, 88, .5); opacity: .5; pointer-events: none; }
+.d.spare { background: #b78cff; }
+.world[data-f="ask"] .lf:not(.ask), .world[data-f="work"] .lf:not(.work), .world[data-f="todo"] .lf:not(.todo), .world[data-f="done"] .lf:not(.done) { opacity: .25; }
+.map { display: none; position: absolute; left: 14px; bottom: 12px; width: 132px; border: 1px solid #2c2c2e; border-radius: 8px; background: #0b0b0c; fill: #636366; pointer-events: none; }
+.map .q { fill: var(--need); } .map path { fill: none; stroke: var(--cream); stroke-width: 1; }
+.zoom { position: absolute; right: 10px; top: calc((var(--hs) + 6.4) * 10px - 40px); display: flex; gap: 6px; font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.zoom [data-z="1"] { min-width: 58px; text-align: center !important; }
+.asks { min-height: 252px; padding: 16px 16px 18px; border-top: 1px solid #242426; background: #0d0d0e; }
+.way { color: var(--s); font-size: .8125rem; } .asks .qt { margin-top: 4px; font-size: 1.0625rem; font-weight: 600; line-height: 1.3; } .asks .why { margin-top: 6px; color: var(--s); }
+.asks .sent { margin-top: 10px; color: #30d158; font-size: .8125rem; }
+.opts { display: grid; overflow: hidden; margin-top: 12px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 11px; background: var(--card); }
+.opts[hidden] { display: none; }
+.screen .opts button { display: flex; gap: 9px; align-items: center; min-height: 40px; padding: 6px 10px; }
 .screen .opts button + button { border-top: 1px solid var(--hair); }
 .screen .opts button:hover { background: rgba(255, 255, 255, .08); }
 .opts button i { flex: none; width: 20px; height: 20px; border: 1.5px solid var(--t); border-radius: 50%; color: var(--s); font: 700 .6875rem/17px var(--sans); text-align: center; }
 .screen .opts .rec { background: rgba(255, 237, 200, .1); }
 .opts .rec i, .opts .pick i { border-color: var(--cream); background: var(--cream); color: var(--panel-ink); }
-.opts button small { margin-left: auto; padding: 1px 8px; border-radius: 8px; background: rgba(255, 237, 200, .16); color: var(--cream); font-size: .75rem; font-weight: 600; white-space: nowrap; }
+.opts button small { margin-left: auto; color: var(--cream); font-size: .75rem; font-weight: 600; white-space: nowrap; }
 .screen .opts .pick { background: rgba(255, 237, 200, .26); }
-.node .ans { display: none; color: var(--cream); font-size: .8125rem; }
-.node.done .ans { display: block; } .node.done .qt { color: var(--s); font-weight: 400; }
-.quiet { display: none; margin-top: 14px; color: var(--cream); }
+@container (min-width: 600px) {
+  .canvas { font-size: min(13.5px, calc(100cqw / 48.4)); } .world { transform: translate(calc((100cqw - 46.8em) / 2), 1.4em); }
+  .zoom { top: auto; bottom: 262px; } .field .asks { height: 252px; }
+}
+@container (min-width: 820px) {
+  .canvas { font-size: min(12.5px, calc((100cqw - 316px) / 48.4)); } .world { transform: translate(calc((100cqw - 316px - 46.8em) / 2), 1.4em); }
+  .field .asks { position: absolute; right: 0; top: 0; bottom: 0; width: 316px; height: auto; border-top: 0; border-left: 1px solid #242426; border-radius: 10px 0 0; }
+  .zoom { right: 328px; bottom: 12px; }
+}
+@container (min-width: 1150px) {
+  .canvas { height: calc((var(--hw) + 6) * 1em); font-size: min(10.6px, calc((100cqw - 316px) / 96)); }
+  .world { transform: translate(calc((100cqw - 316px - 95.5em) / 2), 1.4em); }
+  .wires.wide { display: block; } .wires.slim { display: none; }
+  .screen .nd, .screen .nd.far { display: flex; width: calc(var(--w) * 1em); height: 2.36em; min-height: 24px; transform: translate(calc(var(--x) * 1em), calc(var(--y) * 1em)); }
+  .map { display: block; }
+}
+@container (max-width: 1149px) { .nd .bar, .br .n, .nd em span { display: none; } .nd em { padding: 0; border: 0; background: none; } .screen .br { gap: .4em; } }
+@media (prefers-reduced-motion: no-preference) {
+  .asks { transition: opacity .3s, transform .45s cubic-bezier(.3, .9, .3, 1); }
+  .solo .asks { opacity: 0; transform: translateY(24px); }
+  .live .on-working::after { animation: glow 1.8s ease-in-out infinite alternate; }
+  .screen:not(.see) *, .screen:not(.see) *::after { animation-play-state: paused !important; }
+  @keyframes glow { from { opacity: .15; } to { opacity: .9; } }
+  .cold .board { clip-path: inset(0 calc(50% - min(12.5rem, 42%)) calc(100% - 42px) round 0 0 16px 16px); }
+  .cold .lip { opacity: 0; }
+}
 
 /* Messages, and who has what */
 .things { border: 1px solid rgba(255, 255, 255, .08); border-radius: 12px; background: var(--card); }
@@ -475,7 +551,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .glim .bod { transform-origin: 30px 49px; }
 .js #rub { cursor: grab; }
 @media (max-width: 640px) {
-  .moods { grid-template-columns: minmax(0, 1fr); gap: 26px; padding: 26px 16px; }
+  .moods { gap: 4px; padding: 28px 6px 24px; } .moods .glim { width: 84px; } .moods b { font-size: .9375rem; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .glim .hot { transition: opacity .4s; }
@@ -583,94 +659,86 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
   <section class="section hero" aria-labelledby="hero-title">
     <div class="wrap">
       <!-- preview --><p class="preview" role="note">Черновик. Скорость ещё не измерена, даты релиза пока нет.</p>
-      <div class="prose">
-        <p class="kicker">Brow 0.6&nbsp;· <time data-n="released" datetime="">дата будет позже</time></p>
-        <h1 id="hero-title">Все вопросы агентов в&nbsp;одном месте.<br> А&nbsp;между собой они договорятся сами</h1>
-        <p class="lead">Десять сессий Claude&nbsp;Code, десять терминалов, и&nbsp;какая-то из&nbsp;них ждёт вас. Какая? В&nbsp;Brow 0.6 все вопросы лежат в&nbsp;одном месте, прямо в&nbsp;чёлке MacBook. Ответили, и&nbsp;сессия пошла дальше.</p>
-        <p class="actions">
-          <a class="button" href="https://github.com/efim0v/brow/releases/latest/download/Brow.zip">Скачать Brow</a>
-          <a href="/brow/ru/">Что умеет Brow</a>
-        </p>
+      <div class="top">
+        <div>
+          <p class="kicker">Brow 0.6&nbsp;· <time data-n="released" datetime="">дата будет позже</time></p>
+          <h1 id="hero-title">Все вопросы агентов в&nbsp;одном месте.<br> А&nbsp;между собой они договорятся сами</h1>
+        </div>
+        <div>
+          <p class="lead">Десять сессий Claude&nbsp;Code, десять терминалов, и&nbsp;какая-то из&nbsp;них ждёт вас. Какая? В&nbsp;Brow&nbsp;0.6 все вопросы висят на&nbsp;одном дереве, прямо в&nbsp;чёлке MacBook. Ответили, и&nbsp;сессия пошла дальше.</p>
+          <p class="actions">
+            <a class="button" href="https://github.com/efim0v/brow/releases/latest/download/Brow.zip">Скачать Brow</a>
+            <a href="/brow/ru/">Что умеет Brow</a>
+          </p>
+        </div>
       </div>
 
       <figure>
-        <div class="screen" id="scene-questions" data-scene="questions">
-          <div class="desk" inert>
-            <div class="side">
-              <div class="win" data-win="media">
-                <header><i class="d work"></i>media-upload <small>Work</small></header>
-                <p class="say">● Телефоны снимают в&nbsp;4K. Ролик на&nbsp;20&nbsp;с весит около 90&nbsp;МБ.</p>
-                <p class="say got">❯ <b>200 МБ, только видео</b></p>
-                <p class="st"><span class="a">Ждёт вас</span><span class="b">Работает</span></p>
-              </div>
-              <div class="win" data-win="checkout">
-                <header><i class="d team"></i>checkout-redesign <small>Team</small></header>
-                <p class="say">● У&nbsp;старых заказов адрес в&nbsp;прежнем формате.</p>
-                <p class="say got">❯ <b>Да, для старых заказов</b></p>
-                <p class="st"><span class="a">Ждёт вас</span><span class="b">Работает</span></p>
-              </div>
-            </div>
-            <div class="panel">
-              <div class="ears"><span><i class="d"></i>58%<svg class="glim" data-m="content" viewBox="0 0 60 56" width="116" height="108" aria-hidden="true" focusable="false">
+        <div class="screen broad" id="scene-tree" data-scene="tree">
+          <i class="lip"></i><i class="lip r"></i>
+          <div class="panel board" style="--hw:40.76;--hs:29.5" inert>
+            <div class="ears"><span><i class="d"></i>58%<svg class="glim" data-m="content" viewBox="0 0 60 56" width="116" height="108" aria-hidden="true" focusable="false">
               <circle cx="30" cy="30" r="34" fill="url(#glow)"/>
               <g class="bod"><g fill="#cdbc96"><ellipse cx="21" cy="49.5" rx="6" ry="2.9"/><ellipse cx="39" cy="49.5" rx="6" ry="2.9"/></g><g fill="#f0e0ba"><ellipse cx="6" cy="37" rx="3.2" ry="5" transform="rotate(24 6 37)"/><ellipse cx="54" cy="37" rx="3.2" ry="5" transform="rotate(-24 54 37)"/></g>
               <path fill="url(#body)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/><path class="hot" fill="url(#hot)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/>
               <g fill="#ff7f98" opacity=".34"><ellipse cx="14.5" cy="35.5" rx="3.8" ry="2.4"/><ellipse cx="45.5" cy="35.5" rx="3.8" ry="2.4"/></g><g class="f f-content" fill="#2a2218"><path class="ink" stroke-width="3.4" d="M15.5 21.5q5-4 10-1.5M34.5 20q5-2.5 10 1.5"/><ellipse cx="22" cy="30" rx="3.1" ry="4.2"/><ellipse cx="38" cy="30" rx="3.1" ry="4.2"/><g fill="#fff"><circle cx="23.1" cy="28.4" r="1.2"/><circle cx="39.1" cy="28.4" r="1.2"/></g><path class="ink" stroke-width="2" d="M25 37.5q5 4.5 10 0"/></g><g class="f f-party" fill="#2a2218"><path class="ink" stroke-width="3.4" d="M15 18.500q5-5 10-2M35 16.500q5-3 10 2"/><path class="ink" stroke-width="2.6" d="M18 31q4-6.5 8 0M34 31q4-6.5 8 0"/><path fill="#4c1a26" d="M22.5 35.500h15q-1 9-7.5 9t-7.5-9z"/><path fill="#ff8c9e" d="M26 42.500q4-3 8 0-2 2-4 2t-4-2z"/></g></g>
             </svg></span><span>72%<i class="d warm"></i></span></div>
-              <div class="tabs"><span>Limits</span><span>Projects</span><span class="on">Questions <b>2</b></span><span>Agents</span></div>
-              <p class="proj">acme-shop <small>2 open</small></p>
-              <ul class="tree">
-                <li class="node open" data-q="media" data-needs>
-                  <div class="who">media-upload <small>needs you</small></div>
-                  <div class="qt">Оставить предел 25&nbsp;МБ или поднять для видео?</div>
-                  <div class="opts">
-                    <button type="button" class="rec"><i>1</i><span>200 МБ, только видео</span><small>Claude suggests</small></button>
-                    <button type="button"><i>2</i><span>Оставить 25 МБ</span></button>
-                  </div>
-                  <div class="ans"></div>
-                </li>
-                <li class="node" data-q="checkout" data-needs>
-                  <div class="who">checkout-redesign <small>needs you</small></div>
-                  <div class="qt">Сохранить старый формат адреса?</div>
-                  <div class="opts">
-                    <button type="button" class="rec"><i>1</i><span>Да, для старых заказов</span><small>Claude suggests</small></button>
-                    <button type="button"><i>2</i><span>Нет, перевести в&nbsp;новый</span></button>
-                  </div>
-                  <div class="ans"></div>
-                </li>
-              </ul>
-              <p class="proj">field-notes <small>1 open</small></p>
-              <ul class="tree">
-                <li class="node" data-q="sync">
-                  <div class="who">offline-sync <small>can wait</small></div>
-                  <div class="qt">Две правки одной заметки. Чья главнее?</div>
-                  <div class="opts">
-                    <button type="button" class="rec"><i>1</i><span>Сохранить обе и&nbsp;спросить</span><small>Claude suggests</small></button>
-                    <button type="button"><i>2</i><span>Та, что позже</span></button>
-                  </div>
-                  <div class="ans"></div>
-                </li>
-              </ul>
-              <p class="quiet">Nothing waits for you.</p>
-            </div>
-            <div class="side low">
-              <div class="win free" data-win="sync">
-                <header><i class="d pers"></i>offline-sync <small>Personal</small></header>
-                <p class="say">● Одну заметку правили на&nbsp;двух устройствах.</p>
-                <p class="say got">❯ <b>Сохранить обе и&nbsp;спросить</b></p>
-                <p class="st"><span class="a">Делает остальное</span><span class="b">Работает</span></p>
+            <div class="chips"><button type="button" data-f="ask" aria-pressed="false"><i class="ask"></i>Questions <b>5</b></button><button type="button" data-f="work" aria-pressed="false"><i class="work"></i>In work <b>5</b></button><button type="button" data-f="todo" aria-pressed="false"><i class="todo"></i>Queued <b>1</b></button><button type="button" data-f="done" aria-pressed="false"><i class="done"></i>Done <b>3</b></button></div>
+            <div class="field">
+              <div class="canvas" role="group" aria-label="Дерево трёх проектов: что ждёт вас, что в&nbsp;работе и&nbsp;какая сессия этим занята">
+                <div class="world">
+                  <svg class="wires wide" viewBox="0 0 10 10" aria-hidden="true" focusable="false"><path data-c="3" pathLength="1" d="M61.5 3.88C63 3.88 63 1.18 64.5 1.18"/><path data-c="4" pathLength="1" d="M61.5 3.88C63 3.88 63 3.88 64.5 3.88"/><path data-c="5" pathLength="1" d="M61.5 3.88C63 3.88 63 6.58 64.5 6.58"/><path data-c="2" pathLength="1" d="M37.5 10.505C39 10.505 39 3.88 40.5 3.88"/><path data-c="7" pathLength="1" d="M61.5 11.18C63 11.18 63 9.83 64.5 9.83"/><path data-c="8" pathLength="1" d="M61.5 11.18C63 11.18 63 12.53 64.5 12.53"/><path data-c="6" pathLength="1" d="M37.5 10.505C39 10.505 39 11.18 40.5 11.18"/><path data-c="10" pathLength="1" d="M61.5 17.13C63 17.13 63 15.78 64.5 15.78"/><path data-c="11" pathLength="1" d="M61.5 17.13C63 17.13 63 18.48 64.5 18.48"/><path data-c="9" pathLength="1" d="M37.5 10.505C39 10.505 39 17.13 40.5 17.13"/><path data-c="1" pathLength="1" d="M14.5 23.892C16 23.892 16 10.505 17.5 10.505"/><path data-c="14" pathLength="1" d="M61.5 23.08C63 23.08 63 21.73 64.5 21.73"/><path data-c="15" pathLength="1" d="M61.5 23.08C63 23.08 63 24.43 64.5 24.43"/><path data-c="13" pathLength="1" d="M37.5 26.055C39 26.055 39 23.08 40.5 23.08"/><path data-c="17" pathLength="1" d="M61.5 29.03C63 29.03 63 27.68 64.5 27.68"/><path data-c="18" pathLength="1" d="M61.5 29.03C63 29.03 63 30.38 64.5 30.38"/><path data-c="16" pathLength="1" d="M37.5 26.055C39 26.055 39 29.03 40.5 29.03"/><path data-c="12" pathLength="1" d="M14.5 23.892C16 23.892 16 26.055 17.5 26.055"/><path data-c="21" pathLength="1" d="M61.5 34.98C63 34.98 63 33.63 64.5 33.63"/><path data-c="22" pathLength="1" d="M61.5 34.98C63 34.98 63 36.33 64.5 36.33"/><path data-c="20" pathLength="1" d="M37.5 37.28C39 37.28 39 34.98 40.5 34.98"/><path data-c="24" pathLength="1" d="M61.5 39.58C63 39.58 63 39.58 64.5 39.58"/><path data-c="23" pathLength="1" d="M37.5 37.28C39 37.28 39 39.58 40.5 39.58"/><path data-c="19" pathLength="1" d="M14.5 23.892C16 23.892 16 37.28 17.5 37.28"/></svg>
+                  <svg class="wires slim" viewBox="0 0 10 10" aria-hidden="true" focusable="false"><path data-c="3" pathLength="1" d="M23.4 4.55C24.5 4.55 24.5 1.35 25.6 1.35"/><path data-c="4" pathLength="1" d="M23.4 4.55C24.5 4.55 24.5 4.55 25.6 4.55"/><path data-c="5" pathLength="1" d="M23.4 4.55C24.5 4.55 24.5 7.75 25.6 7.75"/><path data-c="2" pathLength="1" d="M9.4 8.75C10.5 8.75 10.5 4.55 11.6 4.55"/><path data-c="10" pathLength="1" d="M23.4 12.95C24.5 12.95 24.5 11.35 25.6 11.35"/><path data-c="11" pathLength="1" d="M23.4 12.95C24.5 12.95 24.5 14.55 25.6 14.55"/><path data-c="9" pathLength="1" d="M9.4 8.75C10.5 8.75 10.5 12.95 11.6 12.95"/><path data-c="14" pathLength="1" d="M23.4 19.75C24.5 19.75 24.5 18.15 25.6 18.15"/><path data-c="15" pathLength="1" d="M23.4 19.75C24.5 19.75 24.5 21.35 25.6 21.35"/><path data-c="13" pathLength="1" d="M9.4 23.15C10.5 23.15 10.5 19.75 11.6 19.75"/><path data-c="17" pathLength="1" d="M23.4 26.55C24.5 26.55 24.5 24.95 25.6 24.95"/><path data-c="18" pathLength="1" d="M23.4 26.55C24.5 26.55 24.5 28.15 25.6 28.15"/><path data-c="16" pathLength="1" d="M9.4 23.15C10.5 23.15 10.5 26.55 11.6 26.55"/></svg>
+                  <button type="button" class="nd far br" data-n="0" aria-expanded="true" style="--x:1.5;--y:22.712;--w:13"><span>All projects</span><b class="n">5</b></button>
+                  <button type="button" class="nd br" data-n="1" data-p="0" aria-expanded="true" style="--x:17.5;--y:9.325;--w:20;--a:0;--b:7.4;--c:9.4"><span>acme-shop</span><b class="n">3</b><small class="bar"><i style="width:71%"></i></small></button>
+                  <button type="button" class="nd br on-waits" data-n="2" data-p="1" data-ses="checkout-redesign" aria-expanded="true" style="--x:40.5;--y:2.7;--w:21;--a:11.6;--b:3.2;--c:11.8"><span>Оформление</span><em><i class="d team"></i><span>waits</span></em><b class="n">1</b></button>
+                  <button type="button" class="nd lf ask sel" data-n="3" data-p="2" data-why="Два партнёра всё ещё шлют старый формат." data-one="Ещё на релиз" data-two="Нет, сразу на новый" style="--x:64.5;--y:0;--w:29.5;--a:25.6;--b:0;--c:21.2"><i class="g">?</i><span>Оставить старые адреса?</span></button>
+                  <button type="button" class="nd lf work" data-n="4" data-p="2" tabindex="-1" style="--x:64.5;--y:2.7;--w:29.5;--a:25.6;--b:3.2;--c:21.2"><i class="g">↻</i><span>Проверка при вводе</span><small>88%</small></button>
+                  <button type="button" class="nd lf done" data-n="5" data-p="2" tabindex="-1" style="--x:64.5;--y:5.4;--w:29.5;--a:25.6;--b:6.4;--c:21.2"><i class="g">✓</i><span>Старые тексты ошибок</span></button>
+                  <button type="button" class="nd far br on-closed" data-n="6" data-p="1" data-ses="payment-flow" aria-expanded="true" style="--x:40.5;--y:10;--w:21"><span>Оплата</span><em><i class="d spare"></i><span>closed</span></em><b class="n">1</b></button>
+                  <button type="button" class="nd far lf ask" data-n="7" data-p="6" data-why="Большая часть кода у них общая." data-one="Apple Pay" data-two="Оба сразу" style="--x:64.5;--y:8.65;--w:29.5"><i class="g">?</i><span>Какой кошелёк первым?</span></button>
+                  <button type="button" class="nd far lf work" data-n="8" data-p="6" tabindex="-1" style="--x:64.5;--y:11.35;--w:29.5"><i class="g">↻</i><span>Экран возврата</span><small>35%</small></button>
+                  <button type="button" class="nd br on-waits" data-n="9" data-p="1" data-ses="media-upload" aria-expanded="true" style="--x:40.5;--y:15.95;--w:21;--a:11.6;--b:11.6;--c:11.8"><span>Загрузка</span><em><i class="d work"></i><span>waits</span></em><b class="n">1</b></button>
+                  <button type="button" class="nd lf ask" data-n="10" data-p="9" data-why="Телефоны снимают в 4K. Ролик на 20 с весит около 90 МБ." data-one="200 МБ для видео" data-two="Оставить 25 МБ" style="--x:64.5;--y:14.6;--w:29.5;--a:25.6;--b:10;--c:21.2"><i class="g">?</i><span>25 МБ&nbsp;и&nbsp;для видео?</span></button>
+                  <button type="button" class="nd lf work" data-n="11" data-p="9" tabindex="-1" style="--x:64.5;--y:17.3;--w:29.5;--a:25.6;--b:13.2;--c:21.2"><i class="g">↻</i><span>Загрузка частями</span><small>60%</small></button>
+                  <button type="button" class="nd br" data-n="12" data-p="0" aria-expanded="true" style="--x:17.5;--y:24.875;--w:20;--a:0;--b:21.8;--c:9.4"><span>field-notes</span><b class="n">1</b><small class="bar"><i style="width:72%"></i></small></button>
+                  <button type="button" class="nd br on-working" data-n="13" data-p="12" data-ses="offline-sync" aria-expanded="true" style="--x:40.5;--y:21.9;--w:21;--a:11.6;--b:18.4;--c:11.8"><span>Офлайн</span><em><i class="d pers"></i><span>working</span></em><b class="n">1</b></button>
+                  <button type="button" class="nd lf ask" data-n="14" data-p="13" data-why="Одну заметку правили на двух устройствах." data-one="Сохранить обе и спросить" data-two="Та, что позже" style="--x:64.5;--y:20.55;--w:29.5;--a:25.6;--b:16.8;--c:21.2"><i class="g">?</i><span>Две правки, чья главнее?</span></button>
+                  <button type="button" class="nd lf work" data-n="15" data-p="13" tabindex="-1" style="--x:64.5;--y:23.25;--w:29.5;--a:25.6;--b:20;--c:21.2"><i class="g">↻</i><span>Очередь без сети</span><small>72%</small></button>
+                  <button type="button" class="nd br on-working" data-n="16" data-p="12" data-ses="note-search" aria-expanded="true" style="--x:40.5;--y:27.85;--w:21;--a:11.6;--b:25.2;--c:11.8"><span>Поиск</span><em><i class="d spare"></i><span>working</span></em><b class="n"></b></button>
+                  <button type="button" class="nd lf work" data-n="17" data-p="16" tabindex="-1" style="--x:64.5;--y:26.5;--w:29.5;--a:25.6;--b:23.6;--c:21.2"><i class="g">↻</i><span>Фильтры</span><small>45%</small></button>
+                  <button type="button" class="nd lf done" data-n="18" data-p="16" tabindex="-1" style="--x:64.5;--y:29.2;--w:29.5;--a:25.6;--b:26.8;--c:21.2"><i class="g">✓</i><span>Индекс в&nbsp;фоне</span></button>
+                  <button type="button" class="nd far br" data-n="19" data-p="0" aria-expanded="true" style="--x:17.5;--y:36.1;--w:20"><span>trail-guide</span><b class="n">1</b><small class="bar"><i style="width:50%"></i></small></button>
+                  <button type="button" class="nd far br on-waits" data-n="20" data-p="19" data-ses="map-packs" aria-expanded="true" style="--x:40.5;--y:33.8;--w:21"><span>Карты</span><em><i class="d pers"></i><span>waits</span></em><b class="n">1</b></button>
+                  <button type="button" class="nd far lf ask" data-n="21" data-p="20" data-why="Вся Европа весит 14 ГБ." data-one="С Альп" data-two="Со всей Европы" style="--x:64.5;--y:32.45;--w:29.5"><i class="g">?</i><span>С&nbsp;каких стран начать?</span></button>
+                  <button type="button" class="nd far lf todo" data-n="22" data-p="20" tabindex="-1" style="--x:64.5;--y:35.15;--w:29.5"><i class="g"></i><span>Карты без сети</span></button>
+                  <button type="button" class="nd far br on-closed" data-n="23" data-p="19" data-ses="route-import" aria-expanded="true" style="--x:40.5;--y:38.4;--w:21"><span>Импорт</span><em><i class="d team"></i><span>closed</span></em><b class="n"></b></button>
+                  <button type="button" class="nd far lf done" data-n="24" data-p="23" tabindex="-1" style="--x:64.5;--y:38.4;--w:29.5"><i class="g">✓</i><span>Файлы GPX</span></button>
+                </div>
+                <svg class="map" viewBox="-1.5 -2 98.5 44.8" aria-hidden="true" focusable="false"><rect data-n="3" x="64.5" y="0" width="29.5" height="1.6"/><rect data-n="4" x="64.5" y="2.7" width="29.5" height="1.6"/><rect data-n="5" x="64.5" y="5.4" width="29.5" height="1.6"/><rect data-n="2" x="40.5" y="2.7" width="21" height="1.6"/><rect data-n="7" x="64.5" y="8.65" width="29.5" height="1.6"/><rect data-n="8" x="64.5" y="11.35" width="29.5" height="1.6"/><rect data-n="6" x="40.5" y="10" width="21" height="1.6"/><rect data-n="10" x="64.5" y="14.6" width="29.5" height="1.6"/><rect data-n="11" x="64.5" y="17.3" width="29.5" height="1.6"/><rect data-n="9" x="40.5" y="15.95" width="21" height="1.6"/><rect data-n="1" x="17.5" y="9.325" width="20" height="1.6"/><rect data-n="14" x="64.5" y="20.55" width="29.5" height="1.6"/><rect data-n="15" x="64.5" y="23.25" width="29.5" height="1.6"/><rect data-n="13" x="40.5" y="21.9" width="21" height="1.6"/><rect data-n="17" x="64.5" y="26.5" width="29.5" height="1.6"/><rect data-n="18" x="64.5" y="29.2" width="29.5" height="1.6"/><rect data-n="16" x="40.5" y="27.85" width="21" height="1.6"/><rect data-n="12" x="17.5" y="24.875" width="20" height="1.6"/><rect data-n="21" x="64.5" y="32.45" width="29.5" height="1.6"/><rect data-n="22" x="64.5" y="35.15" width="29.5" height="1.6"/><rect data-n="20" x="40.5" y="33.8" width="21" height="1.6"/><rect data-n="24" x="64.5" y="38.4" width="29.5" height="1.6"/><rect data-n="23" x="40.5" y="38.4" width="21" height="1.6"/><rect data-n="19" x="17.5" y="36.1" width="20" height="1.6"/><rect data-n="0" x="1.5" y="22.712" width="13" height="1.6"/><path d=""/></svg>
+              </div>
+              <div class="zoom"><button type="button" data-z="-" aria-label="Smaller">−</button><button type="button" data-z="1" aria-label="Its own size">100%</button><button type="button" data-z="+" aria-label="Bigger">+</button><button type="button" data-z="fit">Whole tree</button></div>
+              <div class="asks">
+                <p class="way">acme-shop › Оформление</p>
+                <p class="qt">Оставить старые адреса?</p>
+                <p class="why">Два партнёра всё ещё шлют старый формат.</p>
+                <div class="opts">
+                  <button type="button" class="rec"><i>1</i><span>Ещё на&nbsp;релиз</span><small>Claude suggests</small></button>
+                  <button type="button"><i>2</i><span>Нет, сразу на&nbsp;новый</span></button>
+                </div>
+                <p class="sent"></p>
               </div>
             </div>
           </div>
           <button type="button" class="again">Ещё раз</button>
         </div>
-        <figcaption>Попробуйте: выберите ответ, и&nbsp;он&nbsp;улетит в&nbsp;ту&nbsp;сессию, которая спросила. Всё на&nbsp;этих картинках выдумано, а&nbsp;сам Brow на&nbsp;английском.</figcaption>
+        <figcaption>Попробуйте: ответьте на&nbsp;вопрос, потяните дерево, сверните ветку. Всё на&nbsp;этих картинках выдумано, а&nbsp;сам Brow на&nbsp;английском.</figcaption>
       </figure>
 
       <dl class="spec">
-        <div><dt>Агент не&nbsp;простаивает</dt><dd>Он&nbsp;оставляет вопрос со&nbsp;своим советом и&nbsp;берётся за&nbsp;остальное. А&nbsp;если без вас никак, такая сессия стоит в&nbsp;списке первой.</dd></div>
-        <div><dt>Ответ сам найдёт сессию</dt><dd>Даже если вы&nbsp;успели перенести её&nbsp;на&nbsp;другой аккаунт. Если она закрыта, ответ подождёт, пока вы&nbsp;её&nbsp;не&nbsp;продолжите.</dd></div>
-        <div><dt>Включить нужно один раз</dt><dd>Пока не&nbsp;включите, Brow никуда не&nbsp;вмешивается. Потом новые сессии сами знают, как спросить. Вопросы хранятся в&nbsp;файле на&nbsp;вашем Mac.</dd></div>
+        <div><dt>Агент не&nbsp;простаивает</dt><dd>Оставляет вопрос со&nbsp;своим советом и&nbsp;берётся за&nbsp;остальное.</dd></div>
+        <div><dt>Ответ сам найдёт сессию</dt><dd>Даже на&nbsp;другом аккаунте. Если сессия закрыта, ответ подождёт, пока вы&nbsp;её&nbsp;не&nbsp;продолжите.</dd></div>
+        <div><dt>Работу тоже видно</dt><dd>Сколько сделано и&nbsp;какая сессия этим занята.</dd></div>
       </dl>
     </div>
   </section>
@@ -679,8 +747,9 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <div class="wrap">
       <div class="prose text">
         <h2 id="agents-title">Сессии Claude&nbsp;Code на&nbsp;разных аккаунтах теперь могут договориться</h2>
-        <p>Внутри одного аккаунта они и&nbsp;раньше умели переписываться. А&nbsp;рабочая и&nbsp;личная сессии друг о&nbsp;друге не&nbsp;знали, хотя открыты на&nbsp;одном Mac. Brow их&nbsp;познакомит.</p>
-        <p>Допустим, тестовый сервер один, а&nbsp;нужен двоим. Один агент берёт его до&nbsp;трёх. Второй это видит и&nbsp;встаёт в&nbsp;очередь. Это договорённость, а&nbsp;не&nbsp;замок. И&nbsp;сообщение от&nbsp;другого агента никогда не&nbsp;считается вашим «да».</p>
+        <p>Внутри одного аккаунта сессии и&nbsp;раньше умели переписываться. А&nbsp;рабочая с&nbsp;личной не&nbsp;могли, хотя открыты на&nbsp;одном Mac. Теперь могут.</p>
+        <p>Допустим, тестовый сервер один, а&nbsp;нужен двоим. Один агент берёт его до&nbsp;трёх, второй встаёт в&nbsp;очередь. Это договорённость, а&nbsp;не&nbsp;замок. И&nbsp;сообщение от&nbsp;другого агента никогда не&nbsp;считается вашим «да».</p>
+        <p class="small"><a href="/brow/claude-code-sessions-different-accounts/" hreflang="en">Могут&nbsp;ли&nbsp;сессии Claude&nbsp;Code на&nbsp;двух аккаунтах переписываться: мы&nbsp;проверили (на&nbsp;английском)</a></p>
       </div>
       <figure>
         <div class="screen" id="scene-messages" data-scene="messages">
@@ -727,10 +796,10 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <div class="wrap"><div class="duo">
       <div class="text">
         <h2 id="move-title">Перенести сессию на&nbsp;другой свой аккаунт одним нажатием</h2>
-        <p>Начали на&nbsp;рабочем аккаунте, а&nbsp;вышел личный проект. Раньше вы&nbsp;закрывали сессию, ждали, пока Brow это заметит, искали её&nbsp;и&nbsp;открывали под другим аккаунтом. Теперь это одна кнопка.</p>
+        <p>Начали на&nbsp;рабочем аккаунте, а&nbsp;вышел личный проект. Теперь сессия переезжает одной кнопкой.</p>
         <p>Переезжают разговор, субагенты, цель и&nbsp;список задач. То, что работало в&nbsp;фоне, Brow просит Claude подхватить. Оригинал остаётся на&nbsp;месте.</p>
-        <p>У&nbsp;каждой сессии свой список аккаунтов, в&nbsp;вашем порядке. Кнопка ведёт на&nbsp;следующий.</p>
-        <p class="small">Brow для аккаунтов, которые все ваши. Данные входа он&nbsp;не&nbsp;копирует и&nbsp;лимитов не&nbsp;увеличивает. Для каждого аккаунта действуют <a href="https://www.anthropic.com/legal/consumer-terms" hreflang="en">условия Anthropic</a>.</p>
+        <p>У&nbsp;каждой сессии свой список аккаунтов, в&nbsp;вашем порядке. Пока вы&nbsp;не&nbsp;нажмёте, она никуда не&nbsp;уйдёт.</p>
+        <p class="small">Brow для аккаунтов, которые все ваши. Лимитов он&nbsp;не&nbsp;увеличивает. Для каждого аккаунта действуют <a href="https://www.anthropic.com/legal/consumer-terms" hreflang="en">условия Anthropic</a>.</p>
         <p class="small"><a href="/brow/move-session-to-another-account/" hreflang="en">Как перенести сессию Claude&nbsp;Code на&nbsp;другой аккаунт, по&nbsp;шагам (на&nbsp;английском)</a></p>
       </div>
       <div class="screen" id="scene-move" data-scene="move">
@@ -755,11 +824,54 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     </div></div>
   </section>
 
+  <section class="section">
+    <div class="wrap two">
+      <div class="col" id="know">
+        <div class="text">
+          <h2>Новые сессии всё это уже знают</h2>
+          <p>Один раз включите «Let Claude use Brow». Дальше новая сессия сама знает, как спросить вас, как занять общий сервер и&nbsp;как написать другой сессии. Она видит свои лимиты и&nbsp;умеет дождаться сброса. Объяснять ничего не&nbsp;надо.</p>
+          <p>Это маленький MCP-сервер, он&nbsp;идёт вместе с&nbsp;приложением.</p>
+        </div>
+        <div class="screen" id="scene-know" data-scene="know">
+          <div class="panel strap"><div class="ears"><span><i class="d"></i>58%<svg class="glim" width="30" height="28" viewBox="0 0 60 56" aria-hidden="true" focusable="false"><use href="#glim-calm"/></svg></span><span>72%<i class="d warm"></i></span></div></div>
+          <div class="term">
+            <p class="you">❯ прогони все тесты и&nbsp;доделай загрузку</p>
+            <p class="tool">brow · limits<br>week: 72% used<br>resets Fri 12:00, in 2d 4h</p>
+            <p class="then">● На&nbsp;два дня осталось 28%. Запущу 4 агентов, а&nbsp;не&nbsp;7.</p>
+            <p class="tool">brow · reserve<br>test-box: yours for 40 min</p>
+            <p class="then">● test-box свободен. Запускаю тесты.</p>
+            <p class="tool">brow · ask<br>«25 МБ&nbsp;и&nbsp;для видео?»</p>
+            <p class="then">● Это решать вам, вопрос в&nbsp;Brow. Делаю остальное.</p>
+          </div>
+          <button type="button" class="again">Ещё раз</button>
+        </div>
+      </div>
+      <div class="col" id="session">
+        <div class="text">
+          <h2>«Так, а&nbsp;эта сессия про что?»</h2>
+          <p>Нажмите на&nbsp;карточку: ваши последние вопросы, ответы Claude, токены и&nbsp;занятые субагенты. Раньше карточка иногда показывала совсем старый вопрос. Теперь нет.</p>
+        </div>
+        <div class="screen" data-scene="session">
+          <div class="panel">
+            <div class="ears"><span><i class="d"></i>58%<svg class="glim" width="30" height="28" viewBox="0 0 60 56" aria-hidden="true" focusable="false"><use href="#glim-calm"/></svg></span><span>72%<i class="d warm"></i></span></div>
+            <div class="cardtop"><i class="ring"></i><span><b>checkout-redesign</b><small>acme-shop</small></span><span class="pbtn">Go</span></div>
+            <p class="cap">LAST</p>
+            <dl class="lines" style="margin-top:0"><dt>you</dt><dd>пусть адрес проверяется сразу, пока печатаю</dd><dt>claude</dt><dd class="c">Проходят 9 тестов из&nbsp;12. Чиню правило для индекса.</dd><dt>you</dt><dd>и&nbsp;оставь старые тексты ошибок</dd><dt>claude</dt><dd class="c">Оставил. Два из&nbsp;них никогда не&nbsp;показывались.</dd></dl>
+            <p class="cap">TOKENS</p>
+            <table class="nums"><thead><tr><th scope="col"></th><th scope="col">today</th><th scope="col">7 days</th></tr></thead><tbody><tr><th scope="row">Written</th><td>1.2M</td><td>9.4M</td></tr><tr><th scope="row">by subagents</th><td>1.1M</td><td>8.8M</td></tr></tbody></table>
+            <p class="cap">SUBAGENTS</p>
+            <ul class="subs"><li><i class="ring"></i>Правило для индекса<small>6 min</small></li><li><i class="ring"></i>Проверка валидатора<small>2 min</small></li></ul>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="section" id="faster" aria-labelledby="faster-title">
     <div class="wrap">
       <div class="prose text">
         <h2 id="faster-title">Меньше ждать</h2>
-        <p>Один и&nbsp;тот&nbsp;же&nbsp;Mac, одни и&nbsp;те&nbsp;же&nbsp;проекты. Сначала 0.5.2, потом 0.6. Чем короче полоска, тем лучше.</p>
+        <p>Один и&nbsp;тот&nbsp;же&nbsp;Mac, одни и&nbsp;те&nbsp;же&nbsp;проекты. Чем короче полоска, тем лучше.</p>
       </div>
       <div class="screen" id="scene-charts" data-scene="charts">
         <div class="panel charts">
@@ -806,52 +918,11 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     </div>
   </section>
 
-  <section class="section">
-    <div class="wrap two">
-      <div class="col" id="limits">
-        <div class="text">
-          <h2>Агенты видят свои лимиты</h2>
-          <p>«Следи за&nbsp;лимитами» сказать было легко, только смотреть агенту было некуда. Теперь он&nbsp;спрашивает у&nbsp;Brow, сколько потрачено и&nbsp;когда сброс, и&nbsp;может этого сброса дождаться. Внутри это маленький MCP-сервер, он&nbsp;идёт вместе с&nbsp;приложением.</p>
-        </div>
-        <div class="screen" id="scene-limits" data-scene="limits">
-          <div class="panel strap"><div class="ears"><span><i class="d"></i>58%<svg class="glim" width="30" height="28" viewBox="0 0 60 56" aria-hidden="true" focusable="false"><use href="#glim-calm"/></svg></span><span>72%<i class="d warm"></i></span></div></div>
-          <div class="term">
-            <p class="you">❯ следи за&nbsp;недельным лимитом и&nbsp;иди ровно</p>
-            <p class="tool">brow · limits<br>week: 72% used<br>resets Fri 12:00, in 2d 4h</p>
-            <p class="then">● На&nbsp;два дня осталось 28%. Продолжаю с&nbsp;4 агентами вместо 7.</p>
-            <p class="you">❯ после сброса прогони все тесты</p>
-            <p class="tool">brow · wait<br>until Fri 12:00</p>
-            <p class="then">● Жду. Запущу, как только обновится.</p>
-          </div>
-          <button type="button" class="again">Ещё раз</button>
-        </div>
-      </div>
-      <div class="col" id="session">
-        <div class="text">
-          <h2>«Так, а&nbsp;эта сессия про что?»</h2>
-          <p>Нажмите на&nbsp;карточку. Там ваши последние вопросы, ответы Claude, токены и&nbsp;субагенты, которые заняты прямо сейчас. Сама карточка тоже больше не&nbsp;путает: раньше она иногда показывала то, о&nbsp;чём вы&nbsp;спрашивали давным-давно.</p>
-        </div>
-        <div class="screen" data-scene="session">
-          <div class="panel">
-            <div class="ears"><span><i class="d"></i>58%<svg class="glim" width="30" height="28" viewBox="0 0 60 56" aria-hidden="true" focusable="false"><use href="#glim-calm"/></svg></span><span>72%<i class="d warm"></i></span></div>
-            <div class="cardtop"><i class="ring"></i><span><b>checkout-redesign</b><small>acme-shop</small></span><span class="pbtn">Go</span></div>
-            <p class="cap">LAST</p>
-            <dl class="lines" style="margin-top:0"><dt>you</dt><dd>пусть адрес проверяется сразу, пока печатаю</dd><dt>claude</dt><dd class="c">Проходят 9 тестов из&nbsp;12. Чиню правило для индекса.</dd><dt>you</dt><dd>и&nbsp;оставь старые тексты ошибок</dd><dt>claude</dt><dd class="c">Оставил. Два из&nbsp;них никогда не&nbsp;показывались.</dd></dl>
-            <p class="cap">TOKENS</p>
-            <table class="nums"><thead><tr><th scope="col"></th><th scope="col">today</th><th scope="col">7 days</th></tr></thead><tbody><tr><th scope="row">Written</th><td>1.2M</td><td>9.4M</td></tr><tr><th scope="row">by subagents</th><td>1.1M</td><td>8.8M</td></tr></tbody></table>
-            <p class="cap">SUBAGENTS</p>
-            <ul class="subs"><li><i class="ring"></i>Правило для индекса<small>6 min</small></li><li><i class="ring"></i>Проверка валидатора<small>2 min</small></li></ul>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
   <section class="section" id="glim" aria-labelledby="glim-title">
     <div class="wrap">
       <div class="prose text">
         <h2 id="glim-title">У&nbsp;Глима появились чувства</h2>
-        <p>Глим живёт рядом с&nbsp;чёлкой и&nbsp;раньше ко&nbsp;всему относился спокойно. Поводите по&nbsp;первому курсором. На&nbsp;телефоне потыкайте в&nbsp;него пальцем.</p>
+        <p>Глим живёт рядом с&nbsp;чёлкой и&nbsp;раньше ко&nbsp;всему относился спокойно. Поводите по&nbsp;первому курсором или потыкайте в&nbsp;него пальцем.</p>
       </div>
       <div class="screen" data-scene="glim">
         <div class="panel moods">
@@ -882,10 +953,10 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <div class="wrap">
       <h2 id="gone-title">Что убрали и&nbsp;почему</h2>
       <div class="gone">
-        <div><h3><s>Старая вкладка Agents</s></h3><p>Она рисовала сессию и&nbsp;её&nbsp;субагентов живой схемой. Красиво и&nbsp;бесполезно. Теперь под этим именем то, чего раньше было не&nbsp;увидеть: как сессии говорят друг с&nbsp;другом.</p></div>
+        <div><h3><s>Старая вкладка Agents</s></h3><p>Она рисовала одну сессию и&nbsp;её&nbsp;субагентов живой схемой. Красиво и&nbsp;бесполезно.</p></div>
         <div><h3><s>Длинное меню сессии</s></h3><p>Resume as, Copy to account, Share with all accounts. Три способа сказать «продолжи вон там». Теперь это одна кнопка.</p></div>
       </div>
-      <p class="more">И&nbsp;по&nbsp;мелочи: панель раздвигается под страницу, поэтому граф коммитов больше не&nbsp;обрезан. Если в&nbsp;подписке нет 5-часового лимита, Brow так и&nbsp;пишет, а&nbsp;не&nbsp;показывает 0%. Новые модели появляются в&nbsp;списке сами.</p>
+      <p class="more">И&nbsp;по&nbsp;мелочи: граф коммитов больше не&nbsp;обрезан, а&nbsp;новые модели появляются в&nbsp;списке сами.</p>
     </div>
   </section>
 
@@ -955,44 +1026,168 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
   const show = (e, y = 8) => { if (!still()) e.animate([{ opacity: 0, transform: `translateY(${y}px)` }, { opacity: 1, transform: 'none' }], { duration: 320, easing: 'cubic-bezier(.3,.9,.3,1)' }); };
   const plays = {};   // a scene's name -> what it does once it is in view, and on "again"
 
-  // 1. Questions
-  const q = $('#scene-questions');
-  if (q) {
-    const nodes = $$('.node', q), win = n => $(`[data-win="${n.dataset.q}"]`, q), badge = $('.tabs b', q);
-    let run = 0;
-    const count = () => {
-      const open = nodes.filter(n => !n.classList.contains('done'));
-      badge.textContent = open.filter(n => 'needs' in n.dataset).length || '';
-      $$('.proj', q).forEach(p => {
-        const n = $$('.node:not(.done)', p.nextElementSibling).length;
-        $('small', p).textContent = n ? `${n} open` : 'done';
-      });
-      $('.quiet', q).style.display = open.length ? '' : 'block';
-      $('.glim', q).dataset.m = open.length ? 'content' : 'party';
-      return open;
-    };
-    const reset = () => { nodes.forEach((n, i) => { n.classList.remove('done'); n.classList.toggle('open', !i); $$('.pick', n).forEach(b => b.classList.remove('pick')); win(n).classList.remove('on'); }); count(); };
-    const answer = async (n, b) => {
-      if (n.classList.contains('done') || n.dataset.busy) return;
-      n.dataset.busy = 1;
-      const mine = ++run, text = $('span', b).textContent;
-      b.classList.add('pick'); await wait(260);
-      $('.ans', n).textContent = '✓ ' + text; $('.got b', win(n)).textContent = text;
-      const flight = fly(q, b, $('.st', win(n)));
-      n.classList.remove('open'); n.classList.add('done'); delete n.dataset.busy;
-      const left = count().filter(x => x !== n), next = left.find(x => 'needs' in x.dataset) || left[0]; if (next && mine === run) { next.classList.add('open'); show($('.opts', next)); }
-      await flight; if (n.classList.contains('done')) win(n).classList.add('on');
-    };
-    nodes.forEach(n => {
-      $$('.opts button', n).forEach(b => b.addEventListener('click', () => { touched = true; answer(n, b); }));
-      $('.qt', n).addEventListener('click', () => { if (!n.classList.contains('done')) nodes.forEach(m => m.classList.toggle('open', m === n)); });
+  // 1. The tree on its canvas. The page draws it whole; from here on it moves.
+  const T = $('#scene-tree');
+  if (T) {
+    const board = $('.board', T), canvas = $('.canvas', T), st = $('.world', T), asks = $('.asks', T), opts = $('.opts', T), map = $('.map', T), pc = $('[data-z="1"]', T);
+    const fresh = st.innerHTML;
+    let N, folded, at, run, touched = false, view = null, tween = 0;
+    const css = (e, k) => getComputedStyle(e)[k], em = () => parseFloat(css(canvas, 'fontSize'));
+    const wide = () => css($('.wires.wide', st), 'display') !== 'none', beside = () => css(asks, 'position') === 'absolute';
+    const up = n => n.dataset.p === undefined ? null : N[n.dataset.p], kids = n => N.filter(k => k.dataset.p === n.dataset.n);
+    const below = n => n.classList.contains('lf') ? [n] : kids(n).flatMap(below);
+    const read = () => { N = $$('.nd', st); folded = new Set(); at = null; };
+
+    // A clock for what has no animation of its own: places, wires and the view go in one step.
+    const go = (ms, step) => new Promise(done => {
+      const mine = ++tween, t0 = performance.now();
+      const f = now => {
+        if (mine !== tween) return done();
+        const t = still() ? 1 : Math.min(1, Math.max(0, now - t0) / ms); step(1 - (1 - t) ** 3);
+        t < 1 ? requestAnimationFrame(f) : done();
+      };
+      still() ? f(t0) : requestAnimationFrame(f);
     });
-    let touched = false;
-    plays.questions = async again => {
-      touched = false; if (again) reset();
-      await Promise.all(nodes.map(async (n, i) => { await wait(i * 260); await fly(q, $('.st', win(n)), $('.who', n), 1000); if (!still()) $('.qt', n).animate([{ color: '#ffd05c' }, { color: '' }], 900); }));
-      await wait(1500);
-      if (!touched && !still()) answer(nodes[0], $('.rec', nodes[0]));
+
+    // Where the view starts: the whole tree beside the question; on a phone the questions' end of it.
+    const free = () => canvas.clientWidth - (beside() && !board.classList.contains('solo') ? asks.offsetWidth : 0);
+    const span = () => wide() ? 95.5 : 46.8;
+    const home = whole => {
+      const e = em(), w = free(), z = Math.min(1, w / ((span() + .8) * e)), part = z < .99 && !whole;
+      return part ? { x: w - (span() + .8) * e, y: 1.4 * e, z: 1 } : { x: (w - span() * e * z) / 2, y: 1.4 * e, z };
+    };
+    const look = v => {
+      view = v; st.style.transform = `translate(${v.x}px,${v.y}px) scale(${v.z})`; pc.textContent = Math.round(v.z * 100) + '%';
+      const k = em() * v.z, x = Math.max(-1, -v.x / k), y = Math.max(-1.5, -v.y / k), r = Math.min(96.5, (free() - v.x) / k), b = Math.min(42, (canvas.clientHeight - v.y) / k);
+      $('path', map).setAttribute('d', `M${x} ${y}H${r}V${b}H${x}Z`);
+    };
+    const now = () => view || home();
+    const glide = (to, ms = 420) => { const a = now(); return go(ms, t => look({ x: a.x + (to.x - a.x) * t, y: a.y + (to.y - a.y) * t, z: a.z + (to.z - a.z) * t })); };
+    const zoom = (z, cx = free() / 2, cy = canvas.clientHeight / 2) => { const v = now(); z = Math.max(.5, Math.min(2.2, z)); return { x: cx - (cx - v.x) * z / v.z, y: cy - (cy - v.y) * z / v.z, z }; };
+
+    // The same places as in the page itself, for the branches that are open.
+    const layout = () => {
+      const W = wide(), row = W ? 2.7 : 3.2, gap = W ? .55 : .4, to = new Map(); let y = 0;
+      const put = n => {
+        const k = folded.has(n) ? [] : kids(n).filter(c => W || !c.classList.contains('far'));
+        k.forEach(put);
+        if (k.length) to.set(n, (to.get(k[0]) + to.get(k.at(-1))) / 2); else { to.set(n, y); y += row; }
+        if (n.classList.contains('br') && up(n) && up(up(n))) y += gap;
+      };
+      (W ? [N[0]] : kids(N[0]).filter(n => !n.classList.contains('far'))).forEach(put);
+      return to;
+    };
+    const place = (from, to, t) => {
+      const W = wide(), v = (n, k) => +n.style.getPropertyValue(k), x = n => v(n, W ? '--x' : '--a'), w = n => v(n, W ? '--w' : '--c'), h = (W ? 2.36 : 2.7) / 2;
+      const own = n => { let p = n; while (!to.has(p)) p = up(p); return [to.get(p), p === n ? 1 : 0]; };   // folded away: behind its branch
+      const cur = new Map();
+      for (const n of N) {
+        if (!W && n.classList.contains('far')) continue;
+        const [y1, a1] = own(n), [y0, a0] = from.get(n), y = y0 + (y1 - y0) * t, a = a0 + (a1 - a0) * t; cur.set(n, [y, a]);
+        n.style.transform = `translate(${x(n)}em,${y}em)`; n.style.opacity = a === 1 ? '' : a; n.style.visibility = a ? '' : 'hidden';
+        const p = up(n), wire = $(`.wires.${W ? 'wide' : 'slim'} [data-c="${n.dataset.n}"]`, st);
+        if (wire && cur.has(p)) { const x0 = x(p) + w(p), m = (x0 + x(n)) / 2, yp = cur.get(p)[0] + h; wire.setAttribute('d', `M${x0} ${yp}C${m} ${yp} ${m} ${y + h} ${x(n)} ${y + h}`); wire.style.opacity = a; }
+        const r = $(`[data-n="${n.dataset.n}"]`, map); if (W) { r.setAttribute('y', y); r.style.opacity = a; }
+      }
+      at = cur;
+    };
+    const fold = (n, change) => {
+      const before = at || new Map([...layout()].map(([k, y]) => [k, [y, 1]])), y0 = before.get(n)[0], v = now();
+      change(); N.forEach(k => { if (k.classList.contains('br')) k.setAttribute('aria-expanded', !folded.has(k)); });
+      const to = layout(), dy = (y0 - (to.get(n) ?? y0)) * em() * v.z;   // the branch stays under the pointer
+      return go(340, t => { place(before, to, t); look({ ...v, y: v.y + dy * t }); });
+    };
+    const turn = n => fold(n, () => { folded.has(n) ? folded.delete(n) : folded.add(n); });
+
+    const there = n => wide() || !n.classList.contains('far'), open = () => N.filter(n => n.matches('.lf.ask') && there(n));
+    const count = () => {
+      N.filter(n => n.classList.contains('br')).forEach(n => { $('.n', n).textContent = below(n).filter(l => l.classList.contains('ask')).length || ''; });
+      $$('.chips button', T).forEach(b => { $('b', b).textContent = N.filter(n => n.matches('.lf.' + b.dataset.f) && there(n)).length; });
+      N.forEach(n => $(`[data-n="${n.dataset.n}"]`, map).classList.toggle('q', n.classList.contains('ask')));
+      $('.glim', T).dataset.m = open().length ? 'content' : 'party';
+    };
+    const pick = n => {
+      N.forEach(k => k.classList.toggle('sel', k === n));
+      const [way, q, why, sent] = ['.way', '.qt', '.why', '.sent'].map(k => $(k, asks)), b = n && up(n), ask = n?.classList.contains('ask');
+      way.textContent = n ? `${$('span', up(b)).textContent} › ${$('span', b).textContent}` : ''; q.textContent = n ? $('span', n).textContent : 'Nothing waits for you.';
+      why.textContent = !n ? '' : ask ? n.dataset.why : n.dataset.said ? `Your answer: ${n.dataset.said}` : n.classList.contains('work') ? `In work, ${$('small', n).textContent}` : n.classList.contains('done') ? 'Done' : 'Not started';
+      sent.textContent = ''; opts.hidden = !ask;
+      if (ask) $$('button', opts).forEach((o, i) => { o.classList.remove('pick'); $('span', o).textContent = i ? n.dataset.two : n.dataset.one; });
+      if (!still()) [way, q, why, opts].forEach(e => e.animate([{ opacity: 0, transform: 'translateX(10px)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'ease-out' }));
+      const shut = []; for (let p = n && up(n); p; p = up(p)) if (folded.has(p)) shut.push(p);
+      if (shut.length) fold(shut.at(-1), () => shut.forEach(p => folded.delete(p)));
+      else if (board.classList.contains('solo')) { board.classList.remove('solo'); glide(home(), 480); }
+      else if (n) {
+        const c = canvas.getBoundingClientRect(), r = n.getBoundingClientRect();
+        if (r.right > c.left + free() + 4 || r.left < c.left || r.top < c.top || r.bottom > c.bottom) glide(home());
+      }
+    };
+    const wire = n => $$(`[data-c="${n.dataset.n}"]`, st);
+    const answer = async o => {
+      const n = $('.sel', st); if (!n || !n.classList.contains('ask') || n.dataset.busy) return;
+      n.dataset.busy = 1; const b = up(n), mine = ++run, said = $('span', o).textContent, closed = b.classList.contains('on-closed');
+      o.classList.add('pick'); $('.sent', asks).textContent = closed ? `${b.dataset.ses} is closed. The answer waits for it.` : `✓ Sent to ${b.dataset.ses}`;
+      await wait(220); await fly(T, $('i', o), $('.g', n), 620); if (mine !== run) return;
+      n.dataset.said = said; delete n.dataset.busy; n.classList.replace('ask', 'done'); $('.g', n).textContent = '✓'; count();
+      wire(n).forEach(e => e.classList.add('ok'));
+      await wait(280); if (mine !== run) return;
+      if (!closed && !below(b).some(l => l.classList.contains('ask'))) {
+        b.classList.replace('on-waits', 'on-working'); $('em span', b).textContent = 'working'; wire(b).forEach(e => e.classList.add('ok'));
+        if (!still()) b.animate([{ boxShadow: '0 0 0 0 rgba(48,209,88,.9)' }, { boxShadow: '0 0 0 1.4em rgba(48,209,88,0)' }], { duration: 800, easing: 'ease-out' });
+      }
+      await wait(650); if (mine !== run || $('.sel', st) !== n) return;
+      const left = open(); pick(left.find(k => k.dataset.p === n.dataset.p) || left[0] || null);
+    };
+
+    const mine = () => { touched = true; };
+    opts.addEventListener('click', e => { const o = e.target.closest('button'); if (o) { mine(); answer(o); } });
+    $('.chips', T).addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return; mine(); const on = b.getAttribute('aria-pressed') !== 'true';
+      $$('.chips button', T).forEach(k => k.setAttribute('aria-pressed', on && k === b)); on ? st.dataset.f = b.dataset.f : delete st.dataset.f;
+    });
+    $('.zoom', T).addEventListener('click', e => { const z = e.target.dataset.z; if (!z) return; mine(); glide(z === 'fit' ? home(true) : zoom(z === '1' ? 1 : now().z * (z === '+' ? 1.25 : .8)), 260); });
+    canvas.addEventListener('wheel', e => {
+      if (!e.ctrlKey && !e.metaKey) return;   // without the key the page scrolls, as everywhere
+      e.preventDefault(); mine(); tween++; const r = canvas.getBoundingClientRect(); look(zoom(now().z * Math.exp(-e.deltaY * .01), e.clientX - r.left, e.clientY - r.top));
+    }, { passive: false });
+    let drag = null, moved = false;
+    canvas.addEventListener('pointerdown', e => { if (e.button) return; const v = now(); drag = { x: e.clientX, y: e.clientY, v }; moved = false; });
+    canvas.addEventListener('pointermove', e => {
+      if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!moved) { if (Math.hypot(dx, dy) < 6) return; if (e.pointerType === 'touch' && Math.abs(dy) > Math.abs(dx)) { drag = null; return; } moved = true; mine(); tween++; canvas.setPointerCapture(e.pointerId); canvas.classList.add('drag'); }
+      const w = span() * em() * drag.v.z, h = canvas.clientHeight;
+      look({ x: Math.max(90 - w, Math.min(free() - 90, drag.v.x + dx)), y: Math.max(60 - h, Math.min(h - 60, drag.v.y + dy)), z: drag.v.z });
+    });
+    const drop = () => { drag = null; canvas.classList.remove('drag'); };
+    canvas.addEventListener('pointerup', drop); canvas.addEventListener('pointercancel', drop);
+    canvas.addEventListener('click', e => {
+      if (moved) { moved = false; return; }
+      const n = e.target.closest('.nd'); if (!n) return; mine();
+      n.classList.contains('br') ? turn(n) : pick(n);
+    });
+    let was = innerWidth;
+    addEventListener('resize', () => { if (innerWidth === was) return; was = innerWidth; const said = N.map(n => [n.className, n.innerHTML, n.dataset.said]); tween++; view = null; st.style.transform = ''; pc.textContent = '100%';
+      st.innerHTML = fresh; read(); count(); N.forEach((n, i) => { [n.className, n.innerHTML] = said[i]; if (said[i][2]) { n.dataset.said = said[i][2]; wire(n).forEach(p => p.classList.add('ok')); } }); });
+    read(); run = 0; let turns = 0; count();
+
+    const until = () => new Promise(r => { const f = () => T.classList.contains('see') && !document.hidden ? r() : setTimeout(f, 300); f(); });
+    const pause = async ms => { await wait(ms); await until(); };
+    plays.tree = async again => {
+      const mine = ++turns, over = () => touched || mine !== turns; touched = false; run++; tween++;
+      if (again) { st.innerHTML = fresh; read(); delete st.dataset.f; $$('.chips button', T).forEach(b => b.setAttribute('aria-pressed', false)); count(); }
+      board.classList.add('solo'); look(home());
+      const W = board.clientWidth, half = Math.min(200, W * .42), side = W / 2 - half, ease = 'cubic-bezier(.3,.9,.3,1)', o = { duration: 700, easing: ease, delay: 120, fill: 'backwards' };
+      board.animate([{ clipPath: `inset(0 ${side}px ${board.clientHeight - 42}px round 0 0 16px 16px)` }, { clipPath: 'inset(0 0px 0px round 0 0 30px 30px)' }], o);
+      $$('.lip', T).forEach((l, i) => l.animate([{ transform: `translateX(${i ? -side : side}px)${i ? ' scaleX(-1)' : ''}` }, { transform: `translateX(0)${i ? ' scaleX(-1)' : ''}` }], o));
+      const big = wide(), step = big ? 0 : 1; let i = 0;
+      N.filter(there).forEach(n => {
+        const d = up(n) ? up(up(n)) ? up(up(up(n))) ? 3 : 2 : 1 : 0, delay = 420 + (d - step) * 300 + (i++ % 7) * 28, y = n.style.getPropertyValue(big ? '--y' : '--b'), x = +n.style.getPropertyValue(big ? '--x' : '--a');
+        n.animate([{ opacity: 0, transform: `translate(${x - 2.5}em,${y}em)` }, { opacity: 1, transform: `translate(${x}em,${y}em)` }], { duration: 380, delay, easing: ease, fill: 'backwards' });
+        wire(n).forEach(p => p.animate([{ strokeDasharray: '1 1', strokeDashoffset: 1 }, { strokeDasharray: '1 1', strokeDashoffset: 0 }], { duration: 360, delay: delay - 160, easing: 'ease-out', fill: 'backwards' }));
+      });
+      await pause(1900); if (over()) return;
+      pick(open()[0]);
+      for (let k = 0; k < 2; k++) { await pause(k ? 1700 : 2100); if (over()) return; await answer($('.rec', opts)); }
     };
   }
 
@@ -1036,9 +1231,9 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     rows.forEach(r => r.addEventListener('click', () => { const a = r.dataset.a; if (busy || a === at) return; order = order.includes(a) ? order.filter(x => x !== a) : [...order, a]; draw(); }));
   }
 
-  // 4. An agent reads its own limits
-  const l = $('#scene-limits');
-  if (l) plays.limits = async () => {
+  // 4. A session that knows Brow from the start
+  const l = $('#scene-know');
+  if (l) plays.know = async () => {
     const lines = $$('.term p', l), brow = $('.ears > span:last-child', l);
     lines.slice(1).forEach(e => { e.style.visibility = 'hidden'; });
     for (const e of lines.slice(1)) {
@@ -1081,16 +1276,19 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
   };
 
   const start = async (s, again) => {
-    if (s.dataset.on) return; s.dataset.on = 1;
+    if (s.dataset.on && !(again && s === T)) return; s.dataset.on = 1;
     s.classList.remove('live'); void s.offsetWidth; s.classList.add('live');
     const play = plays[s.dataset.scene]?.(again);
     s.classList.remove('cold');
     try { await play; } finally { delete s.dataset.on; }
   };
+  // Nothing moves before the page is there, nor while it is out of sight.
+  const loaded = new Promise(r => document.readyState === 'complete' ? r() : addEventListener('load', r));
+  const sight = new IntersectionObserver(es => es.forEach(e => e.target.classList.toggle('see', e.isIntersecting)));
   const seen = new IntersectionObserver(es => es.forEach(e => {
-    if (!e.isIntersecting) return; seen.unobserve(e.target); if (!still()) start(e.target);
+    if (!e.isIntersecting) return; seen.unobserve(e.target); if (!still()) loaded.then(() => setTimeout(() => start(e.target), 80));
   }), { threshold: .35 });
-  $$('[data-scene]').forEach(s => { if (!still()) s.classList.add('cold'); seen.observe(s); $('.again', s)?.addEventListener('click', () => start(s, true)); });
+  $$('[data-scene]').forEach(s => { if (!still()) s.classList.add('cold'); sight.observe(s); seen.observe(s); $('.again', s)?.addEventListener('click', () => start(s, true)); });
 })();
 </script>
 </body>

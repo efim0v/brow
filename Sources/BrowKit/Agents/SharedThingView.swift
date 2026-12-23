@@ -137,7 +137,7 @@ struct SharedThingView: View {
                     let detail = Self.detail(hold)
                     Text(detail).foregroundStyle(NotchTheme.secondary()).help(detail)
                 }
-                .id(hold.who.key).transition(.opacity)
+                .id(hold.who.key).transition(AgentMotion.trades(reduceMotion))
                 Spacer(minLength: 8)
                 let end = AgentsWords.trailing(thing, at: model.now)
                 Text(hold.state == .offered || hold.isMoving ? end.text : AgentsWords.range(hold.from, hold.until)).font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
@@ -172,9 +172,10 @@ struct SharedThingView: View {
         if let refusal = model.refusal, refusal.place == .thing(name) {
             RefusalText(text: refusal.text)
         } else {
-            Text(AgentsWords.consequence(thing)).font(.system(size: 11.5)).foregroundStyle(NotchTheme.secondary())
+            let words = AgentsWords.consequence(thing)
+            Text(words).font(.system(size: 11.5)).foregroundStyle(NotchTheme.secondary())
                 .fixedSize(horizontal: false, vertical: true)
-                .contentTransition(.opacity)
+                .id(words).transition(AgentMotion.trades(reduceMotion))
         }
     }
 
@@ -229,7 +230,8 @@ struct SharedThingView: View {
                     }
                 }
                 .id(turn.who.session.map { AgentsSpot.session($0, row: turn.block) } ?? .thing(turn.block))
-                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity, removal: .opacity.combined(with: .offset(y: -10)).animation(.easeOut(duration: 0.15).speed(1 / AgentMotion.pace))))
+                .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.animation(Animation.easeOut(duration: 0.2).delay(0.12).speed(1 / AgentMotion.pace)),
+                                                                  removal: .opacity.combined(with: .offset(y: -10)).animation(.easeOut(duration: 0.12).speed(1 / AgentMotion.pace))))
             }
         }
     }

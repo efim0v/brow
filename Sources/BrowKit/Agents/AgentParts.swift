@@ -25,6 +25,12 @@ enum AgentMotion {
                                               removal: .opacity.animation(.easeOut(duration: 0.1).speed(1 / pace)))
     }
 
+    /// Words that others take the place of: never two names on top of each other.
+    static func trades(_ reduceMotion: Bool) -> AnyTransition {
+        reduceMotion ? .opacity : .asymmetric(insertion: .opacity.animation(Animation.easeOut(duration: 0.18).delay(0.1).speed(1 / pace)),
+                                              removal: .opacity.animation(.easeOut(duration: 0.1).speed(1 / pace)))
+    }
+
     /// Blocks on a strip. Without motion they are where they are at once.
     static func strip(_ reduceMotion: Bool) -> Animation? { reduceMotion ? nil : Animation.smooth(duration: 0.7).speed(1 / pace) }
 }

@@ -250,7 +250,7 @@ private struct ThingRow: View {
                                 .truncationMode(.tail).help(hold.purpose)
                         }
                         .id(hold.who.key)
-                        .transition(.opacity)
+                        .transition(AgentMotion.trades(reduceMotion))
                     }
                     Spacer(minLength: 8)
                     ThingEnd(thing: thing, now: now).layoutPriority(1)

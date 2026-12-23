@@ -322,7 +322,7 @@ final class TreeCanvasModel: ObservableObject {
     private static func groups(of tree: QuestionTree) -> [FilterGroup] {
         func item(_ filter: Filter, _ name: String) -> FilterGroup.Item { .init(filter: filter, name: name, count: tree.count(filter)) }
         var groups = [
-            FilterGroup(name: "For you", items: [item(.important, "Most important"), item(.forYou, "All"), item(.checks, "Checks"), item(.questions, "Questions")]),
+            FilterGroup(name: "For you", items: [item(.important, "Most important"), item(.forYou, "Open"), item(.checks, "Checks"), item(.questions, "Questions")]),
             FilterGroup(name: "Progress", items: [item(.inWork, "In work"), item(.queued, "Queued"), item(.later, "Later"), item(.answered, "Answered"), item(.done, "Done")]),
         ]
         if !tree.threads.isEmpty { groups.append(FilterGroup(name: "Threads", items: tree.threads.map { item(.thread($0.id), $0.name) })) }

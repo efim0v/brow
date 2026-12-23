@@ -85,6 +85,10 @@ What does not wake it is told to a session that is working at once, and to an id
 - In an editor and under `claude -p` there is none: Claude Code would wait for it. What Brow starts itself runs without hooks.
 - A waiter takes no processor time. There are two for each session, one of them for what comes while the other has just woken it, and both end with the session, or when you switch this off.
 
+## What the user can do
+
+The **Agents** section of the panel shows the same and what sessions wrote to each other in the last seven days. There the user can free a thing, give it to another session, or keep it. Whatever was started there goes on: Brow stops no command. Whose turn has come and has not begun loses nothing by it: it stands first in line again, and with **Skip it** right behind the next one.
+
 ## What it is not
 
 It is an agreement between those who use it, not a lock on the server. Someone who deploys without asking is not stopped, and a lock the server has of its own is still needed for people on other Macs.

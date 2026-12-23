@@ -64,7 +64,7 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
     /// The questions agents leave, and what happens between sessions: each a section of the panel
     /// while there is something in it.
     private let questions = QuestionsHost(model: QuestionsModel(folder: .live()))
-    private let agents = AgentsHost()
+    private let agents = AgentsHost.live()
     private var pet: PetController!
     private var claude: ClaudeAccess!
     private let clock = PanelClock()
@@ -183,13 +183,22 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
         workspaces.start()
         questions.notch = panel
         agents.notch = panel
+        agents.start(store: store, isOn: { McpSwitches().letsClaudeIn && McpSwitches().isOn(.messages) }, turnOn: { [weak self] in
+            guard let claude = self?.claude else { return }
+            if !claude.isOn { claude.turn(on: true) }
+            if !claude.isOn(.messages) { claude.set(.messages, on: true) }
+            if let problem = claude.problem { throw BusAgents.Refused(problem) }
+        })
         // Off until the user turns it on; even then it reads only what the store has.
         notifier = LimitNotifier(poster: poster)
         notifier.start(store: store)
         questions.start(store: store, workspaces: workspaces, poster: poster) { [weak store] in store?.settings.notifyStandstill ?? false }
-        // Once the change is made: who may ask is read from the accounts and the switches.
+        // Once the change is made: who may ask, and write to others, is read from the accounts and the switches.
         claude.objectWillChange.debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
-            .sink { [weak self] in self?.questions.mayAskChanged() }
+            .sink { [weak self] in
+                self?.questions.mayAskChanged()
+                self?.agents.toolsChanged()
+            }
             .store(in: &cancellables)
         // Before detection and before `bootstrap()` (spec, The cycle §8): both of
         // those can sit for minutes behind a login shell or a Keychain prompt, and a

@@ -75,9 +75,9 @@ final class SessionPageReaderTests: XCTestCase {
 
         // Resume and send: this account has no Brow tools, so the prompt carries the answer.
         let account = AccountConfig(name: "work", configDir: root.appendingPathComponent("somebody").path)
-        let prompt = await SessionPageReader.answers(for: id, account: account, folder: harness)
+        let prompt = await SessionPageReader.answers(for: id, openingOn: account, folder: harness)
         XCTAssertTrue(try XCTUnwrap(prompt).contains("Green"))
-        let again = await SessionPageReader.answers(for: id, account: account, folder: harness)
+        let again = await SessionPageReader.answers(for: id, openingOn: account, folder: harness)
         XCTAssertNil(again, "it has them now")
     }
 }

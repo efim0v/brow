@@ -168,14 +168,14 @@ public final class AppState: ObservableObject {
     /// Tests that launch in made-up folders answer for them.
     internal var fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
 
-    /// Test seam: injects a fixed live-process list into the guards of Share and Resume
-    /// as… (`adoptSession`, `sessionLiveUnderOtherAccount`), bypassing the records and
+    /// Test seam: injects a fixed live-process list into every look at what runs that comes
+    /// before an action (`readLiveNow`, `purgeTranscript`), bypassing the records and
     /// the host's processes. nil means the real `allLiveProcesses` call.
     internal var allLiveProcessesOverride: [LiveProcess]?
 
     /// Whether the engine installs the status-line wrapper into an account's
     /// `settings.json` without being asked: at launch for every account not yet
-    /// monitored, and as a side effect of adding, linking or migrating into an account.
+    /// monitored, and as a side effect of adding or linking an account.
     /// Grove.app did. Off unless a host turns it on, and Brow never does: capture is
     /// turned on per account in Settings, or kept where Grove already had it on — so a
     /// user's Claude Code files are edited only when they asked for it, whichever app
@@ -208,6 +208,8 @@ public final class AppState: ObservableObject {
     public var launchEnvironment: ((String) -> String)?
     /// The sessions' queues of accounts, and their moves from one to the next.
     public private(set) lazy var queues = SessionQueues(state: self)
+    /// When each session was last asked to open under its own account.
+    var lastLaunches: [String: Date] = [:]
     /// Told when an action hands the user to something else — a terminal, cmux, Finder — so
     /// a host that shows these screens in a panel can close it.
     public var onHandOff: (() -> Void)?
@@ -347,7 +349,7 @@ public final class AppState: ObservableObject {
         limitsProvider?.label(forConfigDirs: account.allConfigDirs.map(expandTilde))?.plan
     }
 
-    /// An account as the pickers list it: "Resume as Work — 5h 42% · week 61%". The
+    /// An account as the pickers list it: "Work — 5h 42% · week 61%". The
     /// numbers are what Brow says about room; the menu is where the work moves.
     public func menuTitle(_ verb: String, _ account: AccountConfig) -> String {
         let name = displayName(for: account)
@@ -788,28 +790,31 @@ extension AppState {
 // MARK: - Claude / cmux actions
 
 extension AppState {
-    /// Launches Claude (optionally resuming a session) in a NEW cmux workspace
-    /// at `cwd`, focused. cmux is started first when not running.
+    /// Launches Claude (optionally resuming a session) in a NEW cmux workspace, or a new
+    /// Terminal window, at `cwd`, focused. cmux is started first when not running.
     public func launchClaude(cwd: String, title: String, account: AccountConfig,
                              resume sessionId: String?,
                              model: String? = nil, effort: String? = nil,
-                             skipPermissions: Bool? = nil, arguments: [String] = []) async {
+                             skipPermissions: Bool? = nil, arguments: [String] = [],
+                             target: LaunchTarget = .cmux) async {
         guard mayLaunch(in: cwd, resuming: sessionId, accountName: account.name) else { return }
-        handOff()
-        let service = cmux()
         // --dangerously-skip-permissions: an explicit per-launch choice (from the
         // config sheet) wins; otherwise resolve the project default by `cwd`, here in
         // the single launch chokepoint so EVERY caller honors the setting.
         ClaudeService.ensureOnboarded(configDir: account.configDir, home: folders.home)
-        let command = ClaudeService.launchCommand(account: account, resume: sessionId,
+        var command = ClaudeService.launchCommand(account: account, resume: sessionId,
                                                   model: model, effort: effort,
                                                   skipPermissions: skipPermissions ?? effectiveSkipPermissions(cwd: cwd),
                                                   browser: browserRouter, claude: claudePath?(),
                                                   environment: launchEnvironment?(expandTilde(account.configDir)),
                                                   arguments: arguments)
+        // One that came from another account goes on with the tasks it had there.
+        if let sessionId, let moved = claude.conversations?(),
+           let tasks = SessionMover.taskListAssignment(of: sessionId, in: account.configDir, moved: moved) {
+            command = tasks + " " + command
+        }
         do {
-            try await service.ensureRunning()
-            try await service.newWorkspace(name: title, cwd: cwd, command: command, focus: true)
+            try await openTerminal(command, title: title, cwd: cwd, target: target)
         } catch {
             actionError = String(describing: error)
         }
@@ -818,7 +823,7 @@ extension AppState {
     /// Whether a session can start in `cwd` now, going on with `sessionId`'s transcript when
     /// there is one: the row it was asked from may be older than either. Says why not in
     /// `actionError`, with the panel still open.
-    private func mayLaunch(in cwd: String, resuming sessionId: String?, accountName: String) -> Bool {
+    func mayLaunch(in cwd: String, resuming sessionId: String?, accountName: String) -> Bool {
         guard fileExists(cwd) else {
             actionError = "The folder \(displayPath(cwd)) is not there any more."
             return false
@@ -870,16 +875,6 @@ extension AppState {
         guard let i = config.projects.firstIndex(where: { $0.id == projectID }) else { return }
         config.projects[i].dangerouslySkipPermissions = on
         persist()
-    }
-
-    /// Relaunches a session under `account` with an EXPLICIT model/effort (a session
-    /// card's "Relaunch with model X"). Cross-account still link-on-demands via
-    /// resumeSession's path; here we go straight to launch with the override.
-    public func relaunchSession(_ session: ClaudeSession, as account: AccountConfig,
-                                model: String?, effort: String?) async {
-        let title = session.title ?? (session.cwd as NSString).lastPathComponent
-        await launchClaude(cwd: session.cwd, title: title, account: account,
-                           resume: session.id, model: model, effort: effort)
     }
 
     /// The project that owns `cwd` (its path or workspacesRoot is a prefix), if any.
@@ -943,7 +938,7 @@ extension AppState {
     }
 
     /// Brings a session that runs to the front, where it runs.
-    private func focus(sessionId: String, cwd: String, place: String, cmuxWorkspaceId: String? = nil) async {
+    func focus(sessionId: String, cwd: String, place: String, cmuxWorkspaceId: String? = nil) async {
         // LIVE → redirect to the running process; NEVER spawn a duplicate. Try each
         // gate in turn and only fall through on FAILURE — a stale/closed workspace
         // from one path must not dead-end before the others are tried.
@@ -975,16 +970,15 @@ extension AppState {
 
     /// Seeds the launch/config sheet for `cwd`/`sessionId` with the owning project's
     /// defaults (model / effort / skip-permissions), letting the user override any
-    /// of them — plus the account and target — before the launch runs. `account` is
-    /// recorded as BOTH the chosen and the origin account, so a later account change
-    /// in the sheet is detected as a cross-account resume.
-    private func seedLaunch(sessionId: String?, cwd: String, title: String, account: String) {
+    /// of them — plus the account and target — before the launch runs. `account` is the one
+    /// chosen for them, `origin` the one the session belongs to.
+    private func seedLaunch(sessionId: String?, cwd: String, title: String, account: String, origin: String? = nil) {
         let owner = project(forCwd: cwd)
         let acct = config.accounts.first { $0.name == account }
         launchRequest = LaunchRequest(
             sessionId: sessionId, cwd: cwd, title: title,
             account: account, nextAccounts: sessionId.map { queues.order(of: $0, runningAs: account).upcoming } ?? [],
-            originAccount: account,
+            originAccount: origin ?? account,
             model: owner?.defaultModel ?? acct?.defaultModel,
             effort: owner?.defaultEffort ?? acct?.defaultEffort,
             skipPermissions: effectiveSkipPermissions(cwd: cwd),
@@ -1005,20 +999,16 @@ extension AppState {
         if route == .launch { open(origin) }
     }
 
-    /// Presents the launch sheet pre-filled to RESUME `row`'s session.
-    public func beginResume(_ row: ProjectSessionRow) {
-        seedLaunch(sessionId: row.sessionId, cwd: row.cwd, title: row.location, account: row.accountName)
+    /// Presents the launch sheet pre-filled to RESUME a closed session, with the account its
+    /// own button would take.
+    public func beginResume(_ ref: SessionRef) {
+        seedLaunch(sessionId: ref.sessionId, cwd: ref.cwd, title: ref.title, account: queues.offer(for: ref).account, origin: ref.accountName)
     }
+    public func beginResume(_ row: ProjectSessionRow) { beginResume(SessionRef(row: row)) }
 
     /// Presents the launch sheet for a fresh ("New Claude") session in `cwd`.
     public func beginNew(cwd: String, title: String, account: AccountConfig) {
         seedLaunch(sessionId: nil, cwd: cwd, title: title, account: account.name)
-    }
-
-    /// Opens the per-session config/relaunch sheet for a Workspaces-tab session.
-    public func beginConfigure(session: ClaudeSession) {
-        let title = session.title ?? (session.cwd as NSString).lastPathComponent
-        seedLaunch(sessionId: session.id, cwd: session.cwd, title: title, account: session.accountName)
     }
 
     /// Runs the configured launch (Resume or New) at the chosen target. Closes the
@@ -1030,42 +1020,16 @@ extension AppState {
             launchOrigin = nil
             open(origin)
         }
-        // The form may have been open a while: a session that runs by now is gone to.
-        if let sessionId = request.sessionId,
-           await goesTo(sessionId, cwd: request.cwd, of: request.originAccount, askedAs: request.account) {
-            return await focus(sessionId: sessionId, cwd: request.cwd, place: request.title)
+        if let sessionId = request.sessionId, !sessionId.isEmpty {
+            let ref = SessionRef(sessionId: sessionId, cwd: request.cwd, accountName: request.originAccount, title: request.title,
+                                 isLive: false, lastActivity: Date())
+            return await resume(ref, with: request, isChosen: true)
         }
-        guard mayLaunch(in: request.cwd, resuming: request.sessionId, accountName: request.originAccount) else { return }
-        handOff()
         let account = config.accounts.first { $0.name == request.account }
             ?? config.accounts.first ?? AccountConfig(name: "default", configDir: "~/.claude")
-        // Resuming under a DIFFERENT account than the session belongs to needs the
-        // canonical-store linking first (so the new account's claude sees the
-        // transcript); abort the launch if that move is blocked.
-        if let sessionId = request.sessionId, !sessionId.isEmpty {
-            guard prepareResumeAccount(sessionId: sessionId, cwd: request.cwd,
-                                       fromAccount: request.originAccount, to: account) else { return }
-        }
-        let queued = queueLaunch(request)
-        switch request.target {
-        case .cmux:
-            await launchClaude(cwd: request.cwd, title: request.title, account: account,
-                               resume: request.sessionId, model: request.model, effort: request.effort,
-                               skipPermissions: request.skipPermissions, arguments: queued)
-        case .terminal:
-            ClaudeService.ensureOnboarded(configDir: account.configDir, home: folders.home)
-            let command = ClaudeService.launchCommand(account: account, resume: request.sessionId,
-                                                      model: request.model, effort: request.effort,
-                                                      skipPermissions: request.skipPermissions,
-                                                      browser: browserRouter, claude: claudePath?(),
-                                                      environment: launchEnvironment?(expandTilde(account.configDir)),
-                                                      arguments: queued)
-            let cwd = request.cwd
-            let ok = await Task.detached(priority: .userInitiated) {
-                TerminalFocus.launchInTerminal(command: command, cwd: cwd)
-            }.value
-            if !ok { actionError = "Couldn't open Terminal.app for the session." }
-        }
+        await launchClaude(cwd: request.cwd, title: request.title, account: account, resume: nil,
+                           model: request.model, effort: request.effort, skipPermissions: request.skipPermissions,
+                           arguments: queueLaunch(request), target: request.target)
     }
 
     public func goToCmux(_ ws: CmuxWorkspace) async {
@@ -1082,10 +1046,8 @@ extension AppState {
     /// — from the hook registry OR a cmux workspace already sitting in the
     /// session's cwd, which the spec's "Go" requires) and passes it as
     /// `workspaceId`. When nil, we re-resolve through the hook registry, then ask what
-    /// runs now; only when nothing runs the session do we relaunch Claude with --resume
-    /// in a fresh workspace.
-    public func goToSession(_ s: ClaudeSession, fallbackCwd: String, fallbackTitle: String,
-                            account: AccountConfig, workspaceId: String? = nil) async {
+    /// runs now; only when nothing runs the session is it resumed, in a fresh workspace.
+    public func goToSession(_ s: ClaudeSession, workspaceId: String? = nil) async {
         let service = cmux()
         if let id = workspaceId ?? service.claudeSessionWorkspaceMap(hookFile: cmuxHookFile)[s.id] {
             handOff()
@@ -1096,16 +1058,11 @@ extension AppState {
             }
             return
         }
-        if await readLiveNow().liveProcess(forSessionId: s.id, cwd: s.cwd) != nil {
-            return await focus(sessionId: s.id, cwd: s.cwd, place: fallbackTitle)
-        }
-        await launchClaude(cwd: fallbackCwd, title: fallbackTitle, account: account, resume: s.id)
+        await resume(SessionRef(session: s, isLive: false))
     }
 
     /// The canonical store directory: the default account's `~/.claude`
-    /// (`folders.canonicalDir`). Linking roots here; it is never symlinked. Internal so
-    /// views in the same module (a session's menu) can evaluate canShareAcrossAccounts
-    /// without recomputing the path.
+    /// (`folders.canonicalDir`). Linking roots here; it is never symlinked.
     var canonicalDir: String { folders.canonicalDir }
 
     /// The account whose expanded configDir IS the canonical dir, if configured.
@@ -1116,8 +1073,8 @@ extension AppState {
 
     // MARK: - Shared store
 
-    /// Links `account` into the canonical store (wholesale dirs only; per-workspace
-    /// projects symlinks are created lazily on resume). Marks it sharedStore=true and
+    /// Links `account` into the canonical store (wholesale dirs; the folders of `projects/`
+    /// stay the account's own). Marks it sharedStore=true and
     /// persists. No-op for the canonical account. Failures land in actionError.
     public func linkAccount(_ account: AccountConfig) {
         guard canonicalAccount != nil else {
@@ -1133,7 +1090,10 @@ extension AppState {
             // be symlinked into canonical (createSymbolicLink needs a real parent).
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
             do {
-                _ = try SharedSessionStore().ensureLinked(accountDir: dir, canonicalDir: canonicalDir)
+                _ = try SharedSessionStore().ensureLinked(accountDir: dir, canonicalDir: canonicalDir) { kept, backup in
+                    actionError = "Both accounts had \(kept.count == 1 ? "one file" : "\(kept.count) files") of the same name that differ. "
+                        + "This account's are kept in \(displayPath(backup))."
+                }
             } catch {
                 actionError = "Couldn't link “\(displayName(for: account))”: \(error.localizedDescription)"
                 return
@@ -1155,7 +1115,7 @@ extension AppState {
     /// vanished ones it could put back (`restorableTranscripts`) — it puts none back by
     /// itself. No-ops when the feature is disabled or when no canonical account is
     /// configured. Snapshot-render safety comes from the caller not invoking this
-    /// during `ImageRenderer` passes — the same structural guarantee `verifySharedStore`
+    /// during `ImageRenderer` passes
     /// relies on.
     ///
     /// Every account's folder carries Claude Code's own retention for it into the
@@ -1253,67 +1213,8 @@ extension AppState {
         return retention.resolve(configDir: dir, projectCwds: TranscriptCwds.all(configDir: dir, extraFolders: [mirrored]))
     }
 
-    // MARK: - Session migration (Phase 4A4)
-
-    /// Full cross-account session migration: copies the session's transcript,
-    /// aux files, tasks, settings keys, and plugins into the target account's
-    /// configDir — non-destructively (never overwrites). No-op when source and
-    /// target share the same account name. Works while the target account is in use.
-    public func migrateSession(cwd: String, sessionId: String,
-                               from sourceAccount: AccountConfig,
-                               to targetAccount: AccountConfig) async {
-        guard sourceAccount.name != targetAccount.name else { return }
-
-        let fromConfigDir = expandTilde(sourceAccount.configDir)
-        let toConfigDir   = expandTilde(targetAccount.configDir)
-
-        // HOT migration: sessions running under the TARGET account are fine. The
-        // target's hot config files (.claude.json, settings.json, plugin registries)
-        // are merged through HotJSONFile — Claude's own `<file>.lock`, a
-        // compare-before-swap, and no write at all when nothing changes — so a
-        // concurrent claude process neither loses an update nor causes one.
-        let fromHomeJSON  = claudeJSONPath(for: sourceAccount)
-        let toHomeJSON    = claudeJSONPath(for: targetAccount)
-        let mirrorRoot    = TranscriptMirror.mirrorRoot(canonicalDir: canonicalDir)
-        let fromKey       = accountKey(fromConfigDir)
-
-        // Ensure the target's standard directories exist (like linkAccount does).
-        let fm = FileManager.default
-        try? fm.createDirectory(atPath: toConfigDir, withIntermediateDirectories: true)
-        try? fm.createDirectory(atPath: toConfigDir + "/projects", withIntermediateDirectories: true)
-        try? fm.createDirectory(atPath: toConfigDir + "/plugins", withIntermediateDirectories: true)
-
-        let retention = folders.claudeRetention
-        let canonical = canonicalDir
-        let allDirs = config.accounts.flatMap(\.allConfigDirs).map(expandTilde)
-        let report = await Task.detached(priority: .utility) { () -> MigrateReport in
-            // The safety net's copy stands in for a vanished transcript only inside the
-            // window the safety net itself would offer it back in (grove#6): the shortest
-            // period of every account that reaches the session's workspace folder — a
-            // shared one is swept by each of them — project settings included.
-            let reaching = TranscriptMirror.foldersSharing(encodedCwd: ClaudeService.mangle(cwd),
-                                                           with: fromConfigDir, among: allDirs)
-            let period = ClaudeRetention.strictest(reaching.map { Self.resolveFolder($0, retention, canonicalDir: canonical) })
-            let maxAge = (Double(period.days) - TranscriptMirror.restoreMarginDays) * 86_400
-            return SessionMigration.migrateSession(
-                sessionId: sessionId, cwd: cwd,
-                fromConfigDir: fromConfigDir, toConfigDir: toConfigDir,
-                fromHomeJSON: fromHomeJSON, toHomeJSON: toHomeJSON,
-                mirrorRoot: period.isCertain ? mirrorRoot : nil, fromAccountKey: fromKey,
-                mirrorMaxAge: maxAge)
-        }.value
-
-        if let first = report.issues.first { actionError = "Migrate: \(first)" }
-        // Phase 5A: capture usage by default for the target account now that it holds
-        // a real session. Use the persisted entry so the gate reflects prior state.
-        if capturesByDefault, let target = config.accounts.first(where: { $0.name == targetAccount.name }),
-           !target.monitoring {
-            enableMonitoring(target, reportErrors: false)
-        }
-        await refreshSessionIndex()
-    }
-
-    /// Permanent delete of a session's transcript (mirror + live sides), then
+    /// Permanent delete of a session's transcript (mirror + live sides) and all that is the
+    /// session's alone, then
     /// refreshes the session index. Failures land in actionError.
     public func purgeTranscript(id: String) {
         // Asked in the row, answered maybe minutes later: a session that started running since
@@ -1329,190 +1230,37 @@ extension AppState {
             MirrorAccount(key: accountKey($0), configDir: expandTilde($0))
         }
         do {
-            try TranscriptMirror().purge(sessionId: id, accounts: accts, canonicalDir: canonicalDir)
+            // A copy of it on another account goes on with the same task list.
+            let isContinued = claude.conversations?().moves[id] != nil
+            try TranscriptMirror().purge(sessionId: id, accounts: accts, canonicalDir: canonicalDir, keepsTasks: isContinued)
+            queues.save(QueueOrder([]), for: id)
         } catch {
             actionError = "Couldn't purge transcript: \(error.localizedDescription)"
         }
         Task { await refreshSessionIndex() }
     }
 
-    /// Runs SharedSessionStore.verify across accounts MARKED sharedStore and
-    /// surfaces the first issue through actionError (the existing banner). No
-    /// issues → clears nothing (so it never stomps an unrelated error). Snapshot
-    /// renders skip it (no real ~/.claude access).
-    public func verifySharedStore() {
-        let marked = config.accounts.filter(\.sharedStore).flatMap(\.allConfigDirs).map(expandTilde).filter { $0 != canonicalDir }
-        guard !marked.isEmpty, canonicalAccount != nil else { return }
-        let issues = SharedSessionStore().verify(accountDirs: marked, canonicalDir: canonicalDir)
-        if let first = issues.first {
-            actionError = "Shared store: \(first)"
-        }
+    /// How many of a linked account's links lead nowhere: the sessions behind them cannot be
+    /// seen, and Claude Code cannot keep new ones there.
+    public func brokenLinks(of account: AccountConfig) async -> Int {
+        let dirs = account.allConfigDirs.map(expandTilde).filter { $0 != canonicalDir }
+        return await Task.detached(priority: .utility) { dirs.reduce(0) { $0 + SharedSessionStore().brokenLinks(accountDir: $1) } }.value
     }
 
-    /// Links `account` into the canonical store unless it IS the canonical account
-    /// (never linked to itself). Marks it sharedStore=true and persists. Returns
-    /// nil on success, or an error message describing the failure (caller aborts).
-    private func ensureLinkedForResume(_ account: AccountConfig, mangledCwd: String) -> String? {
-        guard expandTilde(account.configDir) != canonicalDir else { return nil }  // canonical: skip
-        let store = SharedSessionStore()
-        let dir = expandTilde(account.configDir)
-        // The account's CLAUDE_CONFIG_DIR must exist before its wholesale dirs can
-        // be symlinked into canonical (createSymbolicLink needs a real parent).
-        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    /// Gives those links their folders again.
+    public func repairLinks(of account: AccountConfig) {
         do {
-            _ = try store.ensureLinked(accountDir: dir, canonicalDir: canonicalDir)
-            _ = try store.ensureWorkspaceLinked(accountDir: dir, canonicalDir: canonicalDir,
-                                                mangledCwd: mangledCwd)
+            for dir in account.allConfigDirs.map(expandTilde) where dir != canonicalDir {
+                try SharedSessionStore().repairLinks(accountDir: dir, canonicalDir: canonicalDir)
+            }
         } catch {
-            return "Couldn't link “\(displayName(for: account))” to the shared store: \(error.localizedDescription)"
+            actionError = "The links of “\(displayName(for: account))” were not repaired: \(error.localizedDescription)"
         }
-        if let index = config.accounts.firstIndex(where: { $0.name == account.name }),
-           !config.accounts[index].sharedStore {
-            config.accounts[index].sharedStore = true
-            persist()
-        }
-        return nil
-    }
-
-    // MARK: - Session adoption (Phase 2 / Task 4)
-
-    /// Predicate: true when `account` is NOT the canonical/default account, meaning
-    /// its sessions are not yet shared and can benefit from adoption. Pure, static,
-    /// unit-testable. `canonicalDir` is the expanded canonical store path.
-    public static func canShareAcrossAccounts(account: AccountConfig, canonicalDir: String) -> Bool {
-        expandTilde(account.configDir) != canonicalDir
-    }
-
-    /// Brings a session discovered under `account` into the canonical shared store so
-    /// its transcript is reachable from every linked account.
-    ///
-    /// Safety contract:
-    /// - No-op when `account` IS the canonical account (already shared).
-    /// - Aborts with `actionError` when the session is currently live under ANY account
-    ///   (ensureWorkspaceLinked moves the transcript file; moving an open file causes
-    ///   data loss for the running process).
-    /// - On success, refreshes the session index so the UI reflects the new state.
-    ///
-    /// `sessionId` is required to catch sessions that are live via
-    /// `claude --resume <id>` / `--session-id <id>` — these appear in the process
-    /// table with `cwd == ""`, so cwd-only matching misses them (C1 fix).
-    public func adoptSession(cwd: String, sessionId: String, account: AccountConfig) async {
-        // No-op for the canonical/default account — already the root of sharing.
-        guard Self.canShareAcrossAccounts(account: account, canonicalDir: canonicalDir) else { return }
-
-        // SAFETY: refuse if the session is live anywhere. ensureWorkspaceLinked moves
-        // the transcript file; an open file descriptor on the moved file means future
-        // writes from the live claude process go to an unlinked inode (data loss).
-        // ClaudeService.isSessionLive checks BOTH sessionId (table-only --resume path,
-        // cwd=="") AND cwd (fresh sessions) so neither liveness signal is missed.
-        let live = allLiveProcessesOverride ?? liveService.allLiveProcesses(accounts: config.accounts)
-        let mangled = ClaudeService.mangle(cwd)
-        if ClaudeService.isSessionLive(among: live, sessionId: sessionId) {
-            actionError = "This session is running — close it, then Share."
-            return
-        }
-
-        if let error = ensureLinkedForResume(account, mangledCwd: mangled) {
-            actionError = error
-            return
-        }
-
-        await refreshSessionIndex()
-    }
-
-    /// The name of an account (other than `launchAccount`) under which the session
-    /// `sessionId` runs now, or nil. Used to BLOCK a cross-account launch that would have
-    /// two processes writing one transcript (the one real corruption case). Every live
-    /// process is joined to the one session it runs (`ClaudeService.allLiveProcesses`), so
-    /// a plain `claude` in the same folder running another session is no conflict.
-    private func sessionLiveUnderOtherAccount(_ sessionId: String, cwd: String,
-                                              launchAccount: AccountConfig) -> String? {
-        let live = allLiveProcessesOverride ?? liveService.allLiveProcesses(accounts: config.accounts)
-        guard let running = live.first(where: { !sessionId.isEmpty && $0.sessionId == sessionId }),
-              running.accountName != launchAccount.name else { return nil }
-        guard let owner = config.accounts.first(where: { $0.name == running.accountName }) else {
-            return "a running session"
-        }
-        return displayName(for: owner)
-    }
-
-    /// Whether a resume asked for as `account` goes to the session instead: it runs by now,
-    /// and under that account, or no other than its own was asked for. Running under a third
-    /// one it is neither: `prepareResumeAccount` says so.
-    private func goesTo(_ sessionId: String, cwd: String, of owner: String, askedAs account: String) async -> Bool {
-        guard !sessionId.isEmpty,
-              let running = await readLiveNow().liveProcess(forSessionId: sessionId, cwd: cwd) else { return false }
-        return account == owner || account == running.accountName
     }
 
     /// The engine's reader of live sessions, or a copy whose liveness check a test chose.
     var liveService: ClaudeService {
         liveProcessValidatorOverride.map { claude.withProcessValidator($0) } ?? claude
-    }
-
-    /// Resumes `session` under `account`, or goes to it when it turns out to run already
-    /// (`goesTo`). Same-account: links nothing, just launches `--resume` in the session's
-    /// cwd. Cross-account (D7, no copy): links
-    /// BOTH the owning and the target account into the canonical store, so the
-    /// transcript physically lives in canonical and is visible to the target, then
-    /// launches `CLAUDE_CONFIG_DIR=<target> claude --resume <id>`. Aborts with an
-    /// actionError (and launches nothing) when: there is no canonical/default
-    /// account to root the share, the owning account is gone from config, linking
-    /// fails, or the same session is live under a DIFFERENT account (concurrency
-    /// guard, added in Task 4).
-    /// `saying`: the prompt it goes on with, asked for once it is sure to start.
-    public func resumeSession(_ session: ClaudeSession, as account: AccountConfig,
-                              saying: (@Sendable () async -> String?)? = nil) async {
-        if await goesTo(session.id, cwd: session.cwd, of: session.accountName, askedAs: account.name) {
-            return await focus(sessionId: session.id, cwd: session.cwd, place: (session.cwd as NSString).lastPathComponent)
-        }
-        guard mayLaunch(in: session.cwd, resuming: session.id, accountName: session.accountName),
-              prepareResumeAccount(sessionId: session.id, cwd: session.cwd,
-                                   fromAccount: session.accountName, to: account) else { return }
-        let title = session.title ?? (session.cwd as NSString).lastPathComponent
-        let prompt = await saying?()
-        await launchClaude(cwd: session.cwd, title: title, account: account, resume: session.id,
-                           model: effectiveModel(cwd: session.cwd, account: account),
-                           effort: effectiveEffort(cwd: session.cwd, account: account),
-                           arguments: prompt.map { [$0] } ?? [])
-    }
-
-    /// Prepares a resume that may target a DIFFERENT account than the session
-    /// belongs to: when `account` differs from `fromAccount`, both are linked into
-    /// the canonical store so the transcript is visible under the new account.
-    /// Returns false (and sets `actionError`) when the move is blocked; true when
-    /// same-account (a no-op) or successfully linked. Shared by `resumeSession` and
-    /// the config-sheet `confirmLaunch` path.
-    private func prepareResumeAccount(sessionId: String, cwd: String,
-                                      fromAccount: String, to account: AccountConfig) -> Bool {
-        guard account.name != fromAccount else { return true }
-        if let other = sessionLiveUnderOtherAccount(sessionId, cwd: cwd, launchAccount: account) {
-            actionError = "This session is live under “\(other)” — close it first, "
-                + "then resume as \(displayName(for: account))."
-            return false
-        }
-        guard canonicalAccount != nil else {
-            actionError = "Can't share sessions without a canonical account: add an "
-                + "account whose config dir is ~/.claude (the default account)."
-            return false
-        }
-        guard let owner = config.accounts.first(where: { $0.name == fromAccount }) else {
-            actionError = "Can't resume as \(displayName(for: account)): the owning account "
-                + "“\(fromAccount)” is no longer configured."
-            return false
-        }
-        let mangled = ClaudeService.mangle(cwd)
-        // Link the owner first (so the transcript migrates into canonical),
-        // then the target (so the symlinked store makes it visible).
-        if let error = ensureLinkedForResume(owner, mangledCwd: mangled) {
-            actionError = error
-            return false
-        }
-        if let error = ensureLinkedForResume(account, mangledCwd: mangled) {
-            actionError = error
-            return false
-        }
-        return true
     }
 }
 
@@ -1632,8 +1380,8 @@ extension AppState {
     /// Installs the grove statusline wrapper for `account`, saving its prior
     /// command into AccountConfig.savedStatusline and marking monitoring=true.
     /// Failures land in actionError; nothing is mutated on failure. This is the
-    /// user-facing toggle; the auto-install sites (addAccount/linkAccount/
-    /// migrateSession) share the same core via `enableMonitoring(_:)`.
+    /// user-facing toggle; the auto-install sites (addAccount/linkAccount)
+    /// share the same core via `enableMonitoring(_:)`.
     public func installMonitoring(_ account: AccountConfig) {
         enableMonitoring(account, reportErrors: true)
     }
@@ -1642,8 +1390,8 @@ extension AppState {
     /// the (idempotent, original-preserving) grove wrapper, repoints its settings.json,
     /// and records monitoring=true + savedStatusline. Best-effort — the whole point of
     /// auto-installing at account-setup time (Phase 5A) is capture-by-default, so a
-    /// failure must never abort the surrounding action (addAccount/linkAccount/
-    /// migrateSession). `reportErrors` surfaces failures in `actionError` only for the
+    /// failure must never abort the surrounding action (addAccount/linkAccount).
+    /// `reportErrors` surfaces failures in `actionError` only for the
     /// explicit user toggle; the auto sites stay silent.
     ///
     /// Re-runs are safe: `StatuslineInstaller.install` recovers the true original from

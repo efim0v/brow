@@ -49,6 +49,6 @@ because it includes the excluded view/integration code above.
 
 At 0.4.0 the gate measures about 93 %, under the policy, and `coverage.sh` exits 1.
 Nearly all of the gap came in with Grove's code: `TerminalFocus` has no tests, and
-`GitStatsService`, `ClaudeService`, `ClaudeCredentials`, `ProcessRunner` and
-`SessionMigration` hold most of the other untested lines. CI does not run
+`GitStatsService`, `ClaudeService`, `ClaudeCredentials` and `ProcessRunner`
+hold most of the other untested lines. CI does not run
 `coverage.sh`, so no build fails on it; bringing the gate back to 95 % is open work.

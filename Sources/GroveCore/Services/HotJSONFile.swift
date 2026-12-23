@@ -5,7 +5,7 @@ import Foundation
 
 /// Read-modify-write of a JSON file that a RUNNING `claude` process may be writing
 /// at the same moment (`.claude.json`, `settings.json`, the plugin registries).
-/// This is what lets a session migrate INTO an account that is in use.
+/// This is what lets Brow change the settings of an account that is in use.
 ///
 /// Three layers, each closing a different hole:
 ///  1. **Claude's own lock.** Claude Code guards these files with `proper-lockfile`:
@@ -15,7 +15,7 @@ import Foundation
 ///     before the read and again right before the rename; any change restarts the
 ///     merge on the fresh content. Covers writers that don't take the lock.
 ///  3. **No-op skip.** When the merge changes nothing the file is not touched at
-///     all — the common case when a second project moves to an already-set-up account.
+///     all — the common case, an account that is set up already.
 ///
 /// A file that exists but does not parse is NEVER overwritten (it would replace the
 /// account's whole config — login included — with just our keys); it is retried and

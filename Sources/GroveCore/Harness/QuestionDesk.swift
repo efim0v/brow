@@ -63,7 +63,7 @@ public struct QuestionsState: Sendable, Equatable {
 /// What the user does with questions, whether a session asked them through Brow or a connected
 /// tree holds them: one place, so no page has to know the difference. Every call may wait for the
 /// store and reads files: never on the main thread.
-public final class QuestionDesk: @unchecked Sendable {
+public final class QuestionDesk: Sendable {
     public let store: HarnessStore
     public let trees: WorkTrees
     /// An answer is held this long while its session's other questions are in front of the user:

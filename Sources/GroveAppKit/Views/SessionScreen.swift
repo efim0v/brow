@@ -81,8 +81,8 @@ struct SessionScreen: View {
             }
             model.show(sessionID, preview: head.preview)
             let session = head.ref.sessionId
-            await model.follow(sessionID, reader: state.pageReader(of: head)) { [weak state] in
-                state?.liveSessions.liveProcess(forSessionId: session, cwd: "")
+            await model.follow(sessionID, reader: state.pageReader(of: head)) {
+                state.liveSessions.liveProcess(forSessionId: session, cwd: "")
             }
         }
         .onChange(of: head?.state) { model.stateChanged() }

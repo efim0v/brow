@@ -54,6 +54,8 @@ final class TreeCanvasRenderTests: XCTestCase {
         try write("branch", first)
         first.go(to: try node("acme-shop", first))
         try write("project", first)
+        first.go(to: try node("The upload protocol, two pages", first))
+        try write("links", first)
         first.choose(nil)
         first.set(.checks)
         try write("filter-checks", first)
@@ -69,10 +71,19 @@ final class TreeCanvasRenderTests: XCTestCase {
         try write("empty", model(QuestionTree()))
         try write("unreadable", TreeCanvasModel(), problem: "harness.sqlite is locked by another process.")
         let large = model(MadeUpTree.large(400))
+        try write("large-first", large)
         large.unfoldAll()
         try write("large", large)
         large.go(to: try XCTUnwrap(large.tree.root.children.first.map { large.tree.nodes[$0].id }))
         try write("large-branch", large)
+        large.set(.important)
+        try write("large-important", large)
+        var broken = MadeUpTree.parts()
+        broken.trees[0].problems = ["checkout.json is not JSON.", "media.json has a leaf without an id, a path, a title, a kind or a state."]
+        broken.trees[0].stale = ["checkout"]
+        let partly = model(QuestionTree(broken, now: MadeUpTree.now))
+        partly.showsProblems = true
+        try write("not-all-read", partly)
         let small = model()
         small.go(to: try node("Keep the 25 MB limit, or raise it for video?", small))
         try write("small-screen", small, size: CGSize(width: 1_204, height: 520))

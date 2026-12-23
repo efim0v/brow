@@ -414,7 +414,7 @@ private struct TreeEmpty: View {
                 Text(problem).font(.system(size: 12.5)).foregroundStyle(NotchTheme.secondary())
             } else if isReady {
                 Text("Nothing here yet").font(.system(size: 14, weight: .semibold)).foregroundStyle(NotchTheme.primary())
-                Text("What your sessions ask and work on grows here, and so do the trees you connect in Settings.")
+                Text("What your sessions ask and work on grows here, and so do the trees you connect in Settings › Claude.")
                     .font(.system(size: 12.5)).foregroundStyle(NotchTheme.secondary())
             }
         }

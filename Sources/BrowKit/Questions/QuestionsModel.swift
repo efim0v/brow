@@ -408,6 +408,22 @@ public final class QuestionsModel: ObservableObject {
         act { desk, _ in try desk.trees.assign(source.source, in: source.folder, to: session) }
     }
 
+    // MARK: - Connected folders
+
+    /// Connects a folder of published trees. Returns what speaks against it: that is for whoever asked,
+    /// in Settings, and not for the tab.
+    func connect(_ path: String) async -> String? { await changeFolders { try $0.trees.connect(path) } }
+    func disconnect(_ folder: String) async -> String? { await changeFolders { try $0.trees.disconnect(folder) } }
+
+    private func changeFolders(_ change: @escaping @Sendable (QuestionDesk) throws -> Void) async -> String? {
+        act { desk, _ in try change(desk) }
+        await caughtUp()
+        guard let why = failed else { return nil }
+        failed = nil
+        if problem == why { problem = nil }
+        return why
+    }
+
     // MARK: - Suggestions to take together
 
     /// The review is opened: everything it offers now is ticked. What comes later is not, and what

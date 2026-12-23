@@ -272,6 +272,7 @@ figcaption { margin-top: 12px; color: var(--muted); font-size: .875rem; }
 .queue i { font-style: normal; }
 .queue .n { width: 22px; height: 22px; border-radius: 50%; background: var(--cream); color: #2a2218; font-size: .75rem; font-weight: 700; line-height: 22px; text-align: center; }
 .queue small { color: var(--s); font-size: .75rem; }
+.go { margin-top: 10px; text-align: right; }
 </style>
 </head>
 <body>
@@ -314,15 +315,16 @@ figcaption { margin-top: 12px; color: var(--muted); font-size: .875rem; }
         </header>
 
         <section id="in-brow" aria-labelledby="in-brow-title">
-          <h2 id="in-brow-title">With one button, in Brow</h2>
-          <p>Open <strong>Projects</strong> in the notch. The button on a session’s card names the next account in the list you made for that session. Press it, and the session goes on over there, in the same place, with the same settings. It’s away for a few seconds.</p>
+          <h2 id="in-brow-title">With Brow</h2>
+          <p>Open <strong>Projects</strong> in the notch and find the session. It has to be open. In the <strong>⋯</strong> menu on its card, choose <strong>Move to</strong> and the account. The session goes on over there, with the flags you started it with. It’s away for a few seconds. In cmux, Terminal and iTerm2 it stays in the same tab, elsewhere it opens in a new one.</p>
+          <p>You can also list the accounts for a session, in your order: <strong>Accounts for this session…</strong> in the same menu. Then one button takes it to the next one. When the account it runs on is nearly full, that button is on the card itself.</p>
           <figure>
             <div class="screen" role="img" aria-label="A session in Brow with the button Move to Team, and under it the accounts for this session in order: Work, Personal, Team, each with its weekly use.">
           <div class="panel" aria-hidden="true">
             <div class="ears"><span><i class="d"></i>58%</span><span>72%<i class="d warm"></i></span></div>
             <div class="tabs"><span>Limits</span><span class="on">Projects</span><span>Questions <b>4</b></span><span>Agents</span></div>
             <div class="pcard">
-              <div class="cardtop"><i class="ring"></i><span><b>field-notes</b><small>Working · Personal</small></span><span class="pbtn">Move to Team</span></div>
+              <div class="cardtop"><i class="ring"></i><span><b>field-notes</b><small>Working · Personal</small></span></div>
               <dl class="lines"><dt>you</dt><dd>now add a search over the old notes</dd><dt>claude</dt><dd class="c">Search works. Writing the tests for it.</dd></dl>
               <div class="strip"><span><i class="d work"></i>Work</span><span class="now"><i class="d pers"></i>Personal</span><span><i class="d team"></i>Team</span></div>
             </div>
@@ -332,17 +334,19 @@ figcaption { margin-top: 12px; color: var(--muted); font-size: .875rem; }
               <li><i class="n">2</i><i class="d pers"></i><span>Personal</span><small>week 12%</small></li>
               <li><i class="n">3</i><i class="d team"></i><span>Team</span><small>week 30%</small></li>
             </ul>
+            <p class="go"><span class="pbtn">Move to Team</span></p>
           </div>
         </div>
             <figcaption>The session field-notes and the accounts it may move to.</figcaption>
           </figure>
           <ul>
             <li>Before it stops anything, <a href="/brow/">Brow</a> checks that the other account is signed in and already knows the folder. If not, it tells you what is missing and leaves the session alone.</li>
-            <li>If the copy doesn’t open, Brow starts the old session again.</li>
+            <li>If Claude is in the middle of something, Brow asks you first.</li>
+            <li>If the copy doesn’t open, Brow tries to start the old session again. If that fails too, it gives you the command.</li>
             <li>It tells Claude which subagents and commands were cut off, so that Claude can pick them up.</li>
-            <li>Nothing moves by itself. No click, no move.</li>
+            <li>Nothing moves until you click.</li>
           </ul>
-          <p>From a terminal it’s <code>brow move &lt;session&gt; --to personal</code>. Add <code>--dry-run</code> to only see what would happen.</p>
+          <p>From a terminal it’s <code class="nowrap">brow move &lt;session&gt; --to personal</code>. Add <code>--dry-run</code> to only see what would happen.</p>
         </section>
 
         <section id="by-hand" aria-labelledby="by-hand-title">
@@ -383,7 +387,7 @@ CLAUDE_CONFIG_DIR="$to" claude --resume "$new"</code></pre>
 
         <section id="what-goes-along" aria-labelledby="along-title">
           <h2 id="along-title">What goes along, and what doesn’t</h2>
-          <p>We moved test sessions back and forth with Claude Code 2.1.355 and 2.1.356 and looked at what was still there.</p>
+          <p>I moved test sessions back and forth with Claude Code 2.1.355 and 2.1.356 and looked at what was still there.</p>
           <table class="plain along">
             <thead>
               <tr><th scope="col">In the session</th><th scope="col">After the move</th></tr>
@@ -393,9 +397,12 @@ CLAUDE_CONFIG_DIR="$to" claude --resume "$new"</code></pre>
               <tr><th scope="row">The conversation</th><td>All of it since the last <code>/compact</code>. What came before stays in the original, and Claude can look it up there.</td></tr>
               <tr><th scope="row">Goal and scheduled jobs</th><td>Yes, if the file was in the other account’s folder first, as above. Brow does that too.</td></tr>
               <tr><th scope="row">Task list</th><td>Yes, once its folder is copied.</td></tr>
+              <tr><th scope="row">The project’s memory notes</th><td>Brow copies them. By hand, they stay in the old account. If both accounts have a note of the same name, the other account’s own is kept.</td></tr>
               <tr><th scope="row">Flags you started it with</th><td>Brow passes them on. By hand, add them to the last line.</td></tr>
-              <tr><th scope="row">A question that was on screen</th><td>Claude asks it again. Nothing runs without your answer.</td></tr>
+              <tr><th scope="row">A permission question on screen</th><td>It’s asked again, and it waits for you.</td></tr>
+              <tr><th scope="row">A question from Claude</th><td>It’s asked again. If you gave the session a list of accounts in Brow and don’t answer within ten minutes, Claude decides by itself.</td></tr>
               <tr><th scope="row">What you typed while a command was running</th><td>Yes, pictures too.</td></tr>
+              <tr><th scope="row">A git worktree it works in</th><td>The files and the branch stay where they are. By hand, open the copy in the worktree’s folder, or the next edit lands in the main checkout.</td></tr>
               <tr class="part"><th scope="colgroup" colspan="2">Stops, and Claude can pick it up</th></tr>
               <tr><th scope="row">Subagents</th><td>They go on from the step they were at, if Claude is told to.</td></tr>
               <tr><th scope="row">Workflows</th><td>Started again. Agents that were done don’t run twice.</td></tr>
@@ -406,6 +413,7 @@ CLAUDE_CONFIG_DIR="$to" claude --resume "$new"</code></pre>
               <tr><th scope="row">What you typed while Claude was writing</th><td>Not sent, and not copied. The same goes for a draft in the input box.</td></tr>
               <tr><th scope="row"><code>/rewind</code> for files</th><td>The save points stay with the original session.</td></tr>
               <tr><th scope="row">Folders from <code>/add-dir</code></th><td>Add them again. Claude Code forgets them on any resume.</td></tr>
+              <tr><th scope="row">Ultracode</th><td>Switch it on again.</td></tr>
               <tr><th scope="row">MCP servers and plugins</th><td>The other account uses its own.</td></tr>
               <tr><th scope="row">Earlier thinking</th><td>Not passed on to another account. Claude also reads the whole conversation once more, which costs a bit of the new account’s limit.</td></tr>
               <tr><th scope="row">The sign-in</th><td>Never. Each account has its own.</td></tr>

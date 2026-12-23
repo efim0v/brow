@@ -306,14 +306,14 @@ figcaption { margin-top: 12px; color: var(--muted); font-size: .875rem; }
           <h1>Can Claude Code sessions on two accounts talk to each other?</h1>
           <p class="byline">By <a href="https://github.com/efim0v">Artem Efimov</a>&nbsp;· Published <time datetime="2026-12-23">23 December 2026</time></p>
           <p class="lead">Not by themselves. Two sessions on one account see each other and can send messages. A session on your other account isn’t in the list. You can still connect the two, by hand or with Brow.</p>
-          <p>We tried it in December 2026 with Claude Code 2.1.355, on one Mac with two accounts that both belong to us.</p>
+          <p>I tried it in December 2026 with Claude Code 2.1.355, on one Mac with two accounts of my own.</p>
         </header>
 
         <section id="try-it" aria-labelledby="try-it-title">
           <h2 id="try-it-title">See it for yourself</h2>
           <p>Give each account <a href="/brow/multiple-claude-accounts/">its own folder</a>. Start two sessions as one account and one as the other, and type this in each:</p>
           <pre><code>/list-agents</code></pre>
-          <p>Each session lists the others it can reach. Here is what we got when a session on the work account tried to reach the other two:</p>
+          <p>Each session lists the others it can reach. Here is what I got when a session on the work account tried to reach the other two:</p>
           <table class="plain">
             <thead>
               <tr><th scope="col">To</th><th scope="col">What happened</th></tr>
@@ -324,7 +324,7 @@ figcaption { margin-top: 12px; color: var(--muted); font-size: .875rem; }
               <tr><th scope="row">The personal session, by its address</th><td>The message arrived. The answer was back about four seconds later.</td></tr>
             </tbody>
           </table>
-          <p class="small">Our sessions were run by a script, not typed into a terminal window.</p>
+          <p class="small">My sessions were run by a script. I didn’t type this into a terminal window.</p>
           <p>So the way is open. The sessions just don’t know about each other. Claude Code’s docs describe messages between <a href="https://code.claude.com/docs/en/cross-session-messaging">your sessions on this machine</a> and don’t mention a second account, so this may change with any version.</p>
         </section>
 
@@ -332,7 +332,7 @@ figcaption { margin-top: 12px; color: var(--muted); font-size: .875rem; }
           <h2 id="by-hand-title">By hand: give one session the other’s address</h2>
           <ol>
             <li>In the session that should get the message, type <code>/status</code> and copy the <strong>Peer address</strong>. It starts with <code>uds:</code>.</li>
-            <li>In the other session, write: “Send a message to that address: when are you done with the test server?”</li>
+            <li>In the other session, write: “Send a message to <code>PASTE-THE-ADDRESS</code> and ask: when are you done with the test server?”</li>
           </ol>
           <p>Three things to know:</p>
           <ul>
@@ -366,7 +366,7 @@ figcaption { margin-top: 12px; color: var(--muted); font-size: .875rem; }
         </div>
             <figcaption>The Agents tab: who has what, and who wrote to whom.</figcaption>
           </figure>
-          <p>To turn it on, open <span class="nowrap">Settings → Claude</span>, switch on <strong>Let Claude use Brow</strong> and tick the accounts. It adds a small plugin to each, and it’s off until you do. You need Claude Code 2.1.292 or later.</p>
+          <p>To turn it on, open <span class="nowrap">Settings → Claude</span> and switch on <strong>Let Claude use Brow</strong>. It adds a small plugin to all your accounts, also to ones you add later. Untick the ones you want left out. It’s off until you switch it on. You need Claude Code 2.1.292 or later.</p>
           <p>If one of the two sessions skips permission questions and the other doesn’t, the message waits in the Agents tab until you press <strong>Deliver</strong> or <strong>Drop</strong>.</p>
         </section>
 
@@ -380,7 +380,7 @@ figcaption { margin-top: 12px; color: var(--muted); font-size: .875rem; }
           <p>Often there’s nothing to discuss. One session deploys, and the other has to wait. Put <code>brow bus with</code> in front of the command:</p>
           <pre><code>brow bus with staging --minutes 40 --for "full e2e" \
   --about "the test server, one deploy at a time" -- ./run.sh</code></pre>
-          <p>It waits for its turn, runs the command and gives the server back when the command ends. <code>brow bus</code> shows who has what. It’s an agreement between those who use it, not a lock: whoever deploys without asking isn’t stopped.</p>
+          <p>It waits for its turn, runs the command and gives the server back when the command ends. If its turn hasn’t come after an hour, it gives up and the command doesn’t run. <code>brow bus</code> shows who has what. The server itself isn’t locked: whoever deploys without asking isn’t stopped.</p>
         </section>
 
         <section id="when-not" aria-labelledby="when-not-title">

@@ -172,14 +172,14 @@ extension AccountLimits {
 /// A time as the queue writes it: "07:00" today, "Thu 07:00" within the week, "3 Jan" beyond.
 enum QueueClock {
     static func time(_ date: Date, now: Date, timeZone: TimeZone = .current) -> String {
+        let days = days(from: now, to: date, timeZone: timeZone)
+        return DateFormats.text(date, days == 0 ? "HH:mm" : days < 7 ? "EEE HH:mm" : "d MMM", timeZone: timeZone)
+    }
+
+    private static func days(from now: Date, to date: Date, timeZone: TimeZone) -> Int {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        let days = abs(calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0)
-        formatter.dateFormat = days == 0 ? "HH:mm" : days < 7 ? "EEE HH:mm" : "d MMM"
-        return formatter.string(from: date)
+        return abs(calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0)
     }
 
     /// "3 s", "2 min": how long a session stood still while it moved.

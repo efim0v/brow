@@ -93,7 +93,11 @@ public struct ClaudePlugin: Sendable {
         }
         let result = try await run(["install", Self.name, "--marketplace", folder, "--json"], configDir)
         let after = try await state(configDir: configDir)
-        guard after != .missing else { throw refusal(result) }
+        guard after != .missing else {
+            // The marketplace may be there without the plugin.
+            try? await uninstall(configDir: configDir)
+            throw refusal(result)
+        }
         return after
     }
 
@@ -102,10 +106,19 @@ public struct ClaudePlugin: Sendable {
         guard FileManager.default.fileExists(atPath: configDir) else { return }
         try check(configDir + "/settings.json")
         try await removeOldServer(configDir)
-        guard try await entry(configDir) != nil else { return }
+        guard hasMarketplace(configDir) else { return }
         // The plugin goes with its marketplace; the other way round the marketplace stays.
         let result = try await run(["marketplace", "remove", Self.marketplace, "--json"], configDir)
-        guard try await entry(configDir) == nil else { throw refusal(result) }
+        guard !hasMarketplace(configDir) else { throw refusal(result) }
+    }
+
+    /// Whether the account knows Brow's folder, with the plugin or without it: the user may have
+    /// taken only that out, or an installation may have ended half way.
+    private func hasMarketplace(_ configDir: String) -> Bool {
+        let settings = McpFiles.object(configDir + "/settings.json")
+        return (settings["extraKnownMarketplaces"] as? [String: Any])?[Self.marketplace] != nil
+            || (settings["enabledPlugins"] as? [String: Any])?[Self.id] != nil
+            || McpFiles.object(configDir + "/plugins/known_marketplaces.json")[Self.marketplace] != nil
     }
 
     // MARK: - Claude Code
@@ -114,7 +127,11 @@ public struct ClaudePlugin: Sendable {
 
     private func entry(_ configDir: String) async throws -> [String: Any]? {
         let result = try await run(["list", "--json"], configDir)
-        guard let list = (try? JSONSerialization.jsonObject(with: Data(result.stdout.utf8))) as? [[String: Any]] else { throw refusal(result) }
+        guard let list = (try? JSONSerialization.jsonObject(with: Data(result.stdout.utf8))) as? [[String: Any]] else {
+            // A really old one has no such list.
+            try await checkVersion(configDir)
+            throw refusal(result)
+        }
         return list.first { $0["id"] as? String == Self.id }
     }
 
@@ -153,8 +170,10 @@ public struct ClaudePlugin: Sendable {
         let call = TokenKeeper.invocation(claude: claude, args: arguments, configDir: dir)
         let result: ProcessResult
         do {
-            // From the home folder: Claude Code reads the project settings of where it starts.
-            result = try await runner.run(call.executable, call.args, cwd: home, env: call.env, timeout: 30)
+            // Claude Code reads the project settings of where it starts, and what is switched on or
+            // off there counts for more than the account's own. In the home folder those are the
+            // default account's; `/` has none.
+            result = try await runner.run(call.executable, call.args, cwd: "/", env: call.env, timeout: 30)
         } catch GroveError.timeout {
             throw Failure.refused("Claude Code did not answer in 30 seconds.")
         } catch {

@@ -175,6 +175,8 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
         self.workspaces = workspaces
         workspaces.openSettings = { [weak self] link in self?.showSettings(pane: SettingsPane(link)) }
         workspaces.notch = panel
+        workspaces.liveChanged = { [weak pet] in pet?.sessions($0) }
+        pet.lookAtSessions = { [weak workspaces] in workspaces?.lookAtSessions() }
         workspaces.start()
         questions.notch = panel
         agents.notch = panel

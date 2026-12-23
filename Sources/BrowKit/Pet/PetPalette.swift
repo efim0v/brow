@@ -137,3 +137,15 @@ extension PetPalette.Colors {
         sparkle: PetRGB(hex: 0xFCFFEA), zzz: PetRGB(hex: 0xF2FAD0), rumble: PetRGB(hex: 0xD8EC8A),
         bubble: PetRGB(hex: 0xF0F8C8), burst: PetRGB(hex: 0xF8FFE0), glowGain: 0.78)
 }
+
+extension PetPalette.Colors {
+    // The colours of the feelings, the same in every look: a tear is blue and a flush red whatever light
+    // the pet is made of.
+    static let tear = PetRGB(hex: 0x6FC3FF)
+    static let tearEdge = PetRGB(hex: 0x2F86DB)
+    static let flush = PetRGB(hex: 0xFF3B2B)
+    static let rage = PetRGB(hex: 0xFF5A3C)
+    static let steam = PetRGB(hex: 0xF4F6FF)
+    static let heart = PetRGB(hex: 0xFF6A8B)
+    static let good = PetRGB(hex: 0x5BE584)
+}

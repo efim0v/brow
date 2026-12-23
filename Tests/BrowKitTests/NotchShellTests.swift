@@ -438,13 +438,14 @@ final class NotchShellTests: XCTestCase {
 
     // MARK: - The pet
 
-    private func pet(for store: LimitsStore) throws -> PetController {
+    private func pet(for store: LimitsStore, clock: @escaping () -> PetTime = { PetTime.now() }) throws -> PetController {
         let dir = try Fixture.tempDir("notch-shell-pet")
         let petStore = PetStore(directory: dir.appendingPathComponent("pet").path)
         var save = PetSave(seed: 7, bornAt: now.addingTimeInterval(-86_400))
         save.introDone = true
+        save.savedAt = now                  // Brow was running just now, so nobody was missed
         try petStore.save(save)
-        let pet = PetController(store: store, petStore: petStore, senses: false,
+        let pet = PetController(store: store, petStore: petStore, clock: clock, senses: false,
                                 defaults: UserDefaults(suiteName: "brow-notch-shell-\(UUID().uuidString)")!)
         pet.start()
         return pet
@@ -474,6 +475,106 @@ final class NotchShellTests: XCTestCase {
         let (limits, _) = controller(other, pet: onLimits, sections: [.projects])
         limits.openPinned(on: .limits)
         XCTAssertEqual(moves(onLimits), [.expand], "opened on Limits: into the header")
+    }
+
+    // MARK: The hand on the pet in the closed strip
+
+    /// The panel over a pet whose clock the test moves, and a point on the strip `dx` beside the pet's middle.
+    private func panelWithPet(leftOnStage: Bool = false) throws
+        -> (panel: NotchPanelController, pet: PetController, clock: PetTestClock, at: (Double) -> NSPoint) {
+        let store = try store()
+        let clock = PetTestClock(PetTime(wall: now, mono: 10_000))
+        let pet = try pet(for: store, clock: { clock.now })
+        let (panel, stubs) = controller(store, pet: pet, sections: [.projects])
+        if leftOnStage {
+            panel.openPinned(on: .projects)
+            stubs[.projects]?.wantsStage = true
+            panel.sections.pageChanged()
+            panel.dismiss(.outsideClick)
+        }
+        let zones = try XCTUnwrap(pet.layer.zones), strip = try XCTUnwrap(zones.strip)
+        return (panel, pet, clock, { dx in
+            let frame = panel.model.frames.expanded
+            return NSPoint(x: frame.midX - panel.model.petSize.width / 2 + strip.anchor.x + dx, y: frame.maxY - strip.anchor.y + 11)
+        })
+    }
+
+    private func behaviour(_ pet: PetController, _ clock: PetTestClock) -> PetBehaviour? {
+        pet.brain.timeline.segments.last { $0.start <= clock.now.mono }?.behaviour
+    }
+
+    /// Rubbed in the closed strip, on the section it opens on: the panel stays shut, the pet stays under the
+    /// hand and goes all the way to furious; the hand gone and the sulk over, the resting pointer opens it.
+    func testThePetCanBeRubbedInTheClosedStrip() throws {
+        let (panel, pet, clock, at) = try panelWithPet()
+        var stages: [PetRubStage] = []
+        for n in 0..<(120 * 5) {
+            clock.advance(1.0 / 120)
+            panel.pointerMoved(to: at(16 * sin(.pi * 5.5 * Double(n) / 120)))
+            XCTAssertFalse(panel.model.expanded)
+            if panel.waitsForThePet, n % 6 == 0 { panel.petWaitOver() }
+            if case .feeling(.rubbed(let stage))? = behaviour(pet, clock), stages.last != stage { stages.append(stage) }
+        }
+        XCTAssertEqual(stages, [.ticklish, .annoyed, .furious])
+        panel.pointerMoved(to: at(0))
+        clock.advance(1)
+        pet.timerFired()
+        panel.petWaitOver()
+        XCTAssertEqual(behaviour(pet, clock), .feeling(.sulk))
+        XCTAssertFalse(panel.model.expanded, "the hand stays to see it sulk")
+        clock.advance(PetTuning.Feelings.sulk)
+        pet.timerFired()
+        panel.petWaitOver()
+        XCTAssertTrue(panel.model.expanded)
+    }
+
+    /// The panel was left on the stage, which waits for a pointer to rest: a hand stroking the pet does not
+    /// open it either, and one that has rested on the pet is not made to rest twice.
+    func testTheStageWaitsForTheHandOnThePetToo() async throws {
+        let (panel, pet, clock, at) = try panelWithPet(leftOnStage: true)
+        await settle(until: { !panel.model.onStage }, within: 5)
+        XCTAssertEqual(panel.remembered, .projects)
+        panel.pointerMoved(to: away)
+        panel.pointerMoved(to: onStrip)
+        XCTAssertFalse(panel.waitsForThePet)
+        for n in 0..<120 {
+            clock.advance(1.0 / 120)
+            panel.pointerMoved(to: at(16 * sin(.pi * 5.5 * Double(n) / 120)))
+        }
+        XCTAssertTrue(panel.waitsForThePet)
+        try await Task.sleep(nanoseconds: UInt64((NotchPanelController.stageDelay + 0.2) * 1e9))
+        XCTAssertFalse(panel.model.expanded, "coming to the strip before it stroked the pet is forgotten")
+        clock.advance(20)
+        pet.timerFired()
+        panel.petWaitOver()
+        XCTAssertTrue(panel.model.expanded)
+        XCTAssertTrue(panel.model.onStage)
+    }
+
+    /// Without a stroke the panel opens as before: under a pointer that rests on the pet, by itself, and at
+    /// once when it moves on along the strip or comes to the strip beside the pet.
+    func testThePanelOpensUnderAPointerThatOnlyRestsOnThePet() async throws {
+        let (panel, _, clock, at) = try panelWithPet()
+        panel.pointerMoved(to: at(3))
+        XCTAssertFalse(panel.model.expanded)
+        XCTAssertTrue(panel.waitsForThePet)
+        clock.advance(PetTuning.Hand.rests)
+        await settle(until: { panel.model.expanded }, within: 5)
+        XCTAssertTrue(panel.model.expanded)
+
+        let (moving, _, _, past) = try panelWithPet()
+        moving.pointerMoved(to: past(3))
+        moving.pointerMoved(to: past(13))
+        XCTAssertFalse(moving.model.expanded, "still at the pet")
+        moving.pointerMoved(to: onStrip)
+        XCTAssertTrue(moving.model.expanded)
+
+        let (gone, _, _, over) = try panelWithPet()
+        gone.pointerMoved(to: over(3))
+        gone.pointerMoved(to: away)
+        XCTAssertFalse(gone.waitsForThePet)
+        gone.petWaitOver()
+        XCTAssertFalse(gone.model.expanded)
     }
 
     /// The pet's frames come from a display link on the panel's own view, at the pet's rate, and the link

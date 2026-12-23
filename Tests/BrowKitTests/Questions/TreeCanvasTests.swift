@@ -371,7 +371,7 @@ final class TreeCanvasTests: XCTestCase {
         let model = TreeCanvasModel()
         model.loadNow(parts, now: MadeUpTree.now)
         XCTAssertEqual(model.groups.last?.items.map(\.count), [3])
-        XCTAssertEqual(model.groups.first?.items.map(\.name), ["Most important", "Open", "Checks", "Questions"], "the home page counts them as open")
+        XCTAssertEqual(model.groups.first?.items.map(\.name), ["Important", "Open", "Checks", "Questions"], "the home page counts them as open")
         model.set(.artifacts)
         XCTAssertGreaterThan(model.meant.count, 3, "the branches with pages, and the way to them")
         parts.progress[1].percent = 91

@@ -211,12 +211,14 @@ figcaption { margin-top: 12px; color: var(--muted); font-size: .875rem; }
 .guide .screen li + li { margin-top: 0; }
 .guide .screen ul { padding: 0; }
 /* The table of what goes along: a heading row above each part */
-.along tbody th { width: 36%; }
+.along tbody th { width: 28%; }
+.along td[data-way] { width: 36%; }
 .along .part th { padding-top: 22px; font-weight: 600; }
 @media (max-width: 640px) {
   .along thead { display: none; }
   .along th, .along td { display: block; width: auto !important; padding-right: 0; }
   .along td { border-top: 0; padding-top: 0; color: var(--muted); }
+  .along td[data-way]::before { content: attr(data-way) ": "; color: var(--ink); }
   .along th { padding-bottom: 2px; font-weight: 600 !important; }
   .along .part th { padding-top: 26px; font-size: 1.0625rem; }
   .plain.along tbody tr:last-child > th { border-bottom: 0; }
@@ -316,7 +318,7 @@ figcaption { margin-top: 12px; color: var(--muted); font-size: .875rem; }
 
         <section id="in-brow" aria-labelledby="in-brow-title">
           <h2 id="in-brow-title">With Brow</h2>
-          <p>Open <strong>Projects</strong> in the notch and find the session. It has to be open. In the <strong>⋯</strong> menu on its card, choose <strong>Move to</strong> and the account. The session goes on over there, with the flags you started it with. It’s away for a few seconds. In cmux, Terminal and iTerm2 it stays in the same tab, elsewhere it opens in a new one.</p>
+          <p>Open <strong>Projects</strong> in the notch and find the session. In the <strong>⋯</strong> menu on its card, choose <strong>Move to</strong> and the account. The session goes on over there, with the flags you started it with. It’s away for a few seconds, and in cmux, Terminal and iTerm2 it stays in the same tab. In another terminal Brow offers you a new tab. A session you have closed has the button <strong>Resume on</strong> with the account that has room.</p>
           <p>You can also list the accounts for a session, in your order: <strong>Accounts for this session…</strong> in the same menu. Then one button takes it to the next one. When the account it runs on is nearly full, that button is on the card itself.</p>
           <figure>
             <div class="screen" role="img" aria-label="A session in Brow with the button Move to Team, and under it the accounts for this session in order: Work, Personal, Team, each with its weekly use.">
@@ -341,7 +343,7 @@ figcaption { margin-top: 12px; color: var(--muted); font-size: .875rem; }
           </figure>
           <ul>
             <li>Before it stops anything, <a href="/brow/">Brow</a> checks that the other account is signed in and already knows the folder. If not, it tells you what is missing and leaves the session alone.</li>
-            <li>If Claude is in the middle of something, Brow asks you first.</li>
+            <li>If Claude is in the middle of something, or a move would cost you something, Brow asks you first and says what.</li>
             <li>If the copy doesn’t open, Brow tries to start the old session again. If that fails too, it gives you the command.</li>
             <li>It tells Claude which subagents and commands were cut off, so that Claude can pick them up.</li>
             <li>Nothing moves until you click.</li>
@@ -387,37 +389,37 @@ CLAUDE_CONFIG_DIR="$to" claude --resume "$new"</code></pre>
 
         <section id="what-goes-along" aria-labelledby="along-title">
           <h2 id="along-title">What goes along, and what doesn’t</h2>
-          <p>I moved test sessions back and forth with Claude Code 2.1.355 and 2.1.356 and looked at what was still there.</p>
+          <p>I moved test sessions back and forth with Claude Code 2.1.355 to 2.1.357 and looked at what was still there.</p>
           <table class="plain along">
             <thead>
-              <tr><th scope="col">In the session</th><th scope="col">After the move</th></tr>
+              <tr><th scope="col">In the session</th><th scope="col">With Brow</th><th scope="col">By hand</th></tr>
             </thead>
             <tbody>
-              <tr class="part"><th scope="colgroup" colspan="2">Goes along</th></tr>
-              <tr><th scope="row">The conversation</th><td>All of it since the last <code>/compact</code>. What came before stays in the original, and Claude can look it up there.</td></tr>
-              <tr><th scope="row">Goal and scheduled jobs</th><td>Yes, if the file was in the other account’s folder first, as above. Brow does that too.</td></tr>
-              <tr><th scope="row">Task list</th><td>Yes, once its folder is copied.</td></tr>
-              <tr><th scope="row">The project’s memory notes</th><td>Brow brings them along. By hand, they stay in the old account.</td></tr>
-              <tr><th scope="row">Flags you started it with</th><td>Brow passes them on. By hand, add them to the last line.</td></tr>
-              <tr><th scope="row">A permission question on screen</th><td>It’s asked again, and it waits for you.</td></tr>
-              <tr><th scope="row">A question from Claude</th><td>It’s asked again. If you gave the session a list of accounts in Brow and don’t answer within ten minutes, Claude decides by itself.</td></tr>
-              <tr><th scope="row">What you typed while a command was running</th><td>Yes, pictures too.</td></tr>
-              <tr><th scope="row">A git worktree it works in</th><td>The files and the branch stay where they are. By hand, open the copy in the worktree’s folder, or the next edit lands in the main checkout. Claude can’t leave the worktree by itself any more.</td></tr>
-              <tr class="part"><th scope="colgroup" colspan="2">Stops, and Claude can pick it up</th></tr>
-              <tr><th scope="row">Subagents</th><td>They go on from the step they were at, if Claude is told to.</td></tr>
-              <tr><th scope="row">Workflows</th><td>Started again. Agents that were done don’t run twice.</td></tr>
-              <tr><th scope="row">Background commands and monitors</th><td>They end. Claude has to start them again. A server started with <code>nohup</code> keeps running.</td></tr>
-              <tr><th scope="row">A command in the middle of its work</th><td>It’s cut off, and Claude may run all of it again.</td></tr>
-              <tr class="part"><th scope="colgroup" colspan="2">Stays behind</th></tr>
-              <tr><th scope="row">The answer being written</th><td>The half that was there is gone. Claude writes it again.</td></tr>
-              <tr><th scope="row">A <code>!</code> command that is running</th><td>It’s stopped, and nobody starts it again. That’s up to you.</td></tr>
-              <tr><th scope="row">What you typed while Claude was writing</th><td>Not sent, and not copied. The same goes for a draft in the input box.</td></tr>
-              <tr><th scope="row"><code>/rewind</code> for files</th><td>The save points stay with the original session.</td></tr>
-              <tr><th scope="row">Folders from <code>/add-dir</code></th><td>Add them again. Claude Code forgets them on any resume.</td></tr>
-              <tr><th scope="row">Ultracode</th><td>Switch it on again.</td></tr>
-              <tr><th scope="row">MCP servers, connectors and plugins</th><td>The other account uses its own.</td></tr>
-              <tr><th scope="row">Earlier thinking</th><td>Not passed on to another account. Claude also reads the whole conversation once more, which costs a bit of the new account’s limit.</td></tr>
-              <tr><th scope="row">The sign-in</th><td>Never. Each account has its own.</td></tr>
+              <tr class="part"><th scope="colgroup" colspan="3">Goes along</th></tr>
+              <tr><th scope="row">The conversation</th><td colspan="2">All of it since the last <code>/compact</code>. What came before stays in the original, and Claude can look it up there.</td></tr>
+              <tr><th scope="row">Goal and scheduled jobs</th><td data-way="With Brow">Yes.</td><td data-way="By hand">Yes, if the file was in the other account’s folder first, as above.</td></tr>
+              <tr><th scope="row">Task list</th><td data-way="With Brow">Yes.</td><td data-way="By hand">Yes, once its folder is copied.</td></tr>
+              <tr><th scope="row"><code>/rewind</code> for files</th><td data-way="With Brow">Yes.</td><td data-way="By hand">No. The save points stay with the original.</td></tr>
+              <tr><th scope="row">Folders from <code>/add-dir</code></th><td data-way="With Brow">Yes.</td><td data-way="By hand">Add them again. Claude Code forgets them on any resume.</td></tr>
+              <tr><th scope="row">The project’s memory notes</th><td data-way="With Brow">It goes on with the same notes.</td><td data-way="By hand">They stay in the old account.</td></tr>
+              <tr><th scope="row">Flags you started it with</th><td data-way="With Brow">Yes.</td><td data-way="By hand">Add them to the last line.</td></tr>
+              <tr><th scope="row">Ultracode</th><td data-way="With Brow">Yes.</td><td data-way="By hand">Switch it on again.</td></tr>
+              <tr><th scope="row">A git worktree it works in</th><td data-way="With Brow">Yes, and Claude can leave it as before.</td><td data-way="By hand">Open the copy in the worktree’s folder, or the next edit lands in the main checkout. Claude can’t leave the worktree by itself any more.</td></tr>
+              <tr><th scope="row">What you sent while Claude was busy</th><td data-way="With Brow">Yes.</td><td data-way="By hand">What you sent while a command was running, yes. What you sent while Claude was writing, no.</td></tr>
+              <tr><th scope="row">A draft in the input box</th><td data-way="With Brow">Yes, if Brow can read it off the terminal. If not, it tells you first.</td><td data-way="By hand">No.</td></tr>
+              <tr><th scope="row">A permission question on screen</th><td colspan="2">It’s asked again, and it waits for you.</td></tr>
+              <tr><th scope="row">A question from Claude</th><td data-way="With Brow">It’s asked again. If you gave the session a list of accounts and don’t answer within ten minutes, Claude decides by itself.</td><td data-way="By hand">It’s asked again.</td></tr>
+              <tr class="part"><th scope="colgroup" colspan="3">Stops, and Claude can pick it up</th></tr>
+              <tr><th scope="row">Subagents</th><td colspan="2">They go on from the step they were at, if Claude is told to. Brow tells it.</td></tr>
+              <tr><th scope="row">Workflows</th><td colspan="2">Started again. Agents that were done don’t run twice.</td></tr>
+              <tr><th scope="row">Background commands and monitors</th><td colspan="2">They end, and Claude has to start them again. A server started with <code>nohup</code> keeps running.</td></tr>
+              <tr><th scope="row">A command in the middle of its work</th><td colspan="2">It’s cut off, and Claude may run all of it again.</td></tr>
+              <tr class="part"><th scope="colgroup" colspan="3">Stays behind</th></tr>
+              <tr><th scope="row">The answer being written</th><td colspan="2">The half that was there is gone. Claude writes it again.</td></tr>
+              <tr><th scope="row">A <code>!</code> command that is running</th><td data-way="With Brow">It’s stopped, and nobody starts it again. Brow asks you first.</td><td data-way="By hand">It’s stopped, and nobody starts it again.</td></tr>
+              <tr><th scope="row">MCP servers, connectors and plugins</th><td colspan="2">The other account uses its own.</td></tr>
+              <tr><th scope="row">Earlier thinking</th><td colspan="2">Not passed on to another account. Claude also reads the whole conversation once more, which costs a bit of the new account’s limit.</td></tr>
+              <tr><th scope="row">The sign-in</th><td colspan="2">Never. Each account has its own.</td></tr>
             </tbody>
           </table>
         </section>
@@ -436,7 +438,7 @@ CLAUDE_CONFIG_DIR="$to" claude --resume "$new"</code></pre>
           <p>Claude Code’s own messages between sessions stay inside one account, so sessions there no longer reach it by name. More on that: <a href="/brow/claude-code-sessions-different-accounts/">Can Claude Code sessions on two accounts talk to each other?</a></p>
           <h3>I used “Resume as” in an older Brow. What now?</h3>
           <p>Resume as, Copy to account and Share with all accounts are gone. One button does their work. Accounts you linked back then stay linked and keep working; <a href="https://github.com/efim0v/brow/blob/main/docs/workspaces.md#how-accounts-share-sessions">how accounts share sessions</a> has the details.</p>
-          <p class="small">Brow is free and open source, for macOS 26 or later on Apple silicon: <a href="/brow/#install">install Brow</a>, or read <a href="/brow/0.6/">what’s new in Brow 0.6</a>. Checked in December 2026 with Claude Code 2.1.356 and Brow 0.6.</p>
+          <p class="small">Brow is free and open source, for macOS 26 or later on Apple silicon: <a href="/brow/#install">install Brow</a>, or read <a href="/brow/0.6/">what’s new in Brow 0.6</a>. Checked in December 2026 with Claude Code 2.1.357 and Brow 0.6.</p>
         </section>
       </div>
     </div>

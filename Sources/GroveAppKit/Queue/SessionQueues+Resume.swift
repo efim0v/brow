@@ -109,7 +109,8 @@ extension AppState {
         }
         guard mayLaunch(in: ref.cwd, resuming: ref.sessionId, accountName: ref.accountName) else { return }
         guard let account = config.accounts.first(where: { $0.name == request.account }) else {
-            actionError = "The account “\(request.account)” is not set up here any more."
+            actionError = request.account.isEmpty ? "Brow does not know the account this session ran on."
+                : "The account “\(request.account)” is not set up here any more."
             return
         }
         if isChosen { _ = queueLaunch(request) }
@@ -127,10 +128,12 @@ extension AppState {
                 actionError = "A session can't be opened as another account here."
                 return
             }
-            let words = await saying?(ref.sessionId, account).map { [$0] } ?? []
-            return await launchClaude(cwd: ref.cwd, title: request.title, account: account, resume: ref.sessionId, model: request.model,
-                                      effort: request.effort, skipPermissions: request.skipPermissions,
-                                      arguments: words, target: target)
+            let words = await saying?(ref.sessionId, account)
+            let hasStarted = await launchClaude(cwd: ref.cwd, title: request.title, account: account, resume: ref.sessionId, model: request.model,
+                                                effort: request.effort, skipPermissions: request.skipPermissions,
+                                                arguments: words.map { [$0.text] } ?? [], target: target)
+            if hasStarted { await words?.started() }
+            return
         }
         guard isOwn else { return queues.resume(ref, on: account.name, options: options, saying: saying, opening: opening) }
         if let problem = await queues.reopen(ref, on: account, options: options, saying: saying, opening: opening) { actionError = problem }

@@ -122,7 +122,7 @@ final class ProjectsSection: NotchSection {
             state.dismissSuggestion(suggestion)
             state.moveKeyboardFocus(by: 0)
             return true
-        case .tab, .left, .digit, .raise, .lower, .zoomIn, .zoomOut, .zoomToFit, .undo, .text:
+        case .tab, .left, .digit, .raise, .lower, .zoomIn, .zoomOut, .zoomToFit, .undo, .later, .drop, .text:
             return false
         }
     }

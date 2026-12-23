@@ -219,6 +219,8 @@ public final class AppState: ObservableObject {
     /// The session whose page was asked for last, as its card knew it: the page of a session no
     /// list has any more.
     var openedSession: SessionRef?
+    /// Test seam: what reads for a session's page.
+    var pageReaderOverride: ((SessionPageHead) -> any SessionPageReading)?
     /// What the session page shows (`SessionScreen`).
     public let sessionPage = SessionPageModel()
     /// When the sessions and the projects were last read again (`refresh`, `refreshTick`);
@@ -236,7 +238,7 @@ public final class AppState: ObservableObject {
     /// Opens the cards of a session's questions.
     public var openQuestions: ((String) -> Void)?
     /// Lets Claude leave questions here. Set while it may not: `QuestionsIntroCard` offers it.
-    public var turnOnQuestions: (() -> Void)?
+    @Published public var turnOnQuestions: (() -> Void)?
     /// The screen in front cannot be left now: a workspace is being created, and leaving would
     /// lose its log. Esc and ‹ wait (`goBackForKey`).
     @Published public var blocksBack = false
@@ -789,13 +791,15 @@ extension AppState {
 
 extension AppState {
     /// Launches Claude (optionally resuming a session) in a NEW cmux workspace, or a new
-    /// Terminal window, at `cwd`, focused. cmux is started first when not running.
+    /// Terminal window, at `cwd`, focused. cmux is started first when not running. False when
+    /// it did not start; `actionError` says why.
+    @discardableResult
     public func launchClaude(cwd: String, title: String, account: AccountConfig,
                              resume sessionId: String?,
                              model: String? = nil, effort: String? = nil,
                              skipPermissions: Bool? = nil, arguments: [String] = [],
-                             target: LaunchTarget = .cmux) async {
-        guard mayLaunch(in: cwd, resuming: sessionId, accountName: account.name) else { return }
+                             target: LaunchTarget = .cmux) async -> Bool {
+        guard mayLaunch(in: cwd, resuming: sessionId, accountName: account.name) else { return false }
         // --dangerously-skip-permissions: an explicit per-launch choice (from the
         // config sheet) wins; otherwise resolve the project default by `cwd`, here in
         // the single launch chokepoint so EVERY caller honors the setting.
@@ -804,8 +808,10 @@ extension AppState {
                                           skipPermissions: skipPermissions ?? effectiveSkipPermissions(cwd: cwd), arguments: arguments)
         do {
             try await openTerminal(command, title: title, cwd: cwd, target: target)
+            return true
         } catch {
             actionError = String(describing: error)
+            return false
         }
     }
 
@@ -1210,8 +1216,7 @@ extension AppState {
     public func purgeTranscript(id: String) {
         let moved = claude.conversations?() ?? Conversations()
         func session(_ id: String) -> ClaudeSession? { claude.session(id: id, cwd: nil, accounts: config.accounts) }
-        // One that was opened again after it was moved: the copy is another conversation by now,
-        // and goes on with the same task list.
+        // One that was opened again after it was moved: the copy is another conversation by now.
         let isContinued = moved.current(of: id) != id && session(moved.current(of: id)) != nil
         let ids = [id] + (isContinued ? [] : moved.earlier(of: id) { session($0)?.lastActivity })
         // Asked in the row, answered maybe minutes later: a session that started running since
@@ -1229,7 +1234,7 @@ extension AppState {
         do {
             // The oldest first: if one cannot be deleted, those that are left are still one conversation.
             for id in ids.reversed() {
-                try TranscriptMirror().purge(sessionId: id, accounts: accts, canonicalDir: canonicalDir, keepsTasks: isContinued)
+                try TranscriptMirror().purge(sessionId: id, accounts: accts, canonicalDir: canonicalDir)
                 queues.save(QueueOrder([]), for: id)
             }
         } catch {

@@ -44,6 +44,8 @@ public enum NotchKey: Equatable, Sendable {
     case openWithOptions
     /// ⌫: dismiss what has the focus (a suggestion).
     case delete
+    /// ⌘L: later, and ⌘⌫: not at all. A question put off, or dropped.
+    case later, drop
     /// ⌘F
     case find
     /// Tab inside a form.
@@ -94,6 +96,9 @@ public protocol NotchSection: AnyObject {
     func escape() -> Bool
     /// A key the panel did not use: true when the section used it.
     func handleKey(_ key: NotchKey) -> Bool
+    /// ↩, ↑ or ↓ while a text field has the keyboard: the field's own unless the section uses it,
+    /// as a search does whose results the arrows go through. `isRepeat`: the key is held down.
+    func handleKeyWhileWriting(_ key: NotchKey, isRepeat: Bool) -> Bool
     /// The section came into view (true) or left it (false): the panel opened on it, the
     /// switch moved to it or away, the panel closed.
     func visibilityChanged(_ visible: Bool)
@@ -115,6 +120,7 @@ public extension NotchSection {
     func footerAccessory() -> AnyView { AnyView(EmptyView()) }
     func escape() -> Bool { false }
     func handleKey(_ key: NotchKey) -> Bool { false }
+    func handleKeyWhileWriting(_ key: NotchKey, isRepeat: Bool) -> Bool { false }
     func visibilityChanged(_ visible: Bool) {}
     func panelOpenChanged(_ open: Bool) {}
     var keepsAliveWhileClosed: Bool { false }

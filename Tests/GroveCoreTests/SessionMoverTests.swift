@@ -52,7 +52,7 @@ final class SessionMoverTests: XCTestCase {
     sub spill { my ($path, $text) = @_; open(my $f, ">", "$path.tmp"); print $f $text; close $f; rename "$path.tmp", $path }
     sub note { open(my $f, ">>", "$dir/../log"); print $f join(" ", @_), "\n"; close $f }
     if ($is{auth}) { print -e "$dir/signed-out" ? "{\"loggedIn\": false}" : "{\"loggedIn\": true}"; exit }
-    my $cwd = $ENV{PWD}; { require Cwd; $cwd = Cwd::getcwd() } (my $name = $cwd) =~ s/[^A-Za-z0-9]/-/g;
+    my $cwd = $ENV{PWD}; { require Cwd; $cwd = Cwd::getcwd() } $cwd .= "/.claude/worktrees/" . after("--worktree") if $is{"--worktree"}; (my $name = $cwd) =~ s/[^A-Za-z0-9]/-/g;
     if ($is{"-p"}) {
         my $text = slurp(after("--resume")) // do { print STDERR "No conversation found\n"; exit 1 };
         exit 0 if $is{"--no-session-persistence"};
@@ -74,6 +74,7 @@ final class SessionMoverTests: XCTestCase {
         exit 143;
     };
     note("start", $id); spill("$dir/started-with", $ENV{CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING} // "nothing");
+    note("list", $ENV{CLAUDE_CODE_TASK_LIST_ID}) if $ENV{CLAUDE_CODE_TASK_LIST_ID};
     if (-e "$dir/asks") { print "Do you trust this folder?\n"; my $yes = <STDIN> =~ /yes/; unlink "$dir/asks"; if (!$yes) { note("end", $id); exit 1 } }
     record(); sleep 0.15;
     if (-e "$dir/broken" or !-e "$dir/projects/$name/$id.jsonl") { unlink $record; print "No conversation found\n"; note("end", $id); exit 1 }
@@ -256,19 +257,112 @@ final class SessionMoverTests: XCTestCase {
             try Data("x".utf8).write(to: URL(fileURLWithPath: "\(side)/\(name)/one"))
         }
         try Data("{}".utf8).write(to: URL(fileURLWithPath: "\(side)/custom-title.json"))
-        for (account, text) in [(first, "The hull is blue."), (second, "The hull is red.")] {
-            try FileManager.default.createDirectory(atPath: "\(project(account))/memory", withIntermediateDirectories: true)
-            try Data(text.utf8).write(to: URL(fileURLWithPath: "\(project(account))/memory/MEMORY.md"))
-        }
-        try Data("Two coats.".utf8).write(to: URL(fileURLWithPath: "\(project(first))/memory/paint.md"))
         let terminal = try start()
         let journal = try await move(mover(terminal))
         let there = try FileManager.default.contentsOfDirectory(atPath: "\(project(second))/\(journal.newSession)").sorted()
         XCTAssertEqual(there, ["subagents", "tool-results", "workflows"])
         XCTAssertTrue(FileManager.default.fileExists(atPath: "\(side)/subagents/one"), "copied, not taken")
-        XCTAssertEqual(try String(contentsOfFile: "\(project(second))/memory/paint.md", encoding: .utf8), "Two coats.")
+        XCTAssertNil(journal.notes)
+    }
+
+    // MARK: - What the session works with
+
+    private func add(_ lines: String...) throws {
+        let file = try FileHandle(forWritingTo: URL(fileURLWithPath: transcript(session, first)))
+        try file.seekToEnd()
+        try file.write(contentsOf: Data((lines.joined(separator: "\n") + "\n").utf8))
+        try file.close()
+    }
+    private func arguments(_ account: AccountConfig) throws -> [String] {
+        let pid = try XCTUnwrap(running(account).first).pid
+        return try XCTUnwrap(ProcessTable.arguments(of: pid, keeping: { _ in false })).argv
+    }
+
+    /// The conversation knows its notes by their path: both accounts use the one folder.
+    func testTheNotesStayWhereTheyAre() async throws {
+        for (account, text) in [(first, "The hull is blue."), (second, "The hull is red.")] {
+            try FileManager.default.createDirectory(atPath: "\(project(account))/memory", withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: URL(fileURLWithPath: "\(project(account))/memory/MEMORY.md"))
+        }
+        let terminal = try start(["--settings", #"{"hooks":{}}"#])
+        let journal = try await move(mover(terminal))
+        XCTAssertNil(journal.notes)
         XCTAssertEqual(try String(contentsOfFile: "\(project(second))/memory/MEMORY.md", encoding: .utf8), "The hull is red.")
-        XCTAssertEqual(journal.notes, ["The two accounts have different notes on this project (MEMORY.md). The new account's were kept."])
+        XCTAssertTrue(try arguments(second).contains(#"{"autoMemoryDirectory":"\#(project(first))/memory","hooks":{}}"#))
+    }
+
+    func testTheTaskListGoesUnderTheNewId() async throws {
+        let list = "\(first.configDir)/tasks/\(session)"
+        try FileManager.default.createDirectory(atPath: list, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: URL(fileURLWithPath: list + "/1.json"))
+        let terminal = try start()
+        let journal = try await move(mover(terminal))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: "\(second.configDir)/tasks/\(journal.newSession)"), ["1.json"])
+        XCTAssertFalse(log.contains { $0.hasPrefix("list") }, "a start by hand has no variable either")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: list + "/1.json"), "the old one stays as it was")
+    }
+
+    /// Its user has said yes to the folder in this conversation; the other account need not know it.
+    func testFoldersAddedOnTheWayGoAlong() async throws {
+        let (notes, gulls) = (root.appendingPathComponent("field-notes").path, root.appendingPathComponent("gulls").path)
+        for folder in [notes, gulls] { try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true) }
+        try write(["hasCompletedOnboarding": true, "projects": [work: ["hasTrustDialogAccepted": true], notes: ["hasTrustDialogAccepted": true]]],
+                  to: second.configDir + "/.claude.json")
+        try add(#"{"type":"attachment","attachment":{"type":"environment","snapshot":{"additionalWorkingDirectories":["\#(notes)","\#(gulls)"]}}}"#)
+        let terminal = try start()
+        let mover = try mover(terminal)
+        let plan = try await mover.plan(current(), to: second, accounts: [first, second])
+        XCTAssertFalse(plan.losses.contains { $0.contains("gulls") })
+        let journal = try await mover.move(plan)
+        XCTAssertNil(journal.notes)
+        XCTAssertTrue(try arguments(second).contains(#"{"permissions":{"additionalDirectories":["\#(notes)","\#(gulls)"]}}"#))
+    }
+
+    /// The copy is another conversation to Claude Code, and would not know that it is in one.
+    func testASessionInAWorktreeIsStartedInItAsOne() async throws {
+        let tree = work + "/.claude/worktrees/lamp"
+        try FileManager.default.createDirectory(atPath: tree, withIntermediateDirectories: true)
+        for account in [first, second] {
+            let folder = "\(account.configDir)/projects/\(ClaudeService.mangle(tree))"
+            try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        }
+        try add(#"{"type":"worktree-state","worktreeSession":{"originalCwd":"\#(work)","worktreePath":"\#(tree)","worktreeName":"lamp"}}"#)
+        try FileManager.default.moveItem(atPath: transcript(session, first), toPath: "\(first.configDir)/projects/\(ClaudeService.mangle(tree))/\(session).jsonl")
+        let terminal = try PtySession(browTool().path, ["run", "--", claude.path, "--resume", session], environment: environment, cwd: tree)
+        terminal.wait(for: "open pear")
+        let journal = try await move(mover(terminal))
+        XCTAssertEqual(journal.step, .moved)
+        XCTAssertEqual(try arguments(second).suffix(2), ["--worktree", "lamp"])
+        XCTAssertEqual(ProcessTable.workingDirectory(of: try XCTUnwrap(running(second).first).pid), work)
+        XCTAssertEqual(journal.cwd, tree)
+    }
+
+    /// A list the user has named is the same one in every account: only what was added goes again.
+    func testAFailedMoveTakesItsTasksOutOfANamedList() async throws {
+        let fm = FileManager.default
+        for (account, task) in [(first, "1"), (second, "2")] {
+            try fm.createDirectory(atPath: "\(account.configDir)/tasks/harbor", withIntermediateDirectories: true)
+            try Data(account.name.utf8).write(to: URL(fileURLWithPath: "\(account.configDir)/tasks/harbor/\(task).json"))
+        }
+        try mark("broken", second)
+        let terminal = try PtySession(browTool().path, ["run", "--", claude.path, "--resume", session],
+                                      environment: environment.merging(["CLAUDE_CODE_TASK_LIST_ID": "harbor"]) { $1 }, cwd: work)
+        terminal.wait(for: "open pear")
+        let journal = try await move(mover(terminal))
+        XCTAssertEqual(journal.step, .returned)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: "\(second.configDir)/tasks/harbor"), ["2.json"])
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: "\(first.configDir)/tasks/harbor"), ["1.json"])
+    }
+
+    func testAFailedMoveLeavesNoTaskListBehind() async throws {
+        let list = "\(first.configDir)/tasks/\(session)"
+        try FileManager.default.createDirectory(atPath: list, withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: URL(fileURLWithPath: list + "/1.json"))
+        try mark("broken", second)
+        let terminal = try start()
+        let journal = try await move(mover(terminal))
+        XCTAssertEqual(journal.step, .returned)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: second.configDir + "/tasks"), [])
     }
 
     func testAFolderIsToppedUpAndNothingInItReplaced() throws {

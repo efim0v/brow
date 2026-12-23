@@ -38,13 +38,24 @@ public final class SessionPageModel: ObservableObject {
     @Published public private(set) var showsEarlier = false
     @Published public private(set) var showsAllQuestions = false
     @Published public var focus: SessionPageRow?
+    /// Nothing on this Mac knows the session: it was looked for on the disk too.
+    @Published private(set) var isGone = false
 
     /// Pages that were open lately, for the next time, the last one last.
     private var kept: [SessionPage] = []
     private static let keeps = 12
-    private var poke: [AsyncStream<Void>.Continuation] = []
+    /// What `stateChanged` wakes: two of every follow that goes on.
+    private var pokes: [Signal] = []
+    /// The lines as they were when the focus last stood on one of them.
+    private var around: [SessionPageRow] = []
+    private let time: () -> Date
+    private let tick: Duration
 
-    public init() {}
+    /// `time` and `tick`, how often the ages move on: a test has its own.
+    public init(time: @escaping () -> Date = Date.init, tick: Duration = .seconds(20)) {
+        self.time = time
+        self.tick = tick
+    }
 
     // MARK: - Pace
 
@@ -52,7 +63,6 @@ public final class SessionPageModel: ObservableObject {
     static let settle: Duration = .milliseconds(400)
     /// How often a session without a transcript is looked at again.
     static let search: Duration = .seconds(2)
-    static let clock: Duration = .seconds(20)
     /// The first count is said to go on after this long, also before it knows how far it is.
     static let patience: Duration = .milliseconds(300)
     /// The count rests this long after each round, as `SessionUsageCounter` asks; longer after a
@@ -74,28 +84,36 @@ public final class SessionPageModel: ObservableObject {
         showsEarlier = false
         showsAllQuestions = false
         focus = nil
+        isGone = false
     }
 
+    /// Nobody has the session of this page.
+    func notFound(_ id: String) { if page?.id == id { isGone = true } }
+
     /// Puts a page there as a whole: for tests and renders.
-    func show(_ page: SessionPage, now: Date, opened: Set<SessionPageRow> = [], showsEarlier: Bool = false, focus: SessionPageRow? = nil) {
+    func show(_ page: SessionPage, now: Date, opened: Set<SessionPageRow> = [], showsEarlier: Bool = false, focus: SessionPageRow? = nil,
+              isGone: Bool = false) {
         self.page = page
         self.now = now
         self.opened = opened
         self.showsEarlier = showsEarlier
         self.focus = focus
+        self.isGone = isGone
     }
 
-    /// A list knows the newest prompt and reply: enough for the page's first frame.
+    /// A list knows the newest prompt and reply: enough for the page's first frame. With their
+    /// own times, which are also what tells one exchange from another: the same lines go on
+    /// when all the messages are there.
     nonisolated static func messages(of preview: SessionPreview) -> SessionMessages {
         let author: SessionMessage.Author = if case .peer(let name) = preview.sender { .peer(name) } else { .you }
-        let prompt = preview.prompt.map { SessionMessage(author: author, text: $0, at: preview.at) }
-        let reply = preview.reply.map { SessionMessage(author: .claude, text: $0, at: preview.at) }
+        let prompt = preview.prompt.map { SessionMessage(author: author, text: $0, at: preview.promptAt) }
+        let reply = preview.reply.map { SessionMessage(author: .claude, text: $0, at: preview.replyAt) }
         return SessionMessages(newestFirst: (preview.replyIsCurrent ? [reply, prompt] : [prompt, reply]).compactMap { $0 })
     }
 
     private func keepPage() {
         guard var page else { return }
-        // Half a count is worth nothing the next time.
+        // The next count says itself how far it is.
         if case .counting = page.count { page.count = .waiting }
         kept.removeAll { $0.id == page.id }
         kept.append(page)
@@ -108,21 +126,22 @@ public final class SessionPageModel: ObservableObject {
     /// process now, nil while none runs.
     public func follow(_ id: String, reader: any SessionPageReading, live: @escaping @MainActor () -> LiveProcess?) async {
         show(id)
-        now = Date()
+        now = time()
         let transcript = Signal(), counting = Signal(), asking = Signal()
-        poke = [transcript.send, counting.send]
+        pokes += [transcript, counting]
         await withTaskGroup(of: Void.self) { group in
             group.addTask { await self.followTalk(id, reader, live, news: transcript, also: counting) }
             group.addTask { await self.followQuestions(id, reader, news: asking) }
             group.addTask { await self.followCount(id, reader, live, news: counting) }
-            group.addTask { await self.followClock() }
+            group.addTask { await self.followClock(newDay: counting) }
         }
-        poke = []
+        // Its own only: when the last read was slow, the page is followed anew by now.
+        pokes.removeAll { $0 === transcript || $0 === counting }
         await reader.close()
     }
 
     /// The session's state changed: it started, stopped or closed, which no file of its own says.
-    public func stateChanged() { poke.forEach { $0.yield() } }
+    public func stateChanged() { pokes.forEach { $0.send.yield() } }
 
     private func followTalk(_ id: String, _ reader: any SessionPageReading, _ live: @MainActor () -> LiveProcess?,
                             news: Signal, also counting: Signal) async {
@@ -184,7 +203,11 @@ public final class SessionPageModel: ObservableObject {
                 self?.counted(id, 0)
             }
             do {
-                result = try await reader.usage(runningSince: process.map { $0.startedAt ?? .distantPast }) { part in
+                let outline: @Sendable (SessionOutline) -> Void = { found in
+                    Task { @MainActor [weak self] in self?.outlined(id, found) }
+                }
+                result = try await reader.usage(runningSince: process.map { $0.startedAt ?? .distantPast },
+                                                outline: hasNumbers(id) ? nil : outline) { part in
                     Task { @MainActor [weak self] in self?.counted(id, part) }
                 }
             } catch { result = nil }
@@ -199,12 +222,28 @@ public final class SessionPageModel: ObservableObject {
         }
     }
 
-    private func followClock() async {
+    /// Moves the ages on. At midnight "today" begins anew, whether or not the session writes.
+    private func followClock(newDay counting: Signal) async {
+        var day = Calendar.current.startOfDay(for: now)
         while !Task.isCancelled {
-            try? await Task.sleep(for: Self.clock)
-            if !Task.isCancelled { now = Date() }
+            try? await Task.sleep(for: tick)
+            guard !Task.isCancelled else { return }
+            now = time()
+            let today = Calendar.current.startOfDay(for: now)
+            if today != day { counting.send.yield() }
+            day = today
         }
     }
+
+    private func hasNumbers(_ id: String) -> Bool {
+        guard page?.id == id else { return false }
+        switch page?.count {
+        case .done?, .unreadable?: return true
+        case .waiting?, .counting?, nil: return false
+        }
+    }
+
+    private func outlined(_ id: String, _ outline: SessionOutline) { change(id) { $0.outline = outline } }
 
     /// Said while the first count goes on; later ones have the last numbers to show.
     private func counted(_ id: String, _ part: Double) {
@@ -222,7 +261,7 @@ public final class SessionPageModel: ObservableObject {
         body(&next)
         guard next != page else { return }
         page = next
-        now = Date()
+        now = time()
     }
 
     /// Something happened, said once however often it did before anybody looked.
@@ -244,7 +283,11 @@ public final class SessionPageModel: ObservableObject {
     }
 
     public func toggleEarlier() { showsEarlier.toggle() }
-    public func showAllQuestions() { showsAllQuestions = true }
+    public func showAllQuestions() {
+        // The line itself goes: the focus is then on the first question it stood for.
+        if focus == .allQuestions, let page { focus = page.questions.dropFirst(questions.count).first.map { .question($0.id) } }
+        showsAllQuestions = true
+    }
 
     /// The questions shown before "Show all".
     static let fewQuestions = 5
@@ -282,7 +325,17 @@ public final class SessionPageModel: ObservableObject {
     /// ↑ and ↓. The first press enters from the end it comes from.
     func moveFocus(by step: Int, in rows: [SessionPageRow]) {
         guard !rows.isEmpty else { return focus = nil }
+        keepFocus(in: rows)
         guard let at = focus.flatMap(rows.firstIndex(of:)) else { return focus = step > 0 ? rows.first : rows.last }
         focus = rows[min(max(at + step, 0), rows.count - 1)]
+    }
+
+    /// The lines are now `rows`. When the one with the focus is not among them any more, the focus
+    /// goes to the nearest that stayed: without one, ↩ would mean the session itself.
+    func keepFocus(in rows: [SessionPageRow]) {
+        defer { around = rows }
+        guard let gone = focus, !rows.contains(gone) else { return }
+        let at = around.firstIndex(of: gone) ?? 0
+        focus = around.dropFirst(at).first(where: rows.contains) ?? around.prefix(at).last(where: rows.contains) ?? rows.first
     }
 }

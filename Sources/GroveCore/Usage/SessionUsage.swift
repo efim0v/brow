@@ -86,6 +86,9 @@ public struct SessionUsage: Sendable, Equatable {
 
     /// Since midnight, by the calendar the count was asked with.
     public var today: Span
+    /// That midnight: a count shown on a later day says nothing of its today. nil in one no
+    /// counter made.
+    public var day: Date?
     /// Today and the six days before it.
     public var sevenDays: Span
     /// From the first message on.
@@ -101,7 +104,7 @@ public struct SessionUsage: Sendable, Equatable {
     public var isTrustworthy: Bool
 
     public init(today: Span = Span(), sevenDays: Span = Span(), all: Span = Span(), contextTokens: Int? = nil,
-                startedAt: Date? = nil, subagents: Subagents = Subagents(), isTrustworthy: Bool = true) {
+                startedAt: Date? = nil, subagents: Subagents = Subagents(), isTrustworthy: Bool = true, day: Date? = nil) {
         self.today = today
         self.sevenDays = sevenDays
         self.all = all
@@ -109,6 +112,34 @@ public struct SessionUsage: Sendable, Equatable {
         self.startedAt = startedAt
         self.subagents = subagents
         self.isTrustworthy = isTrustworthy
+        self.day = day
+    }
+
+    /// All but the tables. A count that is not to be trusted has no number from usage here either.
+    public var outline: SessionOutline {
+        var outline = SessionOutline(contextTokens: isTrustworthy ? contextTokens : nil, startedAt: startedAt, subagents: subagents)
+        if !isTrustworthy {
+            outline.subagents.working = subagents.working.map {
+                WorkingSubagent(id: $0.id, description: $0.description, model: $0.model, startedAt: $0.startedAt, tokens: TokenCount(),
+                                startedByWorkflow: $0.startedByWorkflow)
+            }
+        }
+        return outline
+    }
+}
+
+/// What there is to say of a conversation beside its tokens. Known before they are counted,
+/// which can take a minute, from both ends of a few files; its subagents then say no tokens.
+public struct SessionOutline: Sendable, Equatable {
+    /// As in `SessionUsage`.
+    public var contextTokens: Int?
+    public var startedAt: Date?
+    public var subagents: SessionUsage.Subagents
+
+    public init(contextTokens: Int? = nil, startedAt: Date? = nil, subagents: SessionUsage.Subagents = .init()) {
+        self.contextTokens = contextTokens
+        self.startedAt = startedAt
+        self.subagents = subagents
     }
 }
 
@@ -134,7 +165,9 @@ public struct WorkingSubagent: Sendable, Equatable, Identifiable {
     }
 }
 
-/// How far a count is: the page says "counting" while there is much to read.
+/// How far a count is: the page says "counting" while there is much to read. Of all the
+/// conversation's bytes, those read by earlier counts too: one that was stopped goes on from
+/// the share it had.
 public struct SessionUsageProgress: Sendable, Equatable {
     public let bytesRead: Int
     public let bytesToRead: Int

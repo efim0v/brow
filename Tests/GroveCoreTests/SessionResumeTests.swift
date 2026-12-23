@@ -110,7 +110,7 @@ final class SessionResumeTests: XCTestCase {
         XCTAssertTrue(exists(transcript(session, first)), "never taken away")
         XCTAssertFalse(exists(transcript(session, second)), "the name lent for the copy is gone")
         XCTAssertTrue(exists("\(project(second))/\(new)/subagents/agent-1.jsonl"))
-        XCTAssertTrue(exists("\(second.configDir)/tasks/\(session)/1.json"))
+        XCTAssertTrue(exists("\(second.configDir)/tasks/\(new)/1.json"), "the list is the copy's own")
         XCTAssertEqual(try store.currentSession(of: session), new)
         XCTAssertNotNil(AccountQueueStore(folders: folders).queue(for: new))
         let screen = try XCTUnwrap(screens.last)
@@ -127,7 +127,7 @@ final class SessionResumeTests: XCTestCase {
 
     func testUnderItsOwnAccountItHearsThemToo() async throws {
         let mover = try mover()
-        let failure = await mover.reopen(try await plan(mover, as: first), saying: { _, _ in "Paint it blue." }, opening: opening)
+        let failure = await mover.reopen(try await plan(mover, as: first), saying: { _, _ in StartWords(text: "Paint it blue.") {} }, opening: opening)
         XCTAssertNil(failure)
         try XCTUnwrap(screens.last).wait(for: "open pear --resume|\(session)|Paint it blue.")
     }
@@ -192,9 +192,10 @@ final class SessionResumeTests: XCTestCase {
 
     /// What it is told is asked for once it is sure to start, and in the name of the session that hears it.
     func testItIsToldWhatWaitsForIt() async throws {
-        let mover = try mover()
-        let journal = try await mover.resume(plan(mover), saying: { "Read \($0) on \($1.name)." }, opening: opening)
+        let mover = try mover(), heard = Counter()
+        let journal = try await mover.resume(plan(mover), saying: { session, account in StartWords(text: "Read \(session) on \(account.name).") { heard.count() } }, opening: opening)
         try XCTUnwrap(screens.last).wait(for: "--resume|\(journal.newSession)|Read \(journal.newSession) on Plum.")
+        XCTAssertEqual(heard.value, 1)
         let unasked = Counter()
         try mark("no-copy", second)
         let again = "cccccccc-0000-4000-8000-000000000003"
@@ -203,6 +204,12 @@ final class SessionResumeTests: XCTestCase {
         let failed = try await mover.resume(mover.plan(resuming: closed, as: second, accounts: [first, second]), saying: { _, _ in unasked.count(); return nil }, opening: opening)
         XCTAssertEqual(failed.step, .kept)
         XCTAssertEqual(unasked.value, 0, "they still wait for it")
+        try FileManager.default.removeItem(atPath: second.configDir + "/no-copy")
+        try mark("broken", second)
+        let ended = try await mover.resume(mover.plan(resuming: closed, as: second, accounts: [first, second]),
+                                           saying: { _, _ in StartWords(text: "Read.") { heard.count() } }, opening: opening)
+        XCTAssertEqual(ended.step, .kept)
+        XCTAssertEqual(heard.value, 1, "it did not open, and has not heard them")
     }
 
     private final class Counter: @unchecked Sendable {
@@ -381,9 +388,8 @@ final class SessionResumeTests: XCTestCase {
 
     func testAFailureLeavesTheSessionClosedAndNoCopyBehind() async throws {
         let fm = FileManager.default
-        for folder in ["\(first.configDir)/tasks/\(session)", "\(project(first))/memory"] { try fm.createDirectory(atPath: folder, withIntermediateDirectories: true) }
+        try fm.createDirectory(atPath: "\(first.configDir)/tasks/\(session)", withIntermediateDirectories: true)
         try Data("{}".utf8).write(to: URL(fileURLWithPath: "\(first.configDir)/tasks/\(session)/1.json"))
-        try Data("- The hull is red.\n".utf8).write(to: URL(fileURLWithPath: "\(project(first))/memory/MEMORY.md"))
         let mover = try mover()
         try mark("no-copy", second)
         let uncopied = try await mover.resume(plan(mover), opening: opening)
@@ -422,18 +428,5 @@ final class SessionResumeTests: XCTestCase {
         let settled = await mover.recover()
         XCTAssertEqual(settled.map(\.step), [.kept])
         try assertUntouched()
-    }
-
-    // MARK: - The task list
-
-    func testACopyFindsTheTasksOfTheSessionItCameFrom() throws {
-        let copy = "bbbbbbbb-0000-4000-8000-000000000002"
-        try store.recordMove(from: session, to: copy)
-        let moved = try store.conversations()
-        XCTAssertNil(SessionMover.taskListAssignment(of: session, in: second.configDir, moved: moved))
-        XCTAssertEqual(SessionMover.taskListAssignment(of: copy, in: second.configDir, moved: moved), "CLAUDE_CODE_TASK_LIST_ID='\(session)'")
-        // Opened by hand since, it has begun a list of its own.
-        try FileManager.default.createDirectory(atPath: "\(second.configDir)/tasks/\(copy)", withIntermediateDirectories: true)
-        XCTAssertNil(SessionMover.taskListAssignment(of: copy, in: second.configDir, moved: moved))
     }
 }

@@ -392,10 +392,7 @@ public final class HarnessStore: @unchecked Sendable {
                     question.askedAt = old.askedAt
                     if !changed { question.defaultAt = old.defaultAt }
                     try save(question, isNewRevision: changed, now: now)
-                    // What the user had begun to choose was about the old options. Their words stay.
-                    if changed, let draft = try draft(old.id)?.wordsOnly {
-                        try setDraft(draft.isEmpty ? nil : draft, for: old.id, now: now)
-                    }
+                    if changed { try rewritten(old.id, now: now) }
                 } else {
                     question = new.question(id: try freshID(), session: asker.id, now: now)
                     try save(question, isNewRevision: true, now: now)
@@ -457,6 +454,17 @@ public final class HarnessStore: @unchecked Sendable {
     public func folders() throws -> [String: String] {
         Dictionary(uniqueKeysWithValues: try db.rows("SELECT id, cwd FROM session WHERE cwd IS NOT NULL")
             .compactMap { row in row.text("id").flatMap { id in row.text("cwd").map { (id, $0) } } })
+    }
+
+    /// The config folders `session` was seen in, and the sessions it goes on from: one Brow has no
+    /// account for is found by them.
+    public func configDirs(of session: String) throws -> [String] {
+        try db.read { db in
+            let family = try family(of: session)
+            return try db.rows("""
+                SELECT DISTINCT config_dir FROM session WHERE config_dir IS NOT NULL AND id IN (\(family.map { _ in "?" }.joined(separator: ",")))
+                """, family.map { .text($0) }).compactMap { $0.text("config_dir") }
+        }
     }
 
     /// When sessions last said something to Brow, by their id: for one that is closed, the best
@@ -561,14 +569,33 @@ public final class HarnessStore: @unchecked Sendable {
 
     /// Keeps an answer that is only begun. nil forgets it. While there is one, the question
     /// waits for the user, whatever its agent said it would do without an answer.
-    public func setDraft(_ draft: ReplyDraft?, for ref: String, now: Date = Date()) throws {
+    /// `revision`: of the question it answers.
+    public func setDraft(_ draft: ReplyDraft?, for ref: String, revision: String? = nil, now: Date = Date()) throws {
         try db.write { db in
             try db.run("""
-                INSERT INTO draft(ref, value, at) VALUES(?,?,?) ON CONFLICT(ref) DO UPDATE SET value=excluded.value, at=excluded.at
-                """, [.text(ref), SQLValue(draft?.isEmpty == false ? draft?.jsonText() : nil), SQLValue(now)])
+                INSERT INTO draft(ref, value, revision, at) VALUES(?,?,?,?)
+                ON CONFLICT(ref) DO UPDATE SET value=excluded.value, revision=excluded.revision, at=excluded.at
+                """, [.text(ref), SQLValue(draft?.isEmpty == false ? draft?.jsonText() : nil), SQLValue(revision), SQLValue(now)])
             try forgetEmptyDraft(ref)
             try giveTime(ref, now)
         }
+    }
+
+    /// The question is another one than the draft was begun for, and the user should hear of it.
+    /// What they had begun to choose was about the old options; their words stay.
+    func rewritten(_ ref: String, now: Date) throws {
+        try db.write { db in
+            guard let draft = try draft(ref) else { return }
+            // An answer that did not leave says more.
+            if try cameBack()[ref] == nil { try cameBack(ref, .rewritten, now) }
+            try setDraft(draft.wordsOnly, for: ref, now: now)
+        }
+    }
+
+    /// Of which revisions the drafts are, by the question's id.
+    func draftRevisions() throws -> [String: String] {
+        Dictionary(uniqueKeysWithValues: try db.rows("SELECT ref, revision FROM draft WHERE value IS NOT NULL AND revision IS NOT NULL")
+            .compactMap { row in row.text("ref").flatMap { ref in row.text("revision").map { (ref, $0) } } })
     }
 
     private func forgetEmptyDraft(_ ref: String) throws {
@@ -751,22 +778,45 @@ public final class HarnessStore: @unchecked Sendable {
         try db.write { db in
             try seen(asker, now)
             guard try moved(asker.id) == nil else { return [] }
-            let family = try family(of: asker.id)
-            let ids = family.map { SQLValue.text($0) }
-            let mine = "question IN (SELECT id FROM question WHERE session IN (\(family.map { _ in "?" }.joined(separator: ","))))"
-            var result: [DeliveredAnswer] = []
-            let since = now.addingTimeInterval(-86_400)
-            let rows = try db.rows("""
-                SELECT * FROM answer WHERE \(mine) AND release_at<=? AND (read_at IS NULL OR (?=1 AND read_at>?)) ORDER BY given_at, question, n
-                """, ids + [SQLValue(now), SQLValue(again), SQLValue(since)])
-            let released = rows.map(Answer.init(row:))
-            for answer in released where !released.contains(where: { $0.question == answer.question && $0.number > answer.number }) {
-                guard let question = try load("id=?", [.text(answer.question)], family: nil).first else { continue }
-                let corrects = try answers(to: answer.question).contains { $0.number < answer.number && $0.readAt != nil }
-                result.append(DeliveredAnswer(question: question, answer: answer, corrects: corrects))
-            }
-            try db.run("UPDATE answer SET read_at=? WHERE \(mine) AND release_at<=? AND read_at IS NULL", [SQLValue(now)] + ids + [SQLValue(now)])
+            let result = try released(to: asker.id, again: again, now)
+            try markRead(result, now)
             return result
+        }
+    }
+
+    /// The answers `takeAnswers` would hand over now. Looking takes none of them: whoever then
+    /// brings them to the session says so with `handedOver`.
+    func unreadAnswers(for session: String, now: Date = Date()) throws -> [DeliveredAnswer] {
+        try db.read { _ in try moved(session) == nil ? released(to: session, again: false, now) : [] }
+    }
+
+    /// `given`, and no answer that came since, has reached the session.
+    func handedOver(_ given: [DeliveredAnswer], now: Date = Date()) throws {
+        guard !given.isEmpty else { return }
+        try db.write { _ in try markRead(given, now) }
+    }
+
+    private func released(to session: String, again: Bool, _ now: Date) throws -> [DeliveredAnswer] {
+        let family = try family(of: session)
+        let rows = try db.rows("""
+            SELECT * FROM answer WHERE question IN (SELECT id FROM question WHERE session IN (\(family.map { _ in "?" }.joined(separator: ","))))
+              AND release_at<=? AND (read_at IS NULL OR (?=1 AND read_at>?)) ORDER BY given_at, question, n
+            """, family.map { .text($0) } + [SQLValue(now), SQLValue(again), SQLValue(now.addingTimeInterval(-86_400))])
+        let released = rows.map(Answer.init(row:))
+        var result: [DeliveredAnswer] = []
+        for answer in released where !released.contains(where: { $0.question == answer.question && $0.number > answer.number }) {
+            guard let question = try load("id=?", [.text(answer.question)], family: nil).first else { continue }
+            let corrects = try answers(to: answer.question).contains { $0.number < answer.number && $0.readAt != nil }
+            result.append(DeliveredAnswer(question: question, answer: answer, corrects: corrects))
+        }
+        return result
+    }
+
+    /// With each, those it replaces.
+    private func markRead(_ given: [DeliveredAnswer], _ now: Date) throws {
+        for answer in given.map(\.answer) {
+            try db.run("UPDATE answer SET read_at=? WHERE question=? AND n<=? AND read_at IS NULL",
+                       [SQLValue(now), .text(answer.question), .int(Int64(answer.number))])
         }
     }
 

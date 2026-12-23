@@ -63,9 +63,7 @@ private struct QuestionCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             QuestionPageHead(title: model.name(of: question), subtitle: subtitle, onBack: { section.goBack() }) { position }
-            AnswerForm(model: form, later: QuestionTime.later().map { choice in
-                AnswerForm.Later(title: choice.title) { section.putOff(question, until: choice.date) }
-            })
+            AnswerForm(model: form, later: section.later(question))
             if let session = question.session, let facts = model.sessions[session], facts.prompt != nil || facts.reply != nil {
                 LastMessages(facts: facts) { section.open(.session(session)) }.padding(.top, 14)
             }

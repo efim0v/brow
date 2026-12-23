@@ -18,10 +18,10 @@ struct QuestionTreeView: View {
 
     var body: some View {
         TreePage(model: canvas, problem: model.problem, close: section.goBack) { question in
-            AnswerForm(model: section.form(for: question), later: QuestionTime.later().map { choice in
-                AnswerForm.Later(title: choice.title) { section.putOff(question, until: choice.date) }
-            })
+            AnswerForm(model: section.form(for: question), later: section.later(question))
+                .onChange(of: question.id, initial: true) { _, id in model.forget(id) }
         } strip: {
+            QuestionTroubles(model: model) { section.lookAgain($0) }
             LeavingStrip(model: model) { section.cameBack($0) }
         }
         .onAppear {

@@ -24,17 +24,20 @@ public struct SessionPage: Sendable, Equatable {
     /// started has none before its first message.
     public var hasTranscript: Bool?
     public var count: Count
+    /// What was known before the first count was over.
+    public var outline: SessionOutline?
     /// Its open questions, the ones that hold up work first.
     public var questions: [Question]
     /// Answers the user gave that the session has not had yet.
     public var answersWaiting: Int
 
     public init(id: String, messages: SessionMessages = SessionMessages(), hasTranscript: Bool? = nil,
-                count: Count = .waiting, questions: [Question] = [], answersWaiting: Int = 0) {
+                count: Count = .waiting, outline: SessionOutline? = nil, questions: [Question] = [], answersWaiting: Int = 0) {
         self.id = id
         self.messages = messages
         self.hasTranscript = hasTranscript
         self.count = count
+        self.outline = outline
         self.questions = questions
         self.answersWaiting = answersWaiting
     }
@@ -42,20 +45,21 @@ public struct SessionPage: Sendable, Equatable {
     /// The count to show numbers from.
     public var usage: SessionUsage? { if case .done(let usage) = count { usage } else { nil } }
 
-    /// The count, trusted or not: its subagents are right either way.
-    var counted: SessionUsage? {
+    /// The context, the start and the subagents: from the count, trusted or not, else from what
+    /// was found before it.
+    var known: SessionOutline? {
         switch count {
-        case .done(let usage), .unreadable(let usage): usage
-        case .waiting, .counting: nil
+        case .done(let usage), .unreadable(let usage): usage.outline
+        case .waiting, .counting: outline
         }
     }
 
     /// "context 412K · started 14 Nov": the footer's line; nil while neither is known.
     public func footer(now: Date, calendar: Calendar = .current) -> String? {
-        guard let counted else { return nil }
+        guard let known else { return nil }
         var parts: [String] = []
-        if let context = usage?.contextTokens { parts.append("context \(SessionPageText.tokens(context))") }
-        if let start = counted.startedAt { parts.append("started \(SessionPageText.day(start, now: now, calendar: calendar))") }
+        if let context = known.contextTokens { parts.append("context \(SessionPageText.tokens(context))") }
+        if let start = known.startedAt { parts.append("started \(SessionPageText.day(start, now: now, calendar: calendar))") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }

@@ -71,15 +71,28 @@ public enum AnswerRoute: Sendable, Equatable {
 
 extension HarnessStore {
     /// The prompt a session is started with, so that its answers come along: after `Wake it`,
-    /// `Resume and send`, or a move. nil when none wait. Take it at the start itself: a session
-    /// without Brow's tools counts as having read them from then on.
-    public func startPrompt(for asker: Asker, hasTools: Bool, now: Date = Date()) throws -> String? {
+    /// `Resume and send`, or a move. nil when none wait. It takes nothing: a start can fail, and
+    /// then the answers wait as before. Once the session has it, say so (`started`).
+    public func startPrompt(for asker: Asker, hasTools: Bool, now: Date = Date()) throws -> StartPrompt? {
         let waiting = try waitingAnswers(for: asker.id, now: now)
         guard waiting > 0 else { return nil }
         let intro = waiting == 1 ? "The user has answered 1 question you left in Brow." : "The user has answered \(waiting) questions you left in Brow."
-        if hasTools { return intro + " Call the \"answers\" tool, then go on with the work." }
-        return intro + " Go on with the work.\n\n" + (try takeAnswers(for: asker, now: now)).map(\.sentence).joined(separator: "\n")
+        if hasTools { return StartPrompt(text: intro + " Call the \"answers\" tool, then go on with the work.", answers: []) }
+        let answers = try unreadAnswers(for: asker.id, now: now)
+        return StartPrompt(text: intro + " Go on with the work.\n\n" + answers.map(\.sentence).joined(separator: "\n"), answers: answers)
     }
+
+    /// The session was started with `prompt`: the answers in it are read.
+    public func started(with prompt: StartPrompt, now: Date = Date()) throws {
+        try handedOver(prompt.answers, now: now)
+    }
+}
+
+/// The first words of a session that is started with the user's answers.
+public struct StartPrompt: Sendable, Equatable {
+    public let text: String
+    /// The answers the text holds. None for a session that has Brow's tools: it fetches them.
+    let answers: [DeliveredAnswer]
 }
 
 extension DeliveredAnswer {

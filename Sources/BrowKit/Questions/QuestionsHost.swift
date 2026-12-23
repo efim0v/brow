@@ -17,6 +17,10 @@ public final class QuestionsHost {
     private var watch: AnyCancellable?
     private var tellCards: (() -> Void)?
     private var lookedInto: [String] = []
+    /// Whether Claude may ask is known, and not only assumed.
+    private var hasLooked = false
+    /// Opens the settings where the user lets Claude ask.
+    var openClaudeSettings: (() -> Void)?
     private var sources: Set<AnyCancellable> = []
 
     public init(model: QuestionsModel? = nil) { self.model = model ?? QuestionsModel() }
@@ -62,6 +66,8 @@ public final class QuestionsHost {
             let bySession = self.model.questionsBySession
             if state.questionsBySession != bySession { state.questionsBySession = bySession }
             if state.openQuestions == nil { state.openQuestions = { [weak self] in self?.openCards(of: $0) } }
+            let offers = self.hasLooked && !self.model.surroundings.mayAsk && self.openClaudeSettings != nil
+            if (state.turnOnQuestions != nil) != offers { state.turnOnQuestions = offers ? { [weak self] in self?.openClaudeSettings?() } : nil }
         }
         section.onGo = { [weak self, weak workspaces] facts in
             guard let state = workspaces?.state, let cwd = facts.cwd else { self?.section.open(.session(facts.id)); return }
@@ -86,7 +92,9 @@ public final class QuestionsHost {
             let mayAsk = await Task.detached(priority: .utility) {
                 McpSwitches().isOn(.questions) && dirs.contains(where: ClaudePlugin.isOn)
             }.value
+            self?.hasLooked = true
             self?.model.surroundings.mayAsk = mayAsk
+            self?.tellCards?()
         }
     }
 
@@ -119,8 +127,8 @@ public final class QuestionsHost {
             for dir in [row.account.configDir] + row.account.aliasDirs { around.fullUntil[dir] = full }
         }
         for project in state?.config.projects ?? [] {
-            around.projects[canonicalPath(project.path)] = project.name
-            if let root = project.workspacesRoot, !root.isEmpty { around.projects[canonicalPath(root)] = project.name }
+            around.projects[project.path] = project.name
+            if let root = project.workspacesRoot, !root.isEmpty { around.projects[root] = project.name }
         }
         return around
     }

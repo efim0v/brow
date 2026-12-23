@@ -349,8 +349,7 @@ public struct TranscriptMirror: Sendable {
     /// transcript path across `accounts`, with all that belongs to the session alone: the
     /// folder beside its transcript (its agents, long outputs), its tasks, the file versions
     /// it could go back to. After this, `reconcile` finds no mirror and will not restore it.
-    /// `keepsTasks`: another session of the conversation goes on with the task list.
-    public func purge(sessionId: String, accounts: [MirrorAccount], canonicalDir: String, keepsTasks: Bool = false) throws {
+    public func purge(sessionId: String, accounts: [MirrorAccount], canonicalDir: String) throws {
         // It becomes part of paths that are deleted.
         guard !sessionId.isEmpty, !sessionId.contains("/"), !sessionId.hasPrefix(".") else { return }
         let fm = FileManager.default
@@ -369,7 +368,7 @@ public struct TranscriptMirror: Sendable {
             for cwd in (try? fm.contentsOfDirectory(atPath: projects)) ?? [] {
                 for name in names where fm.fileExists(atPath: "\(projects)/\(cwd)/\(name)") { try fm.removeItem(atPath: "\(projects)/\(cwd)/\(name)") }
             }
-            for store in SharedSessionStore.wholesaleDirs where !(keepsTasks && store == "tasks") {
+            for store in SharedSessionStore.wholesaleDirs {
                 let p = "\(acc.configDir)/\(store)/\(sessionId)"
                 if fm.fileExists(atPath: p) { try fm.removeItem(atPath: p) }
             }

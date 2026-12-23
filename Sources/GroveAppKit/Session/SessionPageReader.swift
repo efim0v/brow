@@ -12,9 +12,10 @@ public protocol SessionPageReading: Sendable {
     /// Its open questions, and how many answers of the user it has not had; nil when that could
     /// not be read now: what is shown stays.
     func questions() async -> SessionQuestions?
-    /// What it has used. `runningSince`: when its process started, nil for a closed one.
-    /// Throws when it was cancelled or there is nothing to count.
-    func usage(runningSince: Date?, progress: @escaping @Sendable (Double) -> Void) async throws -> SessionUsage
+    /// What it has used. `runningSince`: when its process started, nil for a closed one. `outline`
+    /// gets what is known before the count is over. Throws when it was cancelled or there is
+    /// nothing to count.
+    func usage(runningSince: Date?, outline: (@Sendable (SessionOutline) -> Void)?, progress: @escaping @Sendable (Double) -> Void) async throws -> SessionUsage
     /// The files whose change means other questions. The transcript is in `talk`.
     func questionFiles() async -> [String]
     /// The page is gone: what was counted is kept for the next time.
@@ -60,33 +61,39 @@ final class SessionPageReader: SessionPageReading, @unchecked Sendable {
     private let id: String
     private let cwd: String?
     private let accounts: [AccountConfig]
+    /// The folder its process runs in, when that is known.
+    private let configDir: String?
     private let claude: ClaudeService
-    private let counter: SessionUsageCounter
     private let folder: HarnessFolder
     private let lock = NSLock()
     private var path: String?
+    private var counter: (dirs: [String], it: SessionUsageCounter)?
     /// Its own: opening the store may wait ten seconds for another process.
     private let storeLock = NSLock()
     private var store: HarnessStore?
 
-    init(id: String, cwd: String?, transcript: String?, accounts: [AccountConfig], claude: ClaudeService,
+    init(id: String, cwd: String?, transcript: String?, configDir: String? = nil, accounts: [AccountConfig], claude: ClaudeService,
          folder: HarnessFolder) {
         self.id = id
         self.cwd = cwd
+        self.configDir = configDir
         self.accounts = accounts
         self.claude = claude
         self.folder = folder
         path = transcript
-        var dirs = accounts.flatMap(\.allConfigDirs).map(expandTilde)
-        // The folder of an account Brow does not know, by where the transcript lies in it:
-        // <folder>/projects/<project>/<session>.jsonl.
+    }
+
+    /// Where everything of the session lies: the accounts' folders and its own, which may be of an
+    /// account Brow does not know. That one is told by where the transcript lies in it:
+    /// <folder>/projects/<project>/<session>.jsonl.
+    private func configDirs(transcript: String?) -> [String] {
+        var dirs = accounts.flatMap(\.allConfigDirs) + [configDir].compactMap { $0 }
         if let transcript {
             let projects = (((transcript as NSString).deletingLastPathComponent) as NSString).deletingLastPathComponent as NSString
-            let own = projects.deletingLastPathComponent
-            if projects.lastPathComponent == "projects", !dirs.contains(own) { dirs.append(own) }
+            if projects.lastPathComponent == "projects" { dirs.append(projects.deletingLastPathComponent) }
         }
-        counter = SessionUsageCounter(sessionId: id, configDirs: dirs, folder: folder.root.appendingPathComponent("usage", isDirectory: true),
-                                      qos: .utility)
+        var seen: Set<String> = []
+        return dirs.map(AppState.normalizedDir).filter { seen.insert($0).inserted }
     }
 
     func talk() async -> SessionTalk? {
@@ -100,13 +107,44 @@ final class SessionPageReader: SessionPageReading, @unchecked Sendable {
     /// was opened before its first message gets its file later.
     private func transcript() -> String? {
         if let known = lock.withLock({ path }), FileManager.default.fileExists(atPath: known) { return known }
-        let found = claude.session(id: id, cwd: cwd, accounts: accounts)?.transcriptPath
+        let found = search()?.transcriptPath
         lock.withLock { path = found }
         return found
     }
 
-    func usage(runningSince: Date?, progress: @escaping @Sendable (Double) -> Void) async throws -> SessionUsage {
-        try await counter.count(runningSince: runningSince) { progress($0.fraction) }
+    /// Under every account, in the folder its process runs in, and at last in the folders it was
+    /// in when it last spoke to Brow.
+    private func search() -> ClaudeSession? {
+        func look(in accounts: [AccountConfig]) -> ClaudeSession? {
+            accounts.isEmpty ? nil : claude.session(id: id, cwd: cwd, accounts: accounts)
+        }
+        func unnamed(_ dirs: [String]) -> [AccountConfig] {
+            let known = Set(accounts.flatMap(\.allConfigDirs).map(AppState.normalizedDir))
+            return dirs.map(AppState.normalizedDir).filter { !known.contains($0) }.map { AccountConfig(name: "", configDir: $0) }
+        }
+        return look(in: accounts + unnamed([configDir].compactMap { $0 }))
+            ?? look(in: unnamed((try? openStore()?.configDirs(of: id)) ?? []))
+    }
+
+    /// The session itself, as its transcript tells it.
+    func session() async -> ClaudeSession? { await Self.away(.userInitiated) { [self] in search() } }
+
+    /// One for as long as the page is open, over the folders known by now.
+    private func currentCounter() -> SessionUsageCounter {
+        let dirs = configDirs(transcript: transcript())
+        return lock.withLock {
+            if let counter, counter.dirs == dirs { return counter.it }
+            let it = SessionUsageCounter(sessionId: id, configDirs: dirs, folder: folder.root.appendingPathComponent("usage", isDirectory: true),
+                                         qos: .utility)
+            counter = (dirs, it)
+            return it
+        }
+    }
+
+    func usage(runningSince: Date?, outline: (@Sendable (SessionOutline) -> Void)?,
+               progress: @escaping @Sendable (Double) -> Void) async throws -> SessionUsage {
+        let counter = await Self.away(.utility) { [self] in currentCounter() }
+        return try await counter.count(runningSince: runningSince, progress: { progress($0.fraction) }, outline: outline)
     }
 
     func questions() async -> SessionQuestions? {
@@ -146,12 +184,25 @@ final class SessionPageReader: SessionPageReading, @unchecked Sendable {
         }
     }
 
-    func close() async { await counter.save() }
+    func close() async { await lock.withLock({ counter?.it })?.save() }
 
     /// The prompt a closed session is resumed with, so that the user's answers come along; nil
-    /// when none wait any more. Whoever has Brow's tools fetches them itself, and still can when
-    /// this start fails.
-    static func answers(for id: String, openingOn account: AccountConfig, folder: HarnessFolder) async -> String? {
+    /// when none wait any more. Whoever has Brow's tools fetches them itself. They wait until
+    /// `started` is called, so that a start that fails loses none.
+    static func answers(for id: String, openingOn account: AccountConfig, folder: HarnessFolder) async -> StartWords? {
+        guard let prompt = await prompt(for: id, account: account, folder: folder) else { return nil }
+        return StartWords(text: prompt.text) {
+            await away(.userInitiated) {
+                do {
+                    try HarnessStore(folder: folder).started(with: prompt)
+                } catch {
+                    GroveLog.workspaces.error("the answers a session was started with are not marked as read: \(String(describing: type(of: error)), privacy: .public)")
+                }
+            }
+        }
+    }
+
+    private static func prompt(for id: String, account: AccountConfig, folder: HarnessFolder) async -> StartPrompt? {
         await away(.userInitiated) {
             guard FileManager.default.fileExists(atPath: folder.database.path) else { return nil }
             let configDir = expandTilde(account.configDir)

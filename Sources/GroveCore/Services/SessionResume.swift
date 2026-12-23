@@ -57,14 +57,27 @@ public struct ResumeOptions: Sendable, Equatable {
     }
 }
 
+/// What a session is started with, in place of the user's first words.
+public struct StartWords: Sendable {
+    public let text: String
+    /// To be called once the session is on its way with them, and not when the start failed.
+    public let started: @Sendable () async -> Void
+
+    public init(text: String, started: @escaping @Sendable () async -> Void) {
+        self.text = text
+        self.started = started
+    }
+}
+
 /// Opening a closed session, under its own account or as a copy under another: a move
 /// (`SessionMover`) without a process to end. The same checks, the same copy made by Claude Code,
 /// the same things taken along. When any of it fails the session is as it was, closed and whole.
 extension SessionMover {
     /// Opens a new place in a terminal and runs a shell line there: how depends on who asks.
     public typealias Opening = @Sendable (_ line: String, _ title: String, _ cwd: String) async throws -> Void
-    /// What a session is told as it opens, nil for nothing. Asked for once it is sure to start.
-    public typealias Saying = @Sendable (_ session: String, _ account: AccountConfig) async -> String?
+    /// What a session is told as it opens, nil for nothing. Asked for once nothing is known to
+    /// be in the way.
+    public typealias Saying = @Sendable (_ session: String, _ account: AccountConfig) async -> StartWords?
 
     /// A start that has been checked and not begun.
     public struct ResumePlan: Sendable {
@@ -121,7 +134,7 @@ extension SessionMover {
 
         let (flags, now) = options.applied(to: state.now)
         let readiness = AccountReadiness.of(configDir: target.configDir, folder: cwd, skipsPermissions: flags.needsBypass(now: now),
-                                            home: setup.home)
+                                            previous: isOwn ? nil : session.configDir, home: setup.home)
         let moved = try setup.store.conversations()
         let from = accounts.first { $0.allConfigDirs.map(AccountQueue.key).contains(AccountQueue.key(session.configDir)) }
             ?? AccountConfig(name: (session.configDir as NSString).lastPathComponent, configDir: session.configDir)
@@ -130,11 +143,9 @@ extension SessionMover {
         // Under its own account whatever stands in the way is the user's to see there.
         if !isOwn, let obstacle = readiness.obstacles.first(where: { !$0.isAsked }) { throw MoveProblem.notReady(target.name, obstacle) }
         let record = RegisteredSession(pid: 0, sessionId: session.id, cwd: session.cwd, status: nil, configDir: session.configDir)
-        var carried: [String: String] = [:]
-        carried[Self.taskListVariable] = Self.taskList(of: session.id, in: session.configDir, moved: moved)
         let plan = Plan(session: record, from: isOwn ? target : from, to: target, root: moved.root(of: session.id), process: .nobody,
                         transcript: session.transcript, cwd: cwd, flags: flags,
-                        title: state.title ?? (cwd as NSString).lastPathComponent, place: nil, run: nil, carried: carried,
+                        title: state.title ?? (cwd as NSString).lastPathComponent, place: nil, run: nil, carried: [:],
                         hasCmuxHooks: false, asksAboutChrome: readiness.asksAboutChrome,
                         isQueued: queues.queue(for: session.id) != nil, app: nil)
         if !isOwn {
@@ -143,7 +154,8 @@ extension SessionMover {
             guard try await login else { throw MoveProblem.signedOut(target.name) }
             if let failure = await rehearsal { throw MoveProblem.cannotCopy(failure) }
         }
-        return ResumePlan(move: plan, now: now, accounts: accounts, asks: !readiness.obstacles.isEmpty, isOnALogin: state.credential == "login")
+        return ResumePlan(move: plan, now: now, accounts: accounts,
+                          asks: !readiness.obstacles.isEmpty || !readiness.questions.isEmpty, isOnALogin: state.credential == "login")
     }
 
     /// Carries out `resumed`: copies the conversation to its account and opens the copy where
@@ -227,9 +239,7 @@ extension SessionMover {
         var command = command(plan, sessionId: session, as: plan.to, run: run, now: resumed.now)
         // It may be the shell's own key it ran on.
         if !resumed.isOnALogin { command.unset.removeAll { Self.loginVariables.contains($0) } }
-        var failure = await open(command, session: session, in: AccountQueue.key(plan.session.configDir), resumed, run: run, prompt: nil, saying, opening)
-        // Slow, or at a question of its own: it is up, and in front of its user.
-        if failure != nil, runs.run(run)?.child?.isRunning == true { failure = nil }
+        let failure = await open(command, session: session, in: AccountQueue.key(plan.session.configDir), resumed, run: run, prompt: nil, saying, opening)
         runs.clearHold(run)
         if runs.run(run) == nil { runs.forget(run) }
         return failure
@@ -251,9 +261,13 @@ extension SessionMover {
         }
         // A terminal takes its time too.
         guard !Self.isRunning(plan.session.sessionId, in: resumed.accounts) else { return MoveProblem.isRunning.description }
-        let words = [prompt, await saying?(session, plan.to)].compactMap { $0 }
-        let failure = await start(Self.prompted(command, words.isEmpty ? nil : words.joined(separator: "\n\n")), session: session, in: configDir, run: run,
+        let words = await saying?(session, plan.to)
+        let told = [prompt, words?.text].compactMap { $0 }
+        var failure = await start(Self.prompted(command, told.isEmpty ? nil : told.joined(separator: "\n\n")), session: session, in: configDir, run: run,
                                   within: resumed.asks ? patience.answer : nil)
+        // Slow, or at a question of its own: it is up, and in front of its user.
+        if resumed.isOwn, failure != nil, runs.run(run)?.child?.isRunning == true { failure = nil }
+        if failure == nil { await words?.started() }
         return failure != nil && resumed.asks ? "Claude Code asked something in the terminal first, and was closed there." : failure
     }
 
@@ -276,25 +290,5 @@ extension SessionMover {
         Set(accounts.flatMap(\.allConfigDirs).map(AccountQueue.key)).contains { dir in
             SessionRegistry.sessions(configDir: dir).contains { $0.sessionId == session }
         }
-    }
-
-    // MARK: - The task list
-
-    static let taskListVariable = "CLAUDE_CODE_TASK_LIST_ID"
-
-    /// The id a conversation's task list is kept under: the session's that made it, which a copy
-    /// goes on with only while it is told to. Opened by hand without that, a copy begins a list
-    /// of its own, and the one written to last is the conversation's.
-    static func taskList(of session: String, in configDir: String, moved: Conversations) -> String {
-        let root = moved.root(of: session)
-        func changed(_ id: String) -> Date { FileStat("\(AccountQueue.key(configDir))/tasks/\(id)")?.mtime ?? .distantPast }
-        return changed(session) > changed(root) ? session : root
-    }
-
-    /// The assignment a session that is a copy needs in front of its command to find its tasks;
-    /// nil: it finds them by itself.
-    public static func taskListAssignment(of session: String, in configDir: String, moved: Conversations) -> String? {
-        let list = taskList(of: session, in: configDir, moved: moved)
-        return list == session ? nil : "\(taskListVariable)=\(shellQuote(list))"
     }
 }

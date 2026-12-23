@@ -32,8 +32,11 @@ struct SessionScreen: View {
 
     /// Rows, cards and numbers move together, with the panel's kind of spring.
     static func motion(_ reduceMotion: Bool) -> Animation {
-        reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.36, dampingFraction: 0.86)
+        (reduceMotion ? Animation.easeOut(duration: 0.15) : .spring(response: 0.36, dampingFraction: 0.86)).speed(1 / pace)
     }
+
+    /// How much slower than life the page moves: a render takes its frames from it.
+    static var pace = 1.0
 
     var body: some View {
         let head = state.pageHead(of: sessionID)
@@ -42,11 +45,11 @@ struct SessionScreen: View {
         VStack(alignment: .leading, spacing: 0) {
             SessionPageHeader(state: state, head: head, content: head.map(content), queues: state.queues)
             ScrollViewReader { proxy in
-                FadingScrollView {
+                FadingScrollView(remembersPlace: true) {
                     VStack(alignment: .leading, spacing: 0) {
                         if let head {
                             sections(head, page ?? SessionPage(id: sessionID))
-                        } else {
+                        } else if model.isGone {
                             SessionPageNote("This session is not here any more.").padding(.top, 10)
                         }
                     }
@@ -69,7 +72,13 @@ struct SessionScreen: View {
         }
         // While it is in view, and no longer: the panel keeps this view when it closes.
         .task(id: Following(id: head?.ref.sessionId, isOpen: state.isPanelOpen)) {
-            guard !isSnapshotRender, state.isPanelOpen, let head else { return }
+            guard !isSnapshotRender, state.isPanelOpen else { return }
+            guard let head else {
+                // Opened by its id, from a question it left: found, it has a head, and this runs again.
+                model.show(sessionID)
+                if await !state.findSession(sessionID), !Task.isCancelled { model.notFound(sessionID) }
+                return
+            }
             model.show(sessionID, preview: head.preview)
             let session = head.ref.sessionId
             await model.follow(sessionID, reader: state.pageReader(of: head)) { [weak state] in
@@ -77,6 +86,7 @@ struct SessionScreen: View {
             }
         }
         .onChange(of: head?.state) { model.stateChanged() }
+        .onChange(of: model.focus == nil ? [] : state.pageRows) { _, rows in model.keepFocus(in: rows) }
     }
 
     /// A session Brow moves to another account goes on under a new id: the page stays, and
@@ -97,10 +107,10 @@ struct SessionScreen: View {
         }
         // A session that has written nothing has used nothing anybody could show.
         if page.hasTranscript != false {
-            SessionPageSection { SessionPageTokens(count: page.count) }
-            if let usage = page.counted {
+            SessionPageSection { SessionPageTokens(count: page.count, now: model.now) }
+            if let known = page.known {
                 SessionPageSection {
-                    SessionPageSubagents(usage: usage, now: model.now, showsNames: state.showsMessagePreviews)
+                    SessionPageSubagents(subagents: known.subagents, now: model.now, showsNames: state.showsMessagePreviews)
                 }
             }
         }
@@ -147,7 +157,7 @@ private struct SessionPageHeader: View {
                             SessionMenu.delete(head.ref, state: state)
                             if state.actionError == nil { state.goBack() }
                         }, onCancel: { state.confirmingDelete = nil })
-                    } else {
+                    } else if !head.ref.accountName.isEmpty {
                         let models = state.models(of: head.ref.sessionId)
                         SessionAccounts(state: state, ref: head.ref, models: models, offersQueue: true,
                                         waitIsSaid: queues.headline(for: head.ref, state: head.state, models: models) != nil)

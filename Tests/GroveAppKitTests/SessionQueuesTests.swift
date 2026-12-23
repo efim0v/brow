@@ -51,7 +51,7 @@ final class SessionQueuesTests: XCTestCase {
         }
         func resume(_ session: String, cwd: String, on account: AccountConfig, accounts: [AccountConfig], options: ResumeOptions, saying: SessionMover.Saying?,
                     opening: @escaping SessionMover.Opening, news: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd {
-            prompts.append(await saying?(session, account))
+            prompts.append(await saying?(session, account)?.text)
             return await move(session, to: account, accounts: accounts, newTab: false, news: news)
         }
         var works = true
@@ -587,21 +587,23 @@ final class SessionQueuesTests: XCTestCase {
         withExtendedLifetime(limits) {}
     }
 
-    /// The user's answers go to the account it opens on, and only with a start that takes them.
+    /// The user's answers go to the account it opens on, and stay unread for the engine to say so.
     func testItsAnswersGoAlongToTheAccountItOpensOn() async throws {
-        let engine = Engine([.step(.starting)], end: .moved(session: "new", pause: nil, note: nil))
+        let engine = Engine([.step(.starting)], end: .kept("There was no terminal."))
         let (state, limits) = closedState(engine, ["work": 97, "personal": 30])
         state.folders.home = try FixtureLite.tempDir("answers").path
         let store = try HarnessStore(folder: state.harness), long = Date().addingTimeInterval(-600)
         let asked = try store.ask([NewQuestion(title: "Which colour?", why: "Both fit.", parts: [.init(options: [.init(key: "1", text: "Blue"), .init(key: "2", text: "Green")])])],
                                   from: Asker(id: "old"), now: long)
         try store.answer(asked[0].id, with: Reply(.picks([.option("2")])), now: long)
-        await state.resume(closed, sending: true)
-        await wait("asked") { state.queues.moves["old"]?.phase == .running(.starting) }
-        await state.resume(closed, sending: true)
-        XCTAssertEqual(engine.prompts.map { $0?.contains("Green") }, [true], "a second click takes nothing along")
-        engine.gate.signal()
-        await wait("done") { state.queues.moves["old"]?.isMoved == true }
+        for count in 1...2 {
+            await state.resume(closed, sending: true)
+            await wait("asked") { engine.prompts.count == count }
+            await state.resume(closed, sending: true)
+            engine.gate.signal()
+            await wait("done") { if case .failed = state.queues.moves["old"]?.phase { true } else { false } }
+        }
+        XCTAssertEqual(engine.prompts.map { $0?.contains("Green") }, [true, true], "a second click takes nothing along, a second try does")
         withExtendedLifetime(limits) {}
     }
 

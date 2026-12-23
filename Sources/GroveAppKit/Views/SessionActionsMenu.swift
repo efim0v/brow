@@ -152,8 +152,8 @@ public enum SessionMenu {
             let account = state.config.accounts.first { $0.name == ref.accountName }
                 ?? state.defaultLaunchAccount
                 ?? AccountConfig(name: "default", configDir: "~/.claude")
-            let id = ref.sessionId
-            let answers: @Sendable () async -> String? = { await SessionPageReader.answers(for: id, account: account) }
+            let id = ref.sessionId, folder = state.harness
+            let answers: @Sendable () async -> String? = { await SessionPageReader.answers(for: id, account: account, folder: folder) }
             Task { await state.resumeSession(ref.session, as: account, saying: sending ? answers : nil) }
         }
     }

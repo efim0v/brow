@@ -13,8 +13,9 @@ public struct SessionPage: Sendable, Equatable {
         /// The first count of a long session: how much of it is read, 0…1.
         case counting(Double)
         case done(SessionUsage)
-        /// Claude Code wrote the session in a way this version cannot read.
-        case unreadable
+        /// Claude Code wrote the session in a way this version cannot count: only its subagents
+        /// are known, and no number of tokens is.
+        case unreadable(SessionUsage)
     }
 
     public let id: String
@@ -38,14 +39,23 @@ public struct SessionPage: Sendable, Equatable {
         self.answersWaiting = answersWaiting
     }
 
+    /// The count to show numbers from.
     public var usage: SessionUsage? { if case .done(let usage) = count { usage } else { nil } }
+
+    /// The count, trusted or not: its subagents are right either way.
+    var counted: SessionUsage? {
+        switch count {
+        case .done(let usage), .unreadable(let usage): usage
+        case .waiting, .counting: nil
+        }
+    }
 
     /// "context 412K · started 14 Nov": the footer's line; nil while neither is known.
     public func footer(now: Date, calendar: Calendar = .current) -> String? {
-        guard let usage else { return nil }
+        guard let counted else { return nil }
         var parts: [String] = []
-        if let context = usage.contextTokens { parts.append("context \(SessionPageText.tokens(context))") }
-        if let start = usage.startedAt { parts.append("started \(SessionPageText.day(start, now: now, calendar: calendar))") }
+        if let context = usage?.contextTokens { parts.append("context \(SessionPageText.tokens(context))") }
+        if let start = counted.startedAt { parts.append("started \(SessionPageText.day(start, now: now, calendar: calendar))") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
@@ -101,16 +111,20 @@ public struct SessionExchange: Sendable, Equatable, Identifiable {
 
 /// How the page writes numbers, times and models.
 public enum SessionPageText {
-    /// "938", "41K", "1.2M", "270M", "88B": three figures at most.
+    /// "938", "3K", "41K", "1.2M", "270M", "88B": three figures at most.
     public static func tokens(_ count: Int) -> String {
         for (unit, name) in [(1e9, "B"), (1e6, "M"), (1e3, "K")] {
             let value = Double(count) / unit
-            // 999.6K is 1.0M, not 1000K.
+            // 999.6K is 1M, not 1000K.
             guard value >= 0.9995 else { continue }
-            return (value < 9.95 ? String(format: "%.1f", value) : String(format: "%.0f", value)) + name
+            let text = String(format: value < 9.95 ? "%.1f" : "%.0f", value)
+            return (text.hasSuffix(".0") ? String(text.dropLast(2)) : text) + name
         }
         return String(count)
     }
+
+    /// "11,444".
+    static func whole(_ count: Int) -> String { count.formatted(.number.locale(Locale(identifier: "en_US"))) }
 
     /// "14 Nov", and the year when it is another one.
     public static func day(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
@@ -164,7 +178,7 @@ public enum SessionPageText {
     /// "3 working · 140 started"; nil when none ever was.
     public static func subagents(_ subagents: SessionUsage.Subagents) -> String? {
         guard subagents.started > 0 || !subagents.working.isEmpty else { return nil }
-        let started = "\(max(subagents.started, subagents.working.count)) started"
+        let started = "\(whole(max(subagents.started, subagents.working.count))) started"
         return subagents.working.isEmpty ? started : "\(subagents.working.count) working · \(started)"
     }
 
@@ -172,7 +186,7 @@ public enum SessionPageText {
     /// number above says it all.
     public static func starters(_ subagents: SessionUsage.Subagents) -> String? {
         guard subagents.startedByWorkflows > 0 else { return nil }
-        let runs = "\(subagents.startedByWorkflows) in \(subagents.workflows) workflow\(subagents.workflows == 1 ? "" : "s")"
-        return subagents.startedBySession == 0 ? runs : "\(subagents.startedBySession) by the session · \(runs)"
+        let runs = "\(whole(subagents.startedByWorkflows)) in \(whole(subagents.workflows)) workflow\(subagents.workflows == 1 ? "" : "s")"
+        return subagents.startedBySession == 0 ? runs : "\(whole(subagents.startedBySession)) by the session · \(runs)"
     }
 }

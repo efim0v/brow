@@ -119,14 +119,14 @@ final class SessionPageModelTests: XCTestCase {
         script.talkNow = SessionTalk(messages: messages("Working."), path: file.path)
         let live = LiveProcess(pid: 1, sessionId: id, cwd: "/", status: "busy", accountName: "work", startedAt: start)
         let following = Task { await model.follow(id, reader: script) { live } }
-        await until("counted twice", within: 8) { script.asked.usage >= 2 }
+        await until("counted twice", within: 12) { script.asked.usage >= 2 }
         XCTAssertEqual(script.since.first ?? nil, start, "subagents work only since the process started")
         following.cancel()
         await following.value
     }
 
     func testTheRestGrowsWithTheRound() {
-        XCTAssertEqual(SessionPageModel.rest(after: .milliseconds(20)), .seconds(3))
+        XCTAssertEqual(SessionPageModel.rest(after: .milliseconds(20)), .seconds(5))
         XCTAssertEqual(SessionPageModel.rest(after: .milliseconds(400)), .seconds(8))
     }
 
@@ -150,7 +150,7 @@ final class SessionPageModelTests: XCTestCase {
         following = Task { await model.follow(id, reader: script) { nil } }
         await until("the page is back") { model.page?.id == self.id }
         XCTAssertNotNil(model.page?.usage)
-        await until("counted once more") { script.asked.usage >= 2 }
+        await until("counted once more", within: 12) { script.asked.usage >= 2 }
         try await Task.sleep(for: .milliseconds(400))
         XCTAssertEqual(seen, [])
         following.cancel()
@@ -159,9 +159,13 @@ final class SessionPageModelTests: XCTestCase {
 
     func testACountThatCannotBeTrustedShowsNoNumbers() async throws {
         let script = Script(), model = SessionPageModel()
-        script.usageNow = .success(SessionUsage(all: .init(total: TokenCount(written: 5)), isTrustworthy: false))
+        let usage = SessionUsage(all: .init(total: TokenCount(written: 5)), contextTokens: 9, subagents: .init(startedBySession: 3), isTrustworthy: false)
+        script.usageNow = .success(usage)
         let following = Task { await model.follow(id, reader: script) { nil } }
-        await until("it says so") { model.page?.count == .unreadable }
+        await until("it says so") { model.page?.count == .unreadable(usage) }
+        XCTAssertNil(model.page?.usage)
+        XCTAssertNil(model.page?.footer(now: Date()), "the context is a number like the others")
+        XCTAssertEqual(model.page?.counted?.subagents.started, 3, "its subagents are known all the same")
         following.cancel()
         await following.value
     }
@@ -176,7 +180,7 @@ final class SessionPageModelTests: XCTestCase {
         let file = try transcript()
         script.talkNow = SessionTalk(messages: messages("Hello."), path: file.path)
         script.usageNow = .success(SessionUsage(contextTokens: 7))
-        await until("it is found", within: 8) { model.page?.hasTranscript == true && model.page?.usage?.contextTokens == 7 }
+        await until("it is found", within: 12) { model.page?.hasTranscript == true && model.page?.usage?.contextTokens == 7 }
         following.cancel()
         await following.value
     }

@@ -26,8 +26,9 @@ final class SessionPageRenderTests: XCTestCase {
     }
 
     private func panel(_ state: AppState, _ id: String, height: CGFloat = 556) -> some View {
-        SessionPageView(state: state, sessionID: id)
+        SessionScreen(state: state, sessionID: id)
             .environment(\.groveHost, .notch(width: 560))
+            .environment(\.groveAccent, NotchTheme.cream)
             .frame(width: 560, height: height)
             .padding(14)
             .background(Color.black)
@@ -74,7 +75,7 @@ final class SessionPageRenderTests: XCTestCase {
                     (.you, "make the address step validate inline, with errors under each field", 6)]))
             }),
             Shot(name: "unreadable", session: "s-checkout", page: { id, now in
-                var page = MadeUpSessionPages.working(id, now); page.count = .unreadable; return page
+                var page = MadeUpSessionPages.working(id, now); page.count = .unreadable(page.usage!); return page
             }),
             Shot(name: "just-started", session: "s-live-only", page: { id, _ in SessionPage(id: id, hasTranscript: false) }, state: { state in
                 state.liveSessions = [LiveProcess(

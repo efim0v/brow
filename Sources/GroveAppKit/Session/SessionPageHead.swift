@@ -20,8 +20,8 @@ struct SessionPageHead: Equatable {
 }
 
 extension AppState {
-    /// The session with this id: a project's, one of the other folders', or one that only runs
-    /// and has written nothing yet. nil when none of them has it.
+    /// The session with this id: a project's, one of the other folders', one that only runs and
+    /// has written nothing yet, or the one whose card opened its page. nil when none of them has it.
     func pageHead(of id: String) -> SessionPageHead? {
         let live = liveSessions.liveProcess(forSessionId: id, cwd: "")
         for project in config.projects {
@@ -45,13 +45,19 @@ extension AppState {
                                  lastActivity: live.startedAt ?? Date())
             return SessionPageHead(ref: ref, state: SessionState.of(live), project: (live.cwd as NSString).lastPathComponent)
         }
-        return nil
+        guard let opened = openedSession, opened.sessionId == id else { return nil }
+        // Its card may have seen it run; nothing does any more.
+        return SessionPageHead(ref: SessionRef(session: opened.session, isLive: false), state: .closed, project: (opened.cwd as NSString).lastPathComponent)
     }
 
     /// The reader of a session's page.
     func pageReader(of head: SessionPageHead) -> any SessionPageReading {
-        SessionPageReader(id: head.ref.sessionId, cwd: head.ref.cwd, transcript: head.transcript, accounts: config.accounts, claude: claude)
+        SessionPageReader(id: head.ref.sessionId, cwd: head.ref.cwd, transcript: head.transcript, accounts: config.accounts, claude: claude,
+                          folder: harness)
     }
+
+    /// Where the questions of the sessions are.
+    var harness: HarnessFolder { .live(home: folders.home) }
 
     // MARK: - The keyboard on the page
 
@@ -78,13 +84,20 @@ extension AppState {
         !ref.isLive && sessionPage.page?.id == ref.sessionId && sessionPage.page?.answersWaiting ?? 0 > 0
     }
 
+    /// ⌘↩ on the page: Resume with options; false while the session runs.
+    public func resumeWithOptions(_ id: String) -> Bool {
+        guard let ref = session(id: id), !ref.isLive else { return false }
+        beginConfigure(session: ref.session)
+        return true
+    }
+
     /// What a line does when it is clicked.
     func open(_ row: SessionPageRow, of ref: SessionRef) {
         switch row {
         case .prompt, .reply: sessionPage.toggle(row)
         case .earlier: sessionPage.toggleEarlier()
         case .terminal: goOrResume(ref)
-        case .question: break
+        case .question(let id): go(to: .question(id))
         case .allQuestions: sessionPage.showAllQuestions()
         }
     }

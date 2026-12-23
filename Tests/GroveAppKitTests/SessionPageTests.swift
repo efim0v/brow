@@ -59,7 +59,7 @@ final class SessionPageTests: XCTestCase {
     func testTokensHaveThreeFiguresAtMost() {
         let words = [0, 7, 938, 999, 1_000, 1_249, 9_940, 9_960, 41_200, 999_499, 999_600, 1_200_000, 270_000_000, 999_700_000, 88_000_000_000]
             .map(SessionPageText.tokens)
-        XCTAssertEqual(words, ["0", "7", "938", "999", "1.0K", "1.2K", "9.9K", "10K", "41K", "999K", "1.0M", "1.2M", "270M", "1.0B", "88B"])
+        XCTAssertEqual(words, ["0", "7", "938", "999", "1K", "1.2K", "9.9K", "10K", "41K", "999K", "1M", "1.2M", "270M", "1B", "88B"])
     }
 
     func testAModelsFamilyAndTheMix() {
@@ -81,7 +81,7 @@ final class SessionPageTests: XCTestCase {
         let busy = SessionUsage.Subagents(startedBySession: 44, startedByWorkflows: 96, workflows: 4, working: [agent])
         XCTAssertEqual(SessionPageText.subagents(busy), "1 working · 140 started")
         XCTAssertEqual(SessionPageText.starters(busy), "44 by the session · 96 in 4 workflows")
-        XCTAssertEqual(SessionPageText.starters(.init(startedByWorkflows: 3, workflows: 1)), "3 in 1 workflow")
+        XCTAssertEqual(SessionPageText.starters(.init(startedByWorkflows: 3_100, workflows: 1)), "3,100 in 1 workflow")
         XCTAssertNil(SessionPageText.starters(.init(startedBySession: 44)))
         XCTAssertEqual([20, 60, 6 * 60, 3_600, 7_800, 3 * 86_400].map(SessionPageText.duration), ["now", "1 min", "6 min", "1 h", "2 h 10 min", "3 d"])
     }

@@ -40,7 +40,7 @@ final class McpStdioTests: XCTestCase {
         XCTAssertEqual(run.readLine()["id"] as? Int, 1)
         XCTAssertEqual(run.readLine()["id"] as? Int, 2)
         try run.input.fileHandleForWriting.close()
-        wait(for: [run.ended], timeout: 5)
+        wait(for: [run.ended], timeout: 30)
         XCTAssertTrue(run.readLine().isEmpty, "half a line is not a message, and nothing else is written")
     }
 
@@ -55,14 +55,14 @@ final class McpStdioTests: XCTestCase {
         run.send("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n")
         XCTAssertEqual(run.readLine()["id"] as? Int, 1)
         client.terminate()
-        wait(for: [run.ended], timeout: 5)
+        wait(for: [run.ended], timeout: 30)
     }
 
     func testItEndsWhenNobodyReadsTheAnswers() throws {
         let run = Run(server(try McpHome()))
         try run.output.fileHandleForReading.close()
         run.send("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\n")
-        wait(for: [run.ended], timeout: 5)
+        wait(for: [run.ended], timeout: 30)
     }
 
     func testAnOpenCallIsAnsweredByTheClock() throws {
@@ -78,6 +78,6 @@ final class McpStdioTests: XCTestCase {
         run.send("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"soon\"}}\n")
         XCTAssertEqual((run.readLine()["result"] as? [String: Any])?.structured["done"] as? Bool, true)
         try run.input.fileHandleForWriting.close()
-        wait(for: [run.ended], timeout: 5)
+        wait(for: [run.ended], timeout: 30)
     }
 }

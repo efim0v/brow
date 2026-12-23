@@ -33,7 +33,7 @@ final class SessionPageMeasureTests: XCTestCase {
                 let passed = Date().timeIntervalSince(began) * 1_000
                 if messages == nil, model.page?.hasTranscript == true { messages = passed }
                 if saysCounting == nil, case .counting? = model.page?.count { saysCounting = passed }
-                if model.page?.usage != nil || model.page?.count == .unreadable { numbers = passed }
+                if model.page?.usage != nil || model.page?.counted != nil { numbers = passed }
             }
             print(String(format: "%@: messages %.0f ms, counting said %.0f ms, numbers %.0f ms, processor %.2f s", round,
                          messages ?? -1, saysCounting ?? -1, numbers ?? -1, Self.processor() - before))

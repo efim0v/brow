@@ -70,7 +70,7 @@ final class SessionPageReader: SessionPageReading, @unchecked Sendable {
     private var store: HarnessStore?
 
     init(id: String, cwd: String?, transcript: String?, accounts: [AccountConfig], claude: ClaudeService,
-         folder: HarnessFolder = .live()) {
+         folder: HarnessFolder) {
         self.id = id
         self.cwd = cwd
         self.accounts = accounts
@@ -151,7 +151,7 @@ final class SessionPageReader: SessionPageReading, @unchecked Sendable {
     /// The prompt a closed session is resumed with, so that the user's answers come along; nil
     /// when none wait any more. Whoever has Brow's tools fetches them itself, and still can when
     /// this start fails.
-    static func answers(for id: String, account: AccountConfig, folder: HarnessFolder = .live()) async -> String? {
+    static func answers(for id: String, account: AccountConfig, folder: HarnessFolder) async -> String? {
         await away(.userInitiated) {
             guard FileManager.default.fileExists(atPath: folder.database.path) else { return nil }
             let configDir = expandTilde(account.configDir)

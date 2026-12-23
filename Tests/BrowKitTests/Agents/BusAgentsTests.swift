@@ -89,6 +89,15 @@ final class BusAgentsTests: XCTestCase {
         XCTAssertEqual(reading.waiting, 1)
     }
 
+    func testForgettingAThingAndSeeingItsNotes() throws {
+        let checkout = mac.session("s-1", folder: "checkout-redesign")
+        _ = try bus.reserve(wish(48, "full test run"), by: checkout)
+        _ = try bus.release("test-box", note: "test data is still in there", by: checkout)
+        XCTAssertEqual(try agents.read().thing("test-box")?.past.map(\.note), ["test data is still in there"])
+        try agents.forget("test-box")
+        XCTAssertNil(try agents.read().thing("test-box"))
+    }
+
     func testTheUsersActionsGoThroughTheBus() throws {
         let checkout = mac.session("s-1", folder: "checkout-redesign"), media = mac.session("s-2", folder: "media-upload")
         _ = try bus.reserve(wish(48, "full test run"), by: checkout)
@@ -109,6 +118,7 @@ final class BusAgentsTests: XCTestCase {
         XCTAssertEqual(thing.hold?.who, .you)
         XCTAssertNil(thing.hold?.until)
 
+        XCTAssertThrowsError(try agents.forget("test-box"), "the user has it")
         try agents.takeBack("test-box", from: XCTUnwrap(hold()))
         XCTAssertNil(try agents.read().thing("test-box")?.hold)
 

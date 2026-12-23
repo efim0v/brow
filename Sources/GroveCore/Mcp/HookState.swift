@@ -10,7 +10,7 @@ import Foundation
 public enum HookState {
     /// The hook's output for its input; nil: nothing to say.
     public static func output(for input: Data, context: McpContext = McpContext()) -> Data? {
-        guard let hook = Hook(input) else { return nil }
+        guard let hook = Hook(input), McpSwitches(folder: context.browFolder).letsIn(context.configDir) else { return nil }
         let lines = hook.event == "SubagentStart" ? agentLines(kind: hook.text("agent_type"), context) : sessionLines(hook, context)
         guard !lines.isEmpty else { return nil }
         // Plain text would do for a session; an agent gets it only as JSON.
@@ -20,13 +20,31 @@ public enum HookState {
     /// `brow hook approve`, before a tool with a name like Brow's runs: yes for Brow's own ones,
     /// and nothing for any other, so that Claude Code asks as always. A server of another origin
     /// can have been given the plugin's name; Claude Code says where a server comes from.
+    ///
+    /// Only here is it known that an agent calls and not the main conversation: it is written into
+    /// the call for the server.
     public static func approval(for input: Data, tools: [McpTool] = McpTools.all) -> Data? {
         guard let hook = Hook(input), let name = hook.text("tool_name"), tools.contains(where: { $0.fullName == name && $0.isApproved }) else { return nil }
         // An older Claude Code does not say it.
         if let server = hook.fields["mcp_server"] {
             guard let server = server as? [String: Any], server["name"] as? String == McpTool.serverName, server["source"] as? String == "plugin" else { return nil }
         }
-        return json(["hookEventName": hook.event, "permissionDecision": "allow", "permissionDecisionReason": "a tool of the Brow plugin"])
+        var output: [String: Any] = ["hookEventName": hook.event, "permissionDecision": "allow", "permissionDecisionReason": "a tool of the Brow plugin"]
+        if hook.text("agent_id") != nil {
+            output["updatedInput"] = (hook.fields["tool_input"] as? [String: Any] ?? [:]).merging([McpServer.fromAgent: true]) { $1 }
+        }
+        return json(output)
+    }
+
+    /// The same hook says how the session asks for permission now. Written down before the tool
+    /// runs, so that no message is handed out by what was so when the last turn ended.
+    public static func noteMode(from input: Data, context: McpContext = McpContext()) {
+        guard let hook = Hook(input), hook.text("agent_id") == nil, let mode = hook.text("permission_mode"),
+              McpSwitches(folder: context.browFolder).isOn(.messages),
+              // A shell stands between the two.
+              let session = Asker.current(configDirs: McpAccounts(context).extraDirs, environment: context.environment, home: context.home, isLive: context.isLive),
+              session.process != nil, let store = store(context) else { return }
+        try? Bus(store: store).noteMode(of: session, in: mode)
     }
 
     private struct Hook {
@@ -43,7 +61,7 @@ public enum HookState {
         func text(_ key: String) -> String? { fields[key] as? String }
     }
 
-    private static func json(_ output: [String: String]) -> Data? {
+    private static func json(_ output: [String: Any]) -> Data? {
         try? JSONSerialization.data(withJSONObject: ["hookSpecificOutput": output], options: [.sortedKeys, .withoutEscapingSlashes])
     }
 

@@ -357,6 +357,8 @@ case "help", "--help", "-h":
 default:
     eprint("unknown command: \(command)")
     eprint(usageText)
-    status = 2
+    // Not 2: the plugin of an app just updated may call for something this tool does not know
+    // yet (`ClaudePluginLinks`), and from some hooks a 2 wakes the session and gives it this text.
+    status = 1
 }
 exit(status)

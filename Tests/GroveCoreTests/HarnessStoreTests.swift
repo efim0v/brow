@@ -135,6 +135,29 @@ final class HarnessStoreTests: XCTestCase {
         }
     }
 
+    /// Somebody reads at every moment, and as long SQLite does not begin the log of changes anew.
+    /// It must not keep the length it had then.
+    func testTheLogOfChangesBecomesShortAgain() throws {
+        func length() throws -> Int {
+            try XCTUnwrap(FileManager.default.attributesOfItem(atPath: fixture.folder.root.path + "/harness.db-wal")[.size] as? Int)
+        }
+        func write(_ rows: Range<Int>) throws {
+            try store.db.write { db in
+                for n in rows { try db.run("INSERT INTO progress(session, key, title) VALUES('x', ?, ?)", [SQLValue(n), .text(String(repeating: "x", count: 4000))]) }
+            }
+        }
+        let reader = try fixture.store()
+        try reader.db.read { db in
+            _ = try db.rows("SELECT * FROM question")
+            try write(0..<2000)
+            try write(2000..<2001)
+        }
+        XCTAssertGreaterThan(try length(), 8_000_000)
+        try write(2001..<2002)
+        XCTAssertLessThan(try length(), 1_000_000)
+        XCTAssertEqual(try reader.db.rows("SELECT COUNT(*) AS n FROM progress").first?.int("n"), 2002)
+    }
+
     // MARK: - Asking
 
     func testTheSameQuestionTwiceIsOneQuestion() throws {

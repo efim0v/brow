@@ -228,7 +228,7 @@ macOS 26 或更高版本；预编译版本仅支持 Apple 芯片。Brow 位于�
    对列出的每个文件，打开其 `statusLine.command` 指向的脚本：其中的 `GROVE_ORIG` 一行保存着你原来的命令。把这条命令填回去；如果 `GROVE_ORIG` 为空，就删除 `statusLine` 键。
 2. 如果开启过 **Let Claude use Brow**，请先在 Settings → Claude 中关闭它，并等到所有账号都不再显示进度指示。Claude Code 会在每个账号的 `settings.json` 中留下两个空条目，并在其 `plugins/cache/brow-app` 中留下插件少量文件的副本，可以删除。如果开启过 **Launch at login**，先在 Settings → General 中关闭它。然后用刘海面板底部 ⚙ 菜单中的 **Quit Brow** 退出 Brow，或者在 Brow 的设置窗口位于最前面时按 ⌘Q。
 3. 删除应用：运行 `brew uninstall --cask efim0v/tap/brow` 和 `brew uninstall efim0v/tap/brow-cli`，或者把 `Brow.app` 和 `brow` 工具移到废纸篓。
-4. 关闭 Brow 为各账号打开的浏览器窗口，然后删除 Brow 的文件：它的设置、缓存的读数、上次的项目列表、各会话的提问、回答和消息、会话的账号队列、宠物的状态、各账号的浏览器配置文件（包括其中的 Cookie 和已保存的密码）、Workspaces 的文件夹（其配置、包装脚本、代码统计和请求节奏文件），以及 macOS 为 Brow 保存的数据。仍然打开的会话会继续运行：
+4. 关闭 Brow 为各账号打开的浏览器窗口，然后删除 Brow 的文件：它的设置、缓存的读数、上次的项目列表、各会话的提问、回答和消息、会话的账号队列、宠物的状态、各账号的浏览器配置文件（包括其中的 Cookie 和已保存的密码）、Workspaces 的文件夹（其配置、包装脚本、代码统计和请求节奏文件），以及 macOS 为 Brow 保存的数据。请先关闭各个会话：仍然打开的会话没有这些文件也会继续运行，但可能会重新创建其中一部分。
 
    ```sh
    rm -rf ~/Library/Application\ Support/Brow

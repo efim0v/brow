@@ -128,7 +128,7 @@ final class HarnessProcessesTests: XCTestCase {
                                           "--advice", "1", "--session", "media-upload", "--wait", "60"])
         let store = try fixture.store()
         var id: String?
-        for _ in 0..<400 where id == nil {
+        for _ in 0..<1_200 where id == nil {
             id = try store.open().first?.id
             usleep(25_000)
         }

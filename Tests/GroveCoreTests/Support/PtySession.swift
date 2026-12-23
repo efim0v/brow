@@ -92,7 +92,7 @@ final class PtySession: @unchecked Sendable {
     }
 
     /// Waits for the program itself to end, and says how.
-    func waitForEnd(_ limit: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) -> Int32? {
+    func waitForEnd(_ limit: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) -> Int32? {
         eventually(limit, "the program did not end; it wrote: \(output.suffix(600))", file: file, line: line) {
             var status: Int32 = 0
             guard waitpid(pid, &status, WNOHANG) == pid else { return false }
@@ -102,14 +102,14 @@ final class PtySession: @unchecked Sendable {
         return status
     }
 
-    func wait(for text: String, _ limit: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
+    func wait(for text: String, _ limit: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line) {
         eventually(limit, "no \(text) in: \(output.suffix(600))", file: file, line: line) { output.contains(text) }
     }
 }
 
 /// Polls `condition`; fails with `message` when it does not come true in time.
 @discardableResult
-func eventually(_ limit: TimeInterval = 15, _ message: @autoclosure () -> String = "it did not happen",
+func eventually(_ limit: TimeInterval = 30, _ message: @autoclosure () -> String = "it did not happen",
                 file: StaticString = #filePath, line: UInt = #line, _ condition: () -> Bool) -> Bool {
     let deadline = Date().addingTimeInterval(limit)
     while !condition() {

@@ -83,7 +83,7 @@ final class AppStateSessionsTests: XCTestCase {
     private let running = LiveProcess(pid: 7, sessionId: "s1", cwd: "/ws/a", status: "busy", accountName: "work")
 
     private func wait(for condition: () -> Bool) async {
-        for _ in 0..<200 where !condition() { try? await Task.sleep(nanoseconds: 10_000_000) }
+        for _ in 0..<3_000 where !condition() { try? await Task.sleep(nanoseconds: 10_000_000) }
     }
 
     func testResumeOnARowThatRunsByNowGoesToIt() async throws {

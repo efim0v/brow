@@ -171,14 +171,14 @@ final class BusProcessesTests: XCTestCase {
             }
             ended.fulfill()
         }
-        for _ in 0..<400 where try bus.look().board.line.isEmpty { usleep(5000) }
+        for _ in 0..<6_000 where try bus.look().board.line.isEmpty { usleep(5000) }
         mac.sleep(hours: 5)
         utimes(mac.harness.folder.signal.path, nil)
         usleep(100_000)
         XCTAssertEqual(try bus.look().board.line.count, 1, "asleep it does not count")
         mac.pass(minutes: 60)
         utimes(mac.harness.folder.signal.path, nil)
-        wait(for: [ended], timeout: 5)
+        wait(for: [ended], timeout: 30)
         XCTAssertEqual(try bus.look().board.line, [])
     }
 

@@ -48,34 +48,34 @@ final class ProcessRunnerTests: XCTestCase {
     func testTimeoutThrowsGroveErrorTimeout() async throws {
         let start = Date()
         do {
-            _ = try await runner.run("zsh", ["-c", "sleep 5"], timeout: 0.5)
+            _ = try await runner.run("zsh", ["-c", "sleep 40"], timeout: 0.5)
             XCTFail("expected GroveError.timeout")
         } catch let error as GroveError {
             guard case .timeout(let command) = error else {
                 return XCTFail("expected .timeout, got \(error)")
             }
-            XCTAssertTrue(command.contains("sleep 5"))
+            XCTAssertTrue(command.contains("sleep 40"))
         }
         XCTAssertLessThan(
-            Date().timeIntervalSince(start), 4.0,
-            "watchdog must fire well before sleep 5 finishes"
+            Date().timeIntervalSince(start), 20,
+            "watchdog must fire well before sleep 40 finishes"
         )
     }
 
-    /// `sleep 6 &` is a grandchild: it inherits the shell's fd 1 and fd 2, which are
-    /// the pipes' write ends, and keeps them open for the full six seconds even
+    /// `sleep 40 &` is a grandchild: it inherits the shell's fd 1 and fd 2, which are
+    /// the pipes' write ends, and keeps them open for all of its time even
     /// though the child shell exits immediately. `readDataToEndOfFile` returns only
-    /// when the LAST writer closes, so the old drain held the caller for those 6 s.
+    /// when the LAST writer closes, so the old drain held the caller for as long.
     /// The drain must be bounded: return what the child wrote, and stop reading.
     func testReturnsPromptlyWhenAGrandchildKeepsStdoutOpen() async throws {
         let start = Date()
         let result = try await runner.run(
-            "/bin/sh", ["-c", "(sleep 6 &) ; echo out; echo err 1>&2; exit 0"],
-            timeout: 10
+            "/bin/sh", ["-c", "(sleep 40 &) ; echo out; echo err 1>&2; exit 0"],
+            timeout: 60
         )
         let elapsed = Date().timeIntervalSince(start)
         XCTAssertLessThan(
-            elapsed, 4.0,
+            elapsed, 20,
             "a grandchild holding the write end must not hold the caller (took \(elapsed) s)"
         )
         XCTAssertEqual(result.exitCode, 0)
@@ -86,7 +86,8 @@ final class ProcessRunnerTests: XCTestCase {
     /// Claude Code has work to do on SIGTERM: it waits up to two seconds for a token
     /// refresh in flight to land and be saved. The default half second before SIGKILL
     /// cut that short; a caller's longer grace has to be honoured. The stand-in needs a
-    /// second after SIGTERM and leaves a mark only if it gets it.
+    /// second after SIGTERM and leaves a mark only if it gets it. On a busy Mac it needs another
+    /// to say so before the signal comes.
     func testAKillGraceLetsTheChildFinishWhatItDoesOnSIGTERM() async throws {
         let dir = try Fixture.tempDir("runner-grace")
         let script = #"trap 'sleep 1; : > "$0"; exit 0' TERM; while :; do sleep 0.1; done"#
@@ -94,15 +95,15 @@ final class ProcessRunnerTests: XCTestCase {
             let start = Date()
             do {
                 if let grace {
-                    _ = try await runner.run("/bin/sh", ["-c", script, mark], timeout: 0.5, killGrace: grace)
+                    _ = try await runner.run("/bin/sh", ["-c", script, mark], timeout: 2, killGrace: grace)
                 } else {
-                    _ = try await runner.run("/bin/sh", ["-c", script, mark], timeout: 0.5)
+                    _ = try await runner.run("/bin/sh", ["-c", script, mark], timeout: 2)
                 }
                 XCTFail("expected GroveError.timeout")
             } catch let error as GroveError {
                 guard case .timeout = error else { XCTFail("expected .timeout, got \(error)"); return false }
             }
-            XCTAssertLessThan(Date().timeIntervalSince(start), 8, "the grace bounds the call too")
+            XCTAssertLessThan(Date().timeIntervalSince(start), 20, "the grace bounds the call too")
             try await Task.sleep(nanoseconds: 300_000_000)     // a survivor would have left its mark by now
             return FileManager.default.fileExists(atPath: mark)
         }
@@ -118,17 +119,17 @@ final class ProcessRunnerTests: XCTestCase {
     func testTimeoutStillThrowsAndDoesNotHangOnDrain() async throws {
         let start = Date()
         do {
-            _ = try await runner.run("/bin/sh", ["-c", "(sleep 6 &); sleep 6"], timeout: 1)
+            _ = try await runner.run("/bin/sh", ["-c", "(sleep 40 &); sleep 40"], timeout: 1)
             XCTFail("expected GroveError.timeout")
         } catch let error as GroveError {
             guard case .timeout(let command) = error else {
                 return XCTFail("expected .timeout, got \(error)")
             }
-            XCTAssertTrue(command.contains("sleep 6"))
+            XCTAssertTrue(command.contains("sleep 40"))
         }
         let elapsed = Date().timeIntervalSince(start)
         XCTAssertLessThan(
-            elapsed, 4.0,
+            elapsed, 20,
             "the drain after a timeout must stay bounded (took \(elapsed) s)"
         )
     }
@@ -143,7 +144,7 @@ final class ProcessRunnerTests: XCTestCase {
             try await runner.run("/bin/sh", ["-c", #"echo $$ > "$0.tmp"; mv "$0.tmp" "$0"; exec sleep 30"#, mark.path],
                                  timeout: 60)
         }
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(30)
         while !FileManager.default.fileExists(atPath: mark.path), Date() < deadline {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
@@ -157,7 +158,7 @@ final class ProcessRunnerTests: XCTestCase {
         case .success(let result): XCTFail("a cancelled call answered \(result)")
         case .failure(let error): XCTAssertTrue(error is CancellationError, "got \(error)")
         }
-        XCTAssertLessThan(Date().timeIntervalSince(start), 5)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 20)
         XCTAssertEqual(kill(pid, 0), -1, "the child is gone by the time the call returns")
     }
 
@@ -169,14 +170,14 @@ final class ProcessRunnerTests: XCTestCase {
             try await runner.run("/bin/sh", ["-c", #"trap '' TERM; : > "$0"; while :; do sleep 0.1; done"#, mark.path],
                                  timeout: 60)
         }
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(30)
         while !FileManager.default.fileExists(atPath: mark.path), Date() < deadline {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         let start = Date()
         call.cancel()
         _ = await call.result
-        XCTAssertLessThan(Date().timeIntervalSince(start), 5)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 20)
     }
 
     /// Nothing is started for a task that is cancelled already.

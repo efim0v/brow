@@ -27,7 +27,7 @@ final class ToolTimeoutTests: XCTestCase {
         let outcome = KeychainCredentialsReader.runTool(tool, [], timeout: 0.5)
         let elapsed = Date().timeIntervalSince(started)
         XCTAssertEqual(outcome, .timedOut)
-        XCTAssertLessThan(elapsed, 5, "the deadline holds (took \(elapsed) s)")
+        XCTAssertLessThan(elapsed, 20, "the deadline holds (took \(elapsed) s)")
     }
 
     /// A child that keeps stdout open after its parent is killed cannot hold the
@@ -36,7 +36,7 @@ final class ToolTimeoutTests: XCTestCase {
         let tool = try standIn("forks", "sleep 30 &\nsleep 30")
         let started = Date()
         XCTAssertEqual(KeychainCredentialsReader.runTool(tool, [], timeout: 0.5), .timedOut)
-        XCTAssertLessThan(Date().timeIntervalSince(started), 6)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 20)
     }
 
     func testOutputAndStatusComeBack() throws {

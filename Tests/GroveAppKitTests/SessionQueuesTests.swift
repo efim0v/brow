@@ -87,7 +87,7 @@ final class SessionQueuesTests: XCTestCase {
     private func rows(_ state: AppState) -> [ProjectSessionRow] { state.recentSessionsByProject.values.joined().map { $0 } }
     private func ref(_ state: AppState) -> SessionRef { SessionRef(row: rows(state)[0]) }
     private func wait(_ what: String, _ condition: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
-        let end = Date().addingTimeInterval(20)
+        let end = Date().addingTimeInterval(30)
         while !condition(), Date() < end { try? await Task.sleep(nanoseconds: 5_000_000) }
         XCTAssertTrue(condition(), what, file: file, line: line)
     }

@@ -61,10 +61,23 @@ final class SessionPageModelTests: XCTestCase {
                                       SessionMessage(author: .you, text: "start with the header", at: Date(timeIntervalSince1970: 100))])
     }
 
-    private func until(_ what: String, within seconds: Double = 5, _ isTrue: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
+    private func until(_ what: String, within seconds: Double = 30, _ isTrue: () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
         let end = Date().addingTimeInterval(seconds)
         while !isTrue(), Date() < end { try? await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(isTrue(), what, file: file, line: line)
+    }
+
+    /// Reads come late on a busy Mac: waits until none came for a while.
+    private func untilQuiet(_ script: Script, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let end = Date().addingTimeInterval(30)
+        var before = script.asked
+        repeat {
+            try await Task.sleep(for: SessionPageModel.rest + .milliseconds(800))
+            let now = script.asked
+            if now == before { return }
+            before = now
+        } while Date() < end
+        XCTFail("it goes on reading: \(before)", file: file, line: line)
     }
 
     private func transcript() throws -> URL {
@@ -111,9 +124,9 @@ final class SessionPageModelTests: XCTestCase {
         let following = Task { await model.follow(id, reader: script) { nil } }
         await until("it was counted") { model.page?.usage != nil && script.asked.talk > 0 && script.asked.questions > 0 }
         // The count looks once more when the transcript begins to be watched.
-        try await Task.sleep(for: SessionPageModel.rest + .milliseconds(800))
+        try await untilQuiet(script)
         let before = script.asked
-        try await Task.sleep(for: SessionPageModel.rest + .milliseconds(500))
+        try await Task.sleep(for: SessionPageModel.rest + .milliseconds(500))      // nothing is to happen
         XCTAssertEqual(script.asked.usage, before.usage, "a closed session is not counted again")
         XCTAssertEqual(script.asked.talk, before.talk)
         XCTAssertEqual(script.asked.questions, before.questions)
@@ -121,7 +134,7 @@ final class SessionPageModelTests: XCTestCase {
         following.cancel()
         await following.value
         try append(to: file)
-        try await Task.sleep(for: .milliseconds(700))
+        try await Task.sleep(for: .milliseconds(700))      // nothing is to happen
         XCTAssertEqual(script.asked.talk, before.talk, "a page that is gone reads nothing")
         XCTAssertEqual(script.asked.usage, before.usage)
     }
@@ -132,7 +145,7 @@ final class SessionPageModelTests: XCTestCase {
         script.talkNow = SessionTalk(messages: messages("Working."), path: file.path)
         let live = LiveProcess(pid: 1, sessionId: id, cwd: "/", status: "busy", accountName: "work", startedAt: start)
         let following = Task { await model.follow(id, reader: script) { live } }
-        await until("counted twice", within: 12) { script.asked.usage >= 2 }
+        await until("counted twice") { script.asked.usage >= 2 }
         XCTAssertEqual(script.since.first ?? nil, start, "subagents work only since the process started")
         following.cancel()
         await following.value
@@ -164,8 +177,8 @@ final class SessionPageModelTests: XCTestCase {
         following = Task { await model.follow(id, reader: script) { nil } }
         await until("the page is back") { model.page?.id == self.id }
         XCTAssertNotNil(model.page?.usage)
-        await until("counted once more", within: 12) { script.asked.usage >= 2 }
-        try await Task.sleep(for: .milliseconds(400))
+        await until("counted once more") { script.asked.usage >= 2 }
+        try await Task.sleep(for: .milliseconds(400))      // nothing is to happen
         XCTAssertEqual(seen, [])
         following.cancel()
         await following.value
@@ -210,9 +223,9 @@ final class SessionPageModelTests: XCTestCase {
         script.talkNow = SessionTalk(messages: messages("Done."), path: file.path)
         let following = Task { await model.follow(id, reader: script) { nil } }
         await until("it was counted") { model.page?.usage != nil && model.page?.hasTranscript == true }
-        try await Task.sleep(for: SessionPageModel.rest + .milliseconds(800))
+        try await untilQuiet(script)
         let before = script.asked.usage
-        try await Task.sleep(for: SessionPageModel.rest + .milliseconds(300))
+        try await Task.sleep(for: SessionPageModel.rest + .milliseconds(300))      // nothing is to happen
         XCTAssertEqual(script.asked.usage, before, "nothing is counted on the same day")
         clock.now += 3600
         await until("counted for the new day") { script.asked.usage > before }
@@ -303,7 +316,7 @@ final class SessionPageModelTests: XCTestCase {
         let file = try transcript()
         script.talkNow = SessionTalk(messages: messages("Hello."), path: file.path)
         script.usageNow = .success(SessionUsage(contextTokens: 7))
-        await until("it is found", within: 12) { model.page?.hasTranscript == true && model.page?.usage?.contextTokens == 7 }
+        await until("it is found") { model.page?.hasTranscript == true && model.page?.usage?.contextTokens == 7 }
         following.cancel()
         await following.value
     }

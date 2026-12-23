@@ -158,14 +158,14 @@ final class NotchPanelHeightTests: XCTestCase {
         XCTAssertGreaterThan(layouts, 0, "the first render laid the section out")
         // What a cycle's flags do to the store: publish, and change nothing the section draws.
         for _ in 0..<4 { store.objectWillChange.send() }
-        try await Task.sleep(nanoseconds: 50_000_000)
+        try await Task.sleep(nanoseconds: 50_000_000)      // nothing is to happen; one that comes later is counted below
         XCTAssertEqual(panel.limitsLayouts, layouts, "nothing it draws changed: not laid out again")
         XCTAssertEqual(panel.model.frames.expanded.height, height)
         store.settings.showCalendar = false
-        try await Task.sleep(nanoseconds: 50_000_000)
+        try await waitUntil("the panel to be shorter by the month") {
+            panel.model.frames.expanded.height < height - CalendarView.estimatedHeight / 2
+        }
         XCTAssertEqual(panel.limitsLayouts, layouts + 1, "the month went: laid out once")
-        XCTAssertLessThan(panel.model.frames.expanded.height, height - CalendarView.estimatedHeight / 2,
-                          "and the panel is shorter by it")
     }
 
     /// The window is `applyFrame`'s alone. The host takes no size from SwiftUI (with its default options it

@@ -112,7 +112,7 @@ final class StandstillNoticesTests: XCTestCase {
         stops(since: Date().addingTimeInterval(-StandstillNotices.after + 0.3))
         XCTAssertEqual(poster.posted, [])
         now = Date().addingTimeInterval(1)
-        let end = Date().addingTimeInterval(10)
+        let end = Date().addingTimeInterval(30)
         while poster.posted.isEmpty, Date() < end { try? await Task.sleep(nanoseconds: 20_000_000) }
         XCTAssertEqual(poster.posted.count, 1)
     }

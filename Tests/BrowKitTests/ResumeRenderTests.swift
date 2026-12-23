@@ -92,13 +92,12 @@ final class ResumeRenderTests: XCTestCase {
         let engine = StillEngine()
         let state = try world(work: 97, mover: engine)
         await state.resume(accounts.ref(state))
-        for _ in 0..<400 where engine.asked.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        try await waitUntil("the engine to be asked") { !engine.asked.isEmpty }
         engine.say(.step(.starting))
-        for _ in 0..<400 where state.queues.moves[MadeUpQueue.session]?.phase != .running(.starting) { try await Task.sleep(nanoseconds: 10_000_000) }
+        try await waitUntil("the step to arrive") { state.queues.moves[MadeUpQueue.session]?.phase == .running(.starting) }
         try draw("card-on-the-way", card(state, hovered: false))
         engine.finish(.kept("Claude Code did not copy the conversation: the network is down."))
-        for _ in 0..<400 where state.queues.moves[MadeUpQueue.session]?.isUnderWay == true { try await Task.sleep(nanoseconds: 10_000_000) }
-        XCTAssertEqual(state.queues.moves[MadeUpQueue.session]?.isUnderWay, false)
+        try await waitUntil("the end to arrive") { state.queues.moves[MadeUpQueue.session]?.isUnderWay == false }
         try draw("card-stays-closed", card(state, hovered: false))
     }
 }

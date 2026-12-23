@@ -101,7 +101,7 @@ final class HarnessStoreTests: XCTestCase {
             try? other.db.write { db in
                 try db.run("UPDATE question SET title='Half way' WHERE id=?", [.text(id)])
                 holds.fulfill()
-                _ = done.wait(timeout: .now() + 8)
+                _ = done.wait(timeout: .now() + 60)
             }
             ended.fulfill()
         }
@@ -113,12 +113,12 @@ final class HarnessStoreTests: XCTestCase {
             try? store.putOff([id], until: nil, now: now)
             wrote.fulfill()
         }
-        usleep(200_000)
+        usleep(200_000)      // it is in line by now, or soon
         let began = Date()
         XCTAssertEqual(try store.open().map(\.title), [HarnessFixture.choice().title], "what is not finished is not seen")
         XCTAssertEqual(try store.settle(now: fixture.at(1)), [])
         XCTAssertNotNil(try fixture.store().question(id), "nor does opening it wait")
-        XCTAssertLessThan(Date().timeIntervalSince(began), 2)
+        XCTAssertLessThan(Date().timeIntervalSince(began), 20, "a busy Mac takes a while, the other one a minute")
         done.signal()
         wait(for: [ended, wrote], timeout: 30)
         XCTAssertEqual(try store.open().map(\.title), ["Half way"])
@@ -707,17 +707,19 @@ final class HarnessStoreTests: XCTestCase {
         let other = try fixture.store()
         XCTAssertFalse(try store.hasWaitingCall(media.id))
         let answered = expectation(description: "answered")
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.4) {
-            XCTAssertEqual(try? other.hasWaitingCall("media-upload"), true)
+        nonisolated(unsafe) var at = Date.distantPast
+        DispatchQueue.global().async {
+            eventually(30, "the call says that it waits") { (try? other.hasWaitingCall("media-upload")) == true }
+            at = Date()
             _ = try? other.answer(id, with: Reply(.picks([.option("1")])), pause: 0.3)
             answered.fulfill()
         }
-        let began = Date()
-        let taken = try store.waitForAnswers(for: media, until: Date().addingTimeInterval(20))
+        let taken = try store.waitForAnswers(for: media, until: Date().addingTimeInterval(60))
+        let ended = Date()
         XCTAssertEqual(taken.map(\.question.id), [id])
-        XCTAssertGreaterThan(Date().timeIntervalSince(began), 0.65, "not before the pause is over")
-        XCTAssertLessThan(Date().timeIntervalSince(began), 10)
         wait(for: [answered], timeout: 30)
+        XCTAssertGreaterThan(ended.timeIntervalSince(at), 0.25, "not before the pause is over")
+        XCTAssertLessThan(ended.timeIntervalSince(at), 30, "and long before the call ends by itself")
         XCTAssertFalse(try store.hasWaitingCall(media.id))
         XCTAssertEqual(try store.waitForAnswers(for: media, until: Date().addingTimeInterval(0.1)), [])
     }

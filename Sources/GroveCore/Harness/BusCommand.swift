@@ -132,9 +132,10 @@ public struct BusCommand {
     }
 
     /// "19:34"
-    public static func clock(_ date: Date) -> String {
+    public static func clock(_ date: Date, in zone: TimeZone = .current) -> String {
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = zone
         format.dateFormat = "HH:mm"
         return format.string(from: date)
     }

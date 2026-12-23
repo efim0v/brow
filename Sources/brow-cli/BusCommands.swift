@@ -4,7 +4,8 @@
 import Foundation
 import GroveCore
 
-// `brow bus`: what sessions share, and `brow bus with`: a command that waits for its turn.
+// `brow bus`: what sessions share, `brow bus with`: a command that waits for its turn, and
+// `brow bus wait`: the hook that sits by a session and wakes it.
 
 private func busUsage() -> String {
     """
@@ -21,6 +22,7 @@ private func busUsage() -> String {
 /// The things sessions share, for people and scripts, and one command with one of them.
 func cmdBus(_ rest: [String]) -> Int32 {
     if rest.first == "with" { return busWith(Array(rest.dropFirst())) }
+    if rest == ["wait"] { return busWait() }
     guard let parsed = parseArgs(rest, flagNames: ["--json", "--help"], optionNames: []), parsed.positionals.isEmpty else {
         eprint(busUsage())
         return 2
@@ -54,6 +56,12 @@ private func busWith(_ rest: [String]) -> Int32 {
     let wish = Wish(parsed.positionals[0], minutes: minutes, for: purpose, about: parsed.options["--about"])
     BusCommand(wish, run: Array(rest[(end + 1)...]), by: Asker.current(configDirs: busAccounts()), context: busContext(),
                say: { eprint("\(toolName) bus: \($0)") }).run()
+}
+
+/// Claude Code runs it, nobody else. What it ends with is all it has to say: see `BusWaiter`.
+private func busWait() -> Int32 {
+    let input = isatty(STDIN_FILENO) == 0 ? FileHandle.standardInput.readDataToEndOfFile() : Data()
+    return BusWaiter(configDirs: busAccounts(), say: { eprint($0) }).run(input: input)
 }
 
 // MARK: - Output

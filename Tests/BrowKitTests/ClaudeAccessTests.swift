@@ -13,7 +13,9 @@ private final class MadeUpPlugin: ClaudePluginInstalling, @unchecked Sendable {
     private var states: [String: ClaudePlugin.State]
     private var log: [String] = []
     private var busy = 0
-    let refuses: Set<String>
+    var refuses: Set<String>
+    /// Takes the plugin out before it refuses, as a repair that fails half way.
+    var dropsWhenRefusing = false
 
     init(_ states: [String: ClaudePlugin.State] = [:], refuses: Set<String> = []) { (self.states, self.refuses) = (states, refuses) }
 
@@ -24,7 +26,10 @@ private final class MadeUpPlugin: ClaudePluginInstalling, @unchecked Sendable {
         lock.withLock { log.append("\(verb) \(dir)"); busy += 1; XCTAssertEqual(busy, 1, "one Claude Code at a time") }
         defer { lock.withLock { busy -= 1 } }
         await Task.yield()
-        if verb != "state", refuses.contains(dir) { throw ClaudePlugin.Failure.refused("Claude Code said: disk is full") }
+        if verb != "state", refuses.contains(dir) {
+            if dropsWhenRefusing { lock.withLock { states[dir] = .missing } }
+            throw ClaudePlugin.Failure.refused("Claude Code said: disk is full")
+        }
         return lock.withLock { let next = change(states[dir] ?? .missing); states[dir] = next; return next }
     }
 
@@ -51,6 +56,18 @@ final class ClaudeAccessTests: XCTestCase {
         XCTAssertEqual(plugin.calls, [])
     }
 
+    func testMessagesAreDeletedNow() async throws {
+        let access = access(MadeUpPlugin())
+        let nothing = await access.deleteMessages()
+        XCTAssertTrue(nothing)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: switches.folder.database.path), "no store is made for it")
+        // No folder of that name can be: what the store says is passed on.
+        try FileManager.default.createDirectory(at: switches.folder.database, withIntermediateDirectories: true)
+        let broken = await access.deleteMessages()
+        XCTAssertFalse(broken)
+        XCTAssertTrue(access.problem?.hasPrefix("Brow could not delete the messages: ") ?? false)
+    }
+
     func testOnAndOffForEveryAccount() async {
         let plugin = MadeUpPlugin(["/off": .switchedOff], refuses: ["/full"])
         let access = access(plugin)
@@ -70,7 +87,7 @@ final class ClaudeAccessTests: XCTestCase {
     /// The next launch, with the switch on.
     func testALaunchLooksAndAddsOnlyWhatIsNew() async throws {
         try switches.letClaudeIn(true)
-        for (dir, isIn) in [("/a", true), ("/gone", true), ("/out", false)] { try switches.set(account: dir, isIn) }
+        for (dir, state) in [("/a", .joined), ("/gone", .joined), ("/out", .out)] as [(String, McpSwitches.Account)] { try switches.set(account: dir, state) }
         let plugin = MadeUpPlugin(["/a": .inStep])
         let access = access(plugin)
         access.keep(["/a", "/gone", "/out", "/new"])
@@ -85,12 +102,12 @@ final class ClaudeAccessTests: XCTestCase {
         access.tick(["/a"], false)
         await access.settle()
         XCTAssertEqual(plugin.calls, ["install /gone", "uninstall /a"])
-        XCTAssertEqual([switches.account("/gone"), switches.account("/a")], [true, false])
+        XCTAssertEqual([switches.account("/gone"), switches.account("/a")], [.joined, .out])
     }
 
     func testALaunchRepairsWhatNoLongerWorks() async throws {
         try switches.letClaudeIn(true)
-        for dir in ["/broken", "/old", "/off"] { try switches.set(account: dir, true) }
+        for dir in ["/broken", "/old", "/off"] { try switches.set(account: dir, .joined) }
         let plugin = MadeUpPlugin(["/broken": .broken("cache-miss"), "/old": .otherVersion("0.6.0"), "/off": .switchedOff])
         let access = access(plugin)
         access.keep(["/broken", "/old", "/off"])
@@ -101,13 +118,78 @@ final class ClaudeAccessTests: XCTestCase {
 
     /// It could not be taken out while the account's disk was full; the next launch does it.
     func testWhatCouldNotBeTakenOutIsTriedAgain() async throws {
-        try switches.set(account: "/a", true)
+        try switches.set(account: "/a", .joined)
         try switches.letClaudeIn(false)
         let plugin = MadeUpPlugin(["/a": .inStep])
         let access = access(plugin)
         access.keep(["/a", "/never"])
         await access.settle()
         XCTAssertEqual(plugin.calls, ["uninstall /a"])
+    }
+
+    /// The plugin may still be there after the tick has gone, so it is said and tried again.
+    func testAnUntickedAccountThatRefusesIsNotForgotten() async throws {
+        try switches.letClaudeIn(true)
+        try switches.set(account: "/a", .joined)
+        let plugin = MadeUpPlugin(["/a": .inStep], refuses: ["/a"])
+        let first = access(plugin)
+        first.keep(["/a"])
+        first.tick(["/a"], false)
+        await first.settle()
+        XCTAssertFalse(first.isTicked(["/a"]))
+        XCTAssertEqual(ClaudeSettingsTab.line([first.statuses["/a"]], isTicked: false),
+                       .init(short: "Not taken out", long: "Claude Code said: disk is full", canTryAgain: true))
+        XCTAssertEqual(plugin.calls, ["state /a", "uninstall /a"])
+
+        // The next launch, and the main switch.
+        let second = access(plugin)
+        second.keep(["/a"])
+        await second.settle()
+        XCTAssertEqual(plugin.calls, ["uninstall /a"])
+        second.turn(on: false)
+        await second.settle()
+        XCTAssertEqual(plugin.calls, ["uninstall /a"])
+        XCTAssertEqual(second.leftIn.map(\.folder), ["/a"], "the list of accounts is not shown now")
+        plugin.refuses = []
+        second.tryAgain(["/a"])
+        await second.settle()
+        XCTAssertEqual(plugin.calls, ["uninstall /a"])
+        XCTAssertEqual(switches.account("/a"), .out)
+        XCTAssertTrue(second.leftIn.isEmpty)
+    }
+
+    /// The repair took it out, and putting it in again failed: that was not the user.
+    func testARepairThatFailsHalfWayIsNotTheUsersWish() async throws {
+        try switches.letClaudeIn(true)
+        try switches.set(account: "/a", .joined)
+        let plugin = MadeUpPlugin(["/a": .broken("cache-miss")], refuses: ["/a"])
+        plugin.dropsWhenRefusing = true
+        let access = access(plugin)
+        access.keep(["/a"])
+        await access.settle()
+        XCTAssertEqual(access.statuses, ["/a": .failed("Claude Code said: disk is full")])
+        XCTAssertTrue(access.isTicked(["/a"]))
+        plugin.refuses = []
+        access.refresh()
+        await access.settle()
+        XCTAssertEqual(plugin.calls, ["state /a", "install /a", "install /a"])
+        XCTAssertEqual([access.isTicked(["/a"]), switches.account("/a") == .joined], [true, true])
+    }
+
+    /// Signed out before this launch, so Brow finds no such account now. It has the plugin all the same.
+    func testOffReachesAnAccountThatIsSignedOut() async throws {
+        try switches.letClaudeIn(true)
+        try switches.set(account: "/asleep", .joined)
+        try switches.set(account: "/out", .out)
+        let plugin = MadeUpPlugin(["/asleep": .inStep, "/a": .inStep])
+        let access = access(plugin)
+        access.keep(["/a"])
+        await access.settle()
+        XCTAssertEqual(plugin.calls, ["install /a"], "nothing is owed while it is on")
+        access.turn(on: false)
+        await access.settle()
+        XCTAssertEqual(plugin.calls, ["uninstall /a", "uninstall /asleep"])
+        XCTAssertEqual(switches.accounts, ["/out": .out])
     }
 
     func testAChangeOfMindWhileOthersAreAtWork() async {
@@ -157,11 +239,14 @@ final class ClaudeAccessTests: XCTestCase {
         access.preview(folders: folders, statuses: Dictionary(uniqueKeysWithValues: folders.map { ($0, .known(.inStep)) }))
         try render("claude-on.png")
         try render("claude-on-light.png", .aqua)
-        try switches.set(account: folders[1], false)
+        try switches.set(account: folders[1], .out)
         try switches.set(.messages, on: false)
         access.preview(folders: folders, statuses: [
             folders[0]: .known(.switchedOff), folders[1]: .working,
             folders[2]: .failed(ClaudePlugin.Failure.tooOld("2.1.280").errorDescription ?? "")])
         try render("claude-trouble.png")
+        try switches.letClaudeIn(false)
+        access.preview(folders: folders, statuses: [NSHomeDirectory() + "/.claude-accounts/spare": .failed("Claude Code did not answer in 30 seconds.")])
+        try render("claude-left.png")
     }
 }

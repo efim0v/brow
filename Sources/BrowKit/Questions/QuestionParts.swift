@@ -61,7 +61,9 @@ struct QuestionList<Content: View>: View {
     var body: some View {
         let increased = (renderContrast ?? systemContrast) == .increased
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        VStack(spacing: 0, content: content)
+        VStack(alignment: .leading, spacing: 0, content: content)
+            // As wide as the page, however little it says.
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(shape.fill(NotchTheme.card(increased)))
             .clipShape(shape)
             .overlay(shape.strokeBorder(NotchTheme.cardEdge(increased), lineWidth: 1))

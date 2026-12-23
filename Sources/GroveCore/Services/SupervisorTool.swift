@@ -65,10 +65,12 @@ public enum SupervisorTool {
         }
     }
 
-    /// `command`, a shell command that starts a session, run under a supervisor: what a
-    /// session Brow starts is launched with, so that it can be moved later without typing
-    /// anything into its terminal. `command` is one simple command, with assignments in front
-    /// of it at most, as `ClaudeService.launchCommand` makes them.
+    /// `command`, a shell command that starts a session, run under a supervisor: for a session
+    /// Brow starts with an account queue, so that it can be moved later without typing anything
+    /// into its terminal. A session without a queue is started as it is; when it is moved after
+    /// all, the supervisor is typed into its shell (`SessionMover.seat`). `command` is one simple
+    /// command, with assignments in front of it at most, as `ClaudeService.launchCommand` makes
+    /// them.
     public static func supervised(_ command: String, tool: URL) -> String {
         // `env` reads the assignments, which only a shell would.
         "\(shellQuote(tool.path)) run -- /usr/bin/env \(command)"

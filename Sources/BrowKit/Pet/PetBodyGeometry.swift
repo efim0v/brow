@@ -27,6 +27,9 @@ struct PetBodyGeometry {
     /// The speed stretch about the body's centre: the matrix and the centre it turns about.
     private let smear: (a: Double, b: Double, c: Double, d: Double)?
     private let smearCentre: CGPoint
+    /// The lean, and the tilt's cosine and sine: every point of the body goes through them.
+    private let lean: Double
+    private let tilt: (c: Double, sn: Double)
 
     /// Glim at scale 1 at rest: a 23 × 20 pt gumdrop on 1.5 pt feet, inside 24 × 22 pt: the room a resting
     /// body has beside the notch.
@@ -47,10 +50,10 @@ struct PetBodyGeometry {
         top = height * 0.58
         // Lying down, the feet tuck under the body.
         feet = Self.restFeet * s * (1 - 0.8 * curl)
-        nTop = 2.15 + 0.5 * curl
+        nTop = Self.restTop + 0.5 * curl
         // Squashed against the floor the bottom flattens; in the air it rounds off.
         let airborne = PetCurve.clamp(p.lift / (3 * s), 0, 1)
-        nBottom = 2.9 + max(0, 1 - sq) * 7 - 0.5 * airborne + 1.2 * curl
+        nBottom = Self.restBottom + max(0, 1 - sq) * 7 - 0.5 * airborne + 1.2 * curl
         base = CGPoint(x: p.x, y: p.floorY - p.lift)
         if abs(p.smear - 1) > 1e-9 {
             // R(θ) · diag(k, 1/k) · R(−θ): longer along the travel, thinner across it, area kept.
@@ -60,23 +63,25 @@ struct PetBodyGeometry {
         } else {
             smear = nil
         }
+        lean = p.lean
+        tilt = (cos(p.tilt), sin(p.tilt))
         // The stretch turns about the body's middle, placed without the stretch.
-        smearCentre = Self.leanAndTilt(p, base: base, feet: feet, 0, feet + bottom)
+        smearCentre = Self.leanAndTilt(p.lean, tilt, base: base, feet: feet, 0, feet + bottom)
     }
 
     /// Local coordinates (x right, y up from the contact point) to the window, with the lean (a shear
     /// above the feet) and the tilt (about the contact point), before the speed stretch.
     @inline(__always)
-    private static func leanAndTilt(_ p: PetBody, base: CGPoint, feet: Double, _ x: Double, _ y: Double) -> CGPoint {
-        let xs = x + p.lean * (y - feet)
-        let c = cos(p.tilt), sn = sin(p.tilt)
-        return CGPoint(x: base.x + xs * c + y * sn, y: base.y - (-xs * sn + y * c))
+    private static func leanAndTilt(_ lean: Double, _ tilt: (c: Double, sn: Double), base: CGPoint, feet: Double,
+                                    _ x: Double, _ y: Double) -> CGPoint {
+        let xs = x + lean * (y - feet)
+        return CGPoint(x: base.x + xs * tilt.c + y * tilt.sn, y: base.y - (-xs * tilt.sn + y * tilt.c))
     }
 
     /// Local coordinates to the window: the lean, the tilt, then the speed stretch.
     @inline(__always)
     func scene(_ x: Double, _ y: Double) -> CGPoint {
-        let p = Self.leanAndTilt(body, base: base, feet: feet, x, y)
+        let p = Self.leanAndTilt(lean, tilt, base: base, feet: feet, x, y)
         guard let m = smear else { return p }
         let o = smearCentre
         let dx = p.x - o.x, dy = p.y - o.y
@@ -127,10 +132,54 @@ struct PetBodyGeometry {
 
     // MARK: - The outline
 
+    /// What every outline sampled this finely has in common, worked out once: the pet is measured and drawn
+    /// in every frame, and the angles never change. Nor does the superellipse of a body at rest: the dome's
+    /// only while the pet curls up, the bottom's while it is squashed or in the air. Their powers are most of
+    /// what an outline costs.
+    struct Sampling {
+        struct Point {
+            let phi: Double
+            let c: Double
+            let sn: Double
+            /// Where the superellipse at rest has it.
+            let rest: (u: Double, v: Double)
+        }
+
+        let points: [Point]
+
+        init(_ count: Int) {
+            points = (0..<count).map { i in
+                let phi = 2 * Double.pi * Double(i) / Double(count)
+                let c = cos(phi), sn = sin(phi)
+                return Point(phi: phi, c: c, sn: sn,
+                             rest: PetBodyGeometry.superellipse(c, sn, power: 2 / (sn >= 0 ? restTop : restBottom)))
+            }
+        }
+
+        static let fine = Sampling(44)
+        /// For the shadow at the den's edge, which is only a clip.
+        static let coarse = Sampling(28)
+    }
+
+    /// The exponents of a body that is neither curled up, squashed nor in the air.
+    private static let restTop = 2.15
+    private static let restBottom = 2.9
+
+    @inline(__always)
+    private static func superellipse(_ c: Double, _ sn: Double, power: Double) -> (u: Double, v: Double) {
+        (copysign(pow(abs(c), power), c), copysign(pow(abs(sn), power), sn))
+    }
+
     /// The outline's sample points, before smoothing. `inflate` grows it.
-    func outlinePoints(inflate: Double = 0, samples: Int = 44) -> [CGPoint] {
+    func outlinePoints(inflate: Double = 0, sampling: Sampling = .fine) -> [CGPoint] {
         var points: [CGPoint] = []
-        points.reserveCapacity(samples)
+        points.reserveCapacity(sampling.points.count)
+        forEachOutlinePoint(inflate: inflate, sampling: sampling) { points.append($0) }
+        return points
+    }
+
+    /// Goes round the outline's sample points: the drawing keeps them, `box` only measures them.
+    private func forEachOutlinePoint(inflate: Double = 0, sampling: Sampling = .fine, _ visit: (CGPoint) -> Void) {
         let cheekY = local(u: 0, v: faceV - 0.26).y
         let mouthY = local(u: 0, v: faceV - 0.36).y
         let bellyY = feet + height * 0.22
@@ -138,46 +187,54 @@ struct PetBodyGeometry {
         // rather than growing all over.
         let bulgeY = feet + height * 0.3
         let p = body
-        for i in 0..<samples {
-            let phi = 2 * Double.pi * Double(i) / Double(samples)
-            let c = cos(phi), sn = sin(phi)
-            let n = sn >= 0 ? nTop : nBottom
-            let u = copysign(pow(abs(c), 2 / n), c)
-            let v = copysign(pow(abs(sn), 2 / n), sn)
-            var (x, y) = local(u: u, v: v)
-            let side = x >= 0 ? 1.0 : -1.0
-            let edge = u * u
-            if p.cheekPuff > 0.001 {
-                let amount = p.cheekPuff * (1.7 + 0.9 * p.cheekBias * side) * s
-                let g = exp(-pow((y - cheekY) / (0.21 * height), 2))
-                x += side * amount * g * edge
+        let puffed = p.cheekPuff > 0.001, round = p.belly > 0.001, swallowing = p.lump >= 0 && p.lump <= 1
+        let trembling = abs(p.tremor) > 0.0001
+        let powerTop = 2 / nTop, powerBottom = 2 / nBottom
+        let topAtRest = nTop == Self.restTop, bottomAtRest = nBottom == Self.restBottom
+        sampling.points.withUnsafeBufferPointer { samples in
+            var i = 0
+            while i < samples.count {
+                let sample = samples[i]
+                i += 1
+                let c = sample.c, sn = sample.sn
+                var (u, v) = sample.rest
+                if sn >= 0 ? !topAtRest : !bottomAtRest {
+                    (u, v) = Self.superellipse(c, sn, power: sn >= 0 ? powerTop : powerBottom)
+                }
+                var (x, y) = local(u: u, v: v)
+                let side = x >= 0 ? 1.0 : -1.0
+                let edge = u * u
+                if puffed {
+                    let amount = p.cheekPuff * (1.7 + 0.9 * p.cheekBias * side) * s
+                    let g = exp(-pow((y - cheekY) / (0.21 * height), 2))
+                    x += side * amount * g * edge
+                }
+                if round {
+                    let g = exp(-pow((y - bulgeY) / (0.30 * height), 2))
+                    x += side * 2.3 * s * p.belly * g * (0.3 + 0.7 * edge)
+                }
+                if swallowing {
+                    let yl = PetCurve.mix(mouthY, bellyY, PetEase.inQuad(p.lump))
+                    let g = exp(-pow((y - yl) / (0.12 * height), 2))
+                    x += side * 1.2 * s * g * edge * sin(.pi * p.lump)
+                }
+                if trembling {
+                    let r = p.tremor * 0.32 * s * cos(3 * sample.phi + 0.6)
+                    x += r * c
+                    y += r * sn
+                }
+                if inflate != 0 {
+                    x += inflate * c
+                    y += inflate * sn
+                }
+                visit(scene(x, y))
             }
-            if p.belly > 0.001 {
-                let g = exp(-pow((y - bulgeY) / (0.30 * height), 2))
-                x += side * 2.3 * s * p.belly * g * (0.3 + 0.7 * edge)
-            }
-            if p.lump >= 0 && p.lump <= 1 {
-                let yl = PetCurve.mix(mouthY, bellyY, PetEase.inQuad(p.lump))
-                let g = exp(-pow((y - yl) / (0.12 * height), 2))
-                x += side * 1.2 * s * g * edge * sin(.pi * p.lump)
-            }
-            if abs(p.tremor) > 0.0001 {
-                let r = p.tremor * 0.32 * s * cos(3 * phi + 0.6)
-                x += r * c
-                y += r * sn
-            }
-            if inflate != 0 {
-                x += inflate * c
-                y += inflate * sn
-            }
-            points.append(scene(x, y))
         }
-        return points
     }
 
     /// The outline, smoothed with a closed Catmull-Rom through the samples.
-    func outline(inflate: Double = 0, samples: Int = 44) -> Path {
-        Self.smoothClosed(outlinePoints(inflate: inflate, samples: samples))
+    func outline(inflate: Double = 0, sampling: Sampling = .fine) -> Path {
+        Self.smoothClosed(outlinePoints(inflate: inflate, sampling: sampling))
     }
 
     static func smoothClosed(_ p: [CGPoint]) -> Path {
@@ -258,11 +315,8 @@ struct PetBodyGeometry {
     /// missed; the arms and the thumb count their soft stroked edge; and it is a little larger still, for
     /// the smoothed curve bowing past its points and the anti-aliased edge of any shape.
     func box() -> CGRect {
-        var minX = Double.infinity, minY = Double.infinity, maxX = -Double.infinity, maxY = -Double.infinity
-        @inline(__always) func add(_ x: Double, _ y: Double) {
-            minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
-        }
-        for q in outlinePoints() { add(q.x, q.y) }
+        var all = Extent()
+        forEachOutlinePoint { all.add($0.x, $0.y) }
         // Half the arms' stroke lies outside them (`PetCanvas.limbEdge`).
         let edge = PetCanvas.limbEdge / 2 * s
         for side in [-1.0, 1.0] {
@@ -270,19 +324,33 @@ struct PetBodyGeometry {
             let c = cos(a.angle), sn = sin(a.angle)
             let ex = abs(c) * a.length / 2 + abs(sn) * a.thickness / 2 + edge
             let ey = abs(sn) * a.length / 2 + abs(c) * a.thickness / 2 + edge
-            add(a.centre.x - ex, a.centre.y - ey)
-            add(a.centre.x + ex, a.centre.y + ey)
+            all.add(a.centre.x - ex, a.centre.y - ey)
+            all.add(a.centre.x + ex, a.centre.y + ey)
             let f = foot(side)
-            add(f.centre.x - f.width / 2, f.centre.y - f.height / 2)
-            add(f.centre.x + f.width / 2, f.centre.y + f.height / 2)
+            all.add(f.centre.x - f.width / 2, f.centre.y - f.height / 2)
+            all.add(f.centre.x + f.width / 2, f.centre.y + f.height / 2)
             if let t = thumb(side) {
                 let ex = abs(cos(t.angle)) * t.width / 2 + abs(sin(t.angle)) * t.height / 2 + edge
                 let ey = abs(sin(t.angle)) * t.width / 2 + abs(cos(t.angle)) * t.height / 2 + edge
-                add(t.centre.x - ex, t.centre.y - ey)
-                add(t.centre.x + ex, t.centre.y + ey)
+                all.add(t.centre.x - ex, t.centre.y - ey)
+                all.add(t.centre.x + ex, t.centre.y + ey)
             }
         }
         let margin = 0.45 * s
-        return CGRect(x: minX - margin, y: minY - margin, width: maxX - minX + 2 * margin, height: maxY - minY + 2 * margin)
+        return CGRect(x: all.minX - margin, y: all.minY - margin, width: all.maxX - all.minX + 2 * margin,
+                      height: all.maxY - all.minY + 2 * margin)
+    }
+
+    /// The smallest box round the points added to it.
+    private struct Extent {
+        var minX = Double.infinity, minY = Double.infinity, maxX = -Double.infinity, maxY = -Double.infinity
+
+        @inline(__always)
+        mutating func add(_ x: Double, _ y: Double) {
+            if x < minX { minX = x }
+            if x > maxX { maxX = x }
+            if y < minY { minY = y }
+            if y > maxY { maxY = y }
+        }
     }
 }

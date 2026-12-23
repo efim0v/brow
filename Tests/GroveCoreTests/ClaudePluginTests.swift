@@ -25,18 +25,30 @@ final class ClaudePluginTests: XCTestCase {
             print(json.dumps({'outcome': 'ok' if ok else 'failed', 'message': text}))
             if not ok: print('✘ Failed: ' + text, file=sys.stderr)
             sys.exit(0 if ok else 1)
-        if a == ['--version']: print((open(root + '/version').read() if flag('version') else '2.1.356') + ' (Claude Code)'); sys.exit()
-        state = dir + '/plugin.json'; there = json.load(open(state)) if os.path.exists(state) else None
+        def load(path): return json.load(open(path)) if os.path.exists(path) else {}
+        version = open(root + '/version').read() if flag('version') else '2.1.356'
+        if a == ['--version']: print(version + ' (Claude Code)'); sys.exit()
+        state = dir + '/plugin.json'; there = load(state)
+        file = dir + '/settings.json'; settings = load(file); known = settings.setdefault('extraKnownMarketplaces', {}); on = settings.setdefault('enabledPlugins', {})
+        if a[0] == 'plugin' and version.startswith('2.0.'): print("error: unknown command '" + a[1] + "'", file=sys.stderr); sys.exit(1)
         if a[:2] == ['plugin', 'list']:
+            # What the folder it was started in says counts for more.
+            here = load(os.getcwd() + '/.claude/settings.json').get('enabledPlugins', {})
+            if there: there['enabled'] = here.get('brow@brow-app', on.get('brow@brow-app', False))
             print(json.dumps([{'id': 'spinner@builtin', 'enabled': True}] + ([there] if there else [])))
         elif a[:2] == ['plugin', 'install']:
             if not os.access(dir, os.W_OK): end(False, "EACCES: permission denied, mkdir '" + dir + "/plugins'")
             if there and there.get('readFromFolder') != a[4]: end(False, 'Marketplace "brow-app" is already added from a different source')
-            json.dump({'id': 'brow@brow-app', 'enabled': True, 'version': '0.5.9', 'readFromFolder': a[4], 'folderVersion': '0.6.0'}, open(state, 'w')); end(True, 'Successfully installed plugin')
+            known['brow-app'] = {'source': {'source': 'directory', 'path': a[4]}}; json.dump(settings, open(file, 'w'))
+            if flag('half'): end(False, 'ENOTDIR: not a directory')
+            on['brow@brow-app'] = True; json.dump(settings, open(file, 'w'))
+            json.dump({'id': 'brow@brow-app', 'version': '0.5.9', 'readFromFolder': a[4], 'folderVersion': '0.6.0'}, open(state, 'w')); end(True, 'Successfully installed plugin')
         elif a[:3] == ['plugin', 'marketplace', 'remove']:
-            if not there: end(False, "Marketplace 'brow-app' not found")
+            if 'brow-app' not in known: end(False, "Marketplace 'brow-app' not found")
             if flag('stuck'): end(False, 'disk is full')
-            os.remove(state); end(True, 'Successfully removed marketplace')
+            del known['brow-app']; on.pop('brow@brow-app', 0); json.dump(settings, open(file, 'w'))
+            if there: os.remove(state)
+            end(True, 'Successfully removed marketplace')
         elif a[:2] == ['mcp', 'remove']:
             file = (dir if own else root) + '/.claude.json'; o = json.load(open(file)); del o['mcpServers'][a[2]]; json.dump(o, open(file, 'w'))
         """#
@@ -58,7 +70,15 @@ final class ClaudePluginTests: XCTestCase {
         var entry: [String: Any] = ["id": "brow@brow-app", "enabled": true, "readFromFolder": folder, "folderVersion": "0.6.0"]
         change(&entry)
         try JSONSerialization.data(withJSONObject: entry).write(to: URL(fileURLWithPath: dir + "/plugin.json"))
+        try switched(on: entry["enabled"] as? Bool ?? true, in: dir)
     }
+
+    private func switched(on: Bool, in dir: String) throws {
+        try JSONSerialization.data(withJSONObject: ["extraKnownMarketplaces": ["brow-app": ["source": "directory"]], "enabledPlugins": ["brow@brow-app": on]])
+            .write(to: URL(fileURLWithPath: dir + "/settings.json"))
+    }
+
+    private func settings(_ dir: String) -> [String: [String: Any]] { McpFiles.object(dir + "/settings.json") as? [String: [String: Any]] ?? [:] }
 
     private func calls(_ word: String = "") -> [String] {
         (try? String(contentsOfFile: root + "/calls.log", encoding: .utf8))?.split(separator: "\n").map(String.init).filter { word.isEmpty || $0.contains(word) } ?? []
@@ -95,6 +115,38 @@ final class ClaudePluginTests: XCTestCase {
         XCTAssertEqual(calls("install"), [])
     }
 
+    /// Started in the home folder, Claude Code takes the default account's settings for a
+    /// project's, and they count for more than the account's own.
+    func testOneAccountsSwitchIsNotTakenForAnothers() async throws {
+        let (first, work) = (root + "/.claude", try account())
+        try FileManager.default.createDirectory(atPath: first, withIntermediateDirectories: true)
+        for dir in [first, work] { try entry(dir) { _ in } }
+        let before = FileManager.default.currentDirectoryPath
+        defer { _ = FileManager.default.changeCurrentDirectoryPath(before) }
+        XCTAssertTrue(FileManager.default.changeCurrentDirectoryPath(root), "an app that was opened from there")
+        for (isOnInFirst, isOnInWork) in [(false, true), (true, false)] {
+            try switched(on: isOnInFirst, in: first)
+            try switched(on: isOnInWork, in: work)
+            let states = [try await plugin.state(configDir: first), try await plugin.state(configDir: work)]
+            XCTAssertEqual(states, [isOnInFirst ? .inStep : .switchedOff, isOnInWork ? .inStep : .switchedOff])
+        }
+    }
+
+    /// The user has taken only the plugin out, or an installation has ended half way.
+    func testBrowsFolderGoesFromTheAccountWithoutThePluginToo() async throws {
+        let dir = try account()
+        try await plugin.install(configDir: dir)
+        try FileManager.default.removeItem(atPath: dir + "/plugin.json")
+        try await plugin.uninstall(configDir: dir)
+        XCTAssertEqual(settings(dir)["extraKnownMarketplaces"]?.isEmpty, true)
+
+        FileManager.default.createFile(atPath: root + "/half", contents: nil)
+        let half = try account("half")
+        let failure = await failure { try await plugin.install(configDir: half) }
+        XCTAssertEqual(failure, .refused("Claude Code said: ENOTDIR: not a directory"))
+        XCTAssertEqual(settings(half)["extraKnownMarketplaces"]?.isEmpty, true, "it is not left behind")
+    }
+
     func testAnotherFolderOrABrokenOneIsReplaced() async throws {
         let changes: [(inout [String: Any]) -> Void] = [{ $0["readFromFolder"] = "/old/claude-plugin" },
                                                         { $0["readFromFolder"] = nil; $0["errors"] = ["Marketplace brow-app failed to load: cache-miss"] }]
@@ -124,6 +176,10 @@ final class ClaudePluginTests: XCTestCase {
         XCTAssertEqual(failure, .tooOld("2.1.99"), "compared as numbers, not as text")
         XCTAssertEqual(failure?.errorDescription, "Claude Code 2.1.99 is too old for this. Run `claude update`: it needs 2.1.292 or later.")
         XCTAssertEqual(calls("install"), [])
+        // One that has never heard of `plugin list`.
+        try Data("2.0.60".utf8).write(to: URL(fileURLWithPath: root + "/version"))
+        let older = await self.failure { _ = try await plugin.state(configDir: dir) }
+        XCTAssertEqual(older, .tooOld("2.0.60"))
         try Data("2.1.292".utf8).write(to: URL(fileURLWithPath: root + "/version"))
         let state = try await plugin.install(configDir: dir)
         XCTAssertEqual(state, .inStep)

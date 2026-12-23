@@ -67,7 +67,7 @@ Brow: staging is free and kept for you for 10 minutes. Call "reserve".
 Brow: 2 answers from the user wait. Call "answers".
 ```
 
-The line is Brow's own and holds nothing of what a session wrote, except names of the form `a-z`, `0-9` and `-`.
+The line is Brow's own and holds nothing of what a session wrote, except names of the form `a-z`, `0-9` and `-`. Before it stands one sentence that says what Brow is and how to load its tools: Claude Code tells a session neither when it is woken right after `/clear`.
 
 | Wakes an idle session | Does not |
 |---|---|

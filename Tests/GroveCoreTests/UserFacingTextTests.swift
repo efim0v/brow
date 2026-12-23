@@ -32,8 +32,9 @@ final class UserFacingTextTests: XCTestCase {
             for case let url as URL in walker where url.pathExtension == "swift" {
                 files += 1
                 let source = try String(contentsOf: url, encoding: .utf8)
+                // A plain search first: most literals do not have the word at all.
                 for literal in Self.stringLiterals(in: source)
-                where literal.text.range(of: #"\bGrove\b"#, options: .regularExpression) != nil {
+                where literal.text.contains("Grove") && literal.text.range(of: #"\bGrove\b"#, options: .regularExpression) != nil {
                     let file = url.lastPathComponent
                     guard !Self.allowed.contains(where: { $0.file == file && literal.text.contains($0.text) }) else { continue }
                     found.append("\(module)/\(file):\(literal.line): \(literal.text.prefix(120))")
@@ -70,49 +71,52 @@ final class UserFacingTextTests: XCTestCase {
 
     /// Every string literal in `source` with the line it starts on: its text as written,
     /// escapes and interpolations included. A literal inside an interpolation is listed on
-    /// its own too. Comments, nested block comments included, are skipped.
+    /// its own too. Comments, nested block comments included, are skipped. It goes over bytes: all
+    /// that it looks for is ASCII, which is never a part of another character in UTF-8.
     static func stringLiterals(in source: String) -> [(line: Int, text: String)] {
-        let chars = Array(source)
+        let chars = Array(source.utf8)
         var literals: [(line: Int, text: String)] = []
         var i = 0
         var line = 1
+        let quoteMark = UInt8(ascii: "\""), newline = UInt8(ascii: "\n"), slash = UInt8(ascii: "/")
+        let star = UInt8(ascii: "*"), hash = UInt8(ascii: "#"), open = UInt8(ascii: "("), closed = UInt8(ascii: ")")
 
-        func at(_ k: Int, _ s: String) -> Bool {
-            let pattern = Array(s)
+        func at(_ k: Int, _ pattern: [UInt8]) -> Bool {
             guard k + pattern.count <= chars.count else { return false }
-            return Array(chars[k..<(k + pattern.count)]) == pattern
+            for index in pattern.indices where chars[k + index] != pattern[index] { return false }
+            return true
         }
 
         // Reads one literal that starts at `i` (after any `#`s, `hashes` of them), and
         // the literals nested in its interpolations.
         func readLiteral(hashes: Int) {
             let startLine = line
-            let multiline = at(i, "\"\"\"")
-            let quote = multiline ? "\"\"\"" : "\""
-            let close = quote + String(repeating: "#", count: hashes)
-            let escape = "\\" + String(repeating: "#", count: hashes)
+            let multiline = at(i, [quoteMark, quoteMark, quoteMark])
+            let quote = Array(repeating: quoteMark, count: multiline ? 3 : 1)
+            let close = quote + Array(repeating: hash, count: hashes)
+            let escape = [UInt8(ascii: "\\")] + Array(repeating: hash, count: hashes)
             i += quote.count
-            var text = ""
+            var text: [UInt8] = []
             while i < chars.count {
                 if at(i, close) { i += close.count; break }
                 if at(i, escape) {
                     let next = i + escape.count
-                    if next < chars.count, chars[next] == "(" {
+                    if next < chars.count, chars[next] == open {
                         // An interpolation: its text belongs to the literal, and any
                         // literal inside it is a literal of its own.
-                        text += escape + "("
+                        text += escape + [open]
                         i = next + 1
                         var depth = 1
                         while i < chars.count, depth > 0 {
-                            if chars[i] == "\"" {
+                            if chars[i] == quoteMark {
                                 let before = literals.count
                                 readLiteral(hashes: 0)
-                                text += literals[before...].map { "\"\($0.text)\"" }.joined()
+                                text += literals[before...].map { "\"\($0.text)\"" }.joined().utf8
                                 continue
                             }
-                            if chars[i] == "(" { depth += 1 }
-                            if chars[i] == ")" { depth -= 1 }
-                            if chars[i] == "\n" { line += 1 }
+                            if chars[i] == open { depth += 1 }
+                            if chars[i] == closed { depth -= 1 }
+                            if chars[i] == newline { line += 1 }
                             text.append(chars[i])
                             i += 1
                         }
@@ -122,42 +126,42 @@ final class UserFacingTextTests: XCTestCase {
                     text += escape
                     i = next
                     if i < chars.count {
-                        if chars[i] == "\n" { line += 1 }
+                        if chars[i] == newline { line += 1 }
                         text.append(chars[i])
                         i += 1
                     }
                     continue
                 }
-                if chars[i] == "\n" {
+                if chars[i] == newline {
                     line += 1
                     if !multiline { i += 1; break }   // unterminated: stop at the line's end
                 }
                 text.append(chars[i])
                 i += 1
             }
-            literals.append((startLine, text))
+            literals.append((startLine, String(decoding: text, as: UTF8.self)))
         }
 
         while i < chars.count {
             let c = chars[i]
-            if c == "\n" { line += 1; i += 1; continue }
-            if at(i, "//") {
-                while i < chars.count, chars[i] != "\n" { i += 1 }
+            if c == newline { line += 1; i += 1; continue }
+            if c == slash, at(i, [slash, slash]) {
+                while i < chars.count, chars[i] != newline { i += 1 }
                 continue
             }
-            if at(i, "/*") {
+            if c == slash, at(i, [slash, star]) {
                 var depth = 0
                 repeat {
-                    if at(i, "/*") { depth += 1; i += 2 }
-                    else if at(i, "*/") { depth -= 1; i += 2 }
-                    else { if chars[i] == "\n" { line += 1 }; i += 1 }
+                    if at(i, [slash, star]) { depth += 1; i += 2 }
+                    else if at(i, [star, slash]) { depth -= 1; i += 2 }
+                    else { if chars[i] == newline { line += 1 }; i += 1 }
                 } while depth > 0 && i < chars.count
                 continue
             }
-            if c == "#" {
+            if c == hash {
                 var k = i
-                while k < chars.count, chars[k] == "#" { k += 1 }
-                if k < chars.count, chars[k] == "\"" {
+                while k < chars.count, chars[k] == hash { k += 1 }
+                if k < chars.count, chars[k] == quoteMark {
                     let hashes = k - i
                     i = k
                     readLiteral(hashes: hashes)
@@ -166,7 +170,7 @@ final class UserFacingTextTests: XCTestCase {
                 i += 1
                 continue
             }
-            if c == "\"" { readLiteral(hashes: 0); continue }
+            if c == quoteMark { readLiteral(hashes: 0); continue }
             i += 1
         }
         return literals

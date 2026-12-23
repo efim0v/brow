@@ -27,8 +27,10 @@ public struct BusWaiter {
         public static let command = #"[ "$CLAUDE_CODE_ENTRYPOINT" = cli ] || exit 0; b="$HOME/Library/Application Support/Brow/bin/brow"; "#
             + #"[ -x "$b" ] || exit 0; exec "$b" bus wait"#
         /// What stands before the line for the model, in place of Claude Code's own "Stop hook
-        /// blocking error"; and what the user sees.
-        public static let message = "From the user's Brow app:"
+        /// blocking error". It says who Brow is and how to get at its tools: a session that was
+        /// just cleared has been told neither when it is woken, and would do nothing.
+        public static let message = "From Brow, the Mac app the user has set up for their Claude sessions. If you do not see its tools, load them with ToolSearch:"
+        /// What the user sees.
         public static let summary = "Brow has something for this session"
 
         /// As it stands in a `hooks.json`.
@@ -61,10 +63,9 @@ public struct BusWaiter {
     public func run(input: Data) -> Int32 {
         guard limits.environment["CLAUDE_CODE_ENTRYPOINT"] == "cli", let session = findSession(), let claude = session.process,
               let me = ProcessIdentity(pid: getpid()), isWanted(session.configDir) else { return 0 }
-        let hook = (try? JSONSerialization.jsonObject(with: input)) as? [String: Any]
         do {
-            let bus = try patiently { try Bus.open(folder: folder, context: context) }
-            try patiently { try greet(session, hook, bus) }
+            let bus = try patiently(claude) { try Bus.open(folder: folder, context: context) }
+            try autoreleasepool { try patiently(claude) { try greet(session, (try? JSONSerialization.jsonObject(with: input)) as? [String: Any], bus) } }
             return try sit(by: claude, as: me, bus)
         } catch { return 0 }
     }
@@ -93,26 +94,36 @@ public struct BusWaiter {
         // Made before the first look, so that nothing falls between the two.
         let sleep = BusSleep(folder: folder)
         while context.isRunning(claude) {
-            let now = try context.clock()
-            guard let record = SessionRegistry.session(of: claude.pid, in: Asker.configDirs(also: configDirs, environment: limits.environment, home: limits.home)) else {
-                // Being written just now.
-                sleep.sleep(until: Int(now.seconds) + 5, now: now, watching: [claude])
-                continue
-            }
-            guard isWanted(record.configDir) else { return 0 }
-            switch try patiently({ try bus.takePost(by: claude, as: me) }) {
-            case .none: return 0
-            case .reserve(let active): sleep.sleep(until: nil, now: now, watching: [claude, active])
-            case .active:
-                let look = try patiently { try look(for: record, bus) }
-                if !look.lines.isEmpty {
-                    say(look.lines.joined(separator: "\n"))
-                    return Self.wakes
-                }
-                sleep.sleep(until: look.next, now: look.now, watching: [claude] + look.processes)
+            // Nothing else here lets go of what a look has read, and the sleep may last for days.
+            switch try autoreleasepool(invoking: { try next(by: claude, as: me, bus) }) {
+            case .end(let code): return code
+            case .sleep(let until, let now, let processes): sleep.sleep(until: until, now: now, watching: [claude] + processes)
             }
         }
         return 0
+    }
+
+    private enum Step {
+        case end(Int32)
+        case sleep(until: Int?, now: AwakeTime, watching: [ProcessIdentity])
+    }
+
+    private func next(by claude: ProcessIdentity, as me: ProcessIdentity, _ bus: Bus) throws -> Step {
+        let now = try context.clock()
+        guard let record = SessionRegistry.session(of: claude.pid, in: Asker.configDirs(also: configDirs, environment: limits.environment, home: limits.home)) else {
+            // Being written just now.
+            return .sleep(until: Int(now.seconds) + 5, now: now, watching: [])
+        }
+        guard isWanted(record.configDir) else { return .end(0) }
+        switch try patiently(claude, { try bus.takePost(by: claude, as: me) }) {
+        case .none: return .end(0)
+        case .reserve(let active): return .sleep(until: nil, now: now, watching: [active])
+        case .active:
+            let look = try patiently(claude) { try look(for: record, bus) }
+            guard !look.lines.isEmpty else { return .sleep(until: look.next, now: look.now, watching: look.processes) }
+            say(look.lines.joined(separator: "\n"))
+            return .end(Self.wakes)
+        }
     }
 
     /// The user has switched it all off, or this account: then nobody sits here.
@@ -138,26 +149,29 @@ public struct BusWaiter {
         var look = Look(next: board.nextMoment(after: facts.now), now: facts.now)
         func again(at date: Date) { look.next = min(look.next ?? .max, facts.second(at: date)) }
         look.processes = board.line.filter { $0.run == nil && board.isOwn($0.session, board.current(session.id)) }.flatMap { board.processes(behind: $0.thing) }
-        let asks = switches.isOn(.questions)
-        if asks {
+        var hasAnswers = false
+        if switches.isOn(.questions) {
             try bus.store.settle(now: facts.date)
             try bus.store.nextMoment(after: facts.date).map(again)
+            hasAnswers = try bus.store.waitingAnswers(for: session.id, now: facts.date) > 0 && !bus.store.hasWaitingCall(session.id)
         }
+        let hasNews = switches.isOn(.messages) && Bus.hasNews(for: session, isWorking: record.status == .busy, on: board, facts)
+        guard hasAnswers || hasNews else { return look }
         // A turn would fail. What there is stays, and is told after the reset.
         if let full = McpReading.of(configDir: record.configDir, context: limits)?.fullUntil(facts.date) {
             again(at: full)
             return look
         }
-        if asks, try bus.store.waitingAnswers(for: session.id, now: facts.date) > 0, try !bus.store.hasWaitingCall(session.id),
-           let knock = try bus.store.claimKnock(for: session.id, now: facts.date) { look.lines.append(knock.text) }
-        if switches.isOn(.messages) { look.lines += try bus.takeNews(for: session, isWorking: record.status == .busy, seen: board, facts).map(\.line) }
+        if hasAnswers, let knock = try bus.store.claimKnock(for: session.id, now: facts.date) { look.lines.append(knock.text) }
+        if hasNews { look.lines += try bus.takeNews(for: session).map(\.line) }
         return look
     }
 
-    /// The store may be busy for a while. Nobody waits for this process, so it waits.
-    private func patiently<T>(_ body: () throws -> T) throws -> T {
+    /// The store may be busy for a while. Nobody waits for this process, so it waits, as long as
+    /// there is a session to wait for.
+    private func patiently<T>(_ claude: ProcessIdentity, _ body: () throws -> T) throws -> T {
         while true {
-            do { return try body() } catch HarnessError.busy { Thread.sleep(forTimeInterval: 2) }
+            do { return try body() } catch HarnessError.busy where context.isRunning(claude) { Thread.sleep(forTimeInterval: 2) }
         }
     }
 }

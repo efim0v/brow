@@ -50,7 +50,7 @@ final class BusMailTests: XCTestCase {
     private func woken(_ asker: Asker, isWorking: Bool = false) throws -> [String] {
         _ = try bus.names(of: [asker])
         let (board, facts) = try bus.look()
-        return try bus.takeNews(for: asker, isWorking: isWorking, seen: board, facts).map(\.line)
+        return Bus.hasNews(for: asker, isWorking: isWorking, on: board, facts) ? try bus.takeNews(for: asker).map(\.line) : []
     }
 
     private func texts(_ asker: Asker) throws -> [String] { try bus.takeMail(for: asker).mail.messages.map(\.text) }

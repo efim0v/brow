@@ -47,10 +47,9 @@ enum Fixture {
     static func makeRepo(in parent: URL, name: String, defaultBranch: String = "main") throws -> URL {
         let repo = parent.appendingPathComponent(name, isDirectory: true)
         try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
-        try sh("git init -q -b \(q(defaultBranch))", cwd: repo)
-        try sh("git config user.email t@t && git config user.name t", cwd: repo)
         try "base\n".write(to: repo.appendingPathComponent("base.txt"), atomically: true, encoding: .utf8)
-        try sh("git add base.txt && git commit -qm base", cwd: repo)
+        try sh("git init -q -b \(q(defaultBranch)) && git config user.email t@t && git config user.name t"
+            + " && git add base.txt && git commit -qm base", cwd: repo)
         return repo
     }
 

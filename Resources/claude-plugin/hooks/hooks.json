@@ -14,7 +14,7 @@
             "asyncRewake": true,
             "timeout": 1209600,
             "command": "[ \"$CLAUDE_CODE_ENTRYPOINT\" = cli ] || exit 0; b=\"$HOME/Library/Application Support/Brow/bin/brow\"; [ -x \"$b\" ] || exit 0; exec \"$b\" bus wait",
-            "rewakeMessage": "From the user's Brow app:",
+            "rewakeMessage": "From Brow, the Mac app the user has set up for their Claude sessions. If you do not see its tools, load them with ToolSearch:",
             "rewakeSummary": "Brow has something for this session"
           }
         ]
@@ -28,7 +28,7 @@
             "asyncRewake": true,
             "timeout": 1209600,
             "command": "[ \"$CLAUDE_CODE_ENTRYPOINT\" = cli ] || exit 0; b=\"$HOME/Library/Application Support/Brow/bin/brow\"; [ -x \"$b\" ] || exit 0; exec \"$b\" bus wait",
-            "rewakeMessage": "From the user's Brow app:",
+            "rewakeMessage": "From Brow, the Mac app the user has set up for their Claude sessions. If you do not see its tools, load them with ToolSearch:",
             "rewakeSummary": "Brow has something for this session"
           }
         ]

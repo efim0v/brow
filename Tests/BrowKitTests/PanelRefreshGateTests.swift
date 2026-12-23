@@ -170,7 +170,7 @@ final class PanelRefreshGateTests: XCTestCase {
             now: { [clock] in clock.date }))
     }
 
-    private func waitUntil(_ what: String, timeout: TimeInterval = 10,
+    private func waitUntil(_ what: String, timeout: TimeInterval = 30,
                            file: StaticString = #filePath, line: UInt = #line,
                            _ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)

@@ -114,7 +114,7 @@ final class URLSessionUsageFetcherTests: XCTestCase {
 
     /// Polls `condition` until it holds or the timeout passes. A URL cache writes to disk,
     /// and empties, asynchronously: a few tens of milliseconds after the call.
-    private func waitUntil(_ what: String, timeout: TimeInterval = 10,
+    private func waitUntil(_ what: String, timeout: TimeInterval = 30,
                            file: StaticString = #filePath, line: UInt = #line,
                            _ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)

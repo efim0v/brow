@@ -18,8 +18,8 @@ struct NotchShellActions {
 /// The open panel, installed ONCE in `NotchPanelModel.panel` and never rebuilt on a publish:
 /// the band at the top (the strip's own readouts, on every section but Limits), the switch
 /// row (while there are sections to switch between), the section's content and the footer.
-/// One height for every section, and the width of the page in front: the chrome moves out with
-/// the outline, the page is laid out at its width once and uncovered.
+/// The size of the page in front: the chrome moves out with the outline, the page is laid out at
+/// its own size once and uncovered.
 struct NotchShellView: View {
     @ObservedObject var model: NotchPanelModel
     @ObservedObject var sections: NotchSections
@@ -39,7 +39,7 @@ struct NotchShellView: View {
     var body: some View {
         let layout = layout
         let frames = model.frames
-        ZStack(alignment: .topLeading) {
+        ZStack(alignment: .top) {
             // Centred, as the outline is: a row on its way to another width stays on the notch's axis.
             VStack(spacing: 0) {
                 Color.clear.frame(height: layout.showsSwitch ? layout.switchTop : layout.contentTop)
@@ -55,14 +55,17 @@ struct NotchShellView: View {
                     })
                     Color.clear.frame(height: NotchShellLayout.contentGap)
                 }
-                content(layout)
+                // The room between the rows grows with the outline, and the page in it does not.
+                Color.clear
                     .frame(width: layout.contentWidth)
-                    .frame(maxHeight: .infinity, alignment: .top)
+                    .frame(maxHeight: .infinity)
+                    .overlay(alignment: .top) { content(layout) }
                     .clipped()
                 Color.clear.frame(height: NotchShellLayout.contentBottomGap)
                 if let section = sections.section(tab) {
                     NotchFooter(status: section.footerStatus(), accessory: section.footerAccessory(),
-                                refresh: section.refreshButton(), pinned: model.pinned, showsKeys: model.showsKeys,
+                                refresh: section.refreshButton(), pinned: model.pinned, staysPinned: model.onStage,
+                                showsKeys: model.showsKeys,
                                 onPin: actions.togglePin, onSettings: actions.openSettings, onQuit: actions.quit)
                         .chromeRow(width: layout.contentWidth)
                         .background(GeometryReader { geo in
@@ -75,7 +78,7 @@ struct NotchShellView: View {
                 band(layout)
             }
         }
-        .frame(width: frames.expanded.width, height: frames.expanded.height, alignment: .topLeading)
+        .frame(width: frames.expanded.width, height: frames.expanded.height, alignment: .top)
         .coordinateSpace(.named(Self.space))
         .foregroundStyle(.white)
         .environment(\.groveAccent, NotchTheme.cream)
@@ -89,15 +92,15 @@ struct NotchShellView: View {
     static let space = "NotchShell"
 
     /// The section's content, crossfading with a 6 pt slide when the switch moves (a fade
-    /// only under Reduce Motion). The one that leaves keeps the width it had; the one in front
-    /// has its new width at once, not a new layout at every frame of the outline's spring.
+    /// only under Reduce Motion). The one that leaves keeps the size it had; the one in front
+    /// has its new size at once, not a new layout at every frame of the outline's spring.
     @ViewBuilder
     private func content(_ layout: NotchShellLayout) -> some View {
         let tab = tab
         ZStack(alignment: .top) {
             if let section = sections.section(tab) {
                 CardHoverScope(hover: model.cardHover, content: section.content(layout: layout))
-                    .frame(width: layout.contentWidth)
+                    .frame(width: layout.contentSize.width, height: layout.contentSize.height, alignment: .top)
                     .id(tab)
                     .transition(reduceMotion ? .opacity
                                 : .asymmetric(insertion: .opacity.combined(with: .offset(x: 6)),
@@ -105,16 +108,17 @@ struct NotchShellView: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: tab)
-        .animation(nil, value: layout.contentWidth)
+        .animation(nil, value: layout.contentSize)
     }
 
     /// The strip's own readouts, at the strip's own place: the panel opened on another section
     /// keeps the top of the notch as it was, the pet on its ledge beside the camera.
     private func band(_ layout: NotchShellLayout) -> some View {
-        let strip = PetLayout.window(model.frames.collapsed, in: model.frames)
+        // From the notch's axis and not from the outline's edge, which moves with a page's size.
+        let strip = model.frames.collapsed, outline = model.frames.expanded
         return EarsView(aggregate: store.aggregate, frames: model.frames, drawsBackground: false)
             .frame(width: strip.width, height: strip.height)
-            .offset(x: strip.minX, y: strip.minY)
+            .offset(x: strip.midX - outline.midX, y: outline.maxY - strip.maxY)
             .allowsHitTesting(false)
     }
 }
@@ -157,7 +161,8 @@ private extension View {
 
 /// The section switch: a capsule track, one segment per section with a cream thumb under the
 /// selected one, and the section's own actions on the trailing side. Holding ⌘ shows each
-/// segment's shortcut.
+/// segment's shortcut, in the place of its number: four names, their numbers and their keys do
+/// not fit the narrowest panel together.
 struct NotchTabSwitch<Accessory: View>: View {
     let tabs: [NotchTab]
     let selected: NotchTab
@@ -170,10 +175,12 @@ struct NotchTabSwitch<Accessory: View>: View {
     private var contrast: ColorSchemeContrast { renderContrast ?? systemContrast }
 
     private var increased: Bool { contrast == .increased }
+    /// Three names or four: they stand closer, and what is beside them has less room.
+    private var isCrowded: Bool { tabs.count > 2 }
 
     var body: some View {
         HStack(spacing: 8) {
-            HStack(spacing: 2) {
+            HStack(spacing: isCrowded ? 1 : 2) {
                 ForEach(tabs, id: \.self) { tab in segment(tab) }
             }
             .padding(2)
@@ -186,6 +193,7 @@ struct NotchTabSwitch<Accessory: View>: View {
             Spacer(minLength: 4)
             // Offered the room first, so a field opens to its full width before the gap takes any.
             accessory()
+                .environment(\.switchIsCrowded, isCrowded)
                 .layoutPriority(1)
         }
     }
@@ -194,13 +202,12 @@ struct NotchTabSwitch<Accessory: View>: View {
         let on = tab == selected
         let hint = "\(tab.title) (⌘\(tab.shortcut))"
         return Button { onSelect(tab) } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: isCrowded ? 4 : 5) {
                 Text(tab.title).font(.system(size: 12, weight: on ? .semibold : .medium))
-                badge(tab)
-                if showsKeys { NotchKeycap(text: "⌘\(tab.shortcut)") }
+                if showsKeys { NotchKeycap(text: "⌘\(tab.shortcut)") } else { badge(badges.mark(tab)) }
             }
             .foregroundStyle(on ? Color.white : Color.white.opacity(increased ? 0.85 : 0.62))
-            .padding(.horizontal, 11)
+            .padding(.horizontal, isCrowded ? 7 : 11)
             .frame(height: 24)
             .background {
                 if on {
@@ -217,27 +224,37 @@ struct NotchTabSwitch<Accessory: View>: View {
     }
 
     @ViewBuilder
-    private func badge(_ tab: NotchTab) -> some View {
-        switch tab {
-        case .projects where badges.projectsNeedYou > 0:
-            Text("\(badges.projectsNeedYou)")
+    private func badge(_ mark: NotchMark) -> some View {
+        if mark.needsYou > 0 {
+            Text("\(mark.needsYou)")
                 .font(.system(size: 9.5, weight: .bold)).monospacedDigit()
                 .foregroundStyle(NotchTheme.ink)
                 .padding(.horizontal, 4.5)
                 .frame(minWidth: 15, minHeight: 15)
                 .background(Capsule().fill(NotchTheme.needsYou))
-        default:
-            EmptyView()
+        } else if mark.quiet > 0 {
+            Text("\(mark.quiet)")
+                .font(.system(size: 10.5, weight: .medium)).monospacedDigit()
+                .foregroundStyle(NotchTheme.tertiary(increased))
         }
     }
 
     private func accessibilityLabel(_ tab: NotchTab) -> String {
-        switch tab {
-        case .projects where badges.projectsNeedYou > 0:
-            return "\(tab.title), \(badges.projectsNeedYou) need you"
-        default:
-            return tab.title
-        }
+        let mark = badges.mark(tab)
+        if mark.needsYou > 0 { return "\(tab.title), \(mark.needsYou) need you" }
+        return mark.quiet > 0 ? "\(tab.title), \(mark.quiet)" : tab.title
+    }
+}
+
+private struct SwitchIsCrowdedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Whether the switch row's trailing side has little room: there are three sections or four.
+    var switchIsCrowded: Bool {
+        get { self[SwitchIsCrowdedKey.self] }
+        set { self[SwitchIsCrowdedKey.self] = newValue }
     }
 }
 
@@ -251,6 +268,8 @@ struct NotchFooter: View {
     let accessory: AnyView
     let refresh: AnyView
     let pinned: Bool
+    /// The page has the stage: the pin only says so.
+    var staysPinned = false
     let showsKeys: Bool
     let onPin: () -> Void
     let onSettings: () -> Void
@@ -275,8 +294,9 @@ struct NotchFooter: View {
                                    color: pinned ? NotchTheme.cream : Color.white.opacity(0.55))
                 }
                 .buttonStyle(.plain)
-                .help(pinned ? "Pinned: stays open until Esc or a click outside" : "Keep the panel open")
-                .accessibilityLabel(pinned ? "Unpin the panel" : "Keep the panel open")
+                .help(staysPinned ? "Stays open while it is this large, until Esc or a click outside"
+                      : pinned ? "Pinned: stays open until Esc or a click outside" : "Keep the panel open")
+                .accessibilityLabel(staysPinned ? "Pinned while it is this large" : pinned ? "Unpin the panel" : "Keep the panel open")
                 if showsKeys { NotchKeycap(text: "⌘R") }
                 refresh
                 if showsKeys { NotchKeycap(text: "⌘,") }

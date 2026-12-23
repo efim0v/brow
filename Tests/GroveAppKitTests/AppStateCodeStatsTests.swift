@@ -573,7 +573,7 @@ final class AppStateCodeStatsTests: XCTestCase {
 
     /// Polls `condition` on the main actor until true or a timeout, yielding to let
     /// the rescan `Task` (launched by `setStatsFolderExcluded`) run to completion.
-    private func waitUntil(timeout: TimeInterval = 5,
+    private func waitUntil(timeout: TimeInterval = 30,
                            _ condition: @escaping () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() {

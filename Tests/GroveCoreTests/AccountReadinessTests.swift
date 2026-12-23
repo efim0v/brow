@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Artem Efimov
+
+import XCTest
+@testable import GroveCore
+
+final class AccountReadinessTests: XCTestCase {
+    private var root: URL!
+    private var account: URL { root.appendingPathComponent("account") }
+    private var home: URL { root.appendingPathComponent("home") }
+
+    override func setUpWithError() throws {
+        root = URL(fileURLWithPath: AccountReadiness.realPath(try Fixture.tempDir("readiness").path))
+        for folder in ["account", "home/.claude", "work/harbor/pier"] {
+            try FileManager.default.createDirectory(at: root.appendingPathComponent(folder), withIntermediateDirectories: true)
+        }
+    }
+
+    override func tearDown() { try? FileManager.default.removeItem(at: root) }
+
+    private func path(_ name: String) -> String { root.appendingPathComponent(name).path }
+
+    private func write(_ object: [String: Any], to file: String) throws {
+        try JSONSerialization.data(withJSONObject: object).write(to: root.appendingPathComponent(file))
+    }
+
+    private func trust(_ folders: [String], in file: String = "account/.claude.json", more: [String: Any] = [:]) throws {
+        let projects = Dictionary(uniqueKeysWithValues: folders.map { (path($0), ["hasTrustDialogAccepted": true]) })
+        try write(["hasCompletedOnboarding": true, "projects": projects].merging(more) { $1 }, to: file)
+    }
+
+    private func readiness(_ folder: String, skips: Bool = false) -> AccountReadiness {
+        AccountReadiness.of(configDir: account.path, folder: path(folder), skipsPermissions: skips, home: home.path)
+    }
+
+    func testAnAccountNeverOpenedCannotTakeASession() {
+        XCTAssertEqual(readiness("work").obstacles, [.neverOpened])
+    }
+
+    func testAFolderIsTrustedByItselfOrByOneAboveIt() throws {
+        try trust(["work"])
+        XCTAssertEqual(readiness("work").obstacles, [])
+        XCTAssertEqual(readiness("work/harbor/pier").obstacles, [])
+        try trust(["work/harbor/pier"])
+        XCTAssertEqual(readiness("work/harbor").obstacles, [.untrusted(folder: path("work/harbor"))], "never the other way round")
+    }
+
+    /// Claude Code asks about a repository, not about the folder in it.
+    func testARepositoryIsAskedAboutAtItsRoot() throws {
+        try FileManager.default.createDirectory(atPath: path("work/harbor/.git"), withIntermediateDirectories: true)
+        try trust(["work"])
+        XCTAssertEqual(readiness("work/harbor/pier").obstacles, [.untrusted(folder: path("work/harbor"))])
+        try trust(["work/harbor"])
+        XCTAssertEqual(readiness("work/harbor/pier").obstacles, [])
+    }
+
+    func testAWorktreeGoesByItsMainCheckoutAndASubmoduleByItself() throws {
+        let fm = FileManager.default
+        try fm.createDirectory(atPath: path("work/harbor/.git/worktrees/pier"), withIntermediateDirectories: true)
+        try Data("../..\n".utf8).write(to: root.appendingPathComponent("work/harbor/.git/worktrees/pier/commondir"))
+        try fm.createDirectory(atPath: path("trees/pier"), withIntermediateDirectories: true)
+        try Data("gitdir: \(path("work/harbor/.git/worktrees/pier"))\n".utf8).write(to: root.appendingPathComponent("trees/pier/.git"))
+        XCTAssertEqual(AccountReadiness.trustFolder(for: path("trees/pier")).path, path("work/harbor"))
+
+        try fm.createDirectory(atPath: path("work/harbor/.git/modules/buoy"), withIntermediateDirectories: true)
+        try fm.createDirectory(atPath: path("work/harbor/buoy"), withIntermediateDirectories: true)
+        try Data("gitdir: ../.git/modules/buoy\n".utf8).write(to: root.appendingPathComponent("work/harbor/buoy/.git"))
+        XCTAssertEqual(AccountReadiness.trustFolder(for: path("work/harbor/buoy")).path, path("work/harbor/buoy"))
+    }
+
+    func testSkippingPermissionsNeedsItsWarningAccepted() throws {
+        try trust(["work"])
+        XCTAssertEqual(readiness("work", skips: true).obstacles, [.bypassNotAccepted])
+        try write(["skipDangerousModePermissionPrompt": true], to: "account/settings.json")
+        XCTAssertEqual(readiness("work", skips: true).obstacles, [])
+    }
+
+    func testTheQuestionAboutChromeIsSeenComing() throws {
+        try trust(["work"])
+        XCTAssertTrue(readiness("work").asksAboutChrome)
+        try trust(["work"], more: ["claudeInChromeDefaultEnabled": false])
+        XCTAssertFalse(readiness("work").asksAboutChrome)
+    }
+
+    /// The default account keeps its file next to its folder, not in it.
+    func testTheDefaultAccountsFileIsInTheHomeFolder() throws {
+        try trust(["work"], in: "home/.claude.json")
+        let ready = AccountReadiness.of(configDir: home.path + "/.claude", folder: path("work"), skipsPermissions: false, home: home.path)
+        XCTAssertEqual(ready.obstacles, [])
+    }
+
+    func testNothingIsWrittenThere() throws {
+        try trust([])
+        let before = try Data(contentsOf: account.appendingPathComponent(".claude.json"))
+        _ = readiness("work", skips: true)
+        XCTAssertEqual(try Data(contentsOf: account.appendingPathComponent(".claude.json")), before)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: account.path), [".claude.json"])
+    }
+}

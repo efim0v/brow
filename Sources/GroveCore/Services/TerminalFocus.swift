@@ -8,6 +8,9 @@ import Foundation
 /// for "redirect me to the running session" — cmux stays the primary gate, but a
 /// session started in a plain Terminal window can still be brought to the front.
 /// (iTerm and others aren't covered; they each need their own scripting bridge.)
+///
+/// For moving a session to another account, a line can also be typed into the tab at a tty,
+/// here and in iTerm2 (`TerminalTyping`).
 public enum TerminalFocus {
     /// Brings the Terminal.app window/tab whose tty matches `tty` (e.g.
     /// "/dev/ttys025") to the front. Returns true only when a matching tab was
@@ -16,8 +19,7 @@ public enum TerminalFocus {
     public static func focusTerminalApp(tty: String) -> Bool {
         // Guard against script injection via the tty string (it comes from `ps`,
         // but be defensive): only the expected /dev/ttysNNN shape is allowed.
-        guard tty.hasPrefix("/dev/tty"), tty.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "/" })
-        else { return false }
+        guard isTTY(tty) else { return false }
         let script = """
         tell application "Terminal"
           repeat with w in windows
@@ -36,29 +38,30 @@ public enum TerminalFocus {
         return runOsascript(script) == "ok"
     }
 
+    static func isTTY(_ tty: String) -> Bool {
+        tty.hasPrefix("/dev/tty") && tty.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "/") }
+    }
+
     /// Opens a new Apple Terminal.app window/tab in `cwd` running `command` (the
     /// non-cmux launch target). `command` is a ready-to-run shell command string
     /// (already shell-quoted by ClaudeService.launchCommand). Returns false on
-    /// scripting failure.
+    /// scripting failure. `activate`: Terminal comes forward with it.
     @discardableResult
-    public static func launchInTerminal(command: String, cwd: String) -> Bool {
+    public static func launchInTerminal(command: String, cwd: String, activate: Bool = true) -> Bool {
         // cwd single-quoted for the shell; the whole shell line then escaped for the
         // AppleScript string literal.
-        let shellLine = "cd '" + cwd.replacingOccurrences(of: "'", with: "'\\''") + "' && " + command
-        let escaped = shellLine
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
+        let shellLine = "cd " + shellQuote(cwd) + " && " + command
         let script = """
         tell application "Terminal"
-          activate
-          do script "\(escaped)"
+          \(activate ? "activate" : "")
+          do script \(CmuxAppleScript.appleScriptLiteral(shellLine))
         end tell
         return "ok"
         """
         return runOsascript(script) == "ok"
     }
 
-    private static func runOsascript(_ script: String) -> String {
+    static func runOsascript(_ script: String) -> String {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
         process.arguments = ["-e", script]

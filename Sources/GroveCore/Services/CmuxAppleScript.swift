@@ -20,6 +20,8 @@ protocol CmuxScripting: Sendable {
     func newWorkspace(cwd: String, command: String?, focus: Bool) async throws
     func selectWorkspace(tabId: String) async throws
     func closeWorkspace(tabId: String) async throws
+    /// Types `line` and Return into the terminal with this id, selected or not.
+    func type(_ line: String, terminalId: String) async throws
 }
 
 /// cmux automation via its AppleScript dictionary (`sdef /Applications/cmux.app`):
@@ -358,6 +360,27 @@ struct CmuxAppleScript: CmuxScripting {
                                                        fire: "activate window w", read: "\"FIRED\""))
         } else if !previousTabId.isEmpty, previousTabId != tabId {
             _ = try? await selectVerified(tabId: previousTabId, activateWindow: false)
+        }
+    }
+
+    /// Reaches a terminal in an unselected tab too, once its shell runs (measured with
+    /// 0.64.22): what an unselected tab drops is input to a shell still starting.
+    func type(_ line: String, terminalId: String) async throws {
+        let action = Self.appleScriptLiteral(Self.textAction(line))
+        let id = Self.appleScriptLiteral(terminalId)
+        let result = try await runScript("""
+        tell application id \(Self.appleScriptLiteral(CmuxService.bundleID))
+            if (count of (terminals whose id is \(id))) is 0 then return "NOTFOUND"
+            try
+                with timeout of 10 seconds
+                    perform action \(action) on (first terminal whose id is \(id))
+                end timeout
+            end try
+        end tell
+        return "FIRED"
+        """)
+        guard result == "FIRED" else {
+            throw GroveError.cmuxUnavailable("cmux terminal \(terminalId) not found via AppleScript")
         }
     }
 

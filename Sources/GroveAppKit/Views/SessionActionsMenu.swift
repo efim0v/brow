@@ -136,7 +136,7 @@ public enum SessionMenu {
             Task { await state.openSession(row) }
         } else {
             let id = ref.sessionId, folder = state.harness
-            let answers: @Sendable (AccountConfig) async -> String? = { await SessionPageReader.answers(for: id, openingOn: $0, folder: folder) }
+            let answers: @Sendable (AccountConfig) async -> StartWords? = { await SessionPageReader.answers(for: id, openingOn: $0, folder: folder) }
             Task { await state.resume(ref, saying: sending ? answers : nil) }
         }
     }

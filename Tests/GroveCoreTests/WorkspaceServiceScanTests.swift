@@ -492,7 +492,7 @@ final class WorkspaceServiceScanTests: XCTestCase {
         let alpha = try XCTUnwrap(snapshot.workspaces.first(where: { $0.name == "alpha" }))
         XCTAssertEqual(alpha.liveProcesses,
                        [LiveProcess(pid: 4242, sessionId: "live-1", cwd: alphaR1.path,
-                                    status: "busy", accountName: "default")])
+                                    status: "busy", accountName: "default", configDir: claudeDir.path)])
         let gamma = try XCTUnwrap(snapshot.loose.first)
         XCTAssertEqual(gamma.liveProcesses, [])
     }

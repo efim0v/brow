@@ -456,6 +456,17 @@ public final class HarnessStore: @unchecked Sendable {
             .compactMap { row in row.text("id").flatMap { id in row.text("cwd").map { (id, $0) } } })
     }
 
+    /// The config folders `session` was seen in, and the sessions it goes on from: one Brow has no
+    /// account for is found by them.
+    public func configDirs(of session: String) throws -> [String] {
+        try db.read { db in
+            let family = try family(of: session)
+            return try db.rows("""
+                SELECT DISTINCT config_dir FROM session WHERE config_dir IS NOT NULL AND id IN (\(family.map { _ in "?" }.joined(separator: ",")))
+                """, family.map { .text($0) }).compactMap { $0.text("config_dir") }
+        }
+    }
+
     /// When sessions last said something to Brow, by their id: for one that is closed, the best
     /// there is to know about since when.
     public func lastSeen() throws -> [String: Date] {
@@ -767,22 +778,45 @@ public final class HarnessStore: @unchecked Sendable {
         try db.write { db in
             try seen(asker, now)
             guard try moved(asker.id) == nil else { return [] }
-            let family = try family(of: asker.id)
-            let ids = family.map { SQLValue.text($0) }
-            let mine = "question IN (SELECT id FROM question WHERE session IN (\(family.map { _ in "?" }.joined(separator: ","))))"
-            var result: [DeliveredAnswer] = []
-            let since = now.addingTimeInterval(-86_400)
-            let rows = try db.rows("""
-                SELECT * FROM answer WHERE \(mine) AND release_at<=? AND (read_at IS NULL OR (?=1 AND read_at>?)) ORDER BY given_at, question, n
-                """, ids + [SQLValue(now), SQLValue(again), SQLValue(since)])
-            let released = rows.map(Answer.init(row:))
-            for answer in released where !released.contains(where: { $0.question == answer.question && $0.number > answer.number }) {
-                guard let question = try load("id=?", [.text(answer.question)], family: nil).first else { continue }
-                let corrects = try answers(to: answer.question).contains { $0.number < answer.number && $0.readAt != nil }
-                result.append(DeliveredAnswer(question: question, answer: answer, corrects: corrects))
-            }
-            try db.run("UPDATE answer SET read_at=? WHERE \(mine) AND release_at<=? AND read_at IS NULL", [SQLValue(now)] + ids + [SQLValue(now)])
+            let result = try released(to: asker.id, again: again, now)
+            try markRead(result, now)
             return result
+        }
+    }
+
+    /// The answers `takeAnswers` would hand over now. Looking takes none of them: whoever then
+    /// brings them to the session says so with `handedOver`.
+    func unreadAnswers(for session: String, now: Date = Date()) throws -> [DeliveredAnswer] {
+        try db.read { _ in try moved(session) == nil ? released(to: session, again: false, now) : [] }
+    }
+
+    /// `given`, and no answer that came since, has reached the session.
+    func handedOver(_ given: [DeliveredAnswer], now: Date = Date()) throws {
+        guard !given.isEmpty else { return }
+        try db.write { _ in try markRead(given, now) }
+    }
+
+    private func released(to session: String, again: Bool, _ now: Date) throws -> [DeliveredAnswer] {
+        let family = try family(of: session)
+        let rows = try db.rows("""
+            SELECT * FROM answer WHERE question IN (SELECT id FROM question WHERE session IN (\(family.map { _ in "?" }.joined(separator: ","))))
+              AND release_at<=? AND (read_at IS NULL OR (?=1 AND read_at>?)) ORDER BY given_at, question, n
+            """, family.map { .text($0) } + [SQLValue(now), SQLValue(again), SQLValue(now.addingTimeInterval(-86_400))])
+        let released = rows.map(Answer.init(row:))
+        var result: [DeliveredAnswer] = []
+        for answer in released where !released.contains(where: { $0.question == answer.question && $0.number > answer.number }) {
+            guard let question = try load("id=?", [.text(answer.question)], family: nil).first else { continue }
+            let corrects = try answers(to: answer.question).contains { $0.number < answer.number && $0.readAt != nil }
+            result.append(DeliveredAnswer(question: question, answer: answer, corrects: corrects))
+        }
+        return result
+    }
+
+    /// With each, those it replaces.
+    private func markRead(_ given: [DeliveredAnswer], _ now: Date) throws {
+        for answer in given.map(\.answer) {
+            try db.run("UPDATE answer SET read_at=? WHERE question=? AND n<=? AND read_at IS NULL",
+                       [SQLValue(now), .text(answer.question), .int(Int64(answer.number))])
         }
     }
 

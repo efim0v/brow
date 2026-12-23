@@ -27,8 +27,8 @@ final class SessionPageReaderTests: XCTestCase {
         return file
     }
 
-    private func reader(_ transcript: String?) -> SessionPageReader {
-        SessionPageReader(id: id, cwd: nil, transcript: transcript, accounts: [], claude: ClaudeService(), folder: harness)
+    private func reader(_ transcript: String?, configDir: String? = nil) -> SessionPageReader {
+        SessionPageReader(id: id, cwd: nil, transcript: transcript, configDir: configDir, accounts: [], claude: ClaudeService(), folder: harness)
     }
 
     func testASessionOfAnUnknownAccountIsReadAndCounted() async throws {
@@ -37,9 +37,31 @@ final class SessionPageReaderTests: XCTestCase {
         let talk = try XCTUnwrap(found)
         XCTAssertEqual(SessionExchange.all(in: talk.messages).map(\.prompt?.text), ["draw the map"])
         XCTAssertEqual(SessionExchange.all(in: talk.messages).map(\.reply?.text), ["The map is drawn."])
-        let usage = try await reader.usage(runningSince: nil) { _ in }
+        let usage = try await reader.usage(runningSince: nil, outline: nil) { _ in }
         XCTAssertEqual(usage.all.total, TokenCount(written: 40, newInput: 210, cacheRead: 3_000))
         await reader.close()
+    }
+
+    /// Nobody knows its transcript, but its process or the store knows the folder it is in.
+    func testItsOwnFolderIsSearchedToo() async throws {
+        let file = try transcript(), somebody = root.appendingPathComponent("somebody").path
+        let unknown = await reader(nil).talk()
+        XCTAssertNil(unknown, "no account has it")
+
+        let running = await reader(nil, configDir: somebody).talk()
+        XCTAssertEqual(running?.path, file.path)
+
+        _ = try HarnessStore(folder: harness).ask(
+            [NewQuestion(title: "Which map first?", why: "The two differ.", parts: [.init(options: [.init(key: "1", text: "Blue"), .init(key: "2", text: "Green")])])],
+            from: Asker(id: id, configDir: somebody, cwd: "/Users/demo/trail-guide"))
+        let asked = reader(nil)
+        let talk = await asked.talk()
+        XCTAssertEqual(talk?.path, file.path)
+        let usage = try await asked.usage(runningSince: nil, outline: nil) { _ in }
+        XCTAssertEqual(usage.all.total.written, 40)
+        let session = await asked.session()
+        XCTAssertEqual(session?.cwd, "/Users/demo/trail-guide")
+        await asked.close()
     }
 
     func testWithoutATranscriptThereIsNothingAndNoStoreIsMade() async throws {
@@ -47,7 +69,7 @@ final class SessionPageReaderTests: XCTestCase {
         let talk = await reader.talk()
         XCTAssertNil(talk)
         do {
-            _ = try await reader.usage(runningSince: nil) { _ in }
+            _ = try await reader.usage(runningSince: nil, outline: nil) { _ in }
             XCTFail("there is nothing to count")
         } catch {}
         let questions = await reader.questions()
@@ -76,8 +98,11 @@ final class SessionPageReaderTests: XCTestCase {
         // Resume and send: this account has no Brow tools, so the prompt carries the answer.
         let account = AccountConfig(name: "work", configDir: root.appendingPathComponent("somebody").path)
         let prompt = await SessionPageReader.answers(for: id, openingOn: account, folder: harness)
-        XCTAssertTrue(try XCTUnwrap(prompt).contains("Green"))
+        XCTAssertTrue(try XCTUnwrap(prompt).text.contains("Green"))
         let again = await SessionPageReader.answers(for: id, openingOn: account, folder: harness)
-        XCTAssertNil(again, "it has them now")
+        XCTAssertEqual(again?.text, prompt?.text, "it did not start: they wait")
+        await prompt?.started()
+        let last = await SessionPageReader.answers(for: id, openingOn: account, folder: harness)
+        XCTAssertNil(last, "it has them now")
     }
 }

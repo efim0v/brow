@@ -289,24 +289,44 @@ final class SessionQueuesTests: XCTestCase {
         let engine = Engine([.step(.starting)], end: .moved(session: "new", pause: nil, note: nil))
         let (state, limits) = closedState(engine, ["work": 97, "personal": 30])
         let answers = Answers()
-        let saying: @Sendable (AccountConfig) async -> String? = { await answers.take($0.name) }
+        let saying: @Sendable (AccountConfig) async -> StartWords? = { await answers.words(for: $0.name) }
         await state.resume(closed, saying: saying)
         await wait("asked") { state.queues.moves["old"]?.phase == .running(.starting) }
         await state.resume(closed, saying: saying)
         XCTAssertEqual(engine.prompts, ["Green."])
         let takenFor = await answers.takenFor
         XCTAssertEqual(takenFor, ["personal"])
+        let early = await answers.read
+        XCTAssertEqual(early, 0, "it is not open yet")
         engine.gate.signal()
         await wait("done") { state.queues.moves["old"]?.isMoved == true }
+        let read = await answers.read
+        XCTAssertEqual(read, 1)
+        withExtendedLifetime(limits) {}
+    }
+
+    /// It did not open on the other account: the answers wait for the next try.
+    func testItsAnswersWaitWhenItDoesNotOpen() async {
+        let engine = Engine(end: .kept("There was no terminal."))
+        let (state, limits) = closedState(engine, ["work": 97, "personal": 30])
+        let answers = Answers()
+        await state.resume(closed, saying: { await answers.words(for: $0.name) })
+        engine.gate.signal()
+        await wait("done") { if case .failed = state.queues.moves["old"]?.phase { true } else { false } }
+        XCTAssertEqual(engine.prompts, ["Green."])
+        let read = await answers.read
+        XCTAssertEqual(read, 0)
         withExtendedLifetime(limits) {}
     }
 
     private actor Answers {
         private(set) var takenFor: [String] = []
-        func take(_ account: String) -> String? {
+        private(set) var read = 0
+        func words(for account: String) -> StartWords {
             takenFor.append(account)
-            return "Green."
+            return StartWords(text: "Green.") { await self.wereRead() }
         }
+        private func wereRead() { read += 1 }
     }
 
     // MARK: - The launch form

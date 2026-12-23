@@ -221,6 +221,8 @@ public final class AppState: ObservableObject {
     /// The session whose page was asked for last, as its card knew it: the page of a session no
     /// list has any more.
     var openedSession: SessionRef?
+    /// Test seam: what reads for a session's page.
+    var pageReaderOverride: ((SessionPageHead) -> any SessionPageReading)?
     /// What the session page shows (`SessionScreen`).
     public let sessionPage = SessionPageModel()
     /// When the sessions and the projects were last read again (`refresh`, `refreshTick`);
@@ -791,13 +793,15 @@ extension AppState {
 
 extension AppState {
     /// Launches Claude (optionally resuming a session) in a NEW cmux workspace, or a new
-    /// Terminal window, at `cwd`, focused. cmux is started first when not running.
+    /// Terminal window, at `cwd`, focused. cmux is started first when not running. False when
+    /// it did not start; `actionError` says why.
+    @discardableResult
     public func launchClaude(cwd: String, title: String, account: AccountConfig,
                              resume sessionId: String?,
                              model: String? = nil, effort: String? = nil,
                              skipPermissions: Bool? = nil, arguments: [String] = [],
-                             target: LaunchTarget = .cmux) async {
-        guard mayLaunch(in: cwd, resuming: sessionId, accountName: account.name) else { return }
+                             target: LaunchTarget = .cmux) async -> Bool {
+        guard mayLaunch(in: cwd, resuming: sessionId, accountName: account.name) else { return false }
         // --dangerously-skip-permissions: an explicit per-launch choice (from the
         // config sheet) wins; otherwise resolve the project default by `cwd`, here in
         // the single launch chokepoint so EVERY caller honors the setting.
@@ -815,8 +819,10 @@ extension AppState {
         }
         do {
             try await openTerminal(command, title: title, cwd: cwd, target: target)
+            return true
         } catch {
             actionError = String(describing: error)
+            return false
         }
     }
 

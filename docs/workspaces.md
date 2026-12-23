@@ -2,7 +2,7 @@
 
 Workspaces is the part of Brow for **running parallel Claude Code sessions on a product split across several repositories**. Until Brow 0.4 it was a separate app, [Grove](https://github.com/efim0v/grove).
 
-You find it as **Projects** in the notch panel (⌘2). Opening Brow again from Finder or Spotlight shows it too, also with Settings → General → **Show Brow in the notch** off. Brow has no item in the menu bar.
+You find it as **Projects** in the notch panel (⌘2). Opening Brow again from Finder or Spotlight shows it too, also with Settings → General → **Show Brow in the notch** off.
 
 - [Turning it on](#turning-it-on)
 - [The problem](#the-problem)
@@ -17,7 +17,7 @@ You find it as **Projects** in the notch panel (⌘2). Opening Brow again from F
 
 ## Turning it on
 
-Open **Settings → Workspaces**, turn it on, and add a project there with **Add a folder…** or with **+** in Projects.
+Open **Settings → Workspaces**, turn it on, and add a project there with **Add project…** or with **+** in Projects.
 
 If you used Grove, Brow finds its settings and turns Workspaces on by itself. While `Grove.app` runs, it waits and offers **Quit Grove**, because two copies would write the same files. [Coming from Grove](../README.md#coming-from-grove) says what else changes.
 
@@ -60,7 +60,7 @@ Creating one takes a name and a click: Brow runs `git worktree add` in each repo
   <img alt="New Workspace: the name, the branch from the template, where it forks from, and each repository with its base branch" src="screenshots/brow-panel-new-workspace-060.png" width="420" />
 </p>
 
-A project is the folder that holds your repositories. Its own settings are under the gear beside it in the panel: default account, model and effort, branch template, base branches, seed files, hooks, `--dangerously-skip-permissions`. What is common to all projects is in Settings → Workspaces.
+A project is the folder that holds your repositories. Its own settings are under the gear beside its tabs: default account, model and effort, branch template, base branches, seed files, hooks, and **Skip permission prompts** (`--dangerously-skip-permissions`). What is common to all projects is in Settings → Workspaces.
 
 <p align="center">
   <img alt="A project's own settings: its path, workspaces folder, branch template, seed files, default account, model and effort, and base branches" src="screenshots/brow-panel-project-settings-060.png" width="420" />
@@ -120,7 +120,7 @@ Each project has a default account, model and effort, and every launch can pick 
 
 - **Projects**: `scan`, `workspaces`, `sessions`, `create`, `graph`, `doctor`. They use the defaults (`~/Workspaces/{project}`, `feat/{name}`) and not the app's settings.
 - **One session**: `brow session <id>` counts the tokens it used today, in seven days and in all, and shows how full its context is and which subagents are at work.
-- **Questions**: `brow ask` leaves one from a script, `brow questions` lists them.
+- **Questions**: `brow ask` leaves one from a script, `brow questions` lists them, and `brow questions answer` answers one, only in a terminal of your own.
 - **Shared things**: `brow bus with <thing> … -- <command>` waits for its turn and then runs the command ([more](bus.md)).
 - **Claude Code**: `brow plugin` does for single accounts what **Let Claude use Brow** does for all ([more](mcp.md)).
 
@@ -139,6 +139,7 @@ Each project has a default account, model and effort, and every launch can pick 
 - **A closed session** opens with the same command, in the terminal you type it in: `brow move <session>`. Without `--to` it takes the account the **Resume** button would.
 - **Cut off in the middle** (the Mac restarts, the tool is killed), a move is settled by the next one, or by `brow move --recover`: it ends as moved or as returned.
 - **Left alone** are sessions on an API key or a cloud provider, in the background, or stopped with Ctrl-Z.
+- **What belongs to the account stays with it**: its own settings, plugins, MCP servers and claude.ai connectors. The copy has those of the new account, and its first answer reads the whole conversation again, which counts on that account's limits.
 - **What was said before the last `/compact`** is only in the old transcript, which stays in its account.
 - **A question does not hold a queue up for the night.** A session with a queue goes on by its own judgement when a question Claude asks in the terminal is not answered within ten minutes (`askUserQuestionTimeout`, for that session alone). A value of your own in its `--settings` stays.
 

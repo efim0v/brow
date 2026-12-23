@@ -589,12 +589,12 @@ final class CodeStatsPresentationTests: XCTestCase {
             StackedSegment(repoName: "media-pipeline", lines: 31_400),
             StackedSegment(repoName: "media-upload", lines: 17_390),
         ])
-        XCTAssertEqual(stackedDayReadout(bar), "Jun 14 · 48,790 lines")
+        XCTAssertEqual(stackedDayReadout(bar), "14 Jun · 48,790 lines")
         // A day before any code reads "no code yet".
         let empty = StackedDayBar(date: day, segments: [])
-        XCTAssertEqual(stackedDayReadout(empty), "Jun 14 · no code yet")
+        XCTAssertEqual(stackedDayReadout(empty), "14 Jun · no code yet")
         // The short GMT date formatter (POSIX, GMT) backing the readout.
-        XCTAssertEqual(shortDayDateText(day), "Jun 14")
+        XCTAssertEqual(shortDayDateText(day), "14 Jun")
     }
 
     // MARK: - Stacked chart axes (month X-labels + nice Y-ticks)

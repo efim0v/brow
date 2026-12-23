@@ -161,11 +161,11 @@ public enum PetText {
         window.map { percent($0 == .sevenDay ? points / PetTuning.Food.perWeeklyPoint : points) }
     }
 
-    /// Aggregate points as the readout's percent, rounded: `3 %`, `<1 %` below half a point.
+    /// Aggregate points as the readout's percent, rounded: `3%`, `<1%` below half a point.
     static func percent(_ points: Double) -> Part {
-        guard points >= PetTuning.Words.lessThanOne else { return Part("<1 %", spoken: "less than 1 percent") }
+        guard points >= PetTuning.Words.lessThanOne else { return Part("<1%", spoken: "less than 1 percent") }
         let whole = Int(points.rounded())
-        return Part("\(whole) %", spoken: "\(whole) percent")
+        return Part("\(whole)%", spoken: "\(whole) percent")
     }
 
     /// `Formatting.age`, with its units spelled out for VoiceOver.
@@ -216,8 +216,8 @@ public enum PetText {
             let percent = Int(used.rounded())
             // Among several accounts the name comes last, so a long one is what the one-line header
             // cuts, never the number.
-            if names.count > 1, let name = names[account] { return "Good week: \(percent) % used · \(name)" }
-            return "Good week: \(percent) % of the weekly limit used"
+            if names.count > 1, let name = names[account] { return "Good week: \(percent)% used · \(name)" }
+            return "Good week: \(percent)% of the weekly limit used"
         case .renewed(let account, let kind, let model, let others):
             return renewed(kind, model: model, name: names.count > 1 ? names[account] : nil, others: others)
         }

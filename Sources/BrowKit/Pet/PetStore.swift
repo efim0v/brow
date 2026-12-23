@@ -22,7 +22,7 @@ public struct PetSave: Codable, Sendable, Equatable {
     public var savedAt: Date
     /// When the last meal started.
     public var lastMealAt: Date?
-    /// What it held, for the panel's `Ate 3 % · 2 min ago` after a relaunch.
+    /// What it held, for the panel's `Ate 3% · 2 min ago` after a relaunch.
     public var lastMealPoints: Double?
     public var trackers: [String: PetPeriods]
     public var days: [String: Double]

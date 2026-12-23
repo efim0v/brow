@@ -22,17 +22,17 @@ final class PetTextTests: XCTestCase {
     private func words(_ header: PetText.Header) -> String { "\(header.word) | \(header.detail)" }
 
     func testAMealInTheLastTenMinutes() {
-        XCTAssertEqual(words(header(.awake(mood: .content), lastMeal: 120, points: 3.2)), "Content | Ate 3 % · 2 min ago")
-        XCTAssertEqual(words(header(.awake(mood: .full), lastMeal: 30, points: 0.4)), "Full | Ate <1 % · just now")
-        XCTAssertEqual(words(header(.awake(mood: .content), lastMeal: 599, points: 2.5)), "Content | Ate 3 % · 9 min ago")
+        XCTAssertEqual(words(header(.awake(mood: .content), lastMeal: 120, points: 3.2)), "Content | Ate 3% · 2 min ago")
+        XCTAssertEqual(words(header(.awake(mood: .full), lastMeal: 30, points: 0.4)), "Full | Ate <1% · just now")
+        XCTAssertEqual(words(header(.awake(mood: .content), lastMeal: 599, points: 2.5)), "Content | Ate 3% · 9 min ago")
     }
 
     /// Fed by the week, the words name the week and its own points, not what they weigh as
     /// food; fed by both, no figure is true of both.
     func testTheWordsNameTheWindowThatFeeds() {
-        XCTAssertEqual(words(header(.eating(points: 10), food: .sevenDay)), "Eating | 2 % of the weekly limit")
+        XCTAssertEqual(words(header(.eating(points: 10), food: .sevenDay)), "Eating | 2% of the weekly limit")
         XCTAssertEqual(words(header(.awake(mood: .content), lastMeal: 120, points: 10, food: .sevenDay)),
-                       "Content | Ate 2 % · 2 min ago")
+                       "Content | Ate 2% · 2 min ago")
         XCTAssertEqual(words(header(.eating(points: 10), food: nil)), "Eating | Fresh usage")
         XCTAssertEqual(words(header(.awake(mood: .content), lastMeal: 120, points: 10, food: nil)),
                        "Content | Last meal 2 min ago")
@@ -49,21 +49,21 @@ final class PetTextTests: XCTestCase {
 
     /// The two ends of the meter have words of their own, and the same detail lines as every mood.
     func testTheEndsOfTheMeter() {
-        XCTAssertEqual(words(header(.awake(mood: .stuffed), lastMeal: 120, points: 9.2)), "Stuffed | Ate 9 % · 2 min ago")
+        XCTAssertEqual(words(header(.awake(mood: .stuffed), lastMeal: 120, points: 9.2)), "Stuffed | Ate 9% · 2 min ago")
         XCTAssertEqual(words(header(.awake(mood: .stuffed), lastMeal: 1800, points: 9.2, pace: 0.4)),
                        "Stuffed | Last meal 30 min ago · well fed this week")
         XCTAssertEqual(words(header(.awake(mood: .famished), lastMeal: 5 * 3600 + 60, points: 3)), "Famished | Last meal 5 h ago")
         XCTAssertEqual(words(header(.unsure(mood: .famished, newest: now.addingTimeInterval(-14 * 60)))),
                        "Famished | No fresh numbers for 14 min")
         // Eating, eager and asleep say what they always say, at either end.
-        XCTAssertEqual(words(header(.eating(points: 3))), "Eating | 3 % of the 5-hour limit")
+        XCTAssertEqual(words(header(.eating(points: 3))), "Eating | 3% of the 5-hour limit")
         XCTAssertEqual(words(header(.eager)), "Waiting for food | Claude Code is working")
     }
 
     func testEagerAndEating() {
         XCTAssertEqual(words(header(.eager)), "Waiting for food | Claude Code is working")
-        XCTAssertEqual(words(header(.eating(points: 3))), "Eating | 3 % of the 5-hour limit")
-        XCTAssertEqual(words(header(.eating(points: 0.3))), "Eating | <1 % of the 5-hour limit")
+        XCTAssertEqual(words(header(.eating(points: 3))), "Eating | 3% of the 5-hour limit")
+        XCTAssertEqual(words(header(.eating(points: 0.3))), "Eating | <1% of the 5-hour limit")
     }
 
     func testAsleepSaysWhenItWakes() {
@@ -103,10 +103,10 @@ final class PetTextTests: XCTestCase {
         XCTAssertEqual(header(.awake(mood: .content), moments: [.streak(days: 7)]).moment, "Streak: 7 fed days")
         XCTAssertEqual(header(.awake(mood: .content), moments: [.goodWeek(account: "o1", used: 82.4)],
                               names: ["o1": "Work"]).moment,
-                       "Good week: 82 % of the weekly limit used")
+                       "Good week: 82% of the weekly limit used")
         XCTAssertEqual(header(.awake(mood: .content), moments: [.goodWeek(account: "o1", used: 82.4), .streak(days: 3)],
                               names: ["o1": "Work", "o2": "Home"]).moment,
-                       "Good week: 82 % used · Work", "the newest, with its account among several, named last")
+                       "Good week: 82% used · Work", "the newest, with its account among several, named last")
     }
 
     func testTheVoiceOverValueSpellsTheUnitsOut() {

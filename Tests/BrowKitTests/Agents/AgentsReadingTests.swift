@@ -178,10 +178,13 @@ final class AgentsReadingTests: XCTestCase {
     /// Another day than today is always said.
     func testMomentsSayTheirDay() {
         let days = now.addingTimeInterval(-2 * 86400)
-        XCTAssertEqual(AgentsWords.moment(M.at(9, 0), at: now), AgentsWords.time(M.at(9, 0)))
-        XCTAssertEqual(AgentsWords.moment(days, at: now), days.formatted(.dateTime.day().month(.abbreviated)) + ", " + AgentsWords.time(days))
-        XCTAssertTrue(AgentsWords.spokenMoment(days, at: now).hasPrefix("on "))
-        XCTAssertTrue(AgentsWords.range(days, days + 600, at: now).hasPrefix(days.formatted(.dateTime.day().month(.abbreviated))))
+        let english = Calendar(identifier: .gregorian).shortMonthSymbols
+        let day = "\(Calendar.current.component(.day, from: days)) \(english[Calendar.current.component(.month, from: days) - 1])"
+        // As the other pages write them, whatever the Mac's language and region.
+        XCTAssertEqual(AgentsWords.moment(M.at(9, 5), at: now), "09:05")
+        XCTAssertEqual(AgentsWords.moment(days, at: now), "\(day) 19:10")
+        XCTAssertEqual(AgentsWords.spokenMoment(days, at: now), "on \(day) 19:10")
+        XCTAssertEqual(AgentsWords.range(days, days + 600, at: now), "\(day) 19:10 – 19:20")
         XCTAssertEqual(AgentsWords.sent(M.at(19, 9), at: now), AgentsWords.time(M.at(19, 9)))
         XCTAssertEqual(AgentsWords.sent(M.at(9, 0), at: now), AgentsWords.time(M.at(9, 0)) + ", 10 h ago")
         XCTAssertTrue(AgentsWords.sent(days, at: now).hasSuffix(", 2 days ago"))

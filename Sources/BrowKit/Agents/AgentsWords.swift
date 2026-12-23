@@ -5,13 +5,13 @@ import Foundation
 
 /// The sentences of the Agents section, for the eye and for VoiceOver.
 enum AgentsWords {
-    /// "19:34", as the user's clock is set.
-    static func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+    /// "19:34": as every page of Brow writes a time, whatever the Mac's language and region.
+    static func time(_ date: Date) -> String { text(date, "HH:mm") }
 
-    /// "19:34" today, "20 Dec, 19:34" on another day.
-    static func moment(_ date: Date, at now: Date) -> String { Calendar.current.isDate(date, inSameDayAs: now) ? time(date) : "\(day(date)), \(time(date))" }
+    /// "19:34" today, "20 Dec 19:34" on another day.
+    static func moment(_ date: Date, at now: Date) -> String { text(date, Calendar.current.isDate(date, inSameDayAs: now) ? "HH:mm" : "d MMM HH:mm") }
 
-    /// In a sentence: "at 19:34", "on 20 Dec, 19:34".
+    /// In a sentence: "at 19:34", "on 20 Dec 19:34".
     static func spokenMoment(_ date: Date, at now: Date) -> String {
         (Calendar.current.isDate(date, inSameDayAs: now) ? "at " : "on ") + moment(date, at: now)
     }
@@ -19,10 +19,15 @@ enum AgentsWords {
     /// Its day too, once that is not today.
     static func range(_ from: Date, _ to: Date?, at now: Date) -> String {
         guard let to, !Calendar.current.isDate(to, inSameDayAs: now) else { return range(from, to) }
-        return Calendar.current.isDate(from, inSameDayAs: to) ? "\(day(from)), \(range(from, to))" : "\(moment(from, at: now)) – \(moment(to, at: now))"
+        return Calendar.current.isDate(from, inSameDayAs: to) ? "\(text(from, "d MMM")) \(range(from, to))" : "\(moment(from, at: now)) – \(moment(to, at: now))"
     }
 
-    private static func day(_ date: Date) -> String { date.formatted(.dateTime.day().month(.abbreviated)) }
+    private static func text(_ date: Date, _ format: String) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = format
+        return formatter.string(from: date)
+    }
 
     static func range(_ from: Date, _ to: Date?) -> String {
         "\(time(from)) – \(to.map(time) ?? "until you give it back")"

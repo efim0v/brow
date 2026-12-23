@@ -678,7 +678,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
         <div><dt>Хранит несколько файлов</dt><dd>Настройки, последние цифры, вопросы, ответы и&nbsp;сообщения между сессиями лежат на&nbsp;вашем Mac в <code>~/Library/Application Support/Brow</code>.</dd></div>
         <div><dt>Ставит плагин в&nbsp;Claude Code, если вы&nbsp;разрешили</dt><dd><strong>Let Claude use Brow</strong> ставит его во&nbsp;все ваши аккаунты, и&nbsp;в&nbsp;те, что добавите потом, командой самого Claude Code. Там, где он&nbsp;не&nbsp;нужен, снимите галочку. Выключите, и&nbsp;плагина не&nbsp;будет.</dd></div>
         <div><dt>Закрывает сессию только ради переноса</dt><dd>И&nbsp;только когда вы&nbsp;попросили. Исходный разговор остаётся на&nbsp;месте. Данные входа не&nbsp;копируются никогда.</dd></div>
-        <div><dt>Workspaces читает транскрипты и&nbsp;запускает git</dt><dd>Концы транскриптов нужны, чтобы показать последние реплики, а&nbsp;git, чтобы создать workspace. Ни&nbsp;worktree, ни&nbsp;ветки Brow не&nbsp;удаляет.</dd></div>
+        <div><dt>Workspaces читает транскрипты и&nbsp;запускает git</dt><dd>Из&nbsp;транскриптов он&nbsp;берёт последние реплики и&nbsp;расход токенов, через git узнаёт ветки и&nbsp;историю и&nbsp;создаёт worktree. Сам он&nbsp;ни&nbsp;worktree, ни&nbsp;ветки не&nbsp;удаляет.</dd></div>
       </dl>
       <p class="small">Полный список есть <a href="https://github.com/efim0v/brow/blob/main/README.ru.md">в&nbsp;README</a>. Brow делает независимый разработчик: Anthropic не&nbsp;имеет к&nbsp;нему отношения и&nbsp;не&nbsp;одобряла его.</p>
     </div>

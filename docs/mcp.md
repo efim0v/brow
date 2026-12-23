@@ -50,7 +50,7 @@ A session that starts while Brow.app is being replaced waits up to five seconds 
 
 1. The server's instructions: when to use which tool, in a few sentences, at the start of every session. Only about what is switched on, and that it was you who set Brow up. A session that nobody can wake once its turn is over, in an editor, in the desktop app or under `claude -p`, is told where to look instead (`AfterTurn`); the answers of `ask`, `send` and `reserve` say it again, also to a session in a terminal by which no waiter sits.
 2. The skill `brow:brow`: how to do it well, with an example of each. Claude reads it when it needs it.
-3. The state right now, at the start and after the conversation was compacted (`brow hook state`): answers of yours that wait, and limits from 90 % on, those of a single model only in a session on that model. As a rule there is nothing to say, and nothing is said. It takes a few hundredths of a second, never more than one, and whatever goes wrong the session starts without it.
+3. The state right now, at the start and after the conversation was compacted (`brow hook state`): answers of yours that wait, a question that was not answered in time, and limits from 90 % on, those of a single model only in a session on that model. As a rule there is nothing to say, and nothing is said. It takes a few hundredths of a second, never more than one, and whatever goes wrong the session starts without it.
 
 What a session has reserved, waits for or has not read is part of the state, for after compacting it does not know.
 

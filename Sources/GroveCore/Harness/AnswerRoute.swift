@@ -6,13 +6,18 @@ import Foundation
 /// That answers wait for a session, for whoever sits by it (`BusWaiter`). It never holds an
 /// answer: those come out of the `answers` tool, which hands each one out once.
 public struct Knock: Sendable, Equatable {
+    /// The user's.
     public let answers: Int
+    /// Questions nobody answered in time: the session does what it said it would, and that is not
+    /// the user's word.
+    public var unanswered = 0
     public let at: Date
     /// It was told before and has not read them.
     public let again: Bool
 
     /// The line that wakes the session.
     public var text: String {
+        guard answers > 0 else { return "Brow: \(unanswered == 1 ? "1 question of yours was" : "\(unanswered) questions of yours were") not answered in time. Call \"answers\"." }
         let (count, verb) = answers == 1 ? ("1 answer", "waits") : ("\(answers) answers", "wait")
         return "Brow: \(count) from the user \(again ? "still " : "")\(verb). Call \"answers\"."
     }
@@ -74,9 +79,10 @@ extension HarnessStore {
     /// `Resume and send`, or a move. nil when none wait. It takes nothing: a start can fail, and
     /// then the answers wait as before. Once the session has it, say so (`started`).
     public func startPrompt(for asker: Asker, hasTools: Bool, now: Date = Date()) throws -> StartPrompt? {
-        let waiting = try waitingAnswers(for: asker.id, now: now)
-        guard waiting > 0 else { return nil }
-        let intro = waiting == 1 ? "The user has answered 1 question you left in Brow." : "The user has answered \(waiting) questions you left in Brow."
+        let (all, own) = try waiting(for: asker.id, now: now)
+        guard all > 0 else { return nil }
+        let count = own > 0 ? own : all, questions = "\(count) question\(count == 1 ? "" : "s") you left in Brow"
+        let intro = own > 0 ? "The user has answered \(questions)." : "\(questions) \(count == 1 ? "was" : "were") not answered in time."
         if hasTools { return StartPrompt(text: intro + " Call the \"answers\" tool, then go on with the work.", answers: []) }
         let answers = try unreadAnswers(for: asker.id, now: now)
         return StartPrompt(text: intro + " Go on with the work.\n\n" + answers.map(\.sentence).joined(separator: "\n"), answers: answers)

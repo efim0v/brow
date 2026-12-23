@@ -69,8 +69,9 @@ public enum HookState {
         let switches = McpSwitches(folder: context.browFolder)
         var lines: [String] = []
         let store = store(context)
-        if switches.isOn(.questions), let count = try? store?.waitingAnswers(for: hook.session, now: context.now()), count > 0 {
-            lines.append("- The user has answered \(count == 1 ? "a question" : "\(count) questions") of yours. Call `answers` first.")
+        if switches.isOn(.questions), let (all, own) = try? store?.waiting(for: hook.session, now: context.now()), all > 0 {
+            lines.append(own > 0 ? "- The user has answered \(own == 1 ? "a question" : "\(own) questions") of yours. Call `answers` first."
+                : "- \(all == 1 ? "A question of yours was" : "\(all) questions of yours were") not answered in time. Call `answers` first.")
         }
         if switches.isOn(.messages), let store { lines += (try? shared(hook.session, Bus(store: store), context)) ?? [] }
         if switches.isOn(.limits) {

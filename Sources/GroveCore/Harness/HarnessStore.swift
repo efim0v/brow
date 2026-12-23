@@ -854,14 +854,19 @@ public final class HarnessStore: Sendable {
 
     /// How many answers wait for the session to read them. None for one that has been moved:
     /// they are for the session that goes on from it.
-    public func waitingAnswers(for session: String, now: Date = Date()) throws -> Int {
+    public func waitingAnswers(for session: String, now: Date = Date()) throws -> Int { try waiting(for: session, now: now).all }
+
+    /// `own`: those the user has given. The others were not answered in time.
+    func waiting(for session: String, now: Date) throws -> (all: Int, own: Int) {
         try db.read { db in
-            guard try moved(session) == nil else { return 0 }
+            guard try moved(session) == nil else { return (0, 0) }
             let family = try family(of: session)
-            return try db.rows("""
-                SELECT COUNT(DISTINCT question) AS n FROM answer WHERE read_at IS NULL AND release_at<=?
+            let row = try db.rows("""
+                SELECT COUNT(DISTINCT question) AS n, COUNT(DISTINCT CASE WHEN by='user' THEN question END) AS own FROM answer
+                  WHERE read_at IS NULL AND release_at<=?
                   AND question IN (SELECT id FROM question WHERE session IN (\(family.map { _ in "?" }.joined(separator: ","))))
-                """, [SQLValue(now)] + family.map { .text($0) }).first?.int("n") ?? 0
+                """, [SQLValue(now)] + family.map { .text($0) }).first
+            return (row?.int("n") ?? 0, row?.int("own") ?? 0)
         }
     }
 
@@ -879,7 +884,9 @@ public final class HarnessStore: Sendable {
             let rows = try db.rows("SELECT * FROM answer WHERE \(due)", arguments)
             guard !rows.isEmpty else { return nil }
             try db.run("UPDATE answer SET sent_at=?, knocks=COALESCE(knocks,0)+1 WHERE \(due)", [SQLValue(now)] + arguments)
-            return Knock(answers: Set(rows.compactMap { $0.text("question") }).count, at: now, again: rows.contains { ($0.int("knocks") ?? 0) > 0 })
+            let given = rows.filter { $0.text("by") == Answer.Giver.user.rawValue }, own = Set(given.compactMap { $0.text("question") })
+            return Knock(answers: own.count, unanswered: Set(rows.compactMap { $0.text("question") }).subtracting(own).count, at: now,
+                         again: (given.isEmpty ? rows : given).contains { ($0.int("knocks") ?? 0) > 0 })
         }
     }
 

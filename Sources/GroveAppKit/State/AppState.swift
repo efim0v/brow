@@ -236,7 +236,7 @@ public final class AppState: ObservableObject {
     /// Opens the cards of a session's questions.
     public var openQuestions: ((String) -> Void)?
     /// Lets Claude leave questions here. Set while it may not: `QuestionsIntroCard` offers it.
-    public var turnOnQuestions: (() -> Void)?
+    @Published public var turnOnQuestions: (() -> Void)?
     /// The screen in front cannot be left now: a workspace is being created, and leaving would
     /// lose its log. Esc and ‹ wait (`goBackForKey`).
     @Published public var blocksBack = false

@@ -10,10 +10,14 @@ import XCTest
 final class StandstillNoticesTests: XCTestCase {
     private final class Poster: QuestionNoticePosting {
         var posted: [StandstillNotice] = []
-        var withdrawn: [String] = []
+        /// What stands in Notification Center.
+        var standing: Set<String> = []
         var onOpen: ((String) -> Void)?
-        func post(_ notice: StandstillNotice) { posted.append(notice) }
-        func withdraw(_ sessions: [String]) { withdrawn += sessions }
+        func post(_ notice: StandstillNotice) {
+            posted.append(notice)
+            standing.insert(notice.session)
+        }
+        func keepStanding(_ sessions: Set<String>) { standing.formIntersection(sessions) }
     }
 
     private let start = Date()
@@ -53,10 +57,11 @@ final class StandstillNoticesTests: XCTestCase {
         now += 600
         stops(since: since)
         XCTAssertEqual(poster.posted.count, 1)
+        XCTAssertEqual(poster.standing, ["s-promo"])
 
         // It goes on, and stops again.
         stops(.working, since: now)
-        XCTAssertEqual(poster.withdrawn, ["s-promo"])
+        XCTAssertEqual(poster.standing, [])
         stops(since: now)
         now += 121
         notices.look()
@@ -68,7 +73,20 @@ final class StandstillNoticesTests: XCTestCase {
         now += 121
         notices.look()
         stops(since: start, asks: false)
-        XCTAssertEqual(poster.withdrawn, ["s-promo"])
+        XCTAssertEqual(poster.standing, [])
+    }
+
+    func testANoticeOfAnEarlierLaunchGoesWhenItsQuestionsAreAnswered() {
+        poster.standing = ["s-promo", "s-other"]
+        model.panelChanged(open: true)
+        model.panelChanged(open: false)
+        var unread = MadeUpQuestions.reading(QuestionsState(), sessions: [], now: now)
+        unread.problem = "The store is busy."
+        model.show(unread)
+        XCTAssertEqual(poster.standing, ["s-promo", "s-other"], "nothing is known yet")
+        stops(since: start.addingTimeInterval(-3600))
+        XCTAssertEqual(poster.standing, ["s-promo"], "answered while Brow was closed")
+        XCTAssertEqual(poster.posted, [])
     }
 
     func testNothingIsSaidWhileThePanelIsOpen() {
@@ -90,6 +108,21 @@ final class StandstillNoticesTests: XCTestCase {
             notices.look()
         }
         XCTAssertEqual(poster.posted, [])
+    }
+
+    /// As the queue and whoever wakes a session count it: an answer that is kept until the reset is
+    /// not said to arrive now, and nobody is asked for it.
+    func testAnAccountIsFullFromWhereItsSessionsAreNotWokenAnyMore() {
+        func fullUntil(_ used: Double) -> Date? {
+            let account = DiscoveredAccount(organizationUuid: "org-a", email: "work@example.com", tier: nil, configDir: "/made-up/work", aliasDirs: [], tokenExpiresAt: nil)
+            let snapshot = LimitSnapshot(organizationUuid: "org-a", fetchedAt: now, fiveHour: CapturedWindow(usedPercentage: used, resetsAt: "2026-10-15T18:40:00Z"),
+                                         sevenDay: nil, weeklyScoped: nil, weeklyScopedModel: nil)
+            let row = AccountRow(account: account, name: "Work", snapshot: snapshot, status: .ok, tokenStatus: "valid")
+            return QuestionsHost.surroundings(accounts: [row], state: nil, mayAsk: true, now: Date(timeIntervalSince1970: 1_792_065_600)).fullUntil["/made-up/work"]
+        }
+        XCTAssertNil(fullUntil(AccountQueue.threshold - 1))
+        XCTAssertNotNil(fullUntil(AccountQueue.threshold))
+        XCTAssertNotNil(fullUntil(100))
     }
 
     func testAStopFromBeforeBrowStartedIsNotNews() {

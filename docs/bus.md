@@ -73,13 +73,14 @@ A plugin hook starts `brow bus wait` next to each session in a terminal. It slee
 Brow: 1 message from media-upload waits. Call "around".
 Brow: staging is free and kept for you for 10 minutes. Call "reserve".
 Brow: 2 answers from the user wait. Call "answers".
+Brow: 1 question of yours was not answered in time. Call "answers".
 ```
 
 The line is Brow's own and holds nothing of what a session wrote, except names of the form `a-z`, `0-9` and `-`. Before it stands one sentence that says what Brow is and how to load its tools: Claude Code tells a session neither when it is woken right after `/clear`.
 
 | Wakes an idle session | Does not |
 |---|---|
-| your answer to its question | a message that asks nothing |
+| your answer to its question, or that it was not answered in time | a message that asks nothing |
 | a question to it | |
 | the answer to a question of its own, or that none has come | |
 | its turn with a thing | |

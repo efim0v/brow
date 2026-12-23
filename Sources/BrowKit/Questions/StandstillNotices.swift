@@ -25,8 +25,9 @@ struct StandstillNotice: Equatable, Sendable {
 @MainActor
 protocol QuestionNoticePosting: AnyObject {
     func post(_ notice: StandstillNotice)
-    /// Takes the notices about these sessions out of the list: there is nothing to answer any more.
-    func withdraw(_ sessions: [String])
+    /// Takes back the notices of all other sessions, those of an earlier launch as well: there is
+    /// nothing to answer any more.
+    func keepStanding(_ sessions: Set<String>)
     /// A click on one, with the question to open.
     var onOpen: ((String) -> Void)? { get set }
 }
@@ -43,6 +44,8 @@ final class StandstillNotices {
     private let clock: () -> Date
     /// The stops that were told, or seen in the open panel: a session and since when it is idle.
     private var told: [String: Date] = [:]
+    /// Those of an earlier launch have been looked through.
+    private var hasLooked = false
     private var wake: DispatchWorkItem?
     private let started: Date
 
@@ -66,10 +69,10 @@ final class StandstillNotices {
         wake = nil
         let rows = model.home.standing
         let gone = told.keys.filter { id in !rows.contains { $0.id == id } }
-        if !gone.isEmpty {
-            for id in gone { told[id] = nil }
-            poster.withdraw(gone)
-        }
+        for id in gone { told[id] = nil }
+        let isFirst = !hasLooked && model.isRead && model.problem == nil
+        if isFirst { hasLooked = true }
+        if isFirst || !gone.isEmpty { poster.keepStanding(Set(rows.map(\.id))) }
         let now = clock()
         var next: Date?
         for row in rows {

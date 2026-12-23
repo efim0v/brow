@@ -342,6 +342,26 @@ final class SessionPageModelTests: XCTestCase {
         await following.value
     }
 
+    /// Deleted and made anew between two looks, the store has the same path and is another file.
+    func testTheQuestionsOfANewStoreAreHeard() async throws {
+        let script = Script(), model = SessionPageModel()
+        let signal = try transcript()
+        script.files = [signal.path]
+        let following = Task { await model.follow(id, reader: script) { nil } }
+        await until("read") { script.asked.questions > 0 }
+        try await untilQuiet(script)
+        var before = script.asked.questions
+        try FileManager.default.removeItem(at: signal)
+        try Data().write(to: signal)
+        await until("heard that it went") { script.asked.questions > before }
+        try await untilQuiet(script)
+        before = script.asked.questions
+        try append(to: signal)
+        await until("heard the new one", within: 5) { script.asked.questions > before }
+        following.cancel()
+        await following.value
+    }
+
     func testTheKeyboardGoesThroughEveryLine() {
         let model = SessionPageModel()
         var prompts: [SessionMessage] = []

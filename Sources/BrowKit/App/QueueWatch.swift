@@ -95,6 +95,12 @@ final class QueueWatch {
         if !ids.isEmpty { enqueue { $0.removePending(ids: ids); $0.removeDelivered(ids: ids) } }
     }
 
+    /// Projects are switched off, and nobody looks after its notices any more.
+    func end() {
+        changes = nil
+        for session in Array(told.keys) { forget(session) }
+    }
+
     // MARK: - Telling
 
     private func tell(_ ref: SessionRef, next account: String, onCredits: Bool) {

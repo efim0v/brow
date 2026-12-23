@@ -323,6 +323,24 @@ final class BusAgentsTests: XCTestCase {
         withExtendedLifetime(watching) {}
     }
 
+    /// A deleted store takes the file with it that says when something has changed.
+    func testAChangeInTheNewStoreIsHeardToo() throws {
+        let lock = NSLock()
+        nonisolated(unsafe) var heard: XCTestExpectation?
+        let watching = agents.watch { lock.withLock { heard?.fulfill() } }
+        try FileManager.default.removeItem(at: folder.root)
+        bus = try Bus.open(folder: folder, context: mac.context)
+        XCTAssertEqual(try agents.read().things, [])
+        // What was said of the old file has been said by now.
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        let change = expectation(description: "heard")
+        change.assertForOverFulfill = false
+        lock.withLock { heard = change }
+        _ = try bus.reserve(wish(48, "full test run"), by: mac.session("s-1", folder: "checkout-redesign"))
+        wait(for: [change], timeout: 30)
+        withExtendedLifetime(watching) {}
+    }
+
     /// The whole way: two `brow bus with` in processes of their own, the store between them, and
     /// an open panel that nobody tells to look.
     @MainActor

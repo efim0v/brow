@@ -45,7 +45,7 @@ public final class WorkspacesHost: ObservableObject {
     public var openSettings: ((WorkspacesSettingsLink) -> Void)?
     /// For the notices of sessions; set before `start`. nil: none are sent.
     var poster: NotificationPosting?
-    private var queueWatch: QueueWatch?
+    private(set) var queueWatch: QueueWatch?
     /// The notch panel: where the Projects section lives, and what closes on a hand-off.
     public weak var notch: NotchPresenting? {
         didSet { syncSection() }
@@ -199,6 +199,8 @@ public final class WorkspacesHost: ObservableObject {
             engine?.stopEngine()
             engine = nil
             state = nil
+            queueWatch?.end()
+            queueWatch = nil
             accountsWatch = nil
             storeWatch = nil
             errorWatch = nil

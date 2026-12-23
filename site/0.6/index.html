@@ -905,7 +905,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
               <dt>0.5.2</dt><dd class="before"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="projects_scanned.before">…</b></dd>
               <dt>0.6</dt><dd class="after"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="projects_scanned.after">…</b></dd>
             </dl>
-            <p class="why">Brow used to ask git folder by folder. Now it asks once per repository, several at a time.</p>
+            <p class="why">Brow used to ask git folder by folder. Now it asks once per repository, several at a time, and reads a folded worktree when you unfold it.</p>
           </div>
           <div class="pair is-null" data-pair="branch_picked">
             <h3>You pick another branch in Stats</h3>
@@ -914,7 +914,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
               <dt>0.5.2</dt><dd class="before"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="branch_picked.before">…</b></dd>
               <dt>0.6</dt><dd class="after"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="branch_picked.after">…</b></dd>
             </dl>
-            <p class="why">The new count starts right away. It used to wait until the old one was done.</p>
+            <p class="why">Only the files that differ are counted. Brow used to count the whole project again.</p>
           </div>
           <div class="pair is-null" data-pair="lines_counted">
             <h3>Lines of code after a restart</h3>
@@ -925,7 +925,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
             </dl>
             <p class="why">What hasn’t changed isn’t read again.</p>
           </div>
-          <p class="how">Each pair has its own scale. Median of <b data-n="runs">…</b> runs on a <b data-n="mac">…</b>, <b data-n="measured">…</b>, with <b data-n="repositories">…</b> repositories and <b data-n="sessions">…</b> sessions. Yours will differ.</p>
+          <p class="how">Each pair has its own scale. Medians of at least <b data-n="runs">…</b> runs on a <b data-n="mac">…</b>, <b data-n="measured">…</b>, with <b data-n="repositories">…</b> repositories and <b data-n="sessions">…</b> sessions. Yours will differ.</p>
         </div>
         <button type="button" class="again">Play it again</button>
       </div>

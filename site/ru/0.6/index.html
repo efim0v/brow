@@ -905,7 +905,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
               <dt>0.5.2</dt><dd class="before"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="projects_scanned.before">…</b></dd>
               <dt>0.6</dt><dd class="after"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="projects_scanned.after">…</b></dd>
             </dl>
-            <p class="why">Раньше Brow спрашивал git о&nbsp;каждой папке по&nbsp;очереди. Теперь о&nbsp;каждом репозитории один раз, и&nbsp;сразу о&nbsp;нескольких.</p>
+            <p class="why">Раньше Brow спрашивал git о&nbsp;каждой папке по&nbsp;очереди. Теперь о&nbsp;каждом репозитории один раз, и&nbsp;сразу о&nbsp;нескольких, а&nbsp;свёрнутый worktree читает, когда вы&nbsp;его раскроете.</p>
           </div>
           <div class="pair is-null" data-pair="branch_picked">
             <h3>Вы&nbsp;выбрали другую ветку в&nbsp;Stats</h3>
@@ -914,7 +914,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
               <dt>0.5.2</dt><dd class="before"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="branch_picked.before">…</b></dd>
               <dt>0.6</dt><dd class="after"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="branch_picked.after">…</b></dd>
             </dl>
-            <p class="why">Новый подсчёт начинается сразу. Раньше он&nbsp;ждал, пока закончится старый.</p>
+            <p class="why">Считаются только файлы, которые отличаются. Раньше Brow пересчитывал весь проект.</p>
           </div>
           <div class="pair is-null" data-pair="lines_counted">
             <h3>Строки кода после перезапуска</h3>
@@ -925,7 +925,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
             </dl>
             <p class="why">Что не&nbsp;менялось, второй раз не&nbsp;читается.</p>
           </div>
-          <p class="how">У&nbsp;каждой пары свой масштаб. Медиана по <b data-n="runs">…</b> запускам, <b data-n="mac">…</b>, <b data-n="measured">…</b>. Репозиториев: <b data-n="repositories">…</b>, сессий: <b data-n="sessions">…</b>. У&nbsp;вас цифры будут другими.</p>
+          <p class="how">У&nbsp;каждой пары свой масштаб. Медианы не&nbsp;меньше чем по&nbsp;<b data-n="runs">…</b> запускам, <b data-n="mac">…</b>, <b data-n="measured">…</b>. Репозиториев: <b data-n="repositories">…</b>, сессий: <b data-n="sessions">…</b>. У&nbsp;вас цифры будут другими.</p>
         </div>
         <button type="button" class="again">Ещё раз</button>
       </div>

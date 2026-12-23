@@ -60,12 +60,18 @@ extension AppState {
         if isQueued {
             arguments = (try? LaunchSettings.adding(LaunchSettings.whenQueued, to: arguments, in: cwd, file: URL(fileURLWithPath: "/dev/null"))) ?? arguments
         }
-        let command = ClaudeService.launchCommand(account: account, resume: sessionId, model: model, effort: effort,
+        var command = ClaudeService.launchCommand(account: account, resume: sessionId, model: model, effort: effort,
                                                   skipPermissions: skipPermissions, browser: browserRouter, claude: claudePath?(),
                                                   environment: launchEnvironment?(expandTilde(account.configDir)), arguments: arguments)
+        // One that came from another account goes on with the tasks it had there.
+        if let sessionId, let moved = claude.conversations?(),
+           let tasks = SessionMover.taskListAssignment(of: sessionId, in: account.configDir, moved: moved) {
+            command = tasks + " " + command
+        }
         guard isQueued, let supervise = queues.supervise else { return command }
+        let line = command
         // Without the supervisor it starts all the same: a move types into its terminal then.
-        return await Task.detached(priority: .userInitiated) { try? supervise(command) }.value ?? command
+        return await Task.detached(priority: .userInitiated) { try? supervise(line) }.value ?? command
     }
 
     // MARK: - The keys on a session with something to say

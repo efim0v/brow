@@ -421,7 +421,7 @@ struct WorkspacesScreen: View {
             }
             // Spec §2: loose rows list their sessions too, with the same
             // Resume / go-to routing as workspace cards (goToSession picks the
-            // hook-mapped cmux workspace first, --resume relaunch as fallback).
+            // hook-mapped cmux workspace first, and resumes it otherwise).
             ForEach(loose.sessions, id: \.id) { session in
                 SessionPreviewCard(state: state, session: session,
                                    place: loose.entry.branch ?? (loose.entry.path as NSString).lastPathComponent,

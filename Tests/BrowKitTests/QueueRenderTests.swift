@@ -103,8 +103,8 @@ final class QueueRenderTests: XCTestCase {
                                             nextAccounts: ["work"], skipPermissions: true)
         try draw("launch", LaunchFormScreen(state: state), height: 560)
         state.queues.save(QueueOrder(["default", "work", "team"], endsOnCredits: true), for: "s-closed")
-        state.beginConfigure(session: ClaudeSession(id: "s-closed", cwd: "/Users/demo/Desktop/acme.shop", title: "Checkout", lastActivity: MadeUpQueue.now,
-                                                    accountName: "work", gitBranch: nil))
+        state.beginResume(SessionRef(sessionId: "s-closed", cwd: "/Users/demo/Desktop/acme.shop", accountName: "work", title: "Checkout", isLive: false,
+                                     lastActivity: MadeUpQueue.now))
         try draw("launch-resume-credits", LaunchFormScreen(state: state), height: 620)
     }
 

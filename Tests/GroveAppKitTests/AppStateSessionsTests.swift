@@ -109,7 +109,7 @@ final class AppStateSessionsTests: XCTestCase {
 
     func testTheLaunchFormGoesToASessionStartedWhileItWasOpen() async throws {
         let (state, runner, ref) = staleWorld()
-        state.beginConfigure(session: ref.session)
+        state.beginResume(ref)
         let request = try XCTUnwrap(state.launchRequest)
         state.allLiveProcessesOverride = [running]
         await state.confirmLaunch(request)
@@ -117,10 +117,9 @@ final class AppStateSessionsTests: XCTestCase {
         XCTAssertTrue(runner.calls(startingWith: "new-workspace").isEmpty)
     }
 
-    /// "Resume as" another account, from a row that knows nothing of it running: under that
-    /// account already, it is gone to; under a third, refused as before. The same from the
-    /// launch form.
-    func testResumeAsAnotherAccountNeverStartsASecondClaude() async throws {
+    /// Another account, for a row that knows nothing of it running: whoever runs it, it is gone
+    /// to. The same from the launch form.
+    func testAResumeOnAnotherAccountNeverStartsASecondClaude() async throws {
         let (state, runner, ref) = staleWorld()
         let canonical = state.folders.canonicalDir
         state.config.accounts = [AccountConfig(name: "work", configDir: root.appendingPathComponent("work").path),
@@ -130,24 +129,18 @@ final class AppStateSessionsTests: XCTestCase {
         func runs(as name: String) -> [LiveProcess] {
             [LiveProcess(pid: 7, sessionId: "s1", cwd: "/ws/a", status: "busy", accountName: name)]
         }
-        state.beginConfigure(session: ref.session)
+        state.beginResume(ref)
         var request = try XCTUnwrap(state.launchRequest)
         request.account = "main"
 
-        state.allLiveProcessesOverride = runs(as: "main")
-        await state.resumeSession(ref.session, as: main)
-        XCTAssertEqual(runner.calls(startingWith: "select-workspace").count, 1)
-        await state.confirmLaunch(request)
-        XCTAssertEqual(runner.calls(startingWith: "select-workspace").count, 2)
-        XCTAssertNil(state.actionError)
-
-        state.allLiveProcessesOverride = runs(as: "third")
-        await state.resumeSession(ref.session, as: main)
-        XCTAssertTrue(try XCTUnwrap(state.actionError).contains("live under"))
-        state.actionError = nil
-        await state.confirmLaunch(request)
-        XCTAssertTrue(try XCTUnwrap(state.actionError).contains("live under"))
-        XCTAssertEqual(runner.calls(startingWith: "select-workspace").count, 2, "and nothing else came to the front")
+        for (count, name) in ["main", "third"].enumerated() {
+            state.allLiveProcessesOverride = runs(as: name)
+            await state.resume(ref, on: main)
+            XCTAssertEqual(runner.calls(startingWith: "select-workspace").count, count * 2 + 1)
+            await state.confirmLaunch(request)
+            XCTAssertEqual(runner.calls(startingWith: "select-workspace").count, count * 2 + 2)
+            XCTAssertNil(state.actionError)
+        }
         XCTAssertTrue(runner.calls(startingWith: "new-workspace").isEmpty)
     }
 
@@ -173,7 +166,7 @@ final class AppStateSessionsTests: XCTestCase {
     func testAWorkspacesResumeGoesToASessionThatRunsByNow() async throws {
         let (state, runner, ref) = staleWorld()
         state.allLiveProcessesOverride = [running]
-        await state.goToSession(ref.session, fallbackCwd: "/ws/a", fallbackTitle: "a", account: state.config.accounts[0])
+        await state.goToSession(ClaudeSession(id: "s1", cwd: "/ws/a", title: nil, lastActivity: Date(), accountName: "work", gitBranch: nil))
         XCTAssertEqual(runner.calls(startingWith: "select-workspace").count, 1)
         XCTAssertTrue(runner.calls(startingWith: "new-workspace").isEmpty)
     }
@@ -186,7 +179,7 @@ final class AppStateSessionsTests: XCTestCase {
         try Data(#"{"pid": 4242, "sessionId": "s1", "cwd": "/ws/a", "status": "busy", "kind": "interactive", "entrypoint": "cli"}"#.utf8)
             .write(to: sessions.appendingPathComponent("4242.json"))
         state.liveProcessValidatorOverride = { _ in true }
-        await state.resumeSession(ref.session, as: state.config.accounts[0])
+        await state.resume(ref)
         XCTAssertEqual(runner.calls(startingWith: "select-workspace").count, 1)
         XCTAssertTrue(runner.calls(startingWith: "new-workspace").isEmpty)
         XCTAssertEqual(state.liveSessions.map(\.sessionId), ["s1"], "and the list is brought up to it")
@@ -201,7 +194,7 @@ final class AppStateSessionsTests: XCTestCase {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         state.fileExists = { FileManager.default.fileExists(atPath: $0) }
 
-        await state.resumeSession(ref.session, as: account)
+        await state.resume(ref)
         XCTAssertTrue(try XCTUnwrap(state.actionError).contains("/ws/a is not there"), "\(state.actionError ?? "")")
         state.actionError = nil
         await state.launchClaude(cwd: "/ws/a", title: "a", account: account, resume: nil)
@@ -210,8 +203,8 @@ final class AppStateSessionsTests: XCTestCase {
         await state.openCmuxShell(cwd: "/ws/a", title: "a")
         XCTAssertNotNil(state.actionError)
 
-        let here = ClaudeSession(id: "s1", cwd: folder.path, title: nil, lastActivity: Date(), accountName: "work", gitBranch: nil)
-        await state.resumeSession(here, as: account)
+        let here = SessionRef(sessionId: "s1", cwd: folder.path, accountName: "work", title: "T", isLive: false, lastActivity: Date())
+        await state.resume(here)
         XCTAssertEqual(state.actionError, AppState.transcriptIsGone)
         XCTAssertTrue(runner.calls(startingWith: "new-workspace").isEmpty)
 
@@ -221,7 +214,7 @@ final class AppStateSessionsTests: XCTestCase {
         try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
         try Data((#"{"type":"user","cwd":"/started/here","sessionId":"s1","message":{"role":"user","content":"hi"}}"# + "\n").utf8)
             .write(to: elsewhere.appendingPathComponent("s1.jsonl"))
-        await state.resumeSession(here, as: account)
+        await state.resume(here)
         XCTAssertNil(state.actionError)
         XCTAssertEqual(runner.calls(startingWith: "new-workspace").count, 1)
     }
@@ -254,7 +247,7 @@ final class AppStateSessionsTests: XCTestCase {
 
     /// The gear seeds the sheet to RESUME the session, carrying the project's
     /// skip-permissions default and recording the session's origin account.
-    func testBeginConfigureSeedsResumeWithProjectSkipPermissions() async throws {
+    func testTheFormToResumeIsSeededWithTheProjectsSkipPermissions() async throws {
         let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
         let state = makeState(runner)
         state.config.accounts = [AccountConfig(name: "work", configDir: root.appendingPathComponent("grove-work").path)]
@@ -262,9 +255,7 @@ final class AppStateSessionsTests: XCTestCase {
         project.dangerouslySkipPermissions = true
         state.config.projects = [project]
 
-        let session = ClaudeSession(id: "s9", cwd: "/ws/feat", title: "Feat",
-                                    lastActivity: Date(), accountName: "work", gitBranch: nil)
-        state.beginConfigure(session: session)
+        state.beginResume(SessionRef(sessionId: "s9", cwd: "/ws/feat", accountName: "work", title: "Feat", isLive: false, lastActivity: Date()))
 
         let req = try XCTUnwrap(state.launchRequest)
         XCTAssertEqual(req.sessionId, "s9")              // resume, not new

@@ -194,19 +194,23 @@ struct SessionPreviewCard: View {
     private var actions: some View {
         HStack(spacing: 4) {
             Button { SessionMenu.primary(ref, state: state) } label: {
-                Text(ref.isLive ? "Go" : "Resume")
-                    .font(.system(size: 11, weight: .semibold))
+                SessionPrimaryLabel(queues: state.queues, ref: ref, size: 11)
                     .foregroundStyle(ref.isLive ? SessionColors.ink : Color.white)
                     .padding(.horizontal, 10).frame(height: 20)
                     .background(Capsule().fill(ref.isLive ? AnyShapeStyle(accent) : AnyShapeStyle(Color.white.opacity(0.12))))
             }
             .buttonStyle(.plain)
-            .help(ref.isLive ? "Go to this running session (↩)" : "Resume: a new Claude process with --resume (↩)")
+            .help(ref.isLive ? "Go to this running session (↩)" : "Resume this session (↩), or choose how first (⌘↩)")
             SessionActionsMenu(state: state, ref: ref, onAskDelete: askDelete)
                 .frame(height: 18)
         }
-        .fixedSize()
+        .fixedSize(horizontal: false, vertical: true)
+        .layoutPriority(2)
         .padding(.vertical, -2)
+        // The button names the account that could start here.
+        .onAppear {
+            if !ref.isLive { state.queues.readObstacles(in: ref.cwd, skipsPermissions: state.effectiveSkipPermissions(cwd: ref.cwd)) }
+        }
     }
 
     // MARK: - Lines 2 and 3: the prompt, Claude's line

@@ -129,7 +129,7 @@ struct SessionMoveLine: View {
                 .accessibilityElement(children: .contain)
             case .running, .arrived:
                 // One view for both: the last step gets its tick in place.
-                MoveSteps(step: move.step, from: name(move.from), to: name(move.to))
+                MoveSteps(steps: move.steps, step: move.step, from: name(move.from), to: name(move.to))
             case .returning:
                 note("Going back to \(name(move.from))…", color: accent)
             case .moved(let at, let pause, let left):
@@ -146,7 +146,7 @@ struct SessionMoveLine: View {
                     button("Resume on \(name(move.from))", isMain: true) {
                         queues.dismiss(card)
                         guard let account = state.config.accounts.first(where: { $0.name == move.from }) else { return }
-                        Task { await state.resumeSession(ref.session, as: account) }
+                        Task { await state.resume(ref, on: account) }
                     }
                 }
             }
@@ -241,6 +241,7 @@ struct SessionMoveLine: View {
 /// "✓ Check › ✓ End on Work › Start on Personal › Go on": the step it is on is bright, the ones
 /// behind it ticked.
 private struct MoveSteps: View {
+    let steps: [SessionMove.Step]
     /// nil: all of them are behind it.
     let step: SessionMove.Step?
     let from: String
@@ -250,7 +251,7 @@ private struct MoveSteps: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            ForEach(SessionMove.Step.allCases, id: \.self) { item in
+            ForEach(steps, id: \.self) { item in
                 let isDone = step.map { item.rawValue < $0.rawValue } ?? true, isNow = item == step
                 if item != .checking { Text("›").foregroundStyle(Color.white.opacity(0.36)).fixedSize() }
                 HStack(spacing: 3) {

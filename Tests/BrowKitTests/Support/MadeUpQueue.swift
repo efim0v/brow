@@ -106,5 +106,9 @@ final class StillEngine: SessionMoving, @unchecked Sendable {
             }
         }
     }
+    func resume(_ session: String, cwd: String, on account: AccountConfig, accounts: [AccountConfig], options: ResumeOptions,
+                opening: @escaping SessionMover.Opening, news: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd {
+        await move(session, to: account, accounts: accounts, newTab: false, news: news)
+    }
     func recover() async -> [(session: String, from: String, to: String, cwd: String, end: MoveEnd)] { [] }
 }

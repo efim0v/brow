@@ -39,27 +39,62 @@ public struct SessionEngine: SessionMoving {
             let plan = try await mover.plan(registered, to: account, accounts: accounts, newTab: newTab)
             let journals = MoveJournals(folders: folders)
             let journal = try await mover.move(plan) { step in
-                switch step {
-                case .planned: break
-                case .ending:
-                    // The copy's id is in the journal before the copy is: its card takes it at once.
-                    if let journal = journals.all().first(where: { $0.oldSession == session && !$0.step.isOver }) { news(.session(journal.newSession)) }
-                    news(.step(.ending))
-                case .ended, .copied, .starting: news(.step(.starting))
-                case .returning: news(.returning)
-                case .moved: news(.step(.going))
-                case .returned, .kept, .lost: break
-                }
+                if step == .ending { Self.tellCopy(of: session, journals, news) }
+                Self.tell(step, news)
             }
             return Self.end(journal)
-        } catch let problem as MoveProblem {
-            switch problem {
-            case .cannotStay: return .keptUnlessInNewTab(Self.sentence(problem))
-            case .lost(let reason, _): return .lost(reason)
-            default: return .kept(Self.sentence(problem))
-            }
         } catch {
-            return .kept(Self.sentence(error))
+            return Self.end(error)
+        }
+    }
+
+    public func resume(_ session: String, cwd: String, on account: AccountConfig, accounts: [AccountConfig], options: ResumeOptions,
+                       opening: @escaping SessionMover.Opening, news: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd {
+        do {
+            let mover = try await make()
+            news(.step(.checking))
+            guard let closed = try mover.closedSession(session, cwd: cwd, accounts: accounts) else { throw MoveProblem.nothingToOpen }
+            let plan = try await mover.plan(resuming: closed, as: account, accounts: accounts, options: options)
+            // A copy was there already, not opened yet.
+            if plan.isOwn {
+                news(.step(.starting))
+                return await mover.reopen(plan, opening: opening).map { .kept($0) } ?? .moved(session: closed.id, pause: nil, note: nil)
+            }
+            let journals = MoveJournals(folders: folders)
+            let journal = try await mover.resume(plan, opening: opening) { step in
+                if step == .planned {
+                    Self.tellCopy(of: closed.id, journals, news)
+                    news(.step(.starting))
+                }
+                Self.tell(step, news)
+            }
+            return Self.end(journal)
+        } catch {
+            return Self.end(error)
+        }
+    }
+
+    private static func tell(_ step: MoveJournal.Step, _ news: (MoveNews) -> Void) {
+        switch step {
+        case .planned: break
+        case .ending: news(.step(.ending))
+        case .ended, .copied, .starting: news(.step(.starting))
+        case .returning: news(.returning)
+        case .moved: news(.step(.going))
+        case .returned, .kept, .lost: break
+        }
+    }
+
+    /// The copy's id is in the journal before the copy is: its card takes it at once.
+    private static func tellCopy(of session: String, _ journals: MoveJournals, _ news: (MoveNews) -> Void) {
+        if let journal = journals.all().first(where: { $0.oldSession == session && !$0.step.isOver }) { news(.session(journal.newSession)) }
+    }
+
+    private static func end(_ error: Error) -> MoveEnd {
+        switch error as? MoveProblem {
+        case .cannotStay?: return .keptUnlessInNewTab(sentence(error))
+        case .lost(let reason, _)?: return .lost(reason)
+        default: return .kept(sentence(error))
         }
     }
 

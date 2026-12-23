@@ -83,11 +83,8 @@ public final class SessionQueues: ObservableObject {
     public func refresh() {
         reload()
         guard let state else { return }
-        // Where an account is offered; the other folders are looked at when somebody asks.
-        let needed = Set(state.liveRefs.filter { isFull($0.accountName, for: state.models(of: $0.sessionId)) }.map(\.cwd))
-        let kept = obstacles.filter { needed.contains($0.key) }
-        if kept.count != obstacles.count { obstacles = kept }
-        for folder in needed { readObstacles(in: folder, skipsPermissions: state.effectiveSkipPermissions(cwd: folder)) }
+        // Where a session needs another account now; the other folders are looked at when somebody asks.
+        for folder in Set(state.liveRefs.filter { isFull($0.accountName, for: state.models(of: $0.sessionId)) }.map(\.cwd)) { readObstacles(in: folder, skipsPermissions: state.effectiveSkipPermissions(cwd: folder)) }
     }
 
     /// Takes the host's limits as they are now.
@@ -100,19 +97,21 @@ public final class SessionQueues: ObservableObject {
 
     /// Looks whether each account could start in the folder at once.
     func readObstacles(in folder: String, skipsPermissions: Bool) {
+        Task { await lookForObstacles(in: folder, skipsPermissions: skipsPermissions) }
+    }
+
+    func lookForObstacles(in folder: String, skipsPermissions: Bool) async {
         guard let state else { return }
         let accounts = state.config.accounts
         let home = state.folders.home, readiness = readiness
         looking.insert(folder)
-        Task {
-            let read = await Task.detached(priority: .userInitiated) {
-                accounts.reduce(into: [String: AccountReadiness.Obstacle]()) { found, account in
-                    found[account.name] = readiness(account.configDir, folder, skipsPermissions, home)
-                }
-            }.value
-            looking.remove(folder)
-            if obstacles[folder] != read { obstacles[folder] = read }
-        }
+        let read = await Task.detached(priority: .userInitiated) {
+            accounts.reduce(into: [String: AccountReadiness.Obstacle]()) { found, account in
+                found[account.name] = readiness(account.configDir, folder, skipsPermissions, home)
+            }
+        }.value
+        looking.remove(folder)
+        if obstacles[folder] != read { obstacles[folder] = read }
     }
     /// Reads what stands in the accounts' way in a folder nobody has looked at yet.
     public func lookOnce(in folder: String) {
@@ -228,9 +227,11 @@ public final class SessionQueues: ObservableObject {
         guard let state else { return [:] }
         let blocked = folder.flatMap { obstacles[$0] } ?? [:]
         return state.accounts.reduce(into: [:]) { readings, account in
-            let name = account.config.name
-            guard name == current || blocked[name] == nil, let limits = limits[name] ?? state.limits(for: account.config) else { return }
-            let reading = limits.reading(isSignedOut: state.isSignedOut(account.config), credits: state.credits(for: account.config))
+            let name = account.config.name, isSignedOut = state.isSignedOut(account.config)
+            guard name == current || blocked[name] == nil else { return }
+            guard let reading = (limits[name] ?? state.limits(for: account.config))?
+                .reading(isSignedOut: isSignedOut, credits: state.credits(for: account.config))
+                ?? (isSignedOut ? AccountQueue.Reading(isSignedIn: false, windows: []) : nil) else { return }
             for dir in account.config.allConfigDirs { readings[AccountQueue.key(dir)] = reading }
         }
     }
@@ -372,10 +373,16 @@ public final class SessionQueues: ObservableObject {
     private(set) var running: [String: Task<Void, Never>] = [:]
 
     private func begin(_ move: SessionMove, newTab: Bool) {
+        carryOut(move) { await $0.move(move.session, to: $1, accounts: $2, newTab: newTab, news: $3) }
+    }
+
+    /// Has the engine do `work`, and shows on the move's card how it goes.
+    func carryOut(_ move: SessionMove, _ work: @escaping @Sendable (_ mover: any SessionMoving, _ target: AccountConfig, _ accounts: [AccountConfig],
+                                                                    _ news: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd) {
         guard let mover, let state, let target = state.config.accounts.first(where: { $0.name == move.to }) else { return }
         moves[move.card] = move
         hiddenNotes.remove(move.card)
-        announce("Moving to \(state.displayName(forAccountNamed: move.to))")
+        announce("\(move.wasClosed ? "Opening on" : "Moving to") \(state.displayName(forAccountNamed: move.to))")
         let accounts = state.config.accounts
         // The engine reads the queue from the disk.
         let saved = pendingSave
@@ -383,7 +390,7 @@ public final class SessionQueues: ObservableObject {
         running[move.card] = Task { [weak self] in
             await saved?.value
             async let end: MoveEnd = {
-                let end = await mover.move(move.session, to: target, accounts: accounts, newTab: newTab) { sink.yield($0) }
+                let end = await work(mover, target, accounts) { sink.yield($0) }
                 sink.finish()
                 return end
             }()
@@ -435,7 +442,7 @@ public final class SessionQueues: ObservableObject {
         }
         moves[card] = move
         switch move.phase {
-        case .moved: announce("Moved to \(name(of: move.to))")
+        case .moved: announce("\(move.wasClosed ? "Opened on" : "Moved to") \(name(of: move.to))")
         case .failed(let reason, _), .lost(let reason): announce(reason)
         case .asking, .running, .returning, .arrived: break
         }

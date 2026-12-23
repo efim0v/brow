@@ -75,7 +75,7 @@ extension AppState {
         workspacesAccount(named: name)?.dot
     }
 
-    /// An account as a picker lists it: "Resume as Work — 5h 42% · week 61%".
+    /// An account as a picker lists it: "Work — 5h 42% · week 61%".
     public func menuTitle(_ verb: String, _ account: WorkspacesAccount) -> String {
         let base = verb.isEmpty ? account.name : "\(verb) \(account.name)"
         guard let label = limits(for: account.config)?.label else { return base }

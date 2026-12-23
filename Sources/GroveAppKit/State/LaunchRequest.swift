@@ -25,8 +25,7 @@ public struct LaunchRequest: Identifiable, Equatable, Sendable {
     /// The user has changed the accounts or their order in the form.
     public var hasNewOrder = false
     /// The account the session currently BELONGS to (== `account` for a new
-    /// session). When a resume targets a different `account`, the cross-account
-    /// store-linking runs against this origin so the transcript stays visible.
+    /// session). A resume as a different `account` opens a copy there.
     public var originAccount: String
     public var model: String?         // nil = (default)
     public var effort: String?        // nil = (default)

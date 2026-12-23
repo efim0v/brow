@@ -57,8 +57,9 @@ public struct SharedSessionStore: Sendable {
     /// existing entries with a backup, then replace with a symlink). Idempotent.
     /// Returns human-readable log lines (one per dir). Throws only on unexpected
     /// FileManager errors.
+    /// `onKept`: told what both sides had, each in its own way, and where the account's now is.
     @discardableResult
-    public func ensureLinked(accountDir: String, canonicalDir: String) throws -> [String] {
+    public func ensureLinked(accountDir: String, canonicalDir: String, onKept: ([String], String) -> Void = { _, _ in }) throws -> [String] {
         let fm = FileManager.default
         let backupLabel = "link-" + Self.timestamp()
         var log: [String] = []
@@ -67,7 +68,7 @@ public struct SharedSessionStore: Sendable {
                                             accountDir: accountDir,
                                             canonicalDir: canonicalDir,
                                             backupLabel: backupLabel,
-                                            fm: fm))
+                                            onKept: onKept, fm: fm))
         }
         return log
     }
@@ -77,7 +78,7 @@ public struct SharedSessionStore: Sendable {
     /// it created or changed the link, false when it was already correct.
     @discardableResult
     public func ensureWorkspaceLinked(accountDir: String, canonicalDir: String,
-                                      mangledCwd: String) throws -> Bool {
+                                      mangledCwd: String, onKept: ([String], String) -> Void = { _, _ in }) throws -> Bool {
         let fm = FileManager.default
         let name = "projects/" + mangledCwd
         let accountPath = accountDir + "/" + name
@@ -115,7 +116,7 @@ public struct SharedSessionStore: Sendable {
                                     canonicalPath: canonicalPath,
                                     backupDir: backupDir,
                                     backupName: mangledCwd,
-                                    fm: fm)
+                                    onKept: onKept, fm: fm)
             return true
         } else {
             // Absent → create the symlink.
@@ -124,8 +125,10 @@ public struct SharedSessionStore: Sendable {
         }
     }
 
-    /// Self-check across linked accounts: a wholesale dir that is a broken symlink,
-    /// a wholesale dir that is still a real dir (never linked), and any UNKNOWN
+    /// Self-check across linked accounts: a wholesale dir that is a broken symlink, the
+    /// folders of `projects/` that are (`brokenProjectLinks`: their sessions cannot be
+    /// seen, nor new ones kept), a wholesale dir that is still a real dir (never linked),
+    /// and any UNKNOWN
     /// folder keyed by session id that isn't in `wholesaleDirs` (so a future Claude
     /// store surfaces as a banner instead of silently diverging). Returns issue
     /// strings (empty = healthy). Never throws — a verify failure must not crash
@@ -149,6 +152,7 @@ public struct SharedSessionStore: Sendable {
                     // Absent → not an issue.
                 }
             }
+            issues += brokenProjectLinks(accountDir: accountDir).map { "\(accountDir): projects/\($0) symlink is broken" }
             let entries = (try? fm.contentsOfDirectory(atPath: accountDir)) ?? []
             for entry in entries {
                 if entry.hasPrefix(".") { continue }
@@ -163,6 +167,34 @@ public struct SharedSessionStore: Sendable {
             }
         }
         return issues
+    }
+
+    /// The folders of `projects/` that are links to nothing.
+    public func brokenProjectLinks(accountDir: String) -> [String] {
+        let projects = accountDir + "/projects"
+        return ((try? FileManager.default.contentsOfDirectory(atPath: projects)) ?? []).filter { name in
+            Self.isBroken(projects + "/" + name)
+        }.sorted()
+    }
+
+    private static func isBroken(_ link: String) -> Bool {
+        (try? FileManager.default.destinationOfSymbolicLink(atPath: link)) != nil && !FileManager.default.fileExists(atPath: link)
+    }
+
+    /// Gives every link of an account that leads nowhere its folder again.
+    public func repairLinks(accountDir: String, canonicalDir: String) throws {
+        let fm = FileManager.default
+        for name in Self.wholesaleDirs where Self.isBroken(accountDir + "/" + name) {
+            _ = try linkOneWholesale(name: name, accountDir: accountDir, canonicalDir: canonicalDir, backupLabel: "", onKept: { _, _ in }, fm: fm)
+        }
+        for name in brokenProjectLinks(accountDir: accountDir) {
+            try ensureWorkspaceLinked(accountDir: accountDir, canonicalDir: canonicalDir, mangledCwd: name)
+        }
+    }
+
+    /// How many links of an account lead nowhere.
+    public func brokenLinks(accountDir: String) -> Int {
+        brokenProjectLinks(accountDir: accountDir).count + Self.wholesaleDirs.filter { Self.isBroken(accountDir + "/" + $0) }.count
     }
 
     /// Reverses `ensureLinked` for one account: replaces each wholesale symlink with
@@ -191,7 +223,7 @@ public struct SharedSessionStore: Sendable {
     // MARK: - private helpers
 
     private func linkOneWholesale(name: String, accountDir: String, canonicalDir: String,
-                                  backupLabel: String, fm: FileManager) throws -> String {
+                                  backupLabel: String, onKept: ([String], String) -> Void, fm: FileManager) throws -> String {
         let accountPath = accountDir + "/" + name
         let canonicalPath = canonicalDir + "/" + name
 
@@ -221,7 +253,7 @@ public struct SharedSessionStore: Sendable {
                                                 canonicalPath: canonicalPath,
                                                 backupDir: backupDir,
                                                 backupName: name,
-                                                fm: fm)
+                                                onKept: onKept, fm: fm)
             return "\(name): migrated \(moved) entries, linked"
         } else {
             // Absent → create the symlink.
@@ -230,32 +262,57 @@ public struct SharedSessionStore: Sendable {
         }
     }
 
-    /// Migrate-merges a real `accountPath` directory into `canonicalPath` (moving
-    /// only entries canonical lacks), backs up whatever remains under
-    /// `backupDir/backupName`, then creates the symlink at `accountPath`. Returns
-    /// the number of entries actually moved.
+    /// Migrate-merges a real `accountPath` directory into `canonicalPath`, folders both have
+    /// included, backs up whatever remains under `backupDir/backupName`, then creates the
+    /// symlink at `accountPath`. Returns the number of entries actually moved.
     @discardableResult
     private func migrateMergeAndLink(accountPath: String, canonicalPath: String,
                                      backupDir: String, backupName: String,
-                                     fm: FileManager) throws -> Int {
-        var moved = 0
-        let entries = (try? fm.contentsOfDirectory(atPath: accountPath)) ?? []
-        for e in entries {
-            let target = canonicalPath + "/" + e
-            if !fm.fileExists(atPath: target) {
-                try fm.moveItem(atPath: accountPath + "/" + e, toPath: target)
-                moved += 1
-            }
-            // Else: collision — leave canonical's untouched; the account's copy is
-            // carried into the backup below.
-        }
+                                     onKept: ([String], String) -> Void, fm: FileManager) throws -> Int {
+        var kept: [String] = []
+        let moved = try join(accountPath, into: canonicalPath, at: "", &kept, fm)
         // Back up whatever remains of accountPath (conflicting entries or empty shell).
         try fm.createDirectory(atPath: backupDir, withIntermediateDirectories: true)
-        let backupLeaf = (backupName as NSString).lastPathComponent
-        try fm.moveItem(atPath: accountPath, toPath: backupDir + "/" + backupLeaf)
+        let backup = backupDir + "/" + (backupName as NSString).lastPathComponent
+        try fm.moveItem(atPath: accountPath, toPath: backup)
         // Create the symlink.
         try fm.createSymbolicLink(atPath: accountPath, withDestinationPath: canonicalPath)
+        if !kept.isEmpty { onKept(kept.sorted(), backup) }
         return moved
+    }
+
+    /// Moves what `target` lacks out of `source`, folder by folder: a memory or an agents'
+    /// folder both sides have loses nothing. What both have, each in its own way, stays in
+    /// `source`, and its path is added to `kept`; only the index of a memory is joined, line
+    /// by line.
+    private func join(_ source: String, into target: String, at path: String, _ kept: inout [String], _ fm: FileManager) throws -> Int {
+        var moved = 0
+        for name in (try? fm.contentsOfDirectory(atPath: source)) ?? [] {
+            let (mine, theirs, path) = (source + "/" + name, target + "/" + name, path.isEmpty ? name : path + "/" + name)
+            var isFolder: ObjCBool = false, isTheirFolder: ObjCBool = false
+            guard fm.fileExists(atPath: theirs, isDirectory: &isTheirFolder) || FileStat(theirs) != nil else {
+                try fm.moveItem(atPath: mine, toPath: theirs)
+                moved += 1
+                continue
+            }
+            _ = fm.fileExists(atPath: mine, isDirectory: &isFolder)
+            if isFolder.boolValue, isTheirFolder.boolValue {
+                moved += try join(mine, into: theirs, at: path, &kept, fm)
+            } else if isFolder.boolValue || isTheirFolder.boolValue || !fm.contentsEqual(atPath: mine, andPath: theirs) {
+                if name == "MEMORY.md", !isFolder.boolValue, !isTheirFolder.boolValue, Self.addLines(of: mine, to: theirs) { continue }
+                kept.append(path)
+            }
+        }
+        return moved
+    }
+
+    /// Adds to a memory's index the lines it does not have. false: one of the two is not text.
+    private static func addLines(of source: String, to target: String) -> Bool {
+        guard let mine = try? String(contentsOfFile: source, encoding: .utf8), var theirs = try? String(contentsOfFile: target, encoding: .utf8) else { return false }
+        let known = Set(theirs.components(separatedBy: "\n"))
+        let new = mine.components(separatedBy: "\n").filter { !$0.isEmpty && !known.contains($0) }
+        if !theirs.isEmpty, !theirs.hasSuffix("\n") { theirs += "\n" }
+        return (try? (theirs + new.map { $0 + "\n" }.joined()).write(toFile: target, atomically: true, encoding: .utf8)) != nil
     }
 
     private static func timestamp() -> String {

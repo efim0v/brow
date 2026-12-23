@@ -8,12 +8,14 @@ import SwiftUI
 /// closed, and with every account full it stands still, whatever its last word was.
 enum SessionHeadline: Hashable {
     case moving(to: String)
+    /// A closed one, which comes up as another account.
+    case opening(on: String)
     /// The account that has room first, and when.
     case waits(for: String, until: Date)
 
     func color(_ accent: Color) -> Color {
         switch self {
-        case .moving: return accent
+        case .moving, .opening: return accent
         case .waits: return SessionColors.needsYou
         }
     }
@@ -27,6 +29,7 @@ enum SessionHeadline: Hashable {
     func words(now: Date, timeZone: TimeZone = .current) -> Words {
         switch self {
         case .moving(let account): return Words(state: "Moving to \(account)…")
+        case .opening(let account): return Words(state: "Opening on \(account)…")
         case .waits(let account, let until): return Words(state: "Waits for a reset", detail: "\(account), \(QueueClock.time(until, now: now, timeZone: timeZone))")
         }
     }
@@ -36,7 +39,8 @@ extension SessionQueues {
     func headline(for ref: SessionRef, state sessionState: SessionState, models: Set<ModelFamily>) -> SessionHeadline? {
         guard let state else { return nil }
         if let move = moves[card(of: ref.sessionId)], move.isUnderWay {
-            return .moving(to: state.displayName(forAccountNamed: move.phase == .returning ? move.from : move.to))
+            let name = state.displayName(forAccountNamed: move.phase == .returning ? move.from : move.to)
+            return move.wasClosed ? .opening(on: name) : .moving(to: name)
         }
         guard ref.isLive, sessionState == .working || sessionState == .yourTurn,
               case .waits(let account, let until) = advice(for: ref, models: models),
@@ -55,7 +59,7 @@ struct SessionHeadGlyph: View {
 
     var body: some View {
         switch headline {
-        case .moving?: SessionStatusGlyph(status: .working, size: 12)
+        case .moving?, .opening?: SessionStatusGlyph(status: .working, size: 12)
         case .waits?:
             Circle().strokeBorder(SessionColors.needsYou, lineWidth: 1.5)
                 .overlay {

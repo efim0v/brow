@@ -70,6 +70,8 @@ final class TreeCanvasModel: ObservableObject {
     @Published private(set) var filter: Filter?
     /// The node the side panel is about.
     @Published private(set) var selected: String?
+    /// When it was chosen, in seconds of uptime: ↩ answers nothing that was not read yet.
+    private(set) var chosenAt: TimeInterval = 0
     /// The filters with how many leaves each means, as the row above the canvas shows them.
     @Published private(set) var groups: [FilterGroup] = []
     @Published private(set) var isSearching = false
@@ -243,6 +245,7 @@ final class TreeCanvasModel: ObservableObject {
         let id = index.map { tree.nodes[$0].id }
         guard id != selected else { return }
         selected = id
+        chosenAt = ProcessInfo.processInfo.systemUptime
         canvas?.perform(.select)
         if let index { canvas?.perform(.show(index)) }
     }
@@ -394,7 +397,7 @@ final class TreeCanvasModel: ObservableObject {
             switch key {
             case .digit(let number): return form.press(.digit(number))
             case .open, .openWithOptions: return form.press(.answer)
-            case .text(let text) where text != " " && text != "0": return form.press(.text(text))
+            case .text(let text) where form.isTyping || (text != " " && text != "0"): return form.press(.text(text))
             default: break
             }
         }

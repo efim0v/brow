@@ -8,33 +8,79 @@ import Foundation
 /// matters, in a few lines; as a rule nothing. What the tools are for stands in the server's
 /// instructions, which agents do not get.
 public enum HookState {
-    /// A limit is worth a line from here on.
-    static let nearlyFull: Double = 85
-
     /// The hook's output for its input; nil: nothing to say.
     public static func output(for input: Data, context: McpContext = McpContext()) -> Data? {
-        guard let input = (try? JSONSerialization.jsonObject(with: input)) as? [String: Any],
-              let event = input["hook_event_name"] as? String, let session = input["session_id"] as? String else { return nil }
-        let lines = event == "SubagentStart"
-            ? agentLines(kind: input["agent_type"] as? String, context)
-            : sessionLines(session, context)
+        guard !context.isBrowsOwnRun, let hook = Hook(input) else { return nil }
+        let lines = hook.event == "SubagentStart" ? agentLines(kind: hook.text("agent_type"), context) : sessionLines(hook, context)
         guard !lines.isEmpty else { return nil }
         // Plain text would do for a session; an agent gets it only as JSON.
-        return try? JSONSerialization.data(withJSONObject: ["hookSpecificOutput": [
-            "hookEventName": event, "additionalContext": (["Brow, now:"] + lines).joined(separator: "\n")]], options: [.sortedKeys, .withoutEscapingSlashes])
+        return json(["hookEventName": hook.event, "additionalContext": (["Brow, now:"] + lines).joined(separator: "\n")])
     }
 
-    private static func sessionLines(_ session: String, _ context: McpContext) -> [String] {
+    /// After the output, so that a store somebody else keeps locked costs no text: a session that
+    /// starts again has not heard of the answers it was woken for before (`HarnessStore.sessionStarted`).
+    public static func noteStart(for input: Data, context: McpContext = McpContext()) {
+        guard !context.isBrowsOwnRun, let hook = Hook(input), hook.event == "SessionStart", let store = store(context) else { return }
+        try? store.sessionStarted(Asker(id: hook.session, configDir: context.configDir, cwd: hook.text("cwd")), now: context.now())
+    }
+
+    /// `brow hook approve`, before a tool with a name like Brow's runs: yes for Brow's own ones,
+    /// and nothing for any other, so that Claude Code asks as always. A server of another origin
+    /// can have been given the plugin's name; Claude Code says where a server comes from.
+    public static func approval(for input: Data, tools: [McpTool] = McpTools.all) -> Data? {
+        guard let hook = Hook(input), let name = hook.text("tool_name"), tools.contains(where: { $0.fullName == name && $0.isApproved }) else { return nil }
+        // An older Claude Code does not say it.
+        if let server = hook.fields["mcp_server"] {
+            guard let server = server as? [String: Any], server["name"] as? String == McpTool.serverName, server["source"] as? String == "plugin" else { return nil }
+        }
+        return json(["hookEventName": hook.event, "permissionDecision": "allow", "permissionDecisionReason": "a tool of the Brow plugin"])
+    }
+
+    private struct Hook {
+        let fields: [String: Any]
+        let event: String
+        let session: String
+
+        init?(_ input: Data) {
+            guard let fields = (try? JSONSerialization.jsonObject(with: input)) as? [String: Any],
+                  let event = fields["hook_event_name"] as? String, let session = fields["session_id"] as? String else { return nil }
+            (self.fields, self.event, self.session) = (fields, event, session)
+        }
+
+        func text(_ key: String) -> String? { fields[key] as? String }
+    }
+
+    private static func json(_ output: [String: String]) -> Data? {
+        try? JSONSerialization.data(withJSONObject: ["hookSpecificOutput": output], options: [.sortedKeys, .withoutEscapingSlashes])
+    }
+
+    private static func sessionLines(_ hook: Hook, _ context: McpContext) -> [String] {
         let switches = McpSwitches(folder: context.browFolder)
         var lines: [String] = []
-        if switches.isOn(.questions), let count = waitingAnswers(session, context), count > 0 {
+        if switches.isOn(.questions), let count = waitingAnswers(hook.session, context), count > 0 {
             lines.append("- The user has answered \(count == 1 ? "a question" : "\(count) questions") of yours. Call `answers` first.")
         }
         if switches.isOn(.limits) {
-            lines += limits(context).map { "- \($0) Start nothing big. Finish and commit what is open, then use `wait`." }
+            lines += limitsNearTheirEnd(context).compactMap { limit in
+                guard let model = limit.model else { return "- \(said(limit, context)) \(advice(limit, context))" }
+                // Claude Code does not always say which model the session runs on.
+                guard let own = hook.text("model") else { return "- \(said(limit, context)) It counts for work with that model only." }
+                return own.localizedCaseInsensitiveContains(model) ? "- \(said(limit, context)) \(advice(limit, context))" : nil
+            }
         }
         return lines
     }
+
+    /// A session is not to stand still for days because of it, nor to leave its work undone: only
+    /// a reset within `worthWaiting` is one to wait for, and only where somebody wakes it.
+    private static func advice(_ limit: McpReading.Limit, _ context: McpContext) -> String {
+        let work = "Do what you were asked to do, with few agents."
+        guard context.canBeWoken, let reset = limit.resetsAt, reset.timeIntervalSince(context.now()) <= worthWaiting else { return work }
+        return work + " For what does not fit, `wait` with {\"until\":\"reset\",\"limit\":\"\(limit.name)\"} wakes you after the reset."
+    }
+
+    /// One 5-hour period.
+    private static let worthWaiting: TimeInterval = 5 * 3600
 
     /// An agent only reads and reports, or it works like its session does and has to know what
     /// the session knows from the instructions.
@@ -42,7 +88,9 @@ public enum HookState {
         guard !["Explore", "Plan"].contains(kind) else { return [] }
         let on = McpTools.all.filter { McpSwitches(folder: context.browFolder).isOn($0.group) }
         guard !on.isEmpty else { return [] }
-        var lines = on.contains { $0.group == .limits } ? limits(context).map { "- \($0) Keep your work short." } : []
+        // Which model an agent runs on is not said to it here, so one model's limit is not either.
+        let limits = on.contains { $0.group == .limits } ? limitsNearTheirEnd(context).filter { $0.model == nil } : []
+        var lines = limits.map { "- \(said($0, context)) Keep your work short." }
         // One conversation speaks for the session: the user gets each question once, and the
         // answer comes to where it can be used.
         let ofTheSession = ["ask", "send", "progress"].filter { name in on.contains { $0.name == name } }
@@ -53,20 +101,26 @@ public enum HookState {
     }
 
     /// Never makes the store: a Mac where nobody has asked anything has none.
-    private static func waitingAnswers(_ session: String, _ context: McpContext) -> Int? {
+    private static func store(_ context: McpContext) -> HarnessStore? {
         let folder = HarnessFolder(root: URL(fileURLWithPath: context.browFolder, isDirectory: true))
         guard FileManager.default.fileExists(atPath: folder.database.path) else { return nil }
-        return try? HarnessStore(folder: folder).waitingAnswers(for: session, now: context.now())
+        return try? HarnessStore(folder: folder)
     }
 
-    private static func limits(_ context: McpContext) -> [String] {
-        guard let reading = McpReading.of(configDir: context.configDir, context: context) else { return [] }
+    private static func waitingAnswers(_ session: String, _ context: McpContext) -> Int? {
+        try? store(context)?.waitingAnswers(for: session, now: context.now())
+    }
+
+    private static func limitsNearTheirEnd(_ context: McpContext) -> [McpReading.Limit] {
         let now = context.now()
-        return reading.limits.filter { $0.used >= nearlyFull && !$0.hasReset(by: now) }.map { limit in
-            let reset = limit.resetsAt.map { ", resets \(McpText.time($0, in: context.timeZone)), in \(McpText.duration($0.timeIntervalSince(now)))" } ?? ""
-            // It only ever grows until the reset, so an old reading is still true as "at least".
-            let used = now.timeIntervalSince(limit.readAt) > LimitSnapshot.staleAfter ? "at least \(Int(limit.used)) %" : "\(Int(limit.used)) %"
-            return "The \(limit.name) limit of this account: \(used) used\(reset)."
-        }
+        return McpReading.of(configDir: context.configDir, context: context)?.limits.filter { $0.used >= McpReading.nearlyFull && !$0.hasReset(by: now) } ?? []
+    }
+
+    private static func said(_ limit: McpReading.Limit, _ context: McpContext) -> String {
+        let now = context.now()
+        let reset = limit.resetsAt.map { ", resets \(McpText.time($0, in: context.timeZone)), in \(McpText.duration($0.timeIntervalSince(now)))" } ?? ""
+        // It only ever grows until the reset, so an old reading is still true as "at least".
+        let used = now.timeIntervalSince(limit.readAt) > LimitSnapshot.staleAfter ? "at least \(Int(limit.used)) %" : "\(Int(limit.used)) %"
+        return "The \(limit.name) limit of this account: \(used) used\(reset)."
     }
 }

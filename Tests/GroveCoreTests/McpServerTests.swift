@@ -106,9 +106,42 @@ final class McpServerTests: XCTestCase {
         XCTAssertNotNil(server.call("echo").structured["said"])
         XCTAssertFalse(switches.crossesModes)
         try switches.setCrossesModes(true)
-        try switches.set(account: "/a", false)
-        XCTAssertEqual([switches.account("/a"), switches.account("/b")], [false, nil])
+        try switches.set(account: "/a", .out)
+        XCTAssertEqual([switches.account("/a"), switches.account("/b")], [.out, nil])
         XCTAssertTrue(switches.crossesModes && switches.letsClaudeIn)
+    }
+
+    /// The file with what the user has switched off is cut short: nothing comes back on.
+    func testSwitchesThatCannotBeReadAreOff() throws {
+        let home = try McpHome()
+        let switches = McpSwitches(folder: home.brow)
+        try switches.letClaudeIn(true)
+        XCTAssertTrue(switches.isOn(.limits))
+        let file = URL(fileURLWithPath: home.brow + "/mcp.json")
+        try Data(contentsOf: file).dropLast().write(to: file)
+        XCTAssertFalse(switches.letsClaudeIn || McpGroup.allCases.contains(where: switches.isOn))
+    }
+
+    /// The user's own words and everybody else's: without the first sentence a smaller model
+    /// does not trust what wakes it.
+    func testTheInstructionsSayWhoSetBrowUpAndWhoWrites() throws {
+        let home = try McpHome()
+        let server = McpServer(context: home.context, tools: [echo(), echo(.messages, name: "send")])
+        XCTAssertTrue(server.instructions.contains("the user has set it up for you"))
+        XCTAssertTrue(server.instructions.contains("Their other sessions may write to you through it"))
+        try McpSwitches(folder: home.brow).set(.messages, on: false)
+        XCTAssertFalse(server.instructions.contains("write to you"))
+    }
+
+    /// `claude -p` ends with its turn: it is promised nothing that comes later.
+    func testARunThatNobodyWakesIsPromisedNothing() throws {
+        let home = try McpHome()
+        let tools = McpTools.all + [echo(.messages, name: "reserve")]
+        XCTAssertTrue(McpServer(context: home.context, tools: tools).instructions.contains("comes back by itself"))
+        home.environment["CLAUDE_CODE_ENTRYPOINT"] = "sdk-cli"
+        let instructions = McpServer(context: home.context, tools: tools).instructions
+        for promise in ["comes back by itself", "`wait`", "woken"] { XCTAssertFalse(instructions.contains(promise), promise) }
+        XCTAssertTrue(instructions.contains("This run ends with its turn"))
     }
 
     /// Every session pays for these before it has done anything.

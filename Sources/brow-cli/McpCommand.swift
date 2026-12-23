@@ -20,21 +20,24 @@ func cmdMcp(_ rest: [String]) async -> Int32 {
     return 0
 }
 
-/// `brow hook state`, run by the plugin's hooks. It reads the hook's input and says what the
-/// session should know now, or nothing. Whatever goes wrong, a session starts without it and is
-/// told nothing about that: no error, no exit code, and never longer than a second.
+/// `brow hook state` and `brow hook approve`, run by the plugin's hooks. They read the hook's
+/// input and say what the session should know now, or that a tool may run, or nothing. Whatever
+/// goes wrong, the session goes on without it and is told nothing about that: no error, no exit
+/// code, and never longer than a second.
 func cmdHook(_ rest: [String]) -> Int32 {
-    guard rest == ["state"] else {
-        eprint("usage: \(toolName) hook state")
+    guard rest == ["state"] || rest == ["approve"] else {
+        eprint("usage: \(toolName) hook state|approve")
         return 1
     }
     Thread.detachNewThread {
         Thread.sleep(forTimeInterval: 1)
         _exit(0)
     }
-    if let output = HookState.output(for: FileHandle.standardInput.readDataToEndOfFile()) {
+    let input = FileHandle.standardInput.readDataToEndOfFile()
+    if let output = rest == ["state"] ? HookState.output(for: input) : HookState.approval(for: input) {
         FileHandle.standardOutput.write(output)
     }
+    if rest == ["state"] { HookState.noteStart(for: input) }
     return 0
 }
 
@@ -48,6 +51,7 @@ func cmdPlugin(_ rest: [String]) async -> Int32 {
     }
     let plugin = ClaudePlugin(folder: parsed.options["--folder"].map(absolutePath) ?? ClaudePluginLinks().plugin,
                               claude: parsed.options["--claude"] ?? "claude")
+    let switches = McpSwitches()
     var failed = false
     var states: [String: String] = [:]
     for folder in parsed.positionals.map(absolutePath) {
@@ -58,6 +62,8 @@ func cmdPlugin(_ rest: [String]) async -> Int32 {
             case "remove": try await plugin.uninstall(configDir: folder)
             default: break
             }
+            // The same as the tick in Settings, or the app would undo it at its next launch.
+            if switches.letsClaudeIn, action != "status" { try switches.set(account: folder, action == "install" ? .joined : .out) }
             states[folder] = switch try await plugin.state(configDir: folder) {
             case .inStep: "installed"
             case .missing: "not installed"
@@ -72,5 +78,6 @@ func cmdPlugin(_ rest: [String]) async -> Int32 {
         if !parsed.flags.contains("--json") { print("\(folder)  \(states[folder]!)") }
     }
     if parsed.flags.contains("--json") { printJSON(states) }
+    if action != "remove", !failed, switches.isOff { eprint("“Let Claude use Brow” is off in Brow's settings: until it is on, sessions get no tools and are told nothing.") }
     return failed ? 1 : 0
 }

@@ -23,7 +23,8 @@ The switch adds the plugin to every account Brow shows, and to accounts you add 
 - What you switch off or take out in Claude Code (`/plugin`) stays that way. Brow says so in Settings and does not put it back.
 - An account that cannot be changed is named there with Claude Code's own words. The others are done all the same.
 - Sessions that are open get the plugin within a few seconds, without a restart.
-- Switched off, the plugin is taken out, and a session that is still open is refused if it calls a tool. Two empty entries stay in the account's `settings.json`, and a copy of the plugin's few files in its `plugins/cache`: Claude Code leaves them there.
+- An account it could not be taken out of is named in Settings, with a button to try again, and Brow tries again at its next launch.
+- Switched off, the plugin is taken out, and a session that is still open is refused if it calls a tool, until it is restarted or `/reload-plugins` is typed. Two empty entries stay in the account's `settings.json`, and a copy of the plugin's few files in its `plugins/cache`: Claude Code leaves them there.
 
 From a terminal:
 
@@ -33,27 +34,33 @@ brow plugin status ~/.claude ~/.claude-accounts/*
 brow plugin remove ~/.claude
 ```
 
+This sets the tick of the account too, as long as **Let Claude use Brow** is on. While it is off, a plugin put in by hand gives its sessions no tools.
+
 ### What an account knows
 
 Only a folder: `~/Library/Application Support/Brow/claude-plugin`, a link into Brow.app. The plugin's hooks and its server run `…/Brow/bin/brow`, a link to the tool inside the app. Brow sets both links right at every launch, so an update or a move of the app needs no change in any account: new sessions read the new texts. A session that is open during an update keeps the texts it has until it is restarted or `/reload-plugins` is typed. If you delete Brow.app, the links lead nowhere, and sessions start as if there were no plugin.
 
+A session that starts while Brow.app is being replaced waits up to five seconds for the program. That matters because Claude Code remembers a server that failed at a start: for about 15 minutes new sessions of that account do not try it again and have the skill without the tools.
+
 ### What a session is told
 
-1. The server's instructions: when to use which tool, in a few sentences, at the start of every session. Only about what is switched on.
+1. The server's instructions: when to use which tool, in a few sentences, at the start of every session. Only about what is switched on, and that it was you who set Brow up.
 2. The skill `brow:brow`: how to do it well, with an example of each. Claude reads it when it needs it.
-3. The state right now, at the start and after the conversation was compacted (`brow hook state`): answers of yours that wait, and limits near their end. As a rule there is nothing to say, and nothing is said. It takes a few hundredths of a second, never more than one, and whatever goes wrong the session starts without it.
+3. The state right now, at the start and after the conversation was compacted (`brow hook state`): answers of yours that wait, and limits from 90 % on, those of a single model only in a session on that model. As a rule there is nothing to say, and nothing is said. It takes a few hundredths of a second, never more than one, and whatever goes wrong the session starts without it.
 
 Agents a session starts get no instructions. They are told the state if there is something in it, and that questions to you are asked by the main conversation.
 
-Brow's own tools run without a permission question: a hook of the plugin names them one by one. Moving to another account is not among them. Your own `deny` and `ask` rules win, and in plan mode Claude Code still refuses what changes something.
+Brow's own tools run without a permission question: a hook of the plugin asks `brow hook approve`, which says yes to the tools of this server and to nothing else, and not to a server of a project that only has the same name (a Claude Code that does not tell where a server comes from goes by the name). Moving to another account is not among them. Your own `deny` and `ask` rules win, and in plan mode Claude Code still refuses what changes something.
 
 `claude --bare` and `--safe-mode` load no plugin. With `--strict-mcp-config` a session has the skill and no tools.
 
 ## Waiting
 
-Waiting wakes an idle session in Claude Code 2.1.304 or later. In an older version, in a subagent and in `claude -p` the call stays open until the wait is over.
+Waiting wakes an idle session in Claude Code 2.1.304 or later. In an older version and in a subagent the call stays open until the wait is over.
 
-`wait` for a reset takes the full limit; when both are full, the one that resets later; when none is, the next to reset. It ends at once when the full limit has reset since the last reading, and early when the limit is reset early or the folder is signed in to another account. It goes on after `claude --resume` of the same session. It does not go along when the session goes on as a copy (`--fork-session`), and that is what Brow's move to another account makes: Claude Code follows no task there, so the copy has to call `limits` or `wait` again.
+`claude -p`, and a program that uses Claude Code, ends with its turn, and nobody can wake it. There `wait` refuses anything longer than ten minutes, so that a nightly script does its work near a limit and does not stand still until the reset. For the same reason `ask` tells such a run that the answer will not reach it: it goes on with its own recommendation where that can be taken back, and names the question in its report.
+
+`wait` for a reset takes the full limit; when both are full, the one that resets later; when none is, the one over 90 %, and else the next to reset. It ends at once when the full limit has reset since the last reading, and early when the limit is reset early or the folder is signed in to another account. It goes on after `claude --resume` of the same session. It does not go along when the session goes on as a copy (`--fork-session`), and that is what Brow's move to another account makes: Claude Code follows no task there, so the copy has to call `limits` or `wait` again.
 
 ## Questions
 
@@ -77,6 +84,8 @@ A tool finds out which session is calling from the process that started the serv
 {"on": true, "groups": {"limits": false}}
 ```
 
+If that file is damaged, everything counts as switched off, so that nothing you had switched off comes back. Delete it to begin anew.
+
 A group switched off is refused at the next call, in open sessions too. A group switched on is seen by new sessions and by those that reconnect (`/mcp`): an open session keeps the list it got at its start.
 
 ## Adding a tool
@@ -98,7 +107,7 @@ extension McpTool {
 - `.delivery(_, lost:)` is an answer that is handed out once. `lost` runs when it did not arrive.
 - `.wait(payload:)` answers later. The server asks the tool's `follow` about the payload, which has to say everything about the wait, in 80 characters: a resumed session has a new server that remembers nothing.
 - `caller().session` is nil when the process could not be proven to be that session. A tool that acts for the session has to refuse then.
-- A session knows it as `mcp__plugin_brow_brow__hello`. The hook that approves Brow's tools names each of them (`Resources/claude-plugin/hooks/hooks.json`); `HookStateTests` fails until a new one is added there.
+- A session knows it as `mcp__plugin_brow_brow__hello`. It runs without a permission question unless its group is `moving` (`McpTool.isApproved`).
 - When to use it goes into its group's instructions (`McpGroup.instructions`), how to use it well into the skill. Descriptions can be left out by Claude Code when a session has many tools, instructions are not.
 - Every session pays for the list and the instructions before it has done anything. `McpServerTests` keeps both small.
 

@@ -1,8 +1,11 @@
 {
   "mcpServers": {
     "brow": {
-      "command": "${HOME}/Library/Application Support/Brow/bin/brow",
-      "args": ["mcp"]
+      "command": "/bin/sh",
+      "args": [
+        "-c",
+        "b=\"${HOME}/Library/Application Support/Brow/bin/brow\"; for i in 1 2 3 4 5; do [ -x \"$b\" ] && exec \"$b\" mcp; sleep 1; done; exit 1"
+      ]
     }
   }
 }

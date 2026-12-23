@@ -199,6 +199,7 @@ final class TokenKeeperTests: XCTestCase {
         let out = await keeper.ensureFresh(configDir: "/d")
         XCTAssertEqual(out, .refreshedByPrompt)
         XCTAssertEqual(runner.invocations.map(\.args), [["doctor"], ["-p", ".", "--model", "haiku", "--max-turns", "1"]])
+        XCTAssertEqual(runner.invocations.last?.env, ["CLAUDE_CONFIG_DIR": "/d", McpContext.ownRun: "1"], "Brow's plugin keeps out of it")
     }
 
     func testNoFallbackWhenSettingOff() async {

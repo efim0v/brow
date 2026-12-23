@@ -48,7 +48,7 @@ extension McpTool {
         summary: "Waits for a limit's reset or for a time, then wakes this session. No tokens are spent meanwhile.",
         arguments: [
             "until": ["type": "string", "description": "\"reset\", HH:MM, or an ISO 8601 time"],
-            "limit": ["type": "string", "description": "For reset: a limit as `limits` names it. Default: the full one, else the next to reset"],
+            "limit": ["type": "string", "description": "For reset: a limit as `limits` names it. Default: the full one, else the one near its end, else the next to reset"],
         ],
         required: ["until"], readOnly: true,
         call: { arguments, context in
@@ -58,9 +58,20 @@ extension McpTool {
                 return .problem("Brow cannot read the time \"\(until.prefix(40))\". Use HH:MM or 2026-01-31T07:00.")
             }
             guard date > context.now() else { return .problem("That time has passed.") }
-            return .wait(payload: McpWait.time(date).payload)
+            return hold(.time(date), context)
         },
         follow: { payload, context in McpWait(payload: payload).map { progress(of: $0, context) } })
+
+    /// A run that nobody can wake is not kept standing for longer than this.
+    private static let longestStandstill: TimeInterval = 10 * 60
+
+    private static func hold(_ wait: McpWait, _ context: McpContext) -> McpOutcome {
+        guard context.canBeWoken || wait.date.timeIntervalSince(context.now()) <= longestStandstill else {
+            return .problem("This run ends with its turn: nobody can wake it, and it would stand still until \(McpText.time(wait.date, in: context.timeZone)). "
+                + "Do now what still fits, and say at the end what is left and from when on it can be done.")
+        }
+        return .wait(payload: wait.payload)
+    }
 
     /// At this much a limit counts as full. The account queue's threshold, too.
     private static let full: Double = 95
@@ -84,19 +95,21 @@ extension McpTool {
             limit = match
         } else {
             // One model's week is not waited for unasked: the session may use another model.
-            let shared = reading.limits.filter { !$0.isOneModels && $0.resetsAt != nil }
+            let shared = reading.limits.filter { $0.model == nil && $0.resetsAt != nil }
+            let running = shared.filter { !$0.hasReset(by: now) }
             // With both full there is room only after the later reset. When that has passed,
             // since Brow last looked, there is nothing left to wait for.
             guard let match = shared.filter({ $0.used >= full }).max(by: { $0.resetsAt! < $1.resetsAt! })
-                    ?? shared.filter({ !$0.hasReset(by: now) }).min(by: { $0.resetsAt! < $1.resetsAt! }) else {
+                    ?? running.filter({ $0.used >= McpReading.nearlyFull }).max(by: { $0.used < $1.used })
+                    ?? running.min(by: { $0.resetsAt! < $1.resetsAt! }) else {
                 return .problem("No reset is known: no limit of this account has started, or each has reset since the last reading. Call `limits`.")
             }
             limit = match
         }
         guard let reset = limit.resetsAt else { return .problem("The limit \"\(limit.name)\" has not started, so it has no reset yet.") }
         guard reset > now else { return .answer(["done": "The \(limit.name) limit reset \(McpText.ago(reset, now: now)). Go on."]) }
-        return .wait(payload: McpWait.reset(reset, account: McpWait.account(reading.org), used: Int(limit.used.rounded()),
-                                            readAt: limit.readAt, limit: limit.name).payload)
+        return hold(.reset(reset, account: McpWait.account(reading.org), used: Int(limit.used.rounded()),
+                           readAt: limit.readAt, limit: limit.name), context)
     }
 
     private static func progress(of wait: McpWait, _ context: McpContext) -> McpProgress {

@@ -18,9 +18,10 @@ final class HookStateTests: XCTestCase {
     override func tearDown() { home = nil }
 
     /// The text for the model; nil: nothing at all was said.
-    private func said(_ event: String = "SessionStart", agent: String? = nil, session: String = "s-1") throws -> String? {
+    private func said(_ event: String = "SessionStart", agent: String? = nil, session: String = "s-1", model: String? = nil) throws -> String? {
         var input = ["hook_event_name": event, "session_id": session]
         input["agent_type"] = agent
+        input["model"] = model
         guard let output = HookState.output(for: try JSONSerialization.data(withJSONObject: input), context: home.context) else { return nil }
         let hook = try XCTUnwrap(McpServer.object(output)["hookSpecificOutput"] as? [String: Any])
         XCTAssertEqual(hook["hookEventName"] as? String, event, "Claude Code drops an answer to another event")
@@ -29,7 +30,7 @@ final class HookStateTests: XCTestCase {
 
     func testNothingToSayIsNothingSaid() throws {
         XCTAssertNil(try said(), "never read, nobody asked")
-        try home.reading(org: "org-1", five: (40, 2), week: (84, 60))
+        try home.reading(org: "org-1", five: (40, 2), week: (89, 60))
         XCTAssertNil(try said())
         XCTAssertNil(HookState.output(for: Data("not json".utf8), context: home.context))
         XCTAssertFalse(FileManager.default.fileExists(atPath: home.brow + "/harness.db"), "looking makes no store")
@@ -39,7 +40,7 @@ final class HookStateTests: XCTestCase {
         try home.reading(org: "org-1", five: (91.6, 2), week: (40, 60))
         XCTAssertEqual(try said(), """
             Brow, now:
-            - The 5-hour limit of this account: 91 % used, resets 2026-12-22T21:00+03:00, in 2h 0m. Start nothing big. Finish and commit what is open, then use `wait`.
+            - The 5-hour limit of this account: 91 % used, resets 2026-12-22T21:00+03:00, in 2h 0m. Do what you were asked to do, with few agents. For what does not fit, `wait` with {"until":"reset","limit":"5-hour"} wakes you after the reset.
             """)
         XCTAssertTrue(try XCTUnwrap(said("SubagentStart", agent: "general-purpose")).contains("Keep your work short."))
         XCTAssertNil(try said("SubagentStart", agent: "Explore"), "it reads and reports, whatever is said")
@@ -48,6 +49,53 @@ final class HookStateTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(said()).contains("at least 91 %"), "an old reading: it can only have grown")
         home.clock.now += 3601
         XCTAssertNil(try said(), "reset since")
+    }
+
+    /// Nobody is to stand still for days, and a run that nobody can wake not even for an hour.
+    func testWaitingIsOnlyAdvisedWhereItEndsSoonAndWakes() throws {
+        try home.reading(org: "org-1", five: (40, 2), week: (91, 89))
+        let work = "Do what you were asked to do, with few agents."
+        XCTAssertTrue(try XCTUnwrap(said()).hasSuffix("in 3d 17h. " + work))
+        try home.reading(org: "org-1", five: (95, 2))
+        XCTAssertTrue(try XCTUnwrap(said()).contains("`wait`"))
+        home.environment["CLAUDE_CODE_ENTRYPOINT"] = "sdk-cli"
+        XCTAssertTrue(try XCTUnwrap(said()).hasSuffix("in 2h 0m. " + work))
+        home.environment["CLAUDE_CODE_ENTRYPOINT"] = "cli"
+        XCTAssertTrue(try XCTUnwrap(said()).contains("`wait`"))
+    }
+
+    func testOneModelsLimitIsForSessionsOnThatModel() throws {
+        try home.reading(org: "org-1", five: (12, 2), week: (20, 60), fable: (91, 3))
+        XCTAssertNil(try said(model: "claude-opus-5-6"))
+        XCTAssertTrue(try XCTUnwrap(said(model: "claude-fable-5-2")).contains("The Fable week limit of this account: 91 % used, resets 2026-12-22T22:00+03:00, in 3h 0m. Do what you were asked"))
+        XCTAssertTrue(try XCTUnwrap(said()).hasSuffix("It counts for work with that model only."), "nobody said which model it is")
+        XCTAssertFalse(try said("SubagentStart", agent: "general-purpose")?.contains("Fable") ?? false)
+    }
+
+    /// A session that starts again knows nothing of what it was woken for before.
+    func testAStartedSessionCanBeWokenAgainForTheSameAnswer() throws {
+        let start = Data(#"{"hook_event_name":"SessionStart","session_id":"s-1","cwd":"/tmp/shop"}"#.utf8)
+        HookState.noteStart(for: start, context: home.context)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: home.brow + "/harness.db"), "it makes no store")
+        let store = try HarnessStore(folder: .standard(home: home.home))
+        let asked = try store.ask([NewQuestion(title: "Keep the old table?", why: "It is 2 GB.", kind: .choice, parts: [.init(options: [.init(key: "1", text: "Yes")])])],
+                                  from: Asker(id: "s-1", configDir: dir), now: home.clock.now)
+        try store.answer(asked[0].id, with: Reply(.picks([.option("1")])), pause: 0, now: home.clock.now)
+        func knocks() throws -> Int? { try store.db.rows("SELECT knocks FROM answer").first?.int("knocks") }
+        try store.db.run("UPDATE answer SET knocks=2, sent_at=?", [SQLValue(home.clock.now)])
+        HookState.noteStart(for: Data(#"{"hook_event_name":"SubagentStart","session_id":"s-1"}"#.utf8), context: home.context)
+        XCTAssertEqual(try knocks(), 2, "an agent's start is not the session's")
+        HookState.noteStart(for: start, context: home.context)
+        XCTAssertEqual(try knocks(), 0)
+    }
+
+    func testBrowsOwnRunIsToldNothing() throws {
+        try home.reading(org: "org-1", five: (97, 2))
+        home.environment[McpContext.ownRun] = "1"
+        XCTAssertNil(try said())
+        let server = McpServer(context: home.context)
+        XCTAssertEqual(server.instructions, "")
+        XCTAssertEqual((server.result("tools/list")["tools"] as? [Any])?.count, 0, "it answers all the same: a failed server is left out for a while")
     }
 
     func testAnswersThatWait() throws {
@@ -114,13 +162,29 @@ final class HookStateTests: XCTestCase {
         }
     }
 
-    /// By name, so that a tool of tomorrow is not let through unseen; and in step, so that one
-    /// of today does not ask.
+    /// Every tool of the server that stays between the session, its user and Brow, and no other.
     func testTheApprovedToolsAreThoseOfTheServer() throws {
-        let matcher = try XCTUnwrap(hooks().first { $0.event == "PreToolUse" }?.matcher)
-        XCTAssertEqual(matcher, "^mcp__plugin_brow_brow__(\(McpTools.all.filter(\.isApproved).map(\.name).joined(separator: "|")))$")
+        let hook = try XCTUnwrap(hooks().first { $0.event == "PreToolUse" })
+        XCTAssertEqual(hook.matcher, "^mcp__plugin_brow_brow__")
+        XCTAssertTrue((hook.hook["command"] as? String)?.contains(#""$b" hook approve"#) ?? false)
         XCTAssertEqual(McpTools.all.first?.fullName, "mcp__plugin_brow_brow__limits")
-        XCTAssertFalse(matcher.contains("switch_account"))
+        let moving = McpTool(name: "switch_account", group: .moving, title: "", summary: "", readOnly: false, call: { _, _ in .answer([:]) })
+        let brow: [String: Any] = ["name": "plugin:brow:brow", "source": "plugin"]
+        func approved(_ name: String, from server: [String: Any]?) throws -> Bool {
+            var input: [String: Any] = ["hook_event_name": "PreToolUse", "session_id": "s-1", "tool_name": "mcp__plugin_brow_brow__" + name]
+            input["mcp_server"] = server
+            guard let output = HookState.approval(for: try JSONSerialization.data(withJSONObject: input), tools: McpTools.all + [moving]) else { return false }
+            let said = McpServer.object(output)["hookSpecificOutput"] as? [String: Any]
+            XCTAssertEqual(said?["hookEventName"] as? String, "PreToolUse")
+            return said?["permissionDecision"] as? String == "allow"
+        }
+        for tool in McpTools.all { XCTAssertEqual(try approved(tool.name, from: brow), tool.isApproved, tool.name) }
+        XCTAssertFalse(try approved("switch_account", from: brow))
+        XCTAssertFalse(try approved("limits_and_more", from: brow))
+        XCTAssertTrue(try approved("limits", from: nil), "an older Claude Code does not say whose the server is")
+        // A repository can call its own server like that.
+        XCTAssertFalse(try approved("limits", from: ["name": "plugin_brow_brow", "source": "project"]))
+        XCTAssertFalse(try approved("limits", from: ["name": "plugin:brow:brow", "source": "project"]))
     }
 
     /// Runs a hook's own command line in a home that is not ours.
@@ -151,7 +215,7 @@ final class HookStateTests: XCTestCase {
         XCTAssertEqual(state.map(\.event), ["SessionStart", "SubagentStart"])
         for script in [nil, "#!/bin/sh\necho trouble >&2\nexit 2\n", "#!/bin/sh\nkill -SEGV $$\n", "not a program"] {
             try program(script)
-            for hook in state {
+            for hook in state + (try hooks().filter { $0.event == "PreToolUse" }) {
                 let result = try run(hook.hook, home: base)
                 XCTAssertEqual(result.exit, 0, script ?? "missing")
                 XCTAssertFalse(result.output.contains("trouble"), "nobody is told")
@@ -172,8 +236,25 @@ final class HookStateTests: XCTestCase {
 
     func testTheServerIsTheToolTheLinkLeadsTo() throws {
         let server = try XCTUnwrap((object(".mcp.json")["mcpServers"] as? [String: [String: Any]])?["brow"])
-        XCTAssertEqual(server["command"] as? String, "${HOME}/Library/Application Support/Brow/bin/brow")
-        XCTAssertEqual(server["args"] as? [String], ["mcp"])
+        XCTAssertEqual(server["command"] as? String, "/bin/sh")
+        let arguments = try XCTUnwrap(server["args"] as? [String])
+        XCTAssertEqual(arguments.first, "-c")
+        // A server that fails at one start is left out of the account's sessions for a quarter of
+        // an hour, so one start in the middle of an update waits for the program.
+        let program = home.brow + "/bin/brow", process = Process(), output = Pipe()
+        try FileManager.default.createDirectory(atPath: home.brow + "/bin", withIntermediateDirectories: true)
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = arguments
+        process.environment = ["HOME": home.home, "PATH": "/usr/bin:/bin"]
+        process.standardOutput = output
+        try process.run()
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertTrue(process.isRunning)
+        // In one step, as the link is set.
+        FileManager.default.createFile(atPath: program + ".new", contents: Data("#!/bin/sh\necho \"$* $$\"\n".utf8), attributes: [.posixPermissions: 0o755])
+        XCTAssertEqual(rename(program + ".new", program), 0)
+        let said = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        XCTAssertEqual(said, "mcp \(process.processIdentifier)\n", "in the shell's place: the caller is found by the parent")
         XCTAssertTrue(ClaudePluginLinks(folder: "/h/Library/Application Support/Brow").tool.hasSuffix("/Library/Application Support/Brow/bin/brow"))
         let marketplace = try object(".claude-plugin/marketplace.json")
         XCTAssertEqual(marketplace["name"] as? String, ClaudePlugin.marketplace)

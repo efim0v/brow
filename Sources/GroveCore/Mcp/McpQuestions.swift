@@ -73,7 +73,11 @@ extension McpTool {
             var taken: [DeliveredAnswer] = []
             tools.onTaken = { taken = $0 }
             let output = try JSONSerialization.jsonObject(with: tools.call(tool, JSONSerialization.data(withJSONObject: arguments)))
-            let answer = output as? [String: Any] ?? [:]
+            var answer = output as? [String: Any] ?? [:]
+            if tool == .ask, !context.canBeWoken {
+                answer["next"] = "This run ends with its turn, so the answer will not reach it. Where it can be taken back, go on with your advice; "
+                    + "leave the rest undone. Name the question in your report."
+            }
             let given = taken
             return given.isEmpty ? .answer(answer) : .delivery(answer) { try? store.giveBack(given) }
         } catch {

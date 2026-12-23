@@ -343,6 +343,7 @@ final class TreeCanvasTests: XCTestCase {
         first.rememberNow()
         TreeRenderer.workshop.sync {}
         XCTAssertEqual(TreeMemory.read(file).camera, canvas.camera)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600)
     }
 
     func testThePanelLeavesRoomForTheTree() {

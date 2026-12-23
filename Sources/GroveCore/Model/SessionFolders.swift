@@ -35,8 +35,8 @@ public struct SessionFolders: Sendable, Equatable {
 
 /// Small files only the user can read, written whole: a reader sees the old one or the new
 /// one, never a half.
-enum PrivateFile {
-    static func write(_ data: Data, to url: URL, mode: Int = 0o600) throws {
+public enum PrivateFile {
+    public static func write(_ data: Data, to url: URL, mode: Int = 0o600) throws {
         try makeFolder(url.deletingLastPathComponent())
         let draft = url.deletingLastPathComponent()
             .appendingPathComponent(".\(url.lastPathComponent).\(getpid())-\(UUID().uuidString.prefix(8))")

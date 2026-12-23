@@ -21,8 +21,7 @@ struct TreeMemory: Codable, Equatable, Sendable {
 
     func write(_ file: URL) {
         guard let data = try? JSONEncoder().encode(self) else { return }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
+        try? PrivateFile.write(data, to: file)
     }
 }
 

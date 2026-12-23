@@ -4,39 +4,192 @@
 import GroveCore
 import SwiftUI
 
-/// One session's page (route `.session(id)`): who it is and what it does, with Go or Resume;
-/// its last messages, what it has used, its agents.
+/// One session's page (route `.session(id)`): who it is and what it does, the last messages, what it waits for,
+/// what it has used, who works in it.
+///
+///     ‹  checkout-redesign                               Go  •••
+///        ◌ Working · Bash · npm test · acme-shop
+///        ● Work 88% › ● Personal
+///     LAST MESSAGES     you … claude …
+///     WAITS FOR YOU     ? Keep the old address format?      1 min ›
+///     TOKENS            today · 7 days · all
+///     SUBAGENTS         3 working · 140 started
+///
+/// It draws what `SessionPageModel` holds and reads nothing itself.
 struct SessionScreen: View {
     @ObservedObject var state: AppState
+    @ObservedObject var model: SessionPageModel
     let sessionID: String
-    @Environment(\.groveAccent) private var accent
+    @Environment(\.isSnapshotRender) private var isSnapshotRender
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.groveHost) private var host
+
+    init(state: AppState, sessionID: String) {
+        _state = ObservedObject(wrappedValue: state)
+        _model = ObservedObject(wrappedValue: state.sessionPage)
+        self.sessionID = sessionID
+    }
+
+    /// Rows, cards and numbers move together, with the panel's kind of spring.
+    static func motion(_ reduceMotion: Bool) -> Animation {
+        reduceMotion ? .easeOut(duration: 0.15) : .spring(response: 0.36, dampingFraction: 0.86)
+    }
 
     var body: some View {
-        let ref = state.session(id: sessionID)
+        let head = state.pageHead(of: sessionID)
+        // The page that slides in may still be drawn with the last one's in the model.
+        let page = model.page?.id == sessionID ? model.page : nil
         VStack(alignment: .leading, spacing: 0) {
-            ScopeHeader(title: ref?.title ?? "Session", subtitle: ref.map { ($0.cwd as NSString).lastPathComponent },
-                        onBack: { state.goBack() }) {
-                if let ref {
-                    Button { SessionMenu.primary(ref, state: state) } label: {
-                        Text(ref.isLive ? "Go" : "Resume")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(SessionColors.ink)
-                            .padding(.horizontal, 14).frame(height: 24)
-                            .background(Capsule().fill(accent))
+            SessionPageHeader(state: state, head: head, content: head.map(content))
+            ScrollViewReader { proxy in
+                FadingScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let head {
+                            sections(head, page ?? SessionPage(id: sessionID))
+                        } else {
+                            SessionPageNote("This session is not here any more.").padding(.top, 10)
+                        }
                     }
-                    .buttonStyle(.plain)
+                    .padding(.horizontal, 2)
+                    .padding(.bottom, 14)
+                    .animation(Self.motion(reduceMotion), value: page)
+                    .animation(Self.motion(reduceMotion), value: model.opened)
+                    .animation(Self.motion(reduceMotion), value: model.showsEarlier)
+                    .animation(Self.motion(reduceMotion), value: model.showsAllQuestions)
+                    .animation(Self.motion(reduceMotion), value: head?.state)
+                }
+                .onChange(of: model.focus) { _, row in
+                    guard let row else { return }
+                    withAnimation(Self.motion(reduceMotion)) { proxy.scrollTo(row) }
                 }
             }
-            FadingScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    if ref == nil {
-                        Text("This session is not here any more.")
-                            .font(.system(size: 12)).foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.horizontal, 2)
-                .padding(.bottom, 10)
+            if !host.isNotch, let footer = page?.footer(now: model.now) {
+                SessionPageNote(footer).padding(12)
             }
         }
+        // While it is in view, and no longer: the panel keeps this view when it closes.
+        .task(id: Following(id: head?.ref.sessionId, isOpen: state.isPanelOpen)) {
+            guard !isSnapshotRender, state.isPanelOpen, let head else { return }
+            model.show(sessionID, preview: head.preview)
+            let session = head.ref.sessionId
+            await model.follow(sessionID, reader: state.pageReader(of: head)) { [weak state] in
+                state?.liveSessions.liveProcess(forSessionId: session, cwd: "")
+            }
+        }
+        .onChange(of: head?.state) { model.stateChanged() }
+    }
+
+    /// A session Brow moves to another account goes on under a new id: the page stays, and
+    /// follows that one.
+    private struct Following: Equatable {
+        let id: String?
+        let isOpen: Bool
+    }
+
+    private func content(_ head: SessionPageHead) -> SessionCardContent {
+        head.content(preview: model.page?.id == sessionID ? model.preview : nil, showsPreviews: state.showsMessagePreviews)
+    }
+
+    @ViewBuilder private func sections(_ head: SessionPageHead, _ page: SessionPage) -> some View {
+        SessionPageSection { SessionPageMessages(state: state, model: model, head: head, content: content(head), page: page) }
+        if head.state.needsYou || !page.questions.isEmpty {
+            SessionPageSection { SessionPageWaits(state: state, model: model, head: head, content: content(head), page: page) }
+        }
+        // A session that has written nothing has used nothing anybody could show.
+        if page.hasTranscript != false {
+            SessionPageSection { SessionPageTokens(count: page.count) }
+            if let usage = page.counted {
+                SessionPageSection {
+                    SessionPageSubagents(usage: usage, now: model.now, showsNames: state.showsMessagePreviews)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - The head
+
+/// Name, state, account, and what can be done with it. It stands still while the rest scrolls.
+private struct SessionPageHeader: View {
+    @ObservedObject var state: AppState
+    let head: SessionPageHead?
+    let content: SessionCardContent?
+    @Environment(\.groveAccent) private var accent
+    @Environment(\.groveHost) private var host
+    @Environment(\.colorSchemeContrast) private var systemContrast
+    @Environment(\.renderContrast) private var renderContrast
+    private var increased: Bool { (renderContrast ?? systemContrast) == .increased }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .center, spacing: 4) {
+                BackButton(action: { state.goBack() })
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(head?.ref.title ?? "Session")
+                        .font(.system(size: 14, weight: .bold))
+                        .lineLimit(1).truncationMode(.tail)
+                        .help(head?.ref.title ?? "")
+                        .accessibilityAddTraits(.isHeader)
+                    if let head { status(head) }
+                }
+                Spacer(minLength: 8)
+                if let head { actions(head.ref) }
+            }
+            if let head {
+                Group {
+                    if state.confirmingDelete == head.ref.sessionId {
+                        DeleteTranscriptConfirm(onDelete: {
+                            state.confirmingDelete = nil
+                            SessionMenu.delete(head.ref, state: state)
+                            if state.actionError == nil { state.goBack() }
+                        }, onCancel: { state.confirmingDelete = nil })
+                    } else {
+                        SessionAccounts(state: state, ref: head.ref, models: state.models(of: head.ref.sessionId), offersQueue: true)
+                    }
+                }
+                .padding(.leading, 32)
+            }
+        }
+        .padding(.horizontal, host.isNotch ? 0 : 12)
+        .padding(.top, host.isNotch ? 0 : 8)
+        .padding(.bottom, 4)
+    }
+
+    private func status(_ head: SessionPageHead) -> some View {
+        HStack(spacing: 8) {
+            SessionStatusGlyph(status: head.state, size: 12)
+            line(head).font(.system(size: 11)).lineLimit(1).truncationMode(.tail)
+                .contentTransition(.opacity)
+        }
+        .help(state.displayPath(head.ref.cwd))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "Working · Bash · npm test · acme-shop".
+    private func line(_ head: SessionPageHead) -> Text {
+        let quiet = PanelWhite.tertiary(increased)
+        var parts = [Text(head.state.word).foregroundStyle(head.state.color(accent: accent, increased: increased)).fontWeight(.semibold)]
+        if let step = content?.step { parts.append(Text(" · " + step).foregroundStyle(PanelWhite.secondary(increased))) }
+        parts.append(Text(" · " + head.project).foregroundStyle(quiet))
+        return Text.joined(parts)
+    }
+
+    private func actions(_ ref: SessionRef) -> some View {
+        let sends = state.answersWaiting(for: ref)
+        return HStack(spacing: 6) {
+            Button { state.goOrResume(ref) } label: {
+                Text(ref.isLive ? "Go" : sends ? "Resume and send" : "Resume")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(SessionColors.ink)
+                    .padding(.horizontal, 11).frame(height: 26)
+                    .background(Capsule().fill(accent))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .help(ref.isLive ? "Go to this running session (↩)"
+                  : sends ? "Resume with your answers to its questions (↩)" : "Resume: a new Claude process with --resume (↩)")
+            SessionActionsMenu(state: state, ref: ref) { state.confirmingDelete = ref.sessionId }
+        }
+        .fixedSize()
     }
 }

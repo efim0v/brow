@@ -25,6 +25,18 @@ public struct Answer: Sendable, Equatable {
     public let readAt: Date?
 }
 
+/// A move of a session to another account, as it was written down.
+public struct RecordedMove: Sendable, Equatable {
+    /// The session the conversation goes on as.
+    public let to: String
+    public let at: Date
+
+    public init(to: String, at: Date) {
+        self.to = to
+        self.at = at
+    }
+}
+
 /// An answer on its way out of `takeAnswers`.
 public struct DeliveredAnswer: Sendable, Equatable {
     public let question: Question
@@ -54,6 +66,9 @@ public final class HarnessStore: @unchecked Sendable {
     public static let pauseWhenClosed: TimeInterval = 60
     /// How long closed questions and their answers are kept.
     public static let keep: TimeInterval = 30 * 86_400
+    /// How long a move is remembered: forgotten while its two transcripts are there, one
+    /// conversation would be two in every list.
+    static let keepMoves: TimeInterval = 400 * 86_400
     /// How long after the first knock a second one is due, and that there are two.
     public static let knockAgain: TimeInterval = 600
     public static let knocks = 2
@@ -75,6 +90,18 @@ public final class HarnessStore: @unchecked Sendable {
                   seen.insert(next).inserted { current = next }
             return current
         }
+    }
+
+    /// Which sessions are one conversation, by the moves Brow made.
+    public func conversations() throws -> Conversations {
+        var moves: [String: RecordedMove] = [:]
+        var copies: Set<String> = []
+        for row in try db.rows("SELECT id, moved_to, moved_at, moved_from FROM session WHERE moved_to IS NOT NULL OR moved_from IS NOT NULL") {
+            guard let id = row.text("id") else { continue }
+            if let next = row.text("moved_to"), let at = row.date("moved_at") { moves[id] = RecordedMove(to: next, at: at) }
+            if row.text("moved_from") != nil { copies.insert(id) }
+        }
+        return Conversations(moves: moves, copies: copies)
     }
 
     /// `id` and every session that was moved into it, however many moves back.
@@ -179,14 +206,16 @@ public final class HarnessStore: @unchecked Sendable {
     /// `old` still asks is for both, and it is not told about answers any more. When it fails,
     /// `cancelMove` leaves everything as it was.
     ///
-    /// Only this is followed. Claude Code's own `derived-from` list is not enough: a branch the
-    /// user made by hand carries it too, and two branches must not share their questions.
-    /// `Heir` reads it for a suggestion.
+    /// Only this is followed, for questions, queues and lists alike. Claude Code's own
+    /// `derived-from` list is not enough: a branch the user made by hand carries it too, and two
+    /// branches must not share their questions. `Heir` reads it for a suggestion.
     public func recordMove(from old: String, to new: String, now: Date = Date()) throws {
         guard old != new else { return }
         try db.write { db in
             guard try currentSession(of: new) != old else { throw QuestionError.refused("\(old) goes on from \(new) already.") }
-            try db.run("INSERT INTO session(id, seen_at) VALUES(?,?) ON CONFLICT(id) DO NOTHING", [.text(new), SQLValue(now)])
+            try db.run("""
+                INSERT INTO session(id, moved_from, seen_at) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET moved_from=excluded.moved_from
+                """, [.text(new), .text(old), SQLValue(now)])
             try db.run("""
                 INSERT INTO session(id, moved_to, moved_at, seen_at) VALUES(?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET moved_to=excluded.moved_to, moved_at=excluded.moved_at, arrived_at=NULL
@@ -207,6 +236,7 @@ public final class HarnessStore: @unchecked Sendable {
     }
 
     /// The move did not happen: `old` goes on, with what its copy may have asked meanwhile.
+    /// That it is a copy stays written down: it is not deleted when something was said in it.
     public func cancelMove(from old: String) throws {
         try db.write { db in
             guard let new = try moved(old)?.to else { return }
@@ -563,9 +593,9 @@ public final class HarnessStore: @unchecked Sendable {
             DELETE FROM session WHERE seen_at<? AND id NOT IN (SELECT session FROM question WHERE session IS NOT NULL)
               AND id NOT IN (SELECT session FROM progress WHERE session IS NOT NULL)
               AND id NOT IN (SELECT session FROM tree WHERE session IS NOT NULL)
-              AND (moved_to IS NULL OR moved_at<?)
+              AND (moved_to IS NULL OR moved_at<?) AND (moved_from IS NULL OR seen_at<?)
               AND id NOT IN (SELECT moved_to FROM session WHERE moved_to IS NOT NULL)
-            """, [old, old])
+            """, [old] + [SQLValue](repeating: SQLValue(now.addingTimeInterval(-Self.keepMoves)), count: 2))
         try db.run("INSERT INTO meta(key, value) VALUES('cleaned_at',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [SQLValue(now)])
     }
 

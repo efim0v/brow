@@ -123,7 +123,8 @@ public final class HarnessDatabase: @unchecked Sendable {
     static let tables: [(name: String, columns: [(name: String, type: String)], rest: String)] = [
         // `arrived_at`: the move to `moved_to` is over. Until then it can still fail.
         ("session", [("id", "TEXT PRIMARY KEY"), ("moved_to", "TEXT"), ("moved_at", "INTEGER"),
-                     ("arrived_at", "INTEGER"), ("config_dir", "TEXT"), ("cwd", "TEXT"), ("seen_at", "INTEGER")], ""),
+                     ("arrived_at", "INTEGER"), ("config_dir", "TEXT"), ("cwd", "TEXT"), ("seen_at", "INTEGER"),
+                     ("moved_from", "TEXT")], ""),
         ("question", [("id", "TEXT PRIMARY KEY"), ("session", "TEXT"), ("topic", "TEXT"), ("kind", "TEXT"),
                       ("title", "TEXT"), ("why", "TEXT"), ("parts", "TEXT"), ("steps", "TEXT"), ("expect", "TEXT"),
                       ("build", "TEXT"), ("link", "TEXT"), ("holds", "INTEGER"), ("minutes", "INTEGER"),

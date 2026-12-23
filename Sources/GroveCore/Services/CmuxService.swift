@@ -43,6 +43,20 @@ final class CmuxBackendState: @unchecked Sendable {
     }
 }
 
+/// One terminal surface of cmux: where it is, and the device its shell is on.
+public struct CmuxSurface: Sendable, Equatable {
+    public let id: String
+    public let workspaceId: String
+    /// `/dev/ttys008`; nil until its shell has started.
+    public let tty: String?
+
+    public init(id: String, workspaceId: String, tty: String?) {
+        self.id = id
+        self.workspaceId = workspaceId
+        self.tty = tty
+    }
+}
+
 public struct CmuxService: Sendable {
     private let runner: any CommandRunning
     private let cmuxPath: String?
@@ -334,6 +348,56 @@ public struct CmuxService: Sendable {
             } catch let denial as SocketDenied {
                 try await appleScriptFallback(denial).closeWorkspace(tabId: idOrRef)
             }
+        }
+    }
+
+    /// The surface whose terminal is `tty` (`/dev/ttys008`); nil when cmux has none there.
+    /// `hint`: a surface id the process inside carries in its environment
+    /// (`CMUX_SURFACE_ID`). It decides only when cmux refuses the socket: its AppleScript
+    /// dictionary knows no terminal devices.
+    public func surface(tty: String, hint: String? = nil) async throws -> CmuxSurface? {
+        do {
+            return try Self.parseSurfaces(try await runCmux(["rpc", "system.tree", #"{"all":true}"#]).stdout)
+                .first { $0.tty == tty }
+        } catch let denial as SocketDenied {
+            _ = try appleScriptFallback(denial)
+            return hint.map { CmuxSurface(id: $0, workspaceId: "", tty: tty) }
+        }
+    }
+
+    static func parseSurfaces(_ stdout: String) throws -> [CmuxSurface] {
+        struct Tree: Decodable {
+            struct Window: Decodable { let workspaces: [Workspace] }
+            struct Workspace: Decodable { let id: String; let panes: [Pane] }
+            struct Pane: Decodable { let surfaces: [Surface] }
+            struct Surface: Decodable { let id: String; let tty: String? }
+            let windows: [Window]
+        }
+        let tree: Tree
+        do { tree = try JSONDecoder().decode(Tree.self, from: Data(stdout.utf8)) } catch {
+            throw GroveError.cmuxUnavailable("system.tree returned unparseable JSON: \(error)")
+        }
+        return tree.windows.flatMap(\.workspaces).flatMap { workspace in
+            workspace.panes.flatMap(\.surfaces).map { surface in
+                let tty = surface.tty.flatMap { $0.isEmpty ? nil : $0.hasPrefix("/") ? $0 : "/dev/" + $0 }
+                return CmuxSurface(id: surface.id, workspaceId: workspace.id, tty: tty)
+            }
+        }
+    }
+
+    /// Types `line` and Return into `surface`, wherever it is and without selecting it or
+    /// bringing cmux forward. Ctrl-U first: keys the user hit in the meantime are not a part
+    /// of the line. The caller makes sure a shell is at its prompt there.
+    public func type(_ line: String, into surface: CmuxSurface) async throws {
+        // Known by its hint alone, from a socket that refused.
+        guard !surface.workspaceId.isEmpty else { return try await scripting.type(line, terminalId: surface.id) }
+        do {
+            let request = ["workspace_id": surface.workspaceId, "surface_id": surface.id, "text": "\u{15}\(line)\r"]
+            let data = try JSONSerialization.data(withJSONObject: request, options: [.sortedKeys, .withoutEscapingSlashes])
+            // Not `cmux send`: it turns `\n` and `\t` written out in the text into keys.
+            _ = try await runCmux(["rpc", "surface.send_text", String(decoding: data, as: UTF8.self)])
+        } catch let denial as SocketDenied {
+            try await appleScriptFallback(denial).type(line, terminalId: surface.id)
         }
     }
 

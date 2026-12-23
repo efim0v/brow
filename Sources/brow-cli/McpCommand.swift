@@ -16,7 +16,10 @@ func cmdMcp(_ rest: [String]) async -> Int32 {
     // goes to standard error.
     let output = dup(STDOUT_FILENO)
     dup2(STDERR_FILENO, STDOUT_FILENO)
-    McpStdio.serve(McpServer(), output: output)
+    var context = McpContext()
+    let (queues, limits) = (AccountQueueStore(folders: .live()), context)
+    context.nextInQueue = { queues.next(for: $0, context: limits) }
+    McpStdio.serve(McpServer(context: context), output: output)
     return 0
 }
 

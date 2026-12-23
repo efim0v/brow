@@ -32,6 +32,8 @@ public enum NotchTab: String, CaseIterable, Sendable {
 /// A key the panel hands to the section in front, while the panel is pinned.
 public enum NotchKey: Equatable, Sendable {
     case up, down
+    /// ⌥↑ and ⌥↓: what has the focus, one place up or down its list.
+    case raise, lower
     /// ← and →: the question before and after; → on a session card opens its page.
     case left, right
     /// 1 to 9, without ⌘: a question's answers.

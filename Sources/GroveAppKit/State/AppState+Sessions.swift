@@ -148,6 +148,7 @@ extension AppState {
         let isNewest = liveRead.map { $0 > liveReadShown } ?? true
         let live = isNewest ? index.live : liveSessions
         let rows = Self.keeping(recentSessionsByProject, in: isNewest ? index.rows : Self.restated(index.rows, live: live))
+            .mapValues(queues.followed)
         refreshSnapshotSessions()
         if recentSessionsByProject != rows { recentSessionsByProject = rows }
         if sessionCountByProject != index.counts { sessionCountByProject = index.counts }
@@ -177,7 +178,7 @@ extension AppState {
                 return ProjectSessionRow(sessionId: row.sessionId, title: old.title, cwd: row.cwd, location: row.location,
                                          accountName: row.accountName, lastActivity: row.lastActivity, state: row.state,
                                          cmuxWorkspaceId: row.cmuxWorkspaceId, preview: kept, gitBranch: row.gitBranch,
-                                         transcriptPath: row.transcriptPath)
+                                         transcriptPath: row.transcriptPath, card: row.card)
             }
         }
     }
@@ -228,6 +229,12 @@ extension AppState {
         } else if hasIndex {
             keepOrderIfAwaited()
         }
+    }
+
+    /// A session has moved to another account: its card takes it over there at once.
+    func followMoves() {
+        let next = recentSessionsByProject.mapValues(queues.followed)
+        if next != recentSessionsByProject { recentSessionsByProject = next }
     }
 
     /// The newest previews of the sessions that run: each live row's transcript looked at

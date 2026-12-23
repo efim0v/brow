@@ -177,11 +177,14 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
         workspaces.notch = panel
         workspaces.liveChanged = { [weak pet] in pet?.sessions($0) }
         pet.lookAtSessions = { [weak workspaces] in workspaces?.lookAtSessions() }
+        // One for the limits and for the sessions' queues: macOS tells one object of a click.
+        let poster: NotificationPosting = SystemNotifications.isSupported ? SystemNotifications() : UnavailableNotifications()
+        workspaces.poster = poster
         workspaces.start()
         questions.notch = panel
         agents.notch = panel
         // Off until the user turns it on; even then it reads only what the store has.
-        notifier = LimitNotifier(poster: SystemNotifications.isSupported ? SystemNotifications() : UnavailableNotifications())
+        notifier = LimitNotifier(poster: poster)
         notifier.start(store: store)
         // Before detection and before `bootstrap()` (spec, The cycle §8): both of
         // those can sit for minutes behind a login shell or a Keychain prompt, and a

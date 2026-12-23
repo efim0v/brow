@@ -306,8 +306,12 @@ func cmdDoctor(_ rest: [String]) async -> Int32 {
     // cmux is recommended, not required: the launch sheet can open a session in Terminal.app.
     tools.append(await checkTool(runner, name: "cmux", required: false,
                                  candidates: ["cmux", "/Applications/cmux.app/Contents/Resources/bin/cmux"]))
+    let folders = SessionFolders.live()
+    let copy = await CopyRehearsal(folders: folders, runner: runner).again()
+    let moves = MoveJournals(folders: folders).all()
     if parsed.flags.contains("--json") {
-        printJSON(DoctorJSON(tools: tools))
+        printJSON(DoctorJSON(tools: tools, copy: copy.map { .init(claude: $0.version, lost: $0.lost.map(\.rawValue)) },
+                             failedMoves: moves.failing.map { .init(count: $0.moves, sinceClaude: $0.since) }, unknown: moves.news))
     } else {
         for tool in tools {
             if tool.found {
@@ -316,6 +320,16 @@ func cmdDoctor(_ rest: [String]) async -> Int32 {
                 print("✗ \(tool.name)  not found\(tool.required ? "" : " (optional)")")
             }
         }
+        // Not a reason to exit with 1: a session can be moved all the same.
+        if let copy {
+            let claude = copy.version.map { "Claude Code \($0)" } ?? "Claude Code"
+            print(copy.loss.map { "✗ copy  \(claude) lost of a test conversation: \($0)" } ?? "✓ copy  \(claude) copies a test conversation whole")
+        }
+        if let failing = moves.failing {
+            let claude = failing.since.map { ", since Claude Code \($0)" } ?? ""
+            print("✗ moves  the last \(failing.moves == 1 ? "one" : "\(failing.moves)") did not go through\(claude)")
+        }
+        if let news = moves.news { print("  new in Claude Code's files: \(news)") }
     }
     return tools.contains { $0.required && !$0.found } ? 1 : 0
 }

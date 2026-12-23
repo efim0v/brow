@@ -57,6 +57,7 @@ public struct SessionMover: Sendable {
 
     /// How long each step may take before it counts as failed.
     struct Patience {
+        var copy: TimeInterval = 60
         var end: TimeInterval = 10
         /// How long a transcript has to stand still before its session is killed.
         var still: TimeInterval = 2
@@ -77,6 +78,8 @@ public struct SessionMover: Sendable {
     var runs: SupervisorRuns { SupervisorRuns(folders: setup.folders) }
     var journals: MoveJournals { MoveJournals(folders: setup.folders) }
     var queues: AccountQueueStore { AccountQueueStore(folders: setup.folders) }
+    /// What is known of the `claude` that makes the copies.
+    public var trial: CopyRehearsal { CopyRehearsal(folders: setup.folders, claude: setup.claude, runner: setup.runner) }
 
     public init(_ setup: Setup) { self.setup = setup }
 
@@ -122,11 +125,14 @@ public struct SessionMover: Sendable {
     /// `newTab`: a session whose place Brow cannot type into opens in a new tab instead.
     public func plan(_ session: RegisteredSession, to target: AccountConfig, accounts: [AccountConfig],
                      newTab: Bool = false) async throws -> Plan {
-        let plan = try await check(session, for: target, accounts: accounts, newTab: newTab)
+        let checked = try await check(session, for: target, accounts: accounts, newTab: newTab)
         async let login = signedIn(target)
-        async let rehearsal = copy(plan, as: nil)
+        async let rehearsal = copy(checked, as: nil)
+        async let alarm = trial.alarm()
         guard try await login else { throw MoveProblem.signedOut(target.name) }
         if let failure = await rehearsal { throw MoveProblem.cannotCopy(failure) }
+        var plan = checked
+        if let alarm = await alarm { plan.losses.insert(alarm, at: 0) }
         return plan
     }
 
@@ -323,7 +329,7 @@ public struct SessionMover: Sendable {
             // Without the variable, which is the Agent SDK's, a copy made this way has none of the
             // points `/rewind` goes back to.
             let result = try await claude(arguments + ["/rename " + plan.title], as: plan.to, cwd: plan.cwd,
-                                          with: plan.carried.merging(["CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "1"]) { $1 }, timeout: 60)
+                                          with: plan.carried.merging(["CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "1"]) { $1 }, timeout: patience.copy)
             if result.exitCode == 0 {
                 // It says so too when it had nowhere to write.
                 guard let id, access(copyPath(of: id, in: AccountQueue.key(plan.to.configDir), cwd: plan.cwd), R_OK) != 0 else { return nil }
@@ -595,20 +601,20 @@ public struct SessionMover: Sendable {
     /// told (`notes`), what it has it is told itself.
     func look(at journal: inout MoveJournal, telling prompt: inout ContinuePrompt) {
         let copied = CopiedConversation.compare(original: journal.transcript, copy: copyPath(journal))
-        let left = Self.notes(on: copied, goal: prompt.work.goal)
+        let left = Self.notes(on: copied)
         if !left.isEmpty { journal.notes = (journal.notes ?? []) + left }
-        prompt.hasJobs = copied.hasJobs && !copied.isFromOutside
-        if copied.isFromOutside { prompt.work.goal = nil }
+        prompt.hasJobs = copied.kept.contains(.jobs)
+        if copied.lost.contains(.goal) { prompt.work.goal = nil }
         let folder = filesFolder(journal)
         if prompt.work.hasWorkflows || access(folder + "/tool-results", F_OK) == 0 { prompt.filesFolder = folder }
     }
 
     /// What the user has to be told of a copy, each in a sentence.
-    private static func notes(on copied: CopiedConversation, goal: String?) -> [String] {
+    private static func notes(on copied: CopiedConversation) -> [String] {
         var notes: [String] = []
-        if copied.isFromOutside, copied.hasJobs { notes.append("The scheduled jobs did not come along. Have Claude create them again.") }
-        if copied.isFromOutside, goal != nil { notes.append("The goal did not come along. Set it again with /goal.") }
-        if copied.lostPoints { notes.append("The points /rewind goes back to did not come along.") }
+        if copied.lost.contains(.jobs) { notes.append("The scheduled jobs did not come along. Have Claude create them again.") }
+        if copied.lost.contains(.goal) { notes.append("The goal did not come along. Set it again with /goal.") }
+        if copied.lost.contains(.points) { notes.append("The points /rewind goes back to did not come along.") }
         return notes
     }
 
@@ -810,6 +816,7 @@ public struct SessionMover: Sendable {
 
     func enter(_ step: MoveJournal.Step, _ journal: inout MoveJournal, _ progress: Progress) throws {
         journal.step = step
+        if step == .planned { journal.claude = ClaudeService.version(of: setup.claude) }
         journal.at = Date().timeIntervalSince1970
         journal.times[step.rawValue] = journal.at
         try journals.write(journal)
@@ -833,6 +840,7 @@ public struct SessionMover: Sendable {
         // No supervisor has come up that would do it at its end.
         if runs.run(journal.run) == nil { runs.forget(journal.run) }
         note(step, &journal, progress)
+        if step == .moved { learn(from: &journal) }
     }
 
     private func lose(_ journal: inout MoveJournal, _ reason: String, _ progress: Progress) -> MoveProblem {

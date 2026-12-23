@@ -96,10 +96,11 @@ func cmdMove(_ rest: [String]) async -> Int32 {
     let accounts = knownAccounts()
     let asJSON = parsed.flags.contains("--json")
     func report(_ journal: MoveJournal, resume: String? = nil) {
+        let notes = (journal.notes ?? []) + [journal.news].compactMap { $0 }
         let line = MoveJSON(result: journal.step.rawValue, from: accountName(journal.from, in: accounts),
                             to: accountName(journal.to, in: accounts), oldSession: journal.oldSession,
                             newSession: journal.newSession, secondsWithoutSession: journal.gap,
-                            problem: journal.problem, notes: journal.notes, resume: resume)
+                            problem: journal.problem, notes: notes.isEmpty ? nil : notes, resume: resume)
         if asJSON { return printJSON(line) }
         let gap = journal.gap.map { String(format: " in %.1f s", $0) } ?? ""
         switch journal.step {
@@ -108,7 +109,7 @@ func cmdMove(_ rest: [String]) async -> Int32 {
         case .kept: print("not moved: \(journal.oldSession) \(journal.wasClosed ? "is closed, as before" : "still runs on \(line.from)")")
         default: print("not running: \(journal.oldSession)")
         }
-        for line in [journal.problem].compactMap({ $0 }) + (journal.notes ?? []) { print("  \(line)") }
+        for line in [journal.problem].compactMap({ $0 }) + notes { print("  \(line)") }
         if let resume { print("  \(resume)") }
     }
 
@@ -187,6 +188,7 @@ private func resumeClosed(_ id: String, as target: AccountConfig?, accounts: [Ac
     guard let session = try mover.closedSession(id, accounts: accounts) else { throw MoveProblem.nothingToOpen }
     let target = target ?? accountToResume(session, accounts: accounts, folders: folders)
     let plan = try await mover.plan(resuming: session, as: target, accounts: accounts)
+    for loss in plan.losses { eprint("note: \(loss)") }
     if flags.contains("--dry-run") {
         print("opens on \(target.name)\(plan.isOwn ? "" : ", in a copy of the conversation")")
         return 0

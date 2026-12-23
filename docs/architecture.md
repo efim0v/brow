@@ -14,7 +14,7 @@ GroveCore            ← no dependencies
 
 | Target | What it is |
 |---|---|
-| `GroveCore` | Accounts, Keychain credentials, the usage and profile endpoints, token refresh (the notch's), and git, worktrees, cmux, Claude Code sessions, the shared session store, the transcript safety net, session migration, moving a running session between accounts and code statistics (Workspaces'). |
+| `GroveCore` | Accounts, Keychain credentials, the usage and profile endpoints, token refresh (the notch's), and git, worktrees, cmux, Claude Code sessions, the shared session store, the transcript safety net, moving a session, running or closed, between accounts and code statistics (Workspaces'), and the store in which sessions and you leave things for each other: questions, and whose turn it is (`Harness`, [bus.md](bus.md)). |
 | `GroveAppKit` | Workspaces' screens (`RootView` and its routes), their state (`AppState`) and the engine's launch work and cadence (`WorkspacesEngine`). It draws no window of its own and never imports `BrowKit`: what it needs from the app hosting it comes in as values, closures, the host's accounts (`HostAccount`), the `groveHost` and `groveAccent` environment values and the `AccountLimitsProviding` protocol. |
 | `BrowKit` | The notch (`NotchPanelController`, its shell `NotchShellView` and sections `NotchSections`, `LimitsSection`, `PanelView`), the limits (`LimitsStore`), the pet (`PetController` and the rest of `Pet/`), the Settings window, and `WorkspacesHost`, Brow's side of Workspaces, with the Projects section (`ProjectsSection`). |
 | `BrowApp` | `main.swift`: `--snapshot` and `--cmux-probe`, then the app. |
@@ -107,13 +107,13 @@ These hold the halves together; change one side and the other breaks silently, s
 2. **Account folders** — `~/.claude` plus `~/.claude-accounts/*`. Brow's one-click sign-in creates `account-N`; Workspaces adopts any signed-in folder it finds. Workspaces' accounts outside those two places join the notch's scan at run time. A Brow account and a Workspaces account are the same account when they share a config folder (`WorkspacesAccountJoin`).
 3. **The browser router** — `Brow.app/Contents/Resources/brow-browser`. Brow's sign-ins and every session Workspaces launches pass it as `BROWSER=`, so `claude auth login` opens the account's own browser profile.
 4. **Status-line captures** — written by the wrapper Workspaces installs (`StatuslineInstaller`) for accounts whose capture is on, read by both halves through `UsageReader`. They are what makes the notch's numbers fresh between requests.
-5. **Claude Code's own files** — `settings.json`'s `statusLine` (only for accounts with capture on), `.claude.json`'s onboarding stamp and theme, and the merges a migration makes. All of them go through `HotJSONFile`: Claude Code's own lock, a compare-before-swap, no write when nothing changes, and no write at all over a file that does not parse.
+5. **Claude Code's own files** — `settings.json`'s `statusLine` (only for accounts with capture on), and `.claude.json`'s onboarding stamp and theme. All of them go through `HotJSONFile`: Claude Code's own lock, a compare-before-swap, no write when nothing changes, and no write at all over a file that does not parse.
 
-## Hot migration and files a running `claude` owns
+## One conversation, one writer
 
-A session can migrate into an account **while that account is in use**. The target's `.claude.json`, `settings.json` and plugin registries are merged through `HotJSONFile`. Transcripts are copied into the target, never hardlinked across accounts — hardlinks are reserved for the safety net, where exactly one writer exists.
+A session goes to another account as a copy that Claude Code makes itself (`claude -p --resume … --fork-session` under the target account), running or closed: `SessionMover`, and `SessionResume` for a closed one, which has no process to end. The copy's folders, tasks and memory notes are copied beside it and nothing of the target's is replaced. Transcripts are never hardlinked across accounts, but for the moment of the copy: Claude Code keeps scheduled jobs and the goal only for a session of its own account, so the original is lent a second name there and loses it at once.
 
-What is still refused, deliberately: anything that would give **one session** two writers (sharing a session that is running; resuming under account B a session that is live under account A).
+Whether a session runs is read from Claude Code's own records at the click, under every account, also for a plain **Resume**: two processes must never write one conversation.
 
 ## Moving a running session to another account
 

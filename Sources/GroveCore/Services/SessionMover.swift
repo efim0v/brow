@@ -534,17 +534,26 @@ public struct SessionMover: Sendable {
         } catch {
             return try await goBack(&journal, original, because: String(describing: error), notes: dropped, progress)
         }
-        let copied = CopiedConversation.compare(original: plan.transcript, copy: copyPath(journal))
-        let left = Self.notes(on: copied, goal: stopped.work.goal) + dropped
-        if !left.isEmpty { journal.notes = (journal.notes ?? []) + left }
-        (stopped.moved, stopped.hasJobs) = (true, copied.hasJobs && !copied.isFromOutside)
-        if copied.isFromOutside { stopped.work.goal = nil }
-        if stopped.work.hasWorkflows || access(filesFolder(journal) + "/tool-results", F_OK) == 0 { stopped.filesFolder = filesFolder(journal) }
+        stopped.moved = true
+        look(at: &journal, telling: &stopped)
+        if !dropped.isEmpty { journal.notes = (journal.notes ?? []) + dropped }
         if let failure = await start(Self.prompted(journal.copy!, isToGoOn ? stopped.text : nil), session: newSession, in: journal.to, run: run) {
             return try await goBack(&journal, original, because: failure, notes: dropped, progress)
         }
         finish(.moved, &journal, progress)
         return journal
+    }
+
+    /// Looks at what Claude Code has made of the conversation. What the copy lacks its user is
+    /// told (`notes`), what it has it is told itself.
+    func look(at journal: inout MoveJournal, telling prompt: inout ContinuePrompt) {
+        let copied = CopiedConversation.compare(original: journal.transcript, copy: copyPath(journal))
+        let left = Self.notes(on: copied, goal: prompt.work.goal)
+        if !left.isEmpty { journal.notes = (journal.notes ?? []) + left }
+        prompt.hasJobs = copied.hasJobs && !copied.isFromOutside
+        if copied.isFromOutside { prompt.work.goal = nil }
+        let folder = filesFolder(journal)
+        if prompt.work.hasWorkflows || access(folder + "/tool-results", F_OK) == 0 { prompt.filesFolder = folder }
     }
 
     /// What the user has to be told of a copy, each in a sentence.
@@ -627,7 +636,6 @@ public struct SessionMover: Sendable {
         // The transcript itself, and its second name in the mirror.
         try? TranscriptMirror().purge(sessionId: journal.newSession, accounts: [MirrorAccount(key: accountKey(journal.to), configDir: journal.to)],
                                       canonicalDir: setup.canonicalDir)
-        try? FileManager.default.removeItem(atPath: String(path.dropLast(".jsonl".count)))
     }
 
     // MARK: - After a crash
@@ -700,6 +708,8 @@ public struct SessionMover: Sendable {
                 if journal.step.isOver { return }
             }
         }
+        // It was closed before, and is so again: nothing has been taken from it.
+        if journal.old == .none { return await giveUp(&journal, because: "Brow was closed before the session was open.", quiet) }
         journal.problem = "Brow was closed in the middle of the move."
         finish(.lost, &journal, quiet)
     }
@@ -998,6 +1008,10 @@ public enum MoveProblem: Error, Sendable, Equatable, CustomStringConvertible {
     case notInTerminal
     case halfInBackground
     case notRunningOnce
+    /// Asked to be opened, and open already.
+    case isRunning
+    /// The folder it ran in.
+    case folderGone(String)
     case fromInside
     case suspended
     /// A file the session was started with, as it was given.
@@ -1006,6 +1020,8 @@ public enum MoveProblem: Error, Sendable, Equatable, CustomStringConvertible {
     case alreadyThere(String)
     case alreadyMoving
     case nothingSaved
+    /// A closed session without a transcript Claude Code could open it from.
+    case nothingToOpen
     case notOnALogin
     case signedOut(String)
     case notReady(String, AccountReadiness.Obstacle)
@@ -1023,6 +1039,10 @@ public enum MoveProblem: Error, Sendable, Equatable, CustomStringConvertible {
             return "Part of this session runs in the background, and would stay behind. End it there and try again."
         case .notRunningOnce:
             return "This session is not running, or is open twice. Close all but one and try again."
+        case .isRunning:
+            return "This session is running already."
+        case .folderGone(let folder):
+            return "The folder \((folder as NSString).abbreviatingWithTildeInPath) is not there any more."
         case .fromInside:
             return "A session cannot move itself. Run this in another terminal."
         case .suspended:
@@ -1039,6 +1059,8 @@ public enum MoveProblem: Error, Sendable, Equatable, CustomStringConvertible {
         case .nothingSaved:
             return "There is no saved conversation to move. Either nothing has been said in this session yet, or its transcript"
                 + " was deleted: then it is only in the terminal, and closing the session loses it."
+        case .nothingToOpen:
+            return "There is no transcript of this session that can be opened."
         case .notOnALogin:
             return "This session runs on an API key or a cloud provider, not on an account."
         case .signedOut(let account):

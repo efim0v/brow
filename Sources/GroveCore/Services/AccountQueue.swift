@@ -139,10 +139,7 @@ public struct AccountQueue: Codable, Sendable, Equatable {
         var first: (account: String, date: Date)?
         for account in others + [current] {
             guard let reading = known[account], reading.isSignedIn, !reading.windows.isEmpty else { continue }
-            let full = reading.windows.filter { window in
-                if case .model(let family) = window.kind, !models.contains(family) { return false }
-                return window.used >= threshold && window.resetsAt.map { $0 > now } ?? true
-            }
+            let full = reading.full(for: models, now: now, threshold: threshold)
             if full.isEmpty {
                 if account == current { continue }
                 return .move(account)

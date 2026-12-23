@@ -28,7 +28,7 @@ public struct MoveJournal: Codable, Sendable, Equatable, Identifiable {
         case moved
         /// It goes on under the account it was under, started again.
         case returned
-        /// It was never ended.
+        /// It was never ended; or, a session that was closed, never opened.
         case kept
         /// It is not running anywhere. `resume` is how to open it.
         case lost
@@ -48,6 +48,7 @@ public struct MoveJournal: Codable, Sendable, Equatable, Identifiable {
     public let root: String
     public let oldSession: String
     public let newSession: String
+    /// `.none`: the session was closed.
     public let old: ProcessIdentity
     /// Config folders.
     public let from: String

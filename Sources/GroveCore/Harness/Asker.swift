@@ -9,11 +9,23 @@ public struct Asker: Sendable, Equatable {
     public let id: String
     public let configDir: String?
     public let cwd: String?
+    /// The Claude Code process that has it open; nil when there is no record of one.
+    public let process: ProcessIdentity?
+    /// The name the user gave it.
+    public let name: String?
 
-    public init(id: String, configDir: String? = nil, cwd: String? = nil) {
+    public init(id: String, configDir: String? = nil, cwd: String? = nil, process: ProcessIdentity? = nil, name: String? = nil) {
         self.id = id
         self.configDir = configDir
         self.cwd = cwd
+        self.process = process
+        self.name = name
+    }
+
+    /// The session of one of Claude Code's own records.
+    public init(_ record: RegisteredSession) {
+        self.init(id: record.sessionId, configDir: record.configDir, cwd: record.cwd, process: ProcessIdentity(pid: record.pid),
+                  name: record.isNamedByUser ? record.name : nil)
     }
 
     /// The Claude Code session this process works for: the nearest of its parents that is Claude
@@ -34,8 +46,7 @@ public struct Asker: Sendable, Equatable {
         var next = parent(pid)
         for _ in 0..<16 {
             guard let candidate = next, candidate > 1 else { break }
-            if let record = SessionRegistry.session(of: candidate, in: dirs, isLive: isLive) {
-                return Asker(id: record.sessionId, configDir: record.configDir, cwd: record.cwd)
+            if let record = SessionRegistry.session(of: candidate, in: dirs, isLive: isLive) { return Asker(record)
             }
             if isClaudeCode(candidate) { break }
             next = parent(candidate)

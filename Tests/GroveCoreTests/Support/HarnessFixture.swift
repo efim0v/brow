@@ -45,8 +45,9 @@ final class HarnessFixture {
         let process = Process()
         process.executableURL = try Self.tool()
         process.arguments = arguments
-        // Nothing of the session this test may run in.
-        process.environment = ["BROW_STATE_DIR": folder.root.path, "HOME": root.path, "PATH": "/usr/bin:/bin"]
+        // Nothing of the session this test may run in: Foundation asks for the home folder by
+        // the second name.
+        process.environment = ["BROW_STATE_DIR": folder.root.path, "HOME": root.path, "CFFIXED_USER_HOME": root.path, "PATH": "/usr/bin:/bin"]
         let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice

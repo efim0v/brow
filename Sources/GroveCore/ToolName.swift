@@ -22,7 +22,8 @@ public enum ToolName {
     /// The tool's help text, for the name it was run as. Grove's scripts and their readers
     /// know Grove's subcommands: what `brow` has learned since is told under its own name.
     public static func usage(_ name: String) -> String {
-        name == primary ? [groveUsage(name), sessionUsage(name), sessionsUsage(name), mcpUsage(name)].joined(separator: "\n\n") : groveUsage(name)
+        guard name == primary else { return groveUsage(name) }
+        return [groveUsage(name), sessionUsage(name), sessionsUsage(name), mcpUsage(name), busUsage(name)].joined(separator: "\n\n")
     }
 
     private static func sessionUsage(_ name: String) -> String {
@@ -34,8 +35,9 @@ public enum ToolName {
 
     private static func sessionsUsage(_ name: String) -> String {
         """
-        moving a running Claude Code session to another account:
+        moving a Claude Code session to another account, running or closed:
           \(name) move <session> --to <account> [--new-tab] [--continue if-working|always|never] [--dry-run] [--json]
+          \(name) move <closed session>       Open it here, on its own account or the one that has room.
           \(name) move --recover [--json]     Settle moves that were cut off in the middle.
           \(name) queue [<session>] [--set <account>,<account> | --clear] [--json]
           \(name) queue <session> --next --readings <file.json>|- [--json]
@@ -50,6 +52,15 @@ public enum ToolName {
           \(name) plugin remove <account folder>...
           \(name) plugin status <account folder>... [--json]
           \(name) mcp | \(name) hook state                The plugin's own: its tools, and what a session is told at its start.
+        """
+    }
+
+    private static func busUsage(_ name: String) -> String {
+        """
+        taking turns with what sessions share (a test server, a phone):
+          \(name) bus [--json]                          What is shared, who has it, and who waits.
+          \(name) bus with <thing> --minutes <n> --for <text> [--about <text>] -- <command>
+                                                  Wait for the turn, run the command, give it back.
         """
     }
 

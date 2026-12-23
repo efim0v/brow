@@ -143,7 +143,7 @@ func cmdSessions(_ rest: [String]) async -> Int32 {
     let cwd = canonicalPath(absolutePath(parsed.positionals[0]))
     let claude = ClaudeService()
     claude.conversations = Conversations.reader()
-    let accounts = GroveConfig.defaultConfig.accounts
+    let accounts = knownAccounts()
     let sessions = claude.sessions(for: cwd, accounts: accounts)
     // Single source of truth (file records ∪ process table), matched by session id
     // OR cwd so resumed (id, no cwd) and fresh (cwd, no id) sessions both resolve.
@@ -347,6 +347,7 @@ case "hook":       status = cmdHook(rest)
 case "plugin":     status = await cmdPlugin(rest)
 case "ask":        status = cmdAsk(rest)
 case "questions":  status = cmdQuestions(rest)
+case "bus":        status = cmdBus(rest)
 case "version", "--version":
     print(BrowVersion.current)
     status = 0

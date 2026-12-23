@@ -40,7 +40,7 @@ final class BusFixture: @unchecked Sendable {
                                          }
                                      })
         context.hasOpen = { [self] process, session in lock.withLock { open[process] == session && running.contains(process) } }
-        context.fullUntil = { [self] account in lock.withLock { full[account].flatMap { $0 > wall ? $0 : nil } } }
+        context.reset = { [self] account, _ in lock.withLock { full[account].flatMap { $0 > wall ? $0 : nil } } }
         context.prompted = { [self] process, _ in lock.withLock { prompts[process] } }
         return context
     }

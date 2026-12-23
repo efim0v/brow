@@ -110,9 +110,9 @@ final class StandstillNoticesTests: XCTestCase {
         XCTAssertEqual(poster.posted, [])
     }
 
-    /// As the queue and whoever wakes a session count it: an answer that is kept until the reset is
+    /// As whoever wakes a session with an answer counts it: one that is kept until the reset is
     /// not said to arrive now, and nobody is asked for it.
-    func testAnAccountIsFullFromWhereItsSessionsAreNotWokenAnyMore() {
+    func testAnAccountIsFullWhenItsSessionsAreNotWokenWithAnAnswerAnyMore() {
         func fullUntil(_ used: Double) -> Date? {
             let account = DiscoveredAccount(organizationUuid: "org-a", email: "work@example.com", tier: nil, configDir: "/made-up/work", aliasDirs: [], tokenExpiresAt: nil)
             let snapshot = LimitSnapshot(organizationUuid: "org-a", fetchedAt: now, fiveHour: CapturedWindow(usedPercentage: used, resetsAt: "2026-10-15T18:40:00Z"),
@@ -120,9 +120,9 @@ final class StandstillNoticesTests: XCTestCase {
             let row = AccountRow(account: account, name: "Work", snapshot: snapshot, status: .ok, tokenStatus: "valid")
             return QuestionsHost.surroundings(accounts: [row], state: nil, mayAsk: true, now: Date(timeIntervalSince1970: 1_792_065_600)).fullUntil["/made-up/work"]
         }
-        XCTAssertNil(fullUntil(AccountQueue.threshold - 1))
-        XCTAssertNotNil(fullUntil(AccountQueue.threshold))
-        XCTAssertNotNil(fullUntil(100))
+        XCTAssertNil(fullUntil(AccountQueue.threshold))
+        XCTAssertNil(fullUntil(AccountQueue.empty - 1))
+        XCTAssertNotNil(fullUntil(AccountQueue.empty))
     }
 
     func testAStopFromBeforeBrowStartedIsNotNews() {

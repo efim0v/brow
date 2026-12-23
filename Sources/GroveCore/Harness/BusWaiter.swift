@@ -153,22 +153,26 @@ public struct BusWaiter {
         func again(at date: Date) { look.next = min(look.next ?? .max, facts.second(at: date)) }
         let places = board.line.filter { $0.run == nil && board.isOwn($0.session, board.current(session.id)) }
         look.processes = places.flatMap { board.processes(behind: $0.thing) }
-        var hasAnswers = false
+        var hasAnswers = false, isFromUser = false
         if switches.isOn(.questions) {
             try bus.store.settle(now: facts.date)
             try bus.store.nextMoment(after: facts.date).map(again)
-            hasAnswers = try bus.store.waitingAnswers(for: session.id, now: facts.date) > 0 && !bus.store.hasWaitingCall(session.id)
+            let waiting = try bus.store.waiting(for: session.id, now: facts.date)
+            hasAnswers = try waiting.all > 0 && !bus.store.hasWaitingCall(session.id)
+            isFromUser = hasAnswers && waiting.own > 0
         }
         let hasNews = switches.isOn(.messages) && Bus.hasNews(for: session, isWorking: record.status == .busy, on: board, facts)
         guard hasAnswers || hasNews || !places.isEmpty else { return look }
-        // A turn would fail. What there is stays, and is told after the reset. Until then its
-        // place in line is passed over.
-        if let full = context.fullUntil(record.configDir) {
-            again(at: full)
+        // What there is stays, and is told after the reset. Until then its place in line is passed
+        // over. The last of a limit is the user's: their own answer waits only where a turn would fail.
+        let full = context.fullUntil(record.configDir)
+        if let until = isFromUser ? context.emptyUntil(record.configDir) : full {
+            again(at: until)
             return look
         }
+        full.map(again)
         if hasAnswers, let knock = try bus.store.claimKnock(for: session.id, now: facts.date) { look.lines.append(knock.text) }
-        if hasNews { look.lines += try bus.takeNews(for: session).map(\.line) }
+        if hasNews, full == nil || !look.lines.isEmpty { look.lines += try bus.takeNews(for: session).map(\.line) }
         return look
     }
 

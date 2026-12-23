@@ -133,8 +133,8 @@ public final class QuestionsHost {
         for (index, row) in accounts.enumerated() {
             for dir in [row.account.configDir] + row.account.aliasDirs { around.colors[AccountQueue.key(dir)] = index }
             let full = [row.snapshot?.fiveHour, row.snapshot?.sevenDay].compactMap { window -> Date? in
-                // As the queue and whoever wakes a session count it: from there on its answers are kept.
-                guard let window, window.usedPercentage >= AccountQueue.threshold, let reset = RateLimitModel.resetInstant(window.resetsAt), reset > now else { return nil }
+                // As whoever wakes a session with an answer counts it: from there on answers are kept.
+                guard let window, window.usedPercentage >= AccountQueue.empty, let reset = RateLimitModel.resetInstant(window.resetsAt), reset > now else { return nil }
                 return reset
             }.max()
             for dir in [row.account.configDir] + row.account.aliasDirs { around.fullUntil[dir] = full }

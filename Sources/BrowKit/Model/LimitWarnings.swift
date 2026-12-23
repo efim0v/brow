@@ -8,7 +8,7 @@ import GroveCore
 public struct LimitNotice: Sendable, Equatable {
     /// `.test` is the Settings button's notice, `.queue` a session's (`QueueWatch`), neither
     /// ever produced by `LimitWarnings`.
-    public enum Kind: Sendable, Equatable { case warning(level: Int), reset, test, queue(session: String, account: String) }
+    public enum Kind: Sendable, Equatable { case warning(level: Int), reset, test, queue(QueueNotice) }
     /// `limit.<org>.<kind>.<periodEpoch>`: the same id for every level of one period, so
     /// the 95 replaces the 80 in Notification Center instead of stacking under it.
     /// A reset notice is `reset.<org>.<kind>.<periodEpoch>`. The model-scoped kind
@@ -21,6 +21,15 @@ public struct LimitNotice: Sendable, Equatable {
     public let deliverAt: Date?
     /// The notice's one button, "Move to Personal"; nil: none.
     public var action: String?
+}
+
+/// What the notice of a session's queue is about, and what its button does.
+public struct QueueNotice: Sendable, Equatable {
+    public var session: String
+    /// The account its button moves the session to, by its name in Grove's config.
+    public var account: String
+    /// The button says that the session goes on for money there.
+    public var onCredits = false
 }
 
 /// Decides which readings deserve a notification. Pure: the rows, the settings and

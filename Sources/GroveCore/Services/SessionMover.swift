@@ -144,7 +144,7 @@ public struct SessionMover: Sendable {
         guard !ClaudeLaunchFlags(arguments: own).isHeadless else { throw MoveProblem.notInTerminal }
         let flags = arguments.environment[Launch.variable].flatMap { Launch($0, of: own) }?.flags ?? ClaudeLaunchFlags(arguments: own)
 
-        guard let transcript = transcript(of: session) else { throw MoveProblem.nothingSaved }
+        guard let transcript = session.transcript else { throw MoveProblem.nothingSaved }
         let state = TranscriptState.read(path: transcript)
         guard state.credential.map({ $0 == "login" }) ?? !hasKey else { throw MoveProblem.notOnALogin }
         let cwd = folder(of: session, transcript: transcript)
@@ -212,16 +212,6 @@ public struct SessionMover: Sendable {
         return !["_TOKEN", "_KEY", "_SECRET", "_PASSWORD", "_PASSPHRASE", "_HEADERS", "_CERT"].contains { name.hasSuffix($0) }
     }
 
-    private func transcript(of session: RegisteredSession) -> String? {
-        let projects = AccountQueue.key(session.configDir) + "/projects/"
-        let file = "/" + session.sessionId + ".jsonl"
-        let expected = projects + ClaudeService.mangle(session.cwd) + file
-        if access(expected, R_OK) == 0 { return expected }
-        // A session that has gone into a worktree keeps its transcript where it began.
-        return ((try? FileManager.default.contentsOfDirectory(atPath: projects)) ?? [])
-            .map { projects + $0 + file }.first { access($0, R_OK) == 0 }
-    }
-
     /// The folder a session has to be started in to find its transcript: the one the
     /// transcript's own folder is named after.
     private func folder(of session: RegisteredSession, transcript: String) -> String {
@@ -244,9 +234,7 @@ public struct SessionMover: Sendable {
     /// `transcript`: the path to copy from. Of a transcript that lies outside the account's own
     /// `projects`, Claude Code leaves the scheduled jobs and the goal behind (`lend`).
     func copy(_ plan: Plan, from transcript: String? = nil, as id: String?) async -> String? {
-        var arguments = ["-p", "--resume", transcript ?? plan.transcript, "--fork-session", "--output-format", "json",
-                         // None of the user's servers and hooks is needed for this, and each takes time.
-                         "--strict-mcp-config", "--settings", #"{"disableAllHooks":true}"#]
+        var arguments = ["-p", "--resume", transcript ?? plan.transcript, "--fork-session", "--output-format", "json"] + ClaudeLaunchFlags.onItsOwn
         arguments += id.map { ["--session-id", $0] } ?? ["--no-session-persistence"]
         do {
             let result = try await claude(arguments + ["/rename " + plan.title], as: plan.to, cwd: plan.cwd, with: plan.carried, timeout: 60)

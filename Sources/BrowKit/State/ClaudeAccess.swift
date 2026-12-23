@@ -66,7 +66,7 @@ public final class ClaudeAccess: ObservableObject {
         }
     }
 
-    private func wants(_ folder: String) -> Bool { switches.account(folder).map { $0 == .joined } ?? true }
+    private func wants(_ folder: String) -> Bool { switches.letsIn(folder) }
 
     /// Whether the user wants it in all folders of an account.
     public func isTicked(_ folders: [String]) -> Bool { folders.allSatisfy(wants) }
@@ -174,7 +174,7 @@ public final class ClaudeAccess: ObservableObject {
     private func install(_ folder: String) {
         run(folder) { [switches] plugin in
             // The user may have thought better of it while other accounts were at work.
-            guard switches.letsClaudeIn, switches.account(folder).map({ $0 == .joined }) ?? true else { return .missing }
+            guard switches.letsClaudeIn, switches.letsIn(folder) else { return .missing }
             let state = try await plugin.install(configDir: folder)
             try switches.set(account: folder, .joined)
             return state

@@ -121,6 +121,9 @@ final class ClaudePluginTests: XCTestCase {
         let (first, work) = (root + "/.claude", try account())
         try FileManager.default.createDirectory(atPath: first, withIntermediateDirectories: true)
         for dir in [first, work] { try entry(dir) { _ in } }
+        let before = FileManager.default.currentDirectoryPath
+        defer { _ = FileManager.default.changeCurrentDirectoryPath(before) }
+        XCTAssertTrue(FileManager.default.changeCurrentDirectoryPath(root), "an app that was opened from there")
         for (isOnInFirst, isOnInWork) in [(false, true), (true, false)] {
             try switched(on: isOnInFirst, in: first)
             try switched(on: isOnInWork, in: work)

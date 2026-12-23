@@ -617,20 +617,6 @@ final class HarnessStoreTests: XCTestCase {
         XCTAssertEqual(try store.nextMoment(after: fixture.at(620)), fixture.at(4000), "there is no third")
     }
 
-    func testWhatToTellASessionAndWhenToLookAgain() throws {
-        XCTAssertEqual(try store.turn(for: media.id, now: fixture.at(0)), .init(knock: nil, next: nil))
-        let id = try ask()
-        try store.answer(id, with: Reply(.picks([.option("1")])), pause: 10, now: fixture.at(0))
-        XCTAssertEqual(try store.turn(for: media.id, now: fixture.at(1)), .init(knock: nil, next: fixture.at(10)))
-        let first = try store.turn(for: media.id, now: fixture.at(10))
-        XCTAssertEqual(first.knock?.answers, 1)
-        XCTAssertEqual(first.next, fixture.at(610))
-        XCTAssertEqual(try store.turn(for: media.id, now: fixture.at(11)), .init(knock: nil, next: fixture.at(610)))
-        let second = try store.turn(for: media.id, now: fixture.at(610))
-        XCTAssertEqual(second.knock?.again, true)
-        XCTAssertNil(second.next)
-    }
-
     /// Told twice, then closed: the one that is started next has heard nothing.
     func testAStartedSessionIsToldAnew() throws {
         let id = try ask()

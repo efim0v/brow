@@ -55,12 +55,6 @@ public struct McpContext {
         return ["cli", "claude-vscode", "claude-desktop"].contains(entry)
     }
 
-    /// Brow has started this Claude Code for a purpose of its own (`TokenKeeper`): nothing is said
-    /// to it, and it gets no tools. The server runs all the same: one that did not would be left
-    /// out of the account's sessions for a quarter of an hour.
-    public var isBrowsOwnRun: Bool { environment[Self.ownRun] != nil }
-    static let ownRun = "BROW_OWN_RUN"
-
     /// The session that is calling. Looked up on every call: `/clear` and `/resume` change
     /// the session inside one process, `/login` the account inside one folder.
     public func caller() -> McpCaller? { McpCaller.find(self) }

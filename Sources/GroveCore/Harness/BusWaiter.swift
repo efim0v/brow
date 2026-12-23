@@ -1,0 +1,231 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Artem Efimov
+
+import Darwin
+import Foundation
+
+/// `brow bus wait`: sits by one session and sleeps until there is something for it: the user's
+/// answers, a message, its turn. Then it ends with 2, and Claude Code hands its line to the
+/// session: one that rests starts a turn, one that works reads it at its next step.
+///
+/// Claude Code starts it as a hook, at the start of a session and after each turn, so it is
+/// there again when it has woken the session. Nobody types into a session, and nothing runs that
+/// outlives it.
+///
+/// There are two for each Claude Code process: one looks, and the other takes its place when it
+/// has gone, for what comes before the turn it has begun is over. They belong to the process and
+/// not to a session: `/clear` and `/resume` change that inside one.
+public struct BusWaiter {
+    /// The hook that starts it, for whoever puts it into an account.
+    public enum Hook {
+        /// Both have to be served: a session that has just been opened waits as one that has ended a turn.
+        public static let events = ["SessionStart", "Stop"]
+        /// Two weeks. Claude Code cannot count much further than three.
+        public static let timeout = 14 * 86_400
+        /// Not under `claude -p`, nor in an editor: Claude Code waits there for a hook like this
+        /// one and never ends. Also in `run`; but before `brow` starts, and whatever `brow` it is.
+        public static let command = #"[ "$CLAUDE_CODE_ENTRYPOINT" = cli ] || exit 0; b="$HOME/Library/Application Support/Brow/bin/brow"; "#
+            + #"[ -x "$b" ] || exit 0; exec "$b" bus wait"#
+        /// What stands before the line for the model, in place of Claude Code's own "Stop hook
+        /// blocking error"; and what the user sees.
+        public static let message = "From the user's Brow app:"
+        public static let summary = "Brow has something for this session"
+
+        /// As it stands in a `hooks.json`.
+        public static var json: [String: Any] {
+            ["type": "command", "asyncRewake": true, "timeout": timeout, "command": command, "rewakeMessage": message, "rewakeSummary": summary]
+        }
+    }
+
+    /// What wakes a session. Everything else this process can end with leaves it alone.
+    public static let wakes: Int32 = 2
+
+    let folder: HarnessFolder
+    let context: HarnessContext
+    let configDirs: [String]
+    let limits: McpContext
+    let say: (String) -> Void
+
+    /// `configDirs`: account folders besides those `Asker.configDirs` finds. `say`: gets the lines
+    /// for the session.
+    public init(folder: HarnessFolder = .live(), configDirs: [String] = [], limits: McpContext = McpContext(), say: @escaping (String) -> Void) {
+        self.folder = folder
+        self.configDirs = configDirs
+        context = .live(configDirs: configDirs)
+        self.limits = limits
+        self.say = say
+    }
+
+    /// `input`: what Claude Code gives the hook. Returns the exit code. Whatever goes wrong, the
+    /// session hears nothing of it.
+    public func run(input: Data) -> Int32 {
+        guard limits.environment["CLAUDE_CODE_ENTRYPOINT"] == "cli", let session = findSession(), let claude = session.process,
+              let me = ProcessIdentity(pid: getpid()), isWanted(session.configDir) else { return 0 }
+        let hook = (try? JSONSerialization.jsonObject(with: input)) as? [String: Any]
+        do {
+            let bus = try patiently { try Bus.open(folder: folder, context: context) }
+            try patiently { try greet(session, hook, bus) }
+            return try sit(by: claude, as: me, bus)
+        } catch { return 0 }
+    }
+
+    /// The session this is a hook of. Claude Code's record of a new one may come a moment later.
+    private func findSession() -> Asker? {
+        for attempt in 0..<20 {
+            if attempt > 0 { usleep(250_000) }
+            if let asker = Asker.current(configDirs: configDirs, environment: limits.environment, home: limits.home), asker.process != nil { return asker }
+        }
+        return nil
+    }
+
+    private func greet(_ session: Asker, _ hook: [String: Any]?, _ bus: Bus) throws {
+        switch hook?["hook_event_name"] as? String {
+        case "SessionStart": try bus.store.sessionStarted(session, now: context.date())
+        // Whether another one waits here already or not: this is when it is said.
+        case "Stop": if let mode = hook?["permission_mode"] as? String { try bus.turnEnded(of: session, in: mode) }
+        default: break
+        }
+    }
+
+    // MARK: - Sitting there
+
+    private func sit(by claude: ProcessIdentity, as me: ProcessIdentity, _ bus: Bus) throws -> Int32 {
+        // Made before the first look, so that nothing falls between the two.
+        let sleep = BusSleep(folder: folder)
+        while context.isRunning(claude) {
+            let now = try context.clock()
+            guard let record = SessionRegistry.session(of: claude.pid, in: Asker.configDirs(also: configDirs, environment: limits.environment, home: limits.home)) else {
+                // Being written just now.
+                sleep.sleep(until: Int(now.seconds) + 5, now: now, watching: [claude])
+                continue
+            }
+            guard isWanted(record.configDir) else { return 0 }
+            switch try patiently({ try bus.takePost(by: claude, as: me) }) {
+            case .none: return 0
+            case .reserve(let active): sleep.sleep(until: nil, now: now, watching: [claude, active])
+            case .active:
+                let look = try patiently { try look(for: record, bus) }
+                if !look.lines.isEmpty {
+                    say(look.lines.joined(separator: "\n"))
+                    return Self.wakes
+                }
+                sleep.sleep(until: look.next, now: look.now, watching: [claude] + look.processes)
+            }
+        }
+        return 0
+    }
+
+    /// The user has switched it all off, or this account: then nobody sits here.
+    private func isWanted(_ configDir: String?) -> Bool {
+        let switches = McpSwitches(folder: folder.root.path)
+        return (switches.isOn(.messages) || switches.isOn(.questions)) && configDir.map(switches.letsIn) != false
+    }
+
+    private struct Look {
+        var lines: [String] = []
+        /// When to look again if nothing happens.
+        var next: Int?
+        var now: AwakeTime
+        /// Whose end would change something for the session.
+        var processes: [ProcessIdentity] = []
+    }
+
+    private func look(for record: RegisteredSession, _ bus: Bus) throws -> Look {
+        let session = Asker(record), switches = McpSwitches(folder: folder.root.path)
+        // After `/clear`, `/resume` and `/rename` it is another one, or called differently.
+        _ = try bus.names(of: [session])
+        let (board, facts) = try bus.look()
+        var look = Look(next: board.nextMoment(after: facts.now), now: facts.now)
+        func again(at date: Date) { look.next = min(look.next ?? .max, facts.second(at: date)) }
+        look.processes = board.line.filter { $0.run == nil && board.isOwn($0.session, board.current(session.id)) }.flatMap { board.processes(behind: $0.thing) }
+        let asks = switches.isOn(.questions)
+        if asks {
+            try bus.store.settle(now: facts.date)
+            try bus.store.nextMoment(after: facts.date).map(again)
+        }
+        // A turn would fail. What there is stays, and is told after the reset.
+        if let full = McpReading.of(configDir: record.configDir, context: limits)?.fullUntil(facts.date) {
+            again(at: full)
+            return look
+        }
+        if asks, try bus.store.waitingAnswers(for: session.id, now: facts.date) > 0, try !bus.store.hasWaitingCall(session.id),
+           let knock = try bus.store.claimKnock(for: session.id, now: facts.date) { look.lines.append(knock.text) }
+        if switches.isOn(.messages) { look.lines += try bus.takeNews(for: session, isWorking: record.status == .busy, seen: board, facts).map(\.line) }
+        return look
+    }
+
+    /// The store may be busy for a while. Nobody waits for this process, so it waits.
+    private func patiently<T>(_ body: () throws -> T) throws -> T {
+        while true {
+            do { return try body() } catch HarnessError.busy { Thread.sleep(forTimeInterval: 2) }
+        }
+    }
+}
+
+extension Bus {
+    enum Post: Equatable {
+        case active
+        /// Behind this one.
+        case reserve(ProcessIdentity)
+        /// Two are there.
+        case none
+    }
+
+    /// The place of the waiter `me` by the Claude Code process `claude`. Asked again, it is the
+    /// first one's when that has gone, and the second place is free again.
+    func takePost(by claude: ProcessIdentity, as me: ProcessIdentity) throws -> Post {
+        let context = store.context
+        func others(_ db: HarnessDatabase) throws -> [Int: ProcessIdentity] {
+            let rows = try db.rows("SELECT slot, waiter_pid, waiter_started FROM waiter WHERE pid=? AND pid_started=?", claude.columns)
+            return Dictionary(rows.compactMap { row in
+                row.process("waiter_pid", "waiter_started").flatMap { $0 != me && context.isRunning($0) ? (row.int("slot") ?? 0, $0) : nil }
+            }) { first, _ in first }
+        }
+        func isMine(_ slot: Int, _ db: HarnessDatabase) throws -> Bool {
+            try db.rows("SELECT waiter_pid, waiter_started FROM waiter WHERE pid=? AND pid_started=? AND slot=?", claude.columns + [.int(Int64(slot))])
+                .first?.process("waiter_pid", "waiter_started") == me
+        }
+        func post(_ db: HarnessDatabase) throws -> Post? {
+            let others = try others(db)
+            if let active = others[0] {
+                if others[1] != nil { return Post.none }
+                return try isMine(1, db) ? .reserve(active) : nil
+            }
+            return try isMine(0, db) ? .active : nil
+        }
+        // As a rule there is nothing to write: after most turns the two are there.
+        if let post = try store.db.read(post) { return post }
+        return try store.db.write { db in
+            if let post = try post(db) { return post }
+            let active = try others(db)[0]
+            for row in try db.rows("SELECT pid, slot, waiter_pid, waiter_started FROM waiter") {
+                guard let waiter = row.process("waiter_pid", "waiter_started"), waiter != me, context.isRunning(waiter) else {
+                    try db.run("DELETE FROM waiter WHERE pid=? AND slot=?", [SQLValue(row.int("pid")), SQLValue(row.int("slot"))])
+                    continue
+                }
+            }
+            try db.run("INSERT INTO waiter(pid, pid_started, slot, waiter_pid, waiter_started) VALUES(?,?,?,?,?)",
+                       claude.columns + [.int(active == nil ? 0 : 1)] + me.columns)
+            return active.map(Post.reserve) ?? .active
+        }
+    }
+}
+
+extension HarnessStore {
+    /// The Claude Code processes somebody sits by, who can wake their sessions. It means that
+    /// process runs now, and no more: that a session hears is never known.
+    public func hearing() throws -> Set<ProcessIdentity> {
+        Set(try db.rows("SELECT * FROM waiter").compactMap { row in
+            row.process("waiter_pid", "waiter_started").map(context.isRunning) == true ? row.process("pid", "pid_started") : nil
+        })
+    }
+
+    /// The same as the sessions those processes have open, as far as the store knows them.
+    public func hearingSessions() throws -> Set<String> {
+        let hearing = try hearing()
+        guard !hearing.isEmpty else { return [] }
+        return Set(try db.rows("SELECT id, pid, pid_started FROM session WHERE pid IS NOT NULL").compactMap { row in
+            row.process("pid", "pid_started").map(hearing.contains) == true ? row.text("id") : nil
+        })
+    }
+}

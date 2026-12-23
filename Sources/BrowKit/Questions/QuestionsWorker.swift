@@ -126,6 +126,7 @@ final class QuestionsWorker: @unchecked Sendable {
             let found = sessions.read(ids, places: state.places, around: around,
                                       withLive: state.trees.questions.contains { $0.session == nil }, withWork: isWatched)
             next.facts = found.asked
+            for id in (try? desk?.store.hearingSessions()) ?? [] { next.facts[id]?.hears = true }
             next.home = QuestionsHome.make(state, facts: found.asked, inTerminal: found.inTerminal, working: found.working, now: now)
             next.home.candidates = found.live
             next.home.inWork = found.inWork

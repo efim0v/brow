@@ -140,6 +140,10 @@ public enum McpTools {
         .ask,
         .answers,
         .progress,
+        .around,
+        .send,
+        .reserve,
+        .release,
     ]
 }
 
@@ -150,9 +154,10 @@ public enum McpTools {
 /// in every session. One switched on is seen by the sessions that connect from then on: a
 /// session asks for the list once.
 public struct McpSwitches: Sendable {
-    private let file: String
+    private let folder: String
+    private var file: String { folder + "/mcp.json" }
 
-    public init(folder: String = HarnessFolder.live().root.path) { file = folder + "/mcp.json" }
+    public init(folder: String = HarnessFolder.live().root.path) { self.folder = folder }
 
     /// One that is there and cannot be read switches everything off: what the user had switched
     /// off in it does not come back on by an accident.
@@ -188,6 +193,10 @@ public struct McpSwitches: Sendable {
     /// nil: a new account, or one that Brow has not finished with.
     public func account(_ configDir: String) -> Account? { accounts[configDir] }
 
+    /// Brow belongs in this account. The user decides otherwise by its tick, and that counts from
+    /// the click on, not from when the plugin is out.
+    public func letsIn(_ configDir: String) -> Bool { account(configDir).map { $0 == .joined } ?? true }
+
     /// Every account folder Brow remembers, also of one that is signed out now.
     public var accounts: [String: Account] {
         (value("accounts", [String: Any].self) ?? [:]).compactMapValues { ($0 as? String).flatMap(Account.init(rawValue:)) }
@@ -213,6 +222,8 @@ public struct McpSwitches: Sendable {
             change(&object)
             return object
         }
+        // Whoever sits by a session (`BusWaiter`) goes when it is switched off.
+        utimes(HarnessFolder(root: URL(fileURLWithPath: folder, isDirectory: true)).signal.path, nil)
     }
 }
 

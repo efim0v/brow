@@ -358,7 +358,7 @@ final class BusTests: XCTestCase {
         XCTAssertEqual(try holder("test-phone"), "media-upload offered")
         XCTAssertEqual(try bus.release("staging", by: moved), .released(next: nil))
         // From here on a name the user gives counts.
-        XCTAssertEqual(try bus.names(of: []), [:])
+        XCTAssertEqual(try bus.names(of: [Asker]()), [:])
         _ = try bus.takeNews(for: mac.session("media-2", folder: "media-upload", named: "Big uploads", in: moved.process))
         XCTAssertEqual(try bus.look().board.name(of: "media-1"), "big-uploads")
     }
@@ -509,12 +509,12 @@ final class BusTests: XCTestCase {
         _ = try held(bus.reserve(staging(), by: media))
         _ = try waiting(bus.reserve(staging(), by: sync))
         _ = try waiting(bus.reserve(staging(25, for: "deploy"), by: docs))
-        XCTAssertTrue(try bus.give("staging", to: "docs-1"))
+        XCTAssertEqual(try bus.give("staging", to: "docs-1"), .done)
         XCTAssertEqual(try holder(), "docs offered")
         XCTAssertEqual(try bus.look().board.line.map(\.session), ["sync-1"])
         XCTAssertEqual(try bus.takeNews(for: docs), [.yourTurn(thing: "staging", minutes: 10)])
         mac.close(media)
-        XCTAssertFalse(try bus.give("staging", to: "media-1"), "it is closed")
+        XCTAssertEqual(try bus.give("staging", to: "media-1"), .notOpen)
         XCTAssertEqual(try holder(), "docs offered")
     }
 
@@ -530,6 +530,69 @@ final class BusTests: XCTestCase {
         XCTAssertEqual(try bus.look().board.holds["staging"]?.state, .user)
         try bus.takeBack("staging")
         XCTAssertEqual(try holder(), "offline-sync offered")
+    }
+
+    /// The user decided about one session, and another one has the thing by the time the store
+    /// is asked: that one keeps it.
+    func testTheUserDecidesOnlyAboutWhatTheySaw() throws {
+        _ = try held(bus.reserve(staging(), by: media))
+        let hold = try XCTUnwrap(try bus.look().board.holds["staging"])
+        let seen = Seen.turn(session: "media-1", state: .held, since: hold.sinceDate)
+        _ = try waiting(bus.reserve(staging(), by: sync))
+        mac.pass(minutes: 1)
+        _ = try bus.release("staging", by: media)
+        _ = try held(bus.reserve(staging(), by: sync))
+        for answer in [try bus.takeBack("staging", seen: seen), try bus.keepForUser("staging", seen: seen),
+                       try bus.give("staging", to: "media-1", seen: seen), try bus.takeBack("staging", seen: .free)] {
+            XCTAssertEqual(answer, .changed(holder: "offline-sync"))
+        }
+        XCTAssertEqual(try holder(), "offline-sync held")
+        // The same session again is another turn all the same.
+        let old = try XCTUnwrap(try bus.look().board.holds["staging"])
+        mac.pass(minutes: 1)
+        _ = try bus.release("staging", by: sync)
+        _ = try held(bus.reserve(staging(), by: sync))
+        XCTAssertEqual(try bus.takeBack("staging", seen: .turn(session: "sync-1", state: .held, since: old.sinceDate)), .changed(holder: "offline-sync"))
+        XCTAssertEqual(try bus.takeBack("staging", seen: .turn(session: "sync-1", state: .held, since: nil)), .done)
+        XCTAssertNil(try bus.look().board.holds["staging"])
+        XCTAssertEqual(try bus.keepForUser("staging", seen: .free), .done)
+    }
+
+    /// Whoever was offered the thing was told to wait and not to ask again: it must not lose its
+    /// place because the user pressed twice, or keeps the thing for a while.
+    func testNobodyLosesATurnThatHasNotBegun() throws {
+        let docs = mac.session("docs-1", folder: "docs")
+        _ = try held(bus.reserve(staging(), by: media))
+        _ = try waiting(bus.reserve(staging(7, for: "try it"), by: sync))
+        _ = try waiting(bus.reserve(staging(), by: docs))
+        func line() throws -> [String?] { try bus.look().board.line(for: "staging").map(\.session) }
+        try bus.takeBack("staging")
+        XCTAssertEqual(try holder(), "offline-sync offered")
+        // The next one goes first, and it comes right after that one.
+        try bus.takeBack("staging")
+        XCTAssertEqual(try holder(), "docs offered")
+        XCTAssertEqual(try line(), ["sync-1"])
+        try bus.keepForUser("staging")
+        XCTAssertEqual(try line(), ["docs-1", "sync-1"])
+        try bus.takeBack("staging")
+        XCTAssertEqual(try holder(), "docs offered")
+        try bus.give("staging", to: "sync-1")
+        XCTAssertEqual(try holder(), "offline-sync offered")
+        XCTAssertEqual(try bus.look().board.holds["staging"]?.minutes, 7)
+        XCTAssertEqual(try line(), ["docs-1"])
+        // Given to one that never asked, and taken away again: it has no place, and hears of it.
+        try bus.give("staging", to: "media-1")
+        XCTAssertEqual(try line(), ["sync-1", "docs-1"])
+        _ = try bus.takeNews(for: media)
+        try bus.keepForUser("staging")
+        XCTAssertEqual(try line(), ["sync-1", "docs-1"])
+        XCTAssertEqual(try bus.takeNews(for: media), [.missed(thing: "staging")])
+        // Alone in line there is nobody to go first.
+        try bus.takeBack("staging")
+        _ = try bus.release("staging", by: docs)
+        try bus.takeBack("staging")
+        XCTAssertEqual(try holder(), "offline-sync offered")
+        XCTAssertEqual(try line(), [])
     }
 
     // MARK: - Commands

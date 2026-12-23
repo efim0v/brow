@@ -11,6 +11,10 @@ Brow does this with one plugin for Claude Code, `brow`. It brings a small tool s
 | `ask` | Leaves questions for you in Brow: a choice, a check by hand, or an approval. The session goes on with other work. |
 | `answers` | Your answers to them, each one once. Also takes questions back that no longer matter. |
 | `progress` | Shows in Brow how far the parts of its work are. |
+| `around` | Your other sessions and what they do, who has which shared thing, and the messages for this one. |
+| `send` | Writes to one other session: something it should know, a question, or an answer. |
+| `reserve` | Gets a turn with something only one session can use at a time, or a place in line for it. |
+| `release` | Gives it back. |
 
 You can ask for them in your own words: "check the limits before you start the agents", "when the weekly limit has reset, go on", "go on at 07:00".
 
@@ -48,6 +52,8 @@ A session that starts while Brow.app is being replaced waits up to five seconds 
 2. The skill `brow:brow`: how to do it well, with an example of each. Claude reads it when it needs it.
 3. The state right now, at the start and after the conversation was compacted (`brow hook state`): answers of yours that wait, and limits from 90 % on, those of a single model only in a session on that model. As a rule there is nothing to say, and nothing is said. It takes a few hundredths of a second, never more than one, and whatever goes wrong the session starts without it.
 
+What a session has reserved, waits for or has not read is part of the state, for after compacting it does not know.
+
 Agents a session starts get no instructions. They are told the state if there is something in it, and that questions to you are asked by the main conversation.
 
 Brow's own tools run without a permission question: a hook of the plugin asks `brow hook approve`, which says yes to the tools of this server and to nothing else, and not to a server of a project that only has the same name (a Claude Code that does not tell where a server comes from goes by the name). Moving to another account is not among them. Your own `deny` and `ask` rules win, and in plan mode Claude Code still refuses what changes something.
@@ -68,13 +74,17 @@ Waiting wakes an idle session in Claude Code 2.1.304 or later. In an older versi
 
 An agent may say what it will do when nobody answers by a time (`without_answer`). It has to state that you can take it back afterwards (`can_be_undone`), and a question that names publishing, paying or deleting anywhere in its text is refused with such a default. While you have begun to answer, the clock stands still. What was decided without you is listed for a week.
 
-An answer that does not reach the session, because the call was cancelled or the session ended, waits again. A session gets only the answers to its own questions; when Brow moves it to another account, the questions go along.
+Your answer wakes a session that is idle: see [Waking](bus.md#waking-a-session). An answer that does not reach the session, because the call was cancelled or the session ended, waits again. A session gets only the answers to its own questions; when Brow moves it to another account, the questions go along.
 
 The topic of a question or of a piece of work can be a path, from the project down: `["acme-shop", "Upload"]`.
 
+## Taking turns, and writing to each other
+
+`reserve`, `release`, `around` and `send` are described in [bus.md](bus.md), with what wakes a session, which messages wait for you, and how long their texts are kept.
+
 ## What a session can see
 
-A tool finds out which session is calling from the process that started the server and Claude Code's record of it (`<account>/sessions/<pid>.json`), never from what the model says. Another account is only ever shown as the next one in the session's own queue, by the name you gave it in Settings or as "Account 2", never by its email.
+A tool finds out which session is calling from the process that started the server and Claude Code's record of it (`<account>/sessions/<pid>.json`), never from what the model says. `around` shows the sessions of all accounts you let in: the name, the folder's name, whether it works, and what it said with `progress`. Not its conversation, and not its account. Another account is only ever shown as the next one in the session's own queue, by the name you gave it in Settings or as "Account 2", never by its email.
 
 ## Switching a group of tools off
 

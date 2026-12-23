@@ -277,11 +277,9 @@ public actor TokenKeeper {
                         configDir: configDir, counts: true)
         }
         do {
-            let prompt = Self.invocation(claude: claudePath(), args: ["-p", ".", "--model", "haiku", "--max-turns", "1"],
+            let prompt = Self.invocation(claude: claudePath(), args: ["-p", ".", "--model", "haiku", "--max-turns", "1"] + ClaudeLaunchFlags.onItsOwn,
                                          configDir: configDir)
-            // Brow's own plugin has nothing to say here, and what it says would be paid for.
-            let env = (prompt.env ?? [:]).merging([McpContext.ownRun: "1"]) { $1 }
-            let result = try await runner.run(prompt.executable, prompt.args, cwd: nil, env: env,
+            let result = try await runner.run(prompt.executable, prompt.args, cwd: nil, env: prompt.env,
                                               timeout: Self.promptTimeout, killGrace: Self.killGrace)
             switch reread(after: before, configDir: configDir) {
             case .advanced:   return succeed(.refreshedByPrompt, configDir: configDir)

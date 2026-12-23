@@ -54,6 +54,19 @@ struct McpReading {
                           isBrowRunning: written.map { now.timeIntervalSince($0) < browIsRunningWithin } ?? false)
     }
 
+    /// At this much a limit counts as full. The account queue's threshold, too.
+    static let full: Double = 95
+
+    /// The limit whose reset gives the account room again; nil when it has room, or its reset has
+    /// passed since the reading. With two full there is room only after the later reset. One
+    /// model's week does not count: the session may use another model.
+    var fullLimit: Limit? {
+        limits.filter { $0.model == nil && $0.resetsAt != nil && $0.used >= Self.full }.max { $0.resetsAt! < $1.resetsAt! }
+    }
+
+    /// Until when the account has nothing left.
+    func fullUntil(_ now: Date) -> Date? { fullLimit?.resetsAt.flatMap { $0 > now ? $0 : nil } }
+
     /// What to say when it cannot be known who the folder is signed in as, for its file
     /// cannot be read; nil when it can.
     static func unreadable(configDir: String, context: McpContext) -> String? {

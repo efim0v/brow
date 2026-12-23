@@ -40,7 +40,6 @@ func cmdHook(_ rest: [String]) -> Int32 {
     if let output = rest == ["state"] ? HookState.output(for: input) : HookState.approval(for: input) {
         FileHandle.standardOutput.write(output)
     }
-    if rest == ["state"] { HookState.noteStart(for: input) }
     return 0
 }
 

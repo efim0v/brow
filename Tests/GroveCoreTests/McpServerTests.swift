@@ -21,7 +21,7 @@ final class McpServerTests: XCTestCase {
         XCTAssertNotNil(extensions?["io.modelcontextprotocol/tasks"], "without it Claude Code makes no task of a wait")
 
         let list = server.result("tools/list", meta: McpServer.modern)
-        XCTAssertEqual((list["tools"] as? [[String: Any]])?.compactMap { $0["name"] as? String }, ["limits", "wait", "ask", "answers", "progress"])
+        XCTAssertEqual((list["tools"] as? [[String: Any]])?.compactMap { $0["name"] as? String }, ["limits", "wait", "ask", "answers", "progress", "around", "send", "reserve", "release"])
         XCTAssertEqual(list["resultType"] as? String, "complete")
         XCTAssertNotNil(list["ttlMs"])
     }

@@ -155,7 +155,7 @@ of food. An account without a 5-hour limit feeds it by its weekly one, at five t
 points. A reset, a new account or a first reading is no food.
 
 **Hunger** runs from −50 to 100. It grows by 20 an hour while you are at the Mac, slower when
-the week is ahead of an even pace, and falls by 6 for each point eaten. Up to −35 it is
+the week is ahead of an even pace, and falls by 6 for each point eaten. Up to −30 it is
 Stuffed, to 0 Full, to 35 Content, to 65 Peckish, to 90 Hungry, above that Famished.
 
 **Sleep.** When the 5-hour number reaches 100 % it sleeps until the reset. At 100 % of the

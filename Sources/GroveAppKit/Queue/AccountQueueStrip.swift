@@ -142,7 +142,7 @@ struct AccountQueueStrip: View {
         let account = state.workspacesAccount(named: name)
         return HStack(spacing: 4) {
             if !isFirst { arrow }
-            Circle().fill(account?.dot ?? .white.opacity(0.5)).frame(width: 7, height: 7)
+            AccountDot(account?.dot)
                 .anchorPreference(key: QueueDots.self, value: .bounds) { [name: $0] }
             if isFirst {
                 Text(account?.name ?? state.displayName(forAccountNamed: name))

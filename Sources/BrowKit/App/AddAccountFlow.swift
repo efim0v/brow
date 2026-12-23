@@ -25,22 +25,6 @@ public final class AddAccountFlow: ObservableObject {
         self.home = home
     }
 
-    /// Rejects anything that is not a plain new folder under `~/.claude-accounts`.
-    /// `.` and `..` are single path components and used to pass: `..` resolved the dir
-    /// to `$HOME`, `createDirectory` succeeded on it, and Terminal was handed
-    /// `CLAUDE_CONFIG_DIR=$HOME claude auth login` — Claude Code's config root pointed
-    /// at the home directory. A leading dot is refused for a second reason too:
-    /// `AccountDirectory.candidateDirs` skips dot-names, so a successful sign-in in
-    /// `.work` could never be discovered and would read as a 10-minute timeout.
-    static func accountDir(forName folderName: String, home: String) -> String? {
-        let name = folderName.trimmingCharacters(in: .whitespacesAndNewlines)
-        let root = home + "/.claude-accounts/"
-        guard !name.isEmpty, !name.hasPrefix("."), !name.contains("/"), name != ".", name != ".." else { return nil }
-        let dir = root + name
-        guard URL(fileURLWithPath: dir).standardized.path.hasPrefix(root) else { return nil }
-        return dir
-    }
-
     /// The folder the "+" flow is waiting on, with the command the user runs to sign
     /// in there. Shown as a card in Settings until the account appears.
     @Published public private(set) var pendingDir: String?
@@ -188,28 +172,6 @@ public final class AddAccountFlow: ObservableObject {
         }
         pendingDir = dir
         status = "Run the command below in a terminal and sign in; Brow picks the account up automatically."
-        startPolling(dir: dir)
-    }
-
-    public func begin(folderName: String, claudePath: String) {
-        guard let dir = Self.accountDir(forName: folderName, home: home) else {
-            status = "Folder name must be a single path component and must not start with a dot"
-            return
-        }
-        do { try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true) }
-        catch {
-            status = "Could not create \(dir): \(error.localizedDescription)"
-            BrowLog.tokens.error("create account dir failed at \(dir, privacy: .public): \(String(describing: error), privacy: .public)")
-            return
-        }
-        // A Terminal that never opened (TCC automation consent denied on first run is
-        // the likely case) must say so NOW, not surface as a bogus timeout ten minutes
-        // later from a poll that was watching a folder nobody was signing in to.
-        if let reason = Self.openInTerminal(dir: dir, claudePath: claudePath, subcommand: "auth login") {
-            status = "Could not open Terminal: \(reason)"
-            return
-        }
-        status = "Waiting for sign-in in Terminal…"
         startPolling(dir: dir)
     }
 

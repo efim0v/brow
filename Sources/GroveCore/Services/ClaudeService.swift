@@ -196,12 +196,7 @@ public final class ClaudeService: @unchecked Sendable {
     /// custom accounts keep it in <configDir>/.claude.json. nil = not logged in / unreadable.
     /// Never reads tokens (those live in the Keychain — not our business).
     public func identity(account: AccountConfig) -> AccountIdentity? {
-        Self.identity(claudeJSONPath: Self.claudeJSONPath(expandTilde(account.configDir)))
-    }
-
-    private static func claudeJSONPath(_ dir: String) -> String {
-        let home = NSHomeDirectory()
-        return (dir == home + "/.claude") ? home + "/.claude.json" : dir + "/.claude.json"
+        Self.identity(claudeJSONPath: claudeJSONPath(configDir: account.configDir))
     }
 
     /// Path-based variant so the `.claude.json` read can run OFF the main actor and be
@@ -364,8 +359,8 @@ public final class ClaudeService: @unchecked Sendable {
     /// only when it changed.
     private func accountsByLogin(_ accounts: [AccountConfig]) -> [(login: SessionLogin, account: AccountConfig)] {
         accounts.compactMap { account in
-            let dir = Self.normalizedConfigDir(account.configDir)
-            let path = Self.claudeJSONPath(dir)
+            let dir = AccountQueue.key(account.configDir)
+            let path = claudeJSONPath(configDir: dir)
             guard let stamp = Self.stamp(path) else { return nil }
             if let known = cacheLock.withLock({ loginCache[path] }), known.stamp == stamp {
                 return known.login.map { ($0, account) }
@@ -674,8 +669,8 @@ public final class ClaudeService: @unchecked Sendable {
         let fm = FileManager.default
         let newestFirst = processes.sorted { ($0.startedAt ?? .distantPast) > ($1.startedAt ?? .distantPast) }
         for process in newestFirst {
-            let dir = normalizedConfigDir(process.configDir ?? home + "/.claude")
-            let account = accounts.first { $0.allConfigDirs.map(normalizedConfigDir).contains(dir) }
+            let dir = AccountQueue.key(process.configDir ?? home + "/.claude")
+            let account = accounts.first { $0.allConfigDirs.map(AccountQueue.key).contains(dir) }
             var sessionId = process.sessionId ?? ""
             if sessionId.isEmpty {
                 // Claude Code may spell the folder as the kernel does (/private/var/…) or
@@ -698,13 +693,6 @@ public final class ClaudeService: @unchecked Sendable {
                                       accountName: account?.name ?? "", startedAt: process.startedAt, configDir: dir))
         }
         return result
-    }
-
-    /// `~/x/` → `/Users/me/x`: one spelling of a config folder to compare.
-    static func normalizedConfigDir(_ dir: String) -> String {
-        var path = expandTilde(dir)
-        while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
-        return path
     }
 
     /// The controlling terminal (`/dev/ttys025`) of the live process running `sessionId`,

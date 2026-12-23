@@ -62,7 +62,7 @@ final class RepoWatch {
         var folders: [String: UUID] = [:]
         for (id, snapshot) in state.snapshots {
             // As events name them, symlinks resolved.
-            for repo in snapshot.repos { folders[Self.real(repo.path) + "/.git"] = id }
+            for repo in snapshot.repos { folders[(resolvedPath(repo.path) ?? repo.path) + "/.git"] = id }
         }
         guard folders != gitFolders else { return }
         gitFolders = folders
@@ -111,11 +111,5 @@ final class RepoWatch {
         case "worktrees": return parts.count <= 2 || (parts.count == 3 && ["HEAD", "gitdir"].contains(parts[2]))
         default: return false
         }
-    }
-
-    private static func real(_ path: String) -> String {
-        guard let resolved = realpath(path, nil) else { return path }
-        defer { free(resolved) }
-        return String(cString: resolved)
     }
 }

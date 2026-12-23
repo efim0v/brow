@@ -1257,9 +1257,9 @@ extension LimitsStore: AccountLimitsProviding {
     public func isSignedOut(forConfigDirs dirs: [String]) -> Bool { row(forConfigDirs: dirs)?.needsSignIn ?? false }
 
     private func row(forConfigDirs dirs: [String]) -> AccountRow? {
-        let wanted = Set(dirs.map(WorkspacesAccountJoin.normalized))
+        let wanted = Set(dirs.map(AccountQueue.key))
         return allRows.first { row in
-            !wanted.isDisjoint(with: ([row.account.configDir] + row.account.aliasDirs).map(WorkspacesAccountJoin.normalized))
+            !wanted.isDisjoint(with: ([row.account.configDir] + row.account.aliasDirs).map(AccountQueue.key))
         }
     }
 }

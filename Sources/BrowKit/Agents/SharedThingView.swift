@@ -112,7 +112,7 @@ struct SharedThingView: View {
                     Spacer(minLength: 4)
                     if let hold = thing.hold, rows.canFree {
                         Button(hold.who == .you ? "Give it back" : hold.state == .offered ? "Skip it" : "Free it") { section.press(.free) }
-                            .buttonStyle(AgentButtonStyle(isFocused: section.focus == .free)).fixedSize().id(AgentsSpot.free)
+                            .buttonStyle(QuestionButtonStyle(isFocused: section.focus == .free)).fixedSize().id(AgentsSpot.free)
                     }
                     if thing.canForget {
                         Button("Forget it") { section.press(.forget) }
@@ -120,7 +120,7 @@ struct SharedThingView: View {
                             .help("Whoever wants it next says anew what it is")
                     }
                     Button("Give it to…") { section.press(.give) }
-                        .buttonStyle(AgentButtonStyle(isFocused: section.focus == .give)).fixedSize().id(AgentsSpot.give)
+                        .buttonStyle(QuestionButtonStyle(isFocused: section.focus == .give)).fixedSize().id(AgentsSpot.give)
                         .accessibilityValue(section.isGiving ? "Unfolded" : "Folded")
                 }
                 .padding(.top, 10)
@@ -205,17 +205,17 @@ struct SharedThingView: View {
                                 ReachWord(session)
                             }
                         }
-                        .buttonStyle(AgentButtonStyle(isFocused: section.focus == .receiver(session)))
+                        .buttonStyle(QuestionButtonStyle(isFocused: section.focus == .receiver(session)))
                         .help(session.account?.title ?? "")
                         .id(AgentsSpot.receiver(session))
                     }
                     if rows.hiddenReceivers > 0 {
                         Button(section.unfolded.contains(.receivers) ? "Fewer" : "\(rows.hiddenReceivers) more") { section.press(.more(.receivers)) }
-                            .buttonStyle(AgentButtonStyle(isFocused: section.focus == .more(.receivers)))
+                            .buttonStyle(QuestionButtonStyle(isFocused: section.focus == .more(.receivers)))
                     }
                     if rows.thing.hold?.who != .you {
                         Button("Keep it for me") { section.press(.keep) }
-                            .buttonStyle(AgentButtonStyle(isFocused: section.focus == .keep))
+                            .buttonStyle(QuestionButtonStyle(isFocused: section.focus == .keep))
                             .help("No session gets it until you give it back")
                             .id(AgentsSpot.keep)
                     }

@@ -71,6 +71,14 @@ public func canonicalPath(_ path: String) -> String {
     URL(fileURLWithPath: expandTilde(path)).resolvingSymlinksInPath().path
 }
 
+/// `path` with every link on the way followed, as the kernel and Claude Code spell it: `/tmp/x`
+/// is `/private/tmp/x`. nil when nothing is there.
+public func resolvedPath(_ path: String) -> String? {
+    guard let resolved = realpath(path, nil) else { return nil }
+    defer { free(resolved) }
+    return String(cString: resolved)
+}
+
 /// `~/.claude` — the one config dir Claude Code treats specially. With
 /// `CLAUDE_CONFIG_DIR` UNSET the CLI keeps its login in the Keychain item
 /// `Claude Code-credentials`; with the variable SET — even to this very path — it
@@ -86,4 +94,10 @@ public func isDefaultClaudeDir(_ configDir: String, home: String) -> Bool {
     var dir = (configDir as NSString).expandingTildeInPath
     if dir.count > 1 && dir.hasSuffix("/") { dir.removeLast() }
     return dir == home + "/.claude"
+}
+
+/// The `.claude.json` of `configDir`: the default account keeps it in the home folder, every
+/// other one inside its own.
+public func claudeJSONPath(configDir: String, home: String = NSHomeDirectory()) -> String {
+    (isDefaultClaudeDir(configDir, home: home) ? home : expandTilde(configDir)) + "/.claude.json"
 }

@@ -26,26 +26,6 @@ final class RateLimitModelTests: XCTestCase {
         XCTAssertTrue(RateLimitModel.weight(forTier: nil, window: .weekly).isUnknown)
     }
 
-    // MARK: - per-window status from used% + resets_at + injected now
-
-    func testWindowStatusComputesRemainingAndResetCountdown() throws {
-        // resets_at one hour after `now`.
-        let resets = ISO8601DateFormatter().string(from: now.addingTimeInterval(3600))
-        let w = RateLimitModel.window(usedPercentage: 30, resetsAt: resets, now: now)
-        XCTAssertEqual(w.usedPercentage, 30, accuracy: 1e-9)
-        XCTAssertEqual(w.remainingFraction, 0.7, accuracy: 1e-9)
-        XCTAssertEqual(try XCTUnwrap(w.resetsIn), 3600, accuracy: 1.0)        // ~1h
-        XCTAssertFalse(w.isExpired)
-    }
-
-    func testWindowStatusHandlesAbsentResetsAtAndPastReset() {
-        let none = RateLimitModel.window(usedPercentage: 10, resetsAt: nil, now: now)
-        XCTAssertNil(none.resetsIn)                            // no countdown without resets_at
-        let past = ISO8601DateFormatter().string(from: now.addingTimeInterval(-60))
-        let expired = RateLimitModel.window(usedPercentage: 90, resetsAt: past, now: now)
-        XCTAssertTrue(expired.isExpired)                      // reset already passed
-    }
-
     // MARK: - aggregate remaining = Σ weight·(1 − used%) per window
 
     func testAggregateRemainingWeightsAccountsByTier() {

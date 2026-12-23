@@ -1704,36 +1704,6 @@ final class ClaudePathAndAddAccountTests: XCTestCase {
         XCTAssertEqual(AddAccountFlow.appleScriptQuote(#"a"b\c"#), #""a\"b\\c""#)
     }
 
-    /// A name with a path separator would escape ~/.claude-accounts; the flow
-    /// must refuse it instead of creating a directory somewhere else.
-    ///
-    /// `.` and `..` are single path components and used to pass: `..` made the dir
-    /// `$HOME`, `createDirectory` succeeded on it, and Terminal was handed
-    /// `CLAUDE_CONFIG_DIR=$HOME claude auth login`. A dot-prefixed name passed too and
-    /// then could never be discovered (`candidateDirs` skips dot-names), so a real
-    /// sign-in reported "No sign-in detected in 10 minutes".
-    func testBeginRejectsNamesThatAreNotASinglePathComponent() throws {
-        let home = try Fixture.tempDir("addflow")
-        let flow = AddAccountFlow(store: makeEmptyStore(home: home), home: home.path)
-        for bad in ["", "   ", "../evil", "a/b", ".", "..", " .. ", ".work", "./x"] {
-            flow.begin(folderName: bad, claudePath: "/bin/claude")
-            XCTAssertEqual(flow.status, "Folder name must be a single path component and must not start with a dot",
-                           "rejected: \(bad)")
-        }
-        XCTAssertFalse(FileManager.default.fileExists(atPath: home.path + "/.claude-accounts"),
-                       "nothing is created for a rejected name")
-    }
-
-    /// The same guard, without going near Terminal: a rejected name resolves to no
-    /// directory at all, and an accepted one always lands under ~/.claude-accounts.
-    func testAccountDirResolvesOnlyUnderTheAccountsRoot() {
-        for bad in ["", "   ", "..", ".", "../evil", "a/b", ".hidden", "/etc"] {
-            XCTAssertNil(AddAccountFlow.accountDir(forName: bad, home: "/Users/x"), "rejected: \(bad)")
-        }
-        XCTAssertEqual(AddAccountFlow.accountDir(forName: " work ", home: "/Users/x"),
-                       "/Users/x/.claude-accounts/work")
-    }
-
     /// Detection is STATE, not a value captured when the settings window was built.
     /// `Cmd-,` and the panel's ⚙ are live from the first frame while detection runs a
     /// `/bin/zsh -lic` login shell (10 s timeout), and the window is built once and

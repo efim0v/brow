@@ -118,9 +118,7 @@ public enum SessionRegistry {
     /// The controlling terminal of `pid` (`/dev/ttys025`), from the kernel; nil when it has
     /// none (a session in an editor, a background job) or the pid is gone.
     public static func terminal(of pid: Int32) -> String? {
-        var info = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        guard let info = ProcessTable.info(of: pid) else { return nil }
         // NODEV (all bits set): no controlling terminal.
         guard info.e_tdev != UInt32.max, let name = devname(dev_t(bitPattern: info.e_tdev), S_IFCHR) else { return nil }
         let tty = String(cString: name)
@@ -166,18 +164,14 @@ public enum SessionRegistry {
 
     /// When `pid` started, from the kernel; nil when it is gone.
     public static func startDate(of pid: Int32) -> Date? {
-        var info = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        guard let info = ProcessTable.info(of: pid) else { return nil }
         return Date(timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec) + TimeInterval(info.pbi_start_tvusec) / 1_000_000)
     }
 
     /// When `pid` started, as `LC_ALL=C TZ=UTC ps -o lstart= -p <pid>` prints it
     /// ("Sun Oct 19 08:05:09 2026"), from the kernel and without running `ps`.
     public static func startTime(of pid: Int32) -> String? {
-        var info = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        guard let info = ProcessTable.info(of: pid) else { return nil }
         var seconds = time_t(info.pbi_start_tvsec)
         var t = tm()
         guard gmtime_r(&seconds, &t) != nil, (0..<7).contains(t.tm_wday), (0..<12).contains(t.tm_mon) else { return nil }

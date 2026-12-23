@@ -9,7 +9,7 @@ import GroveCore
 /// Who is told what when a session's account is nearly full, and when its queue waits.
 @MainActor
 final class QueueWatchTests: XCTestCase {
-    private final class Poster: NotificationPosting, NotificationAnswering {
+    private final class Poster: @MainActor NotificationPosting, NotificationAnswering {
         var onAnswer: ((QueueNotice, Bool) -> Void)? { didSet { if let early { onAnswer?(early.0, early.1) }; early = nil } }
         /// The click that started Brow.
         var early: (QueueNotice, Bool)?

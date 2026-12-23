@@ -3,6 +3,7 @@
 
 import Darwin
 import Foundation
+import GroveCore
 
 /// The clock that cannot be set: seconds since the Mac started, counting the time it slept, and which
 /// start that was. Two marks of one start are apart by exactly the time that passed, whatever was done
@@ -12,15 +13,7 @@ public struct PetUptime: Codable, Sendable, Equatable {
     public var seconds: TimeInterval
 
     public static func now() -> PetUptime {
-        var size = 0
-        var boot = ""
-        if sysctlbyname("kern.bootsessionuuid", nil, &size, nil, 0) == 0, size > 0 {
-            var bytes = [UInt8](repeating: 0, count: size)
-            if sysctlbyname("kern.bootsessionuuid", &bytes, &size, nil, 0) == 0 {
-                boot = String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
-            }
-        }
-        return PetUptime(boot: boot, seconds: Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) * 1e-9)
+        PetUptime(boot: AwakeTime.thisBoot() ?? "", seconds: Double(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) * 1e-9)
     }
 }
 

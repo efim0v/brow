@@ -51,7 +51,6 @@ struct QuestionRow<Actions: View>: View {
     let perform: () -> Void
     @ViewBuilder var actions: () -> Actions
     @State private var isHovered = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 9) {

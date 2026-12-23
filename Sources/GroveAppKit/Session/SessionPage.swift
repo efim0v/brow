@@ -58,7 +58,7 @@ public struct SessionPage: Sendable, Equatable {
     public func footer(now: Date, calendar: Calendar = .current) -> String? {
         guard let known else { return nil }
         var parts: [String] = []
-        if let context = known.contextTokens { parts.append("context \(SessionPageText.tokens(context))") }
+        if let context = known.contextTokens { parts.append("context \(TokenCount.short(context))") }
         if let start = known.startedAt { parts.append("started \(SessionPageText.day(start, now: now, calendar: calendar))") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
@@ -115,18 +115,6 @@ public struct SessionExchange: Sendable, Equatable, Identifiable {
 
 /// How the page writes numbers, times and models.
 public enum SessionPageText {
-    /// "938", "3K", "41K", "1.2M", "270M", "88B": three figures at most.
-    public static func tokens(_ count: Int) -> String {
-        for (unit, name) in [(1e9, "B"), (1e6, "M"), (1e3, "K")] {
-            let value = Double(count) / unit
-            // 999.6K is 1M, not 1000K.
-            guard value >= 0.9995 else { continue }
-            let text = String(format: value < 9.95 ? "%.1f" : "%.0f", value)
-            return (text.hasSuffix(".0") ? String(text.dropLast(2)) : text) + name
-        }
-        return String(count)
-    }
-
     /// "11,444".
     static func whole(_ count: Int) -> String { count.formatted(.number.locale(Locale(identifier: "en_US"))) }
 

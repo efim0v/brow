@@ -257,9 +257,4 @@ enum McpFiles {
         }
         throw HotJSONFile.Failure.unparseable(path)
     }
-
-    /// Where Claude Code keeps an account's login and servers.
-    static func account(configDir: String, home: String) -> String {
-        (isDefaultClaudeDir(configDir, home: home) ? home : configDir) + "/.claude.json"
-    }
 }

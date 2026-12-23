@@ -76,12 +76,6 @@ final class AppStateGapTests: XCTestCase {
         XCTAssertEqual(runner.calls(startingWith: "new-workspace").count, 1)
     }
 
-    func testShortModelNameStripsClaudePrefix() {
-        XCTAssertEqual(shortModelName("claude-sonnet-4-6"), "sonnet-4-6")
-        XCTAssertEqual(shortModelName("claude-opus-4-8"), "opus-4-8")
-        XCTAssertEqual(shortModelName("gpt-x"), "gpt-x")       // untouched
-    }
-
     /// Phase 5A launch reconcile: auto-installs the statusline wrapper for every
     /// configured account that is not yet monitored (e.g. accounts created before 5A,
     /// or an icloud account that never had monitoring enabled), preserving each

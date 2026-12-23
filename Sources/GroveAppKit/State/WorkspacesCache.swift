@@ -80,25 +80,6 @@ extension WorkspacesCache {
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return try encoder.encode(self)
     }
-
-    /// Replaces the file in one step, readable by its owner alone from the first byte: it
-    /// holds the ends of conversations.
-    static func write(_ data: Data, to file: URL) throws {
-        let fm = FileManager.default
-        let folder = file.deletingLastPathComponent()
-        if !fm.fileExists(atPath: folder.path) {
-            try fm.createDirectory(at: folder, withIntermediateDirectories: false)
-        }
-        let temporary = folder.appendingPathComponent(".\(file.lastPathComponent).\(UUID().uuidString)")
-        guard fm.createFile(atPath: temporary.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
-            throw CocoaError(.fileWriteUnknown)
-        }
-        guard rename(temporary.path, file.path) == 0 else {
-            let failure = POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-            try? fm.removeItem(at: temporary)
-            throw failure
-        }
-    }
 }
 
 // MARK: - To and from what the screens show
@@ -209,7 +190,8 @@ extension AppState {
         let file = folders.cacheFile
         Self.cacheQueue.async {
             do {
-                try WorkspacesCache.write(try cache.encoded(), to: file)
+                // The user's alone: it holds the ends of conversations.
+                try PrivateFile.write(try cache.encoded(), to: file)
             } catch {
                 GroveLog.workspaces.error("workspaces-cache.json not written: \(error.localizedDescription, privacy: .public)")
             }

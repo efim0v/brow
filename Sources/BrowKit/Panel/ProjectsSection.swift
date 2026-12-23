@@ -78,7 +78,7 @@ final class ProjectsSection: NotchSection {
             state.searchQuery = ""
             return true
         }
-        return state.goBackForKey()
+        return state.answerMove(false) || state.goBackForKey()
     }
 
     func handleKey(_ key: NotchKey) -> Bool {
@@ -95,6 +95,7 @@ final class ProjectsSection: NotchSection {
             state.moveKeyboardFocus(by: key == .up ? -1 : 1)
             return true
         case .open:
+            if state.answerMove(true) { return true }
             if case .session = state.route { state.openFocusedPageRow(); return true }
             // The launch form's own ↩ (its default button) when it is in front.
             guard state.route == .projects else { return false }
@@ -106,6 +107,7 @@ final class ProjectsSection: NotchSection {
             SessionMenu.primary(SessionRef(row: row), state: state)
             return true
         case .openWithOptions:
+            if state.moveKey() { return true }
             if case .session(let id) = state.route { return state.resumeWithOptions(id) }
             guard state.route == .projects, let row = state.focusedSessionRow, row.state == .closed else { return false }
             state.beginResume(row)
@@ -120,7 +122,7 @@ final class ProjectsSection: NotchSection {
             state.dismissSuggestion(suggestion)
             state.moveKeyboardFocus(by: 0)
             return true
-        case .tab, .left, .digit, .raise, .lower, .zoomIn, .zoomOut, .zoomToFit, .undo, .text:
+        case .tab, .left, .digit, .raise, .lower, .zoomIn, .zoomOut, .zoomToFit, .undo, .later, .drop, .text:
             return false
         }
     }
@@ -140,6 +142,7 @@ final class ProjectsSection: NotchSection {
     /// the switch's count of sessions that need the user is current wherever it is looked at.
     func panelOpenChanged(_ open: Bool) {
         guard open, let state = host.state, host.activation == .on else { return }
+        state.queues.refresh()
         Task { await state.refreshLive() }
     }
 

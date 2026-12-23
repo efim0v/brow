@@ -114,6 +114,42 @@ final class AccountReadinessTests: XCTestCase {
         XCTAssertEqual(readiness("work").obstacles, [])
     }
 
+    /// Claude Code writes no record of the session while one of these stands.
+    func testAQuestionThatCannotBeRuledOutIsNamed() throws {
+        func questions(_ variable: String? = nil, previous: String? = nil) -> [AccountReadiness.Question] {
+            AccountReadiness.of(configDir: account.path, folder: path("work"), skipsPermissions: false, codeMode: variable,
+                                previous: previous.map(path), home: home.path).questions
+        }
+        try trust(["work"])
+        XCTAssertEqual(questions(), [])
+        XCTAssertEqual(questions("1").map { $0.words(as: "Spare") }, ["Claude Code asks as Spare whether to turn on Code Mode."
+            + " Answer in the terminal within half a minute, or the session comes back."])
+        try write(["env": ["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "0"]], to: "account/settings.json")
+        XCTAssertEqual(questions("1"), [], "off in one place is off")
+        try write(["env": ["CLAUDE_CODE_EXPERIMENTAL_CODE_MODE": "1"]], to: "account/settings.json")
+        XCTAssertEqual(questions(), [.codeMode])
+        try trust(["work"], more: ["codeModeCaveatsAcceptedV1": true])
+        XCTAssertEqual(questions(), [])
+
+        func answer(_ account: String, _ keys: [String: Bool]) throws {
+            let project = keys.merging(["hasTrustDialogAccepted": true]) { $1 }
+            try write(["hasCompletedOnboarding": true, "projects": [path("work"): project], "codeModeCaveatsAcceptedV1": true], to: account + "/.claude.json")
+        }
+        let (approved, shown) = ("hasClaudeMdExternalIncludesApproved", "hasClaudeMdExternalIncludesWarningShown")
+        try FileManager.default.createDirectory(atPath: path("old"), withIntermediateDirectories: true)
+        try answer("old", [approved: true, shown: true])
+        try answer("account", [approved: false, shown: false])
+        XCTAssertEqual(questions(previous: "old"), [.imports])
+        XCTAssertEqual(readiness("work").obstacles, [], "no reason to refuse")
+        for given in [[approved: true, shown: true], [approved: false, shown: true]] {
+            try answer("account", given)
+            XCTAssertEqual(questions(previous: "old"), [], "answered, with yes or no")
+        }
+        try answer("account", [:])
+        try answer("old", [approved: false, shown: true])
+        XCTAssertEqual(questions(previous: "old"), [], "not imported there either")
+    }
+
     func testNothingIsWrittenThere() throws {
         try trust([])
         let before = try Data(contentsOf: account.appendingPathComponent(".claude.json"))

@@ -28,7 +28,7 @@ struct QuestionsHomeView: View {
     let section: QuestionsSection
     @ObservedObject var model: QuestionsModel
     @ObservedObject var search: QuestionsSearch
-    @State private var focus: String?
+    @State private var focus = RowFocus()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     struct Group: Identifiable, Equatable {
@@ -64,7 +64,7 @@ struct QuestionsHomeView: View {
         let groups = search.words.isEmpty ? Self.groups(model) : Self.found(search.words, in: model)
         VStack(alignment: .leading, spacing: 0) {
             if search.words.isEmpty { head }
-            FadingScrollView(remembersPlace: true) {
+            FocusedScroll(focus: focus.id, remembersPlace: true) {
                 VStack(alignment: .leading, spacing: 14) {
                     if !search.words.isEmpty, groups.isEmpty {
                         Text("Nothing has “\(search.words)” in it.").font(.system(size: 13)).foregroundStyle(NotchTheme.secondary())
@@ -74,7 +74,7 @@ struct QuestionsHomeView: View {
                         QuestionGroupView(title: group.title) {
                             ForEach(group.items) { item in
                                 if item != group.items.first { RowDivider() }
-                                row(item)
+                                row(item).id(item.id)
                             }
                         }
                         .transition(.opacity)
@@ -87,7 +87,7 @@ struct QuestionsHomeView: View {
         }
         .onAppear { section.takesKeys(on: .home, press, escape: leave) }
         // The closure above reads the newest state; a row that is gone gives the keys back.
-        .onChange(of: groups.flatMap(\.items).map(\.id)) { _, ids in if let focus, !ids.contains(focus) { self.focus = nil } }
+        .onChange(of: groups.flatMap(\.items).map(\.id)) { _, ids in if let id = focus.id, !ids.contains(id) { focus.id = nil } }
     }
 
     // MARK: - The head
@@ -97,9 +97,9 @@ struct QuestionsHomeView: View {
         let words = Self.head(model)
         QuestionPageHead(title: words.title, subtitle: words.subtitle) {
             if !model.home.all.isEmpty {
-                Button { section.start(model.home.all) } label: { KeyedLabel(text: "Answer") }
+                Button { section.answerAll() } label: { KeyedLabel(text: "Answer") }
                     .buttonStyle(QuestionButtonStyle(main: model.standing > 0))
-                    .help("Goes through all of them, what stands still first")
+                    .help(model.standing > 0 ? "Goes through what stands still" : "Goes through all of them")
             }
         }
     }
@@ -122,7 +122,8 @@ struct QuestionsHomeView: View {
 
     @ViewBuilder
     private func row(_ item: QuestionsHomeItem) -> some View {
-        let isFocused = focus == item.id
+        // Of what was found ↩ opens the first, and it says so.
+        let isFocused = focus.id == item.id || (focus.id == nil && !search.words.isEmpty && item.id == items.first?.id)
         let now = Date()
         let open = { section.open(item) }
         switch item.kind {
@@ -175,26 +176,34 @@ struct QuestionsHomeView: View {
         (search.words.isEmpty ? Self.groups(model) : Self.found(search.words, in: model)).flatMap(\.items)
     }
 
+    private var chosen: QuestionsHomeItem? { items.first { $0.id == focus.id } }
+
     private func press(_ key: NotchKey) -> Bool {
         switch key {
         case .up, .down:
-            let ids = items.map(\.id)
-            guard !ids.isEmpty else { return false }
-            let now = focus.flatMap(ids.firstIndex)
-            focus = ids[now.map { min(max($0 + (key == .down ? 1 : -1), 0), ids.count - 1) } ?? 0]
+            // The first result is marked already.
+            if focus.id == nil, !search.words.isEmpty { focus.id = items.first?.id }
+            return focus.move(key, in: items.map(\.id))
         case .open:
-            if let item = items.first(where: { $0.id == focus }) ?? (search.words.isEmpty ? nil : items.first) { section.open(item) }
-            else if !model.home.all.isEmpty { section.start(model.home.all) } else { return false }
+            if let item = chosen ?? (search.words.isEmpty ? nil : items.first) { section.open(item) }
+            else if search.words.isEmpty, !model.home.all.isEmpty { section.answerAll() } else { return false }
         case .right:
-            guard let item = items.first(where: { $0.id == focus }) else { return false }
+            guard let item = chosen else { return false }
             section.open(item)
+        case .later:
+            guard let date = QuestionTime.later().first?.date else { return false }
+            switch chosen?.kind {
+            case .session(let row, _)?: model.putOff(row.questions, until: date)
+            case .checks(let checks)?: model.putOff(checks.questions, until: date)
+            default: return false
+            }
         default: return false
         }
         return true
     }
 
     private func leave() -> Bool {
-        if focus != nil { focus = nil; return true }
+        if focus.id != nil { focus.id = nil; return true }
         return search.close()
     }
 }

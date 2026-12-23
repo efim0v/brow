@@ -158,6 +158,7 @@ public final class ClaudeAccess: ObservableObject {
 
     /// Looks again: the user may have changed something in Claude Code since.
     public func refresh() {
+        guard !isPreview else { return }
         for folder in folders where statuses[folder] != .working { follow(folder) }
     }
 
@@ -219,8 +220,10 @@ public final class ClaudeAccess: ObservableObject {
 
     private nonisolated static func words(_ error: Error) -> String { (error as? LocalizedError)?.errorDescription ?? String(describing: error) }
 
-    /// For renders.
+    /// For renders: what stands here stays when the tab appears.
+    private var isPreview = false
     func preview(folders: [String], statuses: [String: Status], problem: String? = nil) {
+        isPreview = true
         (self.folders, self.statuses, self.problem) = (folders, statuses, problem)
     }
 }

@@ -65,13 +65,18 @@ final class QueueRenderTests: XCTestCase {
         try draw("card-5-asked", card(full.state))
         let waiting = try world(work: 100, queue: ["default", "team"])
         try draw("card-6-waits", card(waiting.state))
+        accounts.accounts[1].week = 98
+        let paying = try world(work: 97)
+        paying.state.queues.save(QueueOrder(["default", "work", "team"], endsOnCredits: true), for: MadeUpQueue.session)
+        try draw("card-9-on-credits", card(paying.state))
+        accounts.accounts[1].week = 34
         let moving = try world(work: 96, mover: engine)
         moving.state.queues.move(accounts.ref(moving.state), to: "work")
         moving.state.queues.confirm(MadeUpQueue.session)
         try await until { !engine.asked.isEmpty }
         engine.say(.step(.starting))
         try await until { moving.state.queues.moves[MadeUpQueue.session]?.phase == .running(.starting) }
-        try draw("card-7-moving", card(moving.state))
+        try draw("card-7-moving", card(moving.state, hovered: true))
         engine.finish(.returned("Claude Code did not copy the conversation: the network is down."))
         try await until { moving.state.queues.moves[MadeUpQueue.session]?.isUnderWay == false }
         try draw("card-8-back", card(moving.state))
@@ -97,6 +102,10 @@ final class QueueRenderTests: XCTestCase {
         state.launchRequest = LaunchRequest(sessionId: nil, cwd: "/Users/demo/Desktop/acme.shop", title: "acme-shop", account: "default",
                                             nextAccounts: ["work"], skipPermissions: true)
         try draw("launch", LaunchFormScreen(state: state), height: 560)
+        state.queues.save(QueueOrder(["default", "work", "team"], endsOnCredits: true), for: "s-closed")
+        state.beginResume(SessionRef(sessionId: "s-closed", cwd: "/Users/demo/Desktop/acme.shop", accountName: "work", title: "Checkout", isLive: false,
+                                     lastActivity: MadeUpQueue.now))
+        try draw("launch-resume-credits", LaunchFormScreen(state: state), height: 620)
     }
 
     /// Long names, one account, and two hundred of them.
@@ -120,12 +129,13 @@ final class QueueRenderTests: XCTestCase {
         guard let folder else { throw XCTSkip("set QUEUE_RENDERS to draw the queue in motion") }
         let engine = StillEngine()
         let state = try world(mover: engine).state
+        state.queues.arrival = 0.55
         let editor = Film(page(AccountQueueScreen(state: state, sessionID: MadeUpQueue.session), height: 410))
         defer { editor.close() }
         try await pause(0.6)
         // The first row's handle, taken past the second row and let go below its middle.
         let handle = CGPoint(x: 426, y: 101)
-        try await editor.sheet("motion-drag", in: folder, frames: 16) {
+        try await editor.sheet("motion-drag", in: folder, frames: 24) {
             editor.mouse(.leftMouseDown, at: handle)
             for step in 1...12 {
                 Task {
@@ -154,7 +164,7 @@ final class QueueRenderTests: XCTestCase {
         defer { list.close() }
         try await pause(0.6)
         try await list.sheet("motion-ask", in: folder, columns: 3) { state.queues.move(self.accounts.ref(state), to: "work") }
-        try await list.sheet("motion-move", in: folder, columns: 3, frames: 24, every: 0.12) {
+        try await list.sheet("motion-move", in: folder, columns: 4, frames: 48, every: 0.08) {
             state.queues.confirm(MadeUpQueue.session)
             for (index, news) in [MoveNews.step(.checking), .step(.ending), .step(.starting), .step(.going)].enumerated() {
                 Task {

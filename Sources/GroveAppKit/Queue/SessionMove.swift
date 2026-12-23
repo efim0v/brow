@@ -17,6 +17,8 @@ public struct SessionMove: Equatable, Sendable {
         case running(Step)
         /// It did not work out; the session is being started again where it was.
         case returning
+        /// The copy is up: the light is there, and the names are about to change places.
+        case arrived
         /// `pause`: how long it stood still. `note`: what did not come along.
         case moved(at: Date, pause: TimeInterval?, note: String?)
         /// Where it was: what happened, in a sentence. `inNewTab`: there it could be done.
@@ -39,16 +41,21 @@ public struct SessionMove: Equatable, Sendable {
     /// It was not running: there is nothing to end.
     public var wasClosed = false
     public var phase: Phase
+    /// What the session was doing when the move began: what its card goes on saying.
+    var state: SessionState = .closed
 
     /// The steps there are.
     var steps: [Step] { wasClosed ? Step.allCases.filter { $0 != .ending } : Step.allCases }
 
     public var isUnderWay: Bool {
         switch phase {
-        case .running, .returning: return true
+        case .running, .returning, .arrived: return true
         case .asking, .moved, .failed, .lost: return false
         }
     }
+
+    /// The step it is at; nil: all of them are behind it.
+    var step: Step? { if case .running(let step) = phase { step } else { nil } }
     public var isMoved: Bool { if case .moved = phase { true } else { false } }
 
     /// How much of the way the light on the line has gone.
@@ -57,7 +64,7 @@ public struct SessionMove: Equatable, Sendable {
         case .asking, .failed, .lost: return 0
         case .running(let step): return [0.12, 0.38, 0.68, 0.94][step.rawValue]
         case .returning: return 0.2
-        case .moved: return 1
+        case .arrived, .moved: return 1
         }
     }
 
@@ -74,22 +81,39 @@ public struct SessionMove: Equatable, Sendable {
     }
 
     /// Whether a session has to be asked about before it is ended, and in what words. nil: it
-    /// waits for its user, and nothing of it is lost.
-    static func question(state: SessionState, preview: SessionPreview?, hasBackgroundCommand: Bool, to account: String) -> String? {
+    /// waits for its user, and nothing of it is lost. `work`: what runs behind its turn. `full`:
+    /// "Team is full until Thu 07:00", when the account it is to go to has no room.
+    static func question(state: SessionState, preview: SessionPreview?, work: StoppedWork = StoppedWork(), hasBackgroundCommand: Bool,
+                         full: String? = nil, to account: String) -> String? {
+        let stops = stops(state: state, preview: preview, work: work, hasBackgroundCommand: hasBackgroundCommand, to: account)
+        guard let full else { return stops }
+        return "\(full): the session would soon stand still there. " + (stops ?? "Move it all the same?")
+    }
+
+    private static func stops(state: SessionState, preview: SessionPreview?, work: StoppedWork, hasBackgroundCommand: Bool,
+                              to account: String) -> String? {
+        let goesOn = "Claude takes this up again as \(account)."
         switch state {
         case .working:
             if preview?.turn == .tool, preview?.tool == "Bash", let command = preview?.pendingInput {
-                return "This stops “\(command)”, and Claude goes on as \(account)."
+                guard !work.isEmpty, let words = work.words(first: ["“\(command)”"]) else {
+                    return "This stops “\(command)”, and Claude goes on as \(account)."
+                }
+                return "This stops \(words). \(goesOn)"
             }
-            return "Claude is working: this stops its turn, and it goes on as \(account)."
+            guard !work.isEmpty, let words = work.words(first: ["its turn"]) else {
+                return "Claude is working: this stops its turn, and it goes on as \(account)."
+            }
+            return "Claude is working: this stops \(words). \(goesOn)"
         case .needsPermission:
             return "Claude waits for your permission: this closes the question, and it asks again as \(account)."
+                + (work.words().map { " It also stops \($0)." } ?? "")
         case .asksYou:
             return "Claude has asked you something: this closes the question, and it goes on as \(account)."
-        case .yourTurn:
+                + (work.words().map { " It also stops \($0)." } ?? "")
+        case .yourTurn, .closed:
+            if let words = work.words() { return "Its turn is over, but this stops \(words). \(goesOn)" }
             return hasBackgroundCommand ? "A command still runs in the background: this stops it, and Claude goes on as \(account)." : nil
-        case .closed:
-            return nil
         }
     }
 
@@ -106,7 +130,8 @@ public struct SessionMove: Equatable, Sendable {
 /// Where the queues are kept (`AccountQueueStore`), by the session each conversation goes on as.
 public protocol QueueStoring: Sendable {
     func all() -> [String: AccountQueue]
-    func save(_ queue: AccountQueue?, for session: String) throws
+    /// Changes the queue as it is there at this moment, and answers with what it is now.
+    func change(_ session: String, _ body: @Sendable (AccountQueue?) -> AccountQueue?) throws -> AccountQueue?
 }
 
 /// What a move tells while it goes on.

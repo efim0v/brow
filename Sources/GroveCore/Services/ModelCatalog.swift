@@ -118,7 +118,7 @@ public struct ModelCatalog: Sendable, Equatable {
     }
 
     /// Without the date some ids end in: `claude-haiku-4-5-20251001`.
-    private static func undated(_ id: String) -> String {
+    static func undated(_ id: String) -> String {
         guard let dash = id.lastIndex(of: "-") else { return id }
         let tail = id[id.index(after: dash)...]
         return tail.count == 8 && tail.allSatisfy(\.isNumber) ? String(id[..<dash]) : id

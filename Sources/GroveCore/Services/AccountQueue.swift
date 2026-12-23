@@ -192,11 +192,28 @@ public struct AccountQueueStore: Sendable {
     /// nil, or a queue of no accounts, takes the queue away.
     public func set(_ queue: AccountQueue?, for session: String, now: Date = Date()) throws {
         try change(now: now) { entries in
-            guard let queue, !queue.accounts.isEmpty else { entries[session] = nil; return }
-            var entry: [String: Any] = ["accounts": queue.accounts, "at": now.timeIntervalSince1970]
-            if queue.endsOnCredits { entry["credits"] = true }
-            entries[session] = entry
+            entries[session] = queue.flatMap { $0.accounts.isEmpty ? nil : Self.entry($0, now: now) }
         }
+    }
+
+    private static func entry(_ queue: AccountQueue, now: Date) -> [String: Any] {
+        var entry: [String: Any] = ["accounts": queue.accounts, "at": now.timeIntervalSince1970]
+        if queue.endsOnCredits { entry["credits"] = true }
+        return entry
+    }
+
+    /// Changes a session's queue as it stands on disk at this moment, whoever wrote it last, and
+    /// answers with what it is now.
+    @discardableResult
+    public func update(_ session: String, now: Date = Date(), _ body: (AccountQueue?) -> AccountQueue?) throws -> AccountQueue? {
+        var result: AccountQueue?
+        try change(now: now) { entries in
+            let old = Self.queue(in: entries[session])
+            let new = body(old)
+            result = new?.accounts.isEmpty == true ? nil : new
+            if result != old { entries[session] = result.map { Self.entry($0, now: now) } }
+        }
+        return result
     }
 
     /// `old` goes on as `new`: so does its queue, unless `new` has been given one already.

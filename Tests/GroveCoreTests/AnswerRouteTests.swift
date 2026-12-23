@@ -65,12 +65,22 @@ final class AnswerRouteTests: XCTestCase {
     func testTheNextStartCarriesTheAnswers() throws {
         XCTAssertNil(try store.startPrompt(for: media, hasTools: true, now: fixture.at(0)))
         try answered(at: 0)
-        let withTools = try XCTUnwrap(store.startPrompt(for: media, hasTools: true, now: fixture.at(20)))
+        let withTools = try XCTUnwrap(store.startPrompt(for: media, hasTools: true, now: fixture.at(20))).text
         XCTAssertTrue(withTools.contains("\"answers\" tool"), withTools)
         XCTAssertFalse(withTools.contains("25 MB"))
         XCTAssertEqual(try store.waitingAnswers(for: media.id, now: fixture.at(20)), 1, "it has not read them yet")
-        let without = try XCTUnwrap(store.startPrompt(for: media, hasTools: false, now: fixture.at(21)))
+        let prompt = try XCTUnwrap(store.startPrompt(for: media, hasTools: false, now: fixture.at(21))), without = prompt.text
         XCTAssertTrue(without.contains("Keep 25 MB") && without.contains("secret note") && without.contains("Zanzibar or Quito?"), without)
-        XCTAssertNil(try store.startPrompt(for: media, hasTools: false, now: fixture.at(22)))
+        // The start failed: they wait. An answer given meanwhile is not in the prompt, and waits on.
+        XCTAssertEqual(try store.startPrompt(for: media, hasTools: false, now: fixture.at(22)), prompt)
+        XCTAssertEqual(try store.waitingAnswers(for: media.id, now: fixture.at(22)), 1)
+        let other = try store.ask([HarnessFixture.choice("Which names?")], from: media, now: fixture.at(23))
+        try store.answer(other[0].id, with: Reply(.picks([.option("1")])), now: fixture.at(24))
+        try store.started(with: prompt, now: fixture.at(60))
+        XCTAssertEqual(try store.waitingAnswers(for: media.id, now: fixture.at(60)), 1)
+        let rest = try XCTUnwrap(store.startPrompt(for: media, hasTools: false, now: fixture.at(61)))
+        XCTAssertTrue(rest.text.contains("Which names?") && !rest.text.contains("25 MB"), rest.text)
+        try store.started(with: rest, now: fixture.at(62))
+        XCTAssertNil(try store.startPrompt(for: media, hasTools: false, now: fixture.at(63)))
     }
 }

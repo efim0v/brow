@@ -43,6 +43,7 @@ final class SessionPageRenderTests: XCTestCase {
         var earlier = false
         var focus: SessionPageRow?
         var height: CGFloat = 556
+        var isGone = false
         var state: (AppState) -> Void = { _ in }
     }
 
@@ -59,7 +60,7 @@ final class SessionPageRenderTests: XCTestCase {
             Shot(name: "opened", session: "s-checkout", page: { id, now in
                 var page = MadeUpSessionPages.working(id, now)
                 page.messages = MadeUpSessionPages.messages(now, [
-                    (.claude, "9 of 12 checkout tests pass. The three that fail are all about ZIP+4: the old form took nine figures without a dash, the new one asks for it. Fixing the rule next.", 0.5),
+                    (.claude, MadeUpSessionPages.longReply, 0.5),
                     (.you, "make the address step validate inline, with errors under each field", 6),
                     (.claude, "Kept. Two of them were never shown.", 60), (.you, "and keep the old error texts", 62),
                     (.claude, "Draft is open: three commits, 12 files.", 119), (.you, "open a draft pull request when the tests pass", 121),
@@ -67,20 +68,27 @@ final class SessionPageRenderTests: XCTestCase {
                 ])
                 return page
             }, opened: [.reply(firstPrompt)], earlier: true, focus: .reply(firstPrompt), height: 760),
-            Shot(name: "counting", session: "s-checkout", page: { id, now in
-                var page = MadeUpSessionPages.working(id, now); page.count = .counting(0.42); return page
-            }),
+            Shot(name: "counting", session: "s-checkout", page: MadeUpSessionPages.counting, height: 640),
+            Shot(name: "another-day", session: "s-checkout", page: { id, now in
+                var page = MadeUpSessionPages.working(id, now)
+                if case .done(var usage) = page.count { usage.day = now.addingTimeInterval(-86_400); page.count = .done(usage) }
+                return page
+            }, height: 640),
             Shot(name: "first-frame", session: "s-checkout", page: { id, now in
-                SessionPage(id: id, messages: MadeUpSessionPages.messages(now, [
-                    (.claude, "9 of 12 checkout tests pass. Fixing the ZIP+4 rule next.", 0.5),
-                    (.you, "make the address step validate inline, with errors under each field", 6)]))
+                SessionPage(id: id, messages: SessionPageModel.messages(of: MadeUpSessionPages.preview(now)))
             }),
             Shot(name: "unreadable", session: "s-checkout", page: { id, now in
-                var page = MadeUpSessionPages.working(id, now); page.count = .unreadable(page.usage!); return page
+                var page = MadeUpSessionPages.working(id, now)
+                if case .done(var usage) = page.count { usage.isTrustworthy = false; page.count = .unreadable(usage) }
+                return page
+            }),
+            Shot(name: "unknown-folder", session: "s-live-only", page: { id, _ in SessionPage(id: id, hasTranscript: false) }, state: { state in
+                state.liveSessions = [LiveProcess(
+                    pid: 1, sessionId: "s-live-only", cwd: "/Users/demo/Workspaces/trail-guide", status: "idle", accountName: "")]
             }),
             Shot(name: "just-started", session: "s-live-only", page: { id, _ in SessionPage(id: id, hasTranscript: false) }, state: { state in
                 state.liveSessions = [LiveProcess(
-                    pid: 1, sessionId: "s-live-only", cwd: "/Users/demo/Workspaces/trail-guide", status: "idle", accountName: "somebody-else")]
+                    pid: 1, sessionId: "s-live-only", cwd: "/Users/demo/Workspaces/trail-guide", status: "idle", accountName: "", configDir: "/Users/demo/.claude-somebody")]
             }),
             Shot(name: "closed", session: "s-promo", page: { id, now in
                 var page = MadeUpSessionPages.waits(id, now)
@@ -90,12 +98,13 @@ final class SessionPageRenderTests: XCTestCase {
             }),
             Shot(name: "previews-off", session: "s-webhooks", page: MadeUpSessionPages.working, height: 640, state: { $0.showsMessagePreviews = false }),
             Shot(name: "deleting", session: "s-promo", page: MadeUpSessionPages.waits, state: { $0.confirmingDelete = "s-promo" }),
-            Shot(name: "gone", session: "s-nowhere", page: { id, _ in SessionPage(id: id) }),
+            Shot(name: "gone", session: "s-nowhere", page: { id, _ in SessionPage(id: id) }, isGone: true),
         ]
         for shot in shots {
             let world = try SessionsWorld.make(now: now)
             shot.state(world.state)
-            world.state.sessionPage.show(shot.page(shot.session, now), now: now, opened: shot.opened, showsEarlier: shot.earlier, focus: shot.focus)
+            world.state.sessionPage.show(shot.page(shot.session, now), now: now, opened: shot.opened, showsEarlier: shot.earlier, focus: shot.focus,
+                                         isGone: shot.isGone)
             try PanelPages.shoot(panel(world.state, shot.session, height: shot.height), size: CGSize(width: 588, height: shot.height + 28),
                                  to: folder.appendingPathComponent("\(shot.name).png"))
         }
@@ -106,8 +115,10 @@ final class SessionPageRenderTests: XCTestCase {
                              to: folder.appendingPathComponent("crowded.png"))
     }
 
-    /// Frames of what moves, twelve to a sheet, 50 ms apart: a line opens in place; the count
-    /// comes in; a subagent ends and a question comes.
+    /// Frames of what moves, twelve to a sheet, 40 ms of the page's time apart, each with the time
+    /// it was really taken at: the messages come after the first frame; the count comes in; a
+    /// line opens in place; a subagent ends and a question comes. The page goes ten times slower
+    /// than life for it: a photograph takes longer than a frame does.
     func testRenderTheMotion() async throws {
         let folder = try folder(), now = now, id = "s-checkout"
         let world = try SessionsWorld.make(now: now)
@@ -115,11 +126,12 @@ final class SessionPageRenderTests: XCTestCase {
         let first = SessionPageRow.reply(SessionExchange.all(in: MadeUpSessionPages.working(id, now).messages)[0].id)
         var long = MadeUpSessionPages.working(id, now)
         long.messages = MadeUpSessionPages.messages(now, [
-            (.claude, "9 of 12 checkout tests pass. The three that fail are all about ZIP+4: the old form took nine figures without a dash, the new one asks for it.", 0.5),
+            (.claude, MadeUpSessionPages.longReply, 0.5),
             (.you, "make the address step validate inline, with errors under each field", 6),
             (.claude, "Kept. Two of them were never shown.", 60), (.you, "and keep the old error texts", 62)])
         var counting = long
         counting.count = .counting(0.9)
+        counting.outline = SessionOutline(startedAt: now, subagents: .init(startedBySession: 44, startedByWorkflows: 96, workflows: 4))
         counting.questions = []
         var later = long
         if case .done(var usage) = later.count {
@@ -131,12 +143,15 @@ final class SessionPageRenderTests: XCTestCase {
 
         let film = try Film(panel(world.state, id, height: 620), size: CGSize(width: 588, height: 648))
         defer { film.close() }
-        model.show(counting, now: now)
+        SessionScreen.pace = 10
+        defer { SessionScreen.pace = 1 }
+        let known = MadeUpSessionPages.preview(now, reply: MadeUpSessionPages.longReply)
+        model.show(SessionPage(id: id, messages: SessionPageModel.messages(of: known)), now: now)
         film.settle()
-        for (name, change) in [("counted", { model.show(long, now: now) }), ("opened", { model.show(long, now: now, opened: [first]) }),
+        for (name, change) in [("came", { model.show(counting, now: now) }), ("counted", { model.show(long, now: now) }), ("opened", { model.show(long, now: now, opened: [first]) }),
                                ("later", { model.show(later, now: now, opened: [first]) })] {
             change()
-            try film.shoot(frames: 12, to: folder.appendingPathComponent("motion-\(name).png"))
+            try film.shoot(frames: 12, every: 0.04, pace: SessionScreen.pace, to: folder.appendingPathComponent("motion-\(name).png"))
             film.settle()
         }
     }
@@ -161,14 +176,15 @@ private final class Film {
         window.orderFrontRegardless()
     }
 
-    func settle() { RunLoop.current.run(until: Date().addingTimeInterval(1)) }
+    func settle() { RunLoop.current.run(until: Date().addingTimeInterval(SessionScreen.pace)) }
     func close() { window.close() }
 
-    func shoot(frames: Int, to url: URL) throws {
-        var pictures: [NSImage] = []
+    func shoot(frames: Int, every step: Double, pace: Double, to url: URL) throws {
+        var pictures: [NSImage] = [], times: [Int] = []
         let start = Date()
         for index in 0..<frames {
-            RunLoop.current.run(until: start.addingTimeInterval(Double(index) * 0.05))
+            RunLoop.current.run(until: start.addingTimeInterval(Double(index) * step * pace))
+            times.append(Int(Date().timeIntervalSince(start) / pace * 1000))
             let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: rep)
             let picture = NSImage(size: size)
@@ -181,6 +197,9 @@ private final class Film {
                 HStack(spacing: 6) {
                     ForEach(row * columns..<min(frames, (row + 1) * columns), id: \.self) { index in
                         Image(nsImage: pictures[index]).resizable().frame(width: self.size.width * scale, height: self.size.height * scale)
+                            .overlay(alignment: .bottomTrailing) {
+                                Text("\(times[index]) ms").font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(.white).padding(8)
+                            }
                     }
                 }
             }

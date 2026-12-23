@@ -38,7 +38,7 @@ struct TreePage<Answer: View, Strip: View>: View {
                         TreeButtons(model: model, percent: isSnapshotRender ? TreeZoom.percent(TreeCanvasView.zoom(of: model, size: room.size)) : zoom.percent)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                             .padding(.trailing, covered + 6).padding(.bottom, 8)
-                        strip().frame(maxWidth: 460)
+                        VStack(spacing: 0) { strip() }.frame(maxWidth: 460)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                             .padding(.trailing, covered).padding(.bottom, 46)
                         if let problem {

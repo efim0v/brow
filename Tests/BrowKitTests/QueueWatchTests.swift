@@ -10,7 +10,9 @@ import GroveCore
 @MainActor
 final class QueueWatchTests: XCTestCase {
     private final class Poster: NotificationPosting, NotificationAnswering {
-        var onAnswer: ((String, String, Bool) -> Void)?
+        var onAnswer: ((QueueNotice, Bool) -> Void)? { didSet { if let early { onAnswer?(early.0, early.1) }; early = nil } }
+        /// The click that started Brow.
+        var early: (QueueNotice, Bool)?
         var status = NotificationAuthorization.allowed
         private(set) var posted: [LimitNotice] = []
         private(set) var removed: [String] = []
@@ -20,6 +22,8 @@ final class QueueWatchTests: XCTestCase {
         func post(_ notice: LimitNotice) async { posted.append(notice) }
         func removePending() {}
         func removePending(ids: [String]) { removed += ids }
+        private(set) var takenBack: [String] = []
+        func removeDelivered(ids: [String]) { takenBack += ids }
     }
 
     private let accounts = MadeUpQueue()
@@ -52,8 +56,8 @@ final class QueueWatchTests: XCTestCase {
         start()
         await look()
         await look()
-        XCTAssertEqual(poster.posted, [LimitNotice(id: "queue.s-checkout", kind: .queue(session: "s-checkout", account: "work"),
-                                                   title: "Checkout: address step validation", body: "Work is at 96%. Personal has room.",
+        XCTAssertEqual(poster.posted, [LimitNotice(id: "queue.s-checkout", kind: .queue(.init(session: "s-checkout", account: "work")),
+                                                   title: "Checkout: address step validation", body: "Work is at 96% of its week. Personal has room.",
                                                    deliverAt: nil, action: "Move to Personal")])
         XCTAssertTrue(engine.asked.isEmpty, "Brow tells; the user moves")
         XCTAssertTrue(state.queues.moves.isEmpty)
@@ -73,7 +77,7 @@ final class QueueWatchTests: XCTestCase {
         start(work: 100, queue: ["default", "team"])
         await look()
         let reset = MadeUpQueue.now.addingTimeInterval((7 + 1 / 3) * 3600)
-        XCTAssertEqual(poster.posted, [LimitNotice(id: "queue.s-checkout", kind: .queue(session: "s-checkout", account: "team"),
+        XCTAssertEqual(poster.posted, [LimitNotice(id: "queue.s-checkout", kind: .queue(.init(session: "s-checkout", account: "team")),
                                                    title: "Checkout: address step validation", body: "Team has room again: the session can go on.",
                                                    deliverAt: reset, action: "Move to Team")])
         // The reset has come, and macOS has said so.
@@ -100,12 +104,100 @@ final class QueueWatchTests: XCTestCase {
     func testTheButtonOfTheNoticeMovesTheSessionAndShowsIt() async {
         start()
         await look()
-        poster.onAnswer?("s-checkout", "work", false)
+        poster.onAnswer?(QueueNotice(session: "s-checkout", account: "work"), false)
         XCTAssertEqual(opened, [.session("s-checkout")])
         XCTAssertTrue(state.queues.moves.isEmpty)
-        poster.onAnswer?("s-checkout", "work", true)
+        poster.onAnswer?(QueueNotice(session: "s-checkout", account: "work"), true)
         guard case .asking? = state.queues.moves["s-checkout"]?.phase else { return XCTFail("it is at work: asked first") }
         XCTAssertEqual(opened.count, 2)
+    }
+
+    /// Every account is full, and only the credits of the last one are left.
+    func testCreditsAreCalledMoneyAndNotRoom() async {
+        accounts.accounts[1].week = 97
+        start()
+        state.queues.save(QueueOrder(["default", "work", "team"], endsOnCredits: true), for: MadeUpQueue.session)
+        await look()
+        XCTAssertEqual(poster.posted.last?.body, "Work is at 96% of its week. No other account has room. On Team it would go on with usage credits, for money.")
+        XCTAssertEqual(poster.posted.last?.action, "Move to Team, on credits")
+        XCTAssertEqual(state.queues.advice(for: accounts.ref(state)),
+                       .credits(CreditsStep(account: "team", areOn: false, firstFree: "team", freeAt: MadeUpQueue.now.addingTimeInterval((7 + 1 / 3) * 3600))))
+        accounts.accounts[2].credits = .off
+        await look()
+        guard case .waits = state.queues.advice(for: accounts.ref(state)) else { return XCTFail("credits are off there") }
+    }
+
+    func testTheNumberIsOfTheLimitThatIsFull() async {
+        accounts.accounts[0].scoped = [.init(model: "Opus", used: 97, resetsAt: MadeUpQueue.now.addingTimeInterval(9_000), readAt: MadeUpQueue.now)]
+        start(work: 40)
+        for (project, rows) in state.recentSessionsByProject {
+            state.recentSessionsByProject[project] = rows.map { row in
+                guard row.sessionId == MadeUpQueue.session, let old = row.preview else { return row }
+                let preview = SessionPreview(prompt: old.prompt, reply: old.reply, tool: old.tool, title: old.title, turn: old.turn, at: old.at,
+                                             model: "claude-opus-4-9")
+                return row.with(state: row.state, preview: preview, lastActivity: row.lastActivity)
+            }
+        }
+        await look()
+        XCTAssertEqual(poster.posted.last?.body, "Work is at 97% of its Opus week. Personal has room.")
+    }
+
+    /// The button was pressed while Brow was not running.
+    func testAClickThatStartsBrowIsCarriedOutOnceTheSessionsAreRead() async {
+        accounts.accounts[0].week = 96
+        accounts.fill(state, mover: engine)
+        let rows = state.recentSessionsByProject
+        state.recentSessionsByProject = [:]
+        poster.early = (QueueNotice(session: "s-checkout", account: "work"), true)
+        watch = QueueWatch(state: state, poster: poster, open: { [unowned self] in opened.append($0) }, now: { MadeUpQueue.now })
+        XCTAssertEqual(opened, [.session("s-checkout")])
+        await look()
+        XCTAssertTrue(state.queues.moves.isEmpty)
+        state.recentSessionsByProject = rows
+        await look()
+        XCTAssertEqual(state.queues.moves["s-checkout"]?.to, "work")
+    }
+
+    func testAnEarlyClickIsNotCarriedOutLongAfterIt() async {
+        accounts.accounts[0].week = 96
+        accounts.fill(state, mover: engine)
+        let rows = state.recentSessionsByProject
+        state.recentSessionsByProject = [:]
+        poster.early = (QueueNotice(session: "s-checkout", account: "work"), true)
+        var clock = MadeUpQueue.now
+        watch = QueueWatch(state: state, poster: poster, open: { _ in }, now: { clock })
+        await look()
+        clock += 600
+        state.recentSessionsByProject = rows
+        await look()
+        XCTAssertTrue(state.queues.moves.isEmpty)
+    }
+
+    func testAnOldButtonIsCheckedAgain() async throws {
+        start()
+        await look()
+        accounts.accounts[1].week = 100
+        state.queues.refreshLimits()
+        poster.onAnswer?(QueueNotice(session: "s-checkout", account: "work"), true)
+        guard case .failed(let full, _)? = state.queues.moves["s-checkout"]?.phase else { return XCTFail("Personal is full by now") }
+        XCTAssertTrue(full.hasPrefix("Personal is full until "), full)
+        poster.onAnswer?(QueueNotice(session: "s-checkout", account: "renamed-since"), true)
+        guard case .failed(let gone, _)? = state.queues.moves["s-checkout"]?.phase else { return XCTFail("nothing may stay under way") }
+        XCTAssertEqual(gone, "Renamed-since is not set up here any more. Nothing was changed.")
+        state.queues.move(accounts.ref(state), to: "renamed-since")
+        XCTAssertEqual(state.queues.moves["s-checkout"]?.isUnderWay, false)
+        XCTAssertTrue(engine.asked.isEmpty)
+    }
+
+    func testANoticeGoesOnceItsMoveBegins() async {
+        start()
+        await look()
+        XCTAssertEqual(poster.takenBack, [])
+        state.queues.move(accounts.ref(state), to: "work")
+        state.queues.confirm("s-checkout")
+        await look()
+        XCTAssertEqual(poster.takenBack, ["queue.s-checkout"])
+        engine.finish(.kept("Personal is signed out."))
     }
 
     func testTheFirstQueueAsksForLeaveToNotify() async {

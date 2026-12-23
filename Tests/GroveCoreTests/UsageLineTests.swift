@@ -77,7 +77,18 @@ final class UsageLineTests: XCTestCase {
     func testAReplyWithoutUsageSaysSo() {
         read(#"{"type":"assistant","message":{"id":"msg_1","usage":"none"}}"#) { XCTAssertEqual($0?.hasUsage, false) }
         read(#"{"type":"assistant","message":{"id":"msg_1","usage":{"tokens":{"out":5}}}}"#) { XCTAssertEqual($0?.hasUsage, false) }
-        read(#"{"type":"assistant","message":{"id":"msg_1","usage":{"output_tokens":99999999999999999999999}}}"#) {
+        // Any of the four that is missing, or not a number, makes the sum a wrong one.
+        let whole = UsageWorld.reply("msg_1", written: 5, input: 6, created: 7, cached: 8)
+        read(whole) { XCTAssertEqual($0?.hasUsage, true) }
+        for name in ["input_tokens", "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"] {
+            read(whole.replacingOccurrences(of: "\"\(name)\":", with: "\"new_\(name)\":")) { XCTAssertEqual($0?.hasUsage, false, name) }
+        }
+        read(whole.replacingOccurrences(of: #""output_tokens":5,"#, with: #""output_tokens":{"text":5},"#)) { XCTAssertEqual($0?.hasUsage, false) }
+        read(whole.replacingOccurrences(of: #""cache_read_input_tokens":8"#, with: #""cache_read_input_tokens":null"#)) {
+            XCTAssertEqual($0?.hasUsage, true)
+            XCTAssertEqual($0?.tokens, TokenCount(written: 5, newInput: 13))
+        }
+        read(whole.replacingOccurrences(of: #""input_tokens":6"#, with: #""input_tokens":99999999999999999999999"#)) {
             XCTAssertEqual($0?.hasUsage, true)
         }
     }

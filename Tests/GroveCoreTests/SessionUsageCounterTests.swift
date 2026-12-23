@@ -448,24 +448,65 @@ final class SessionUsageCounterTests: XCTestCase {
 
     /// Records whose usage is written another way: no numbers are better than wrong ones.
     func testAnUnknownShapeIsNotTrusted() async throws {
-        let strange = (0..<50).map { UsageWorld.json(["type": "assistant", "message": ["id": "msg_\($0)", "usage": ["out": 5]]]) }
-        try world.write(strange, to: world.transcript(session))
-        var usage = try await count()
-        XCTAssertFalse(usage.isTrustworthy)
-        // A few errors among many replies are nothing.
-        let other = UsageWorld.id(2)
-        try world.write((0..<200).map { UsageWorld.reply("msg_\($0)", written: 1) } + strange.prefix(12), to: world.transcript(other))
-        usage = try await count(other)
-        XCTAssertTrue(usage.isTrustworthy)
+        func strange(_ range: Range<Int>) -> [String] {
+            range.map { UsageWorld.json(["type": "assistant", "timestamp": UsageWorld.time(noon.addingTimeInterval(Double($0))),
+                                         "message": ["id": "odd_\($0)", "usage": ["out": 5]]]) }
+        }
+        func good(_ range: Range<Int>) -> [String] {
+            range.map { UsageWorld.reply("msg_\($0)", written: 1, at: noon.addingTimeInterval(Double($0))) }
+        }
+        var number = 10
+        func trusts(_ lines: [String], subagent: [String] = []) async throws -> Bool {
+            number += 1
+            let id = UsageWorld.id(number)
+            try world.write(lines, to: world.transcript(id))
+            if !subagent.isEmpty { try world.write(subagent, to: world.agentStem(UsageWorld.agent(1), of: id) + ".jsonl") }
+            let first = try await count(id).isTrustworthy
+            let saved = try await count(id).isTrustworthy
+            XCTAssertEqual(first, saved, "what is on disk says the same")
+            return first
+        }
+        var answers = [try await trusts(strange(0..<50)), try await trusts(strange(0..<1)),
+                       // The format changes late in a long conversation, whose files are read
+                       // in any order.
+                       try await trusts(good(0..<1_000) + strange(1_000..<1_006)),
+                       try await trusts(good(0..<1_000), subagent: strange(1_000..<1_006)),
+                       try await trusts(strange(2_000..<2_006), subagent: good(0..<1_000)),
+                       // It changed and changed back.
+                       try await trusts(good(0..<100) + strange(100..<150) + good(150..<250))]
+        XCTAssertEqual(answers, Array(repeating: false, count: 6))
+        answers = [try await trusts(good(0..<1)), try await trusts([UsageWorld.prompt("sort the buoys")]), try await trusts([]),
+                   // A few odd ones are nothing.
+                   try await trusts(good(0..<100) + strange(100..<105) + good(105..<200))]
+        XCTAssertEqual(answers, Array(repeating: true, count: 4))
+        let filler = [["type": "text", "text": String(repeating: "x", count: 1_100_000)]]
+        let renamed = UsageWorld.reply("msg_1", written: 5, content: filler).replacingOccurrences(of: #""type":"assistant""#, with: #""type":"answer""#)
+        let silent = try await trusts([renamed])
+        XCTAssertFalse(silent, "a megabyte and no reply in it")
+    }
+
+    /// The change comes while the page is open, a few messages at a time.
+    func testTrustEndsSoonAfterTheFormatChanges() async throws {
+        let path = world.transcript(session)
+        try world.write((0..<500).map { UsageWorld.reply("msg_\($0)", written: 1, at: noon.addingTimeInterval(Double($0))) }, to: path)
+        let counter = world.counter(session)
+        var trusted = 0
+        for number in 500..<510 {
+            if try await count(counter: counter).isTrustworthy { trusted += 1 }
+            try world.append(UsageWorld.reply("msg_\(number)", written: 1, at: noon.addingTimeInterval(Double(number)))
+                .replacingOccurrences(of: "cache_read_input_tokens", with: "cached_input_tokens") + "\n", to: path)
+        }
+        XCTAssertEqual(trusted, 6)
     }
 
     func testARecordWithoutATimeCountsInAllOnly() async throws {
-        try world.write([#"{"type":"assistant","message":{"id":"msg_1","model":"claude-opus-5-5","usage":{"output_tokens":5}}}"#],
+        try world.write([#"{"type":"assistant","message":{"id":"msg_1","model":"claude-opus-5-5","usage":{"input_tokens":0,"cache_creation_input_tokens":null,"cache_read_input_tokens":0,"output_tokens":5}}}"#],
                         to: world.transcript(session))
         let usage = try await count()
         XCTAssertEqual(usage.all.total.written, 5)
         XCTAssertEqual(usage.sevenDays.total.written, 0)
         XCTAssertNil(usage.startedAt)
+        XCTAssertFalse(usage.isTrustworthy, "today would be too low")
     }
 
     // MARK: - what is kept

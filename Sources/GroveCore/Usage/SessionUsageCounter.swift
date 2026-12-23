@@ -258,7 +258,7 @@ public final class SessionUsageCounter: @unchecked Sendable {
         var message: UInt64 = 0, seen = 0, seconds: Int?
         var modelText: [UInt8] = [], model: UInt8 = 0
         var context: Int?, ancestors: [UUID]?
-        var with = 0, without = 0
+        var noted: UInt64 = 0, replies = 0, unread = 0, newest = UsageLedger.Newest()
         let born = source.stat.born.timeIntervalSince1970
         let from = file.offset
         file.offset = pieces.read(descriptor, from: file.offset, to: source.stat.size) { bytes in
@@ -277,8 +277,6 @@ public final class SessionUsageCounter: @unchecked Sendable {
                 // The marks a copy took over come with their old times.
                 if !source.isSubagent, (line.time ?? .infinity) > born || ledger?.ancestors.isEmpty != false { context = 0 }
             case .reply:
-                guard line.hasUsage else { without += 1; return }
-                with += 1
                 let id = line.message != 0 ? line.message : source.key ^ UInt64(at + 1)
                 // The next block of the same message, which says the same.
                 if id == message, line.tokens.written <= seen { return }
@@ -286,6 +284,14 @@ public final class SessionUsageCounter: @unchecked Sendable {
                 if let time, time > 0 { file.first = file.first == 0 ? Int(time) : min(file.first, Int(time)) }
                 if let time, let until = source.until, time > until { return }
                 if let time { file.newest = max(file.newest, Int(time)) }
+                if id != noted {
+                    noted = id
+                    replies += 1
+                    let isRead = line.hasUsage && time != nil
+                    if !isRead { unread += 1 }
+                    newest.add(at: time.map { Int($0) } ?? source.stat.modified / 1_000_000_000, isRead: isRead)
+                }
+                guard line.hasUsage else { return }
                 file.ended = line.endsTurn
                 // An error Claude Code wrote itself, or a fork's copy of a message: the copies
                 // say 0, the original has the numbers.
@@ -314,8 +320,7 @@ public final class SessionUsageCounter: @unchecked Sendable {
 
         lock.withLock {
             ledger?.files[source.key] = file
-            ledger?.recordsWithUsage += with
-            ledger?.recordsWithout += without
+            ledger?.note(replies: replies, unread: unread, newest: newest)
             if !source.isSubagent, let context, source.isOwn || ledger?.contextIsOwn == false {
                 ledger?.context = context
                 ledger?.contextIsOwn = source.isOwn
@@ -382,8 +387,7 @@ public final class SessionUsageCounter: @unchecked Sendable {
         usage.contextTokens = ledger.context > 0 ? ledger.context : nil
         usage.startedAt = members.compactMap { ledger.files[Self.key($0.id)]?.first }.filter { $0 > 0 }.min()
             .map { Date(timeIntervalSince1970: Double($0)) }
-        // A few records without numbers are known (some errors); many mean another format.
-        usage.isTrustworthy = ledger.recordsWithout <= 10 || ledger.recordsWithout * 10 <= ledger.recordsWithUsage
+        usage.isTrustworthy = ledger.isTrustworthy
 
         var workflows: Set<String> = []
         for (agent, member) in subagents where SessionTranscripts.isAgentId(agent.id) {

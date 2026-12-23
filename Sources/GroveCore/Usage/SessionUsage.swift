@@ -96,8 +96,8 @@ public struct SessionUsage: Sendable, Equatable {
     /// The conversation's first message.
     public var startedAt: Date?
     public var subagents: Subagents
-    /// False when the records do not look as they should, so the numbers may be far off: a
-    /// newer Claude Code may write them another way. Then show none.
+    /// False when the newest replies, or many of all, do not say their usage as they should, so
+    /// the numbers may be far off: a newer Claude Code may write them another way. Then show none.
     public var isTrustworthy: Bool
 
     public init(today: Span = Span(), sevenDays: Span = Span(), all: Span = Span(), contextTokens: Int? = nil,

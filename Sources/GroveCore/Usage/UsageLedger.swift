@@ -33,7 +33,8 @@ struct UsageLedger {
         /// The bytes before `offset`, hashed: they tell a file that grew from one that was
         /// written anew, and a copy of a file read before from another file.
         var mark: UInt64 = 0
-        /// The first and the newest time in it, in seconds since 1970; 0 when it has none.
+        /// The first and the newest time in it, in seconds since 1970; 0 when it has none. A
+        /// forked subagent's can begin with its parent's messages and their times.
         var first = 0
         var newest = 0
         /// Its own messages.
@@ -62,9 +63,36 @@ struct UsageLedger {
     var contextIsOwn = false
     /// Quarters before this one are gone into `long`.
     private(set) var foldedBefore = Int32.min
-    /// Records of messages with the usage they should have, and without.
-    var recordsWithUsage = 0
-    var recordsWithout = 0
+    /// Replies seen, and those of them that could not be read: without a time, or without
+    /// their usage in the shape this version knows.
+    private(set) var replies = 0
+    private(set) var unread = 0
+    private(set) var newest = Newest()
+
+    /// The newest replies by their time, in whatever order the files were read: a format that
+    /// has changed shows in them long before it does in the sum of a long conversation.
+    struct Newest: Equatable {
+        static let length = 50
+        private(set) var times: [Int] = []
+        private(set) var isRead: [Bool] = []
+
+        var unread: Int { isRead.count { !$0 } }
+
+        mutating func add(at time: Int, isRead read: Bool) {
+            if times.count == Self.length {
+                guard time >= times[0] else { return }
+                times.removeFirst()
+                isRead.removeFirst()
+            }
+            let place = (times.lastIndex { $0 <= time } ?? -1) + 1
+            times.insert(time, at: place)
+            isRead.insert(read, at: place)
+        }
+
+        mutating func add(_ other: Newest) {
+            for (time, read) in zip(other.times, other.isRead) { add(at: time, isRead: read) }
+        }
+    }
 
     static func quarter(of seconds: Int) -> Int32 {
         Int32(clamping: Int((Double(seconds) / Double(quarterLength)).rounded(.down)))
@@ -94,7 +122,22 @@ struct UsageLedger {
         return added
     }
 
+    /// Notes the replies of one file.
+    mutating func note(replies: Int, unread: Int, newest: Newest) {
+        self.replies += replies
+        self.unread += unread
+        self.newest.add(newest)
+    }
+
     // MARK: - reading it
+
+    /// Whether the numbers can be shown. All but 27 of 330,000 real replies say their usage alike, so
+    /// a tenth without it, among the newest or in all, is another format. So is a megabyte of
+    /// transcript with no reply at all: a conversation gets its first one long before that.
+    var isTrustworthy: Bool {
+        guard replies > 0 else { return files.values.reduce(0) { $0 + $1.offset } < 1 << 20 }
+        return newest.unread * 10 <= newest.times.count && unread * 10 <= replies
+    }
 
     /// The tokens since `quarter` (nil: all of them).
     func span(since quarter: Int32?) -> SessionUsage.Span {
@@ -128,7 +171,9 @@ struct UsageLedger {
 
     // MARK: - on disk
 
-    private static let magic: UInt64 = 0x4252_5553_4147_0001        // "BRUSAG", then the format's version
+    /// "BRUSAG", then the format's version. A version that learns to read what this one could
+    /// not needs a new number too: what was stepped over is read again only then.
+    private static let magic: UInt64 = 0x4252_5553_4147_0002
 
     func encoded() -> Data {
         var out = UsageBytes()
@@ -138,7 +183,9 @@ struct UsageLedger {
         for id in ancestors { withUnsafeBytes(of: id.uuid) { out.raw($0) } }
         out.number(models.count)
         for model in models { out.number(model.utf8.count); Array(model.utf8).withUnsafeBytes { out.raw($0) } }
-        for value in [context, contextIsOwn ? 1 : 0, Int(foldedBefore), recordsWithUsage, recordsWithout] { out.number(value) }
+        for value in [context, contextIsOwn ? 1 : 0, Int(foldedBefore), replies, unread] { out.number(value) }
+        out.number(newest.times.count)
+        for (time, isRead) in zip(newest.times, newest.isRead) { out.number(time * 2 + (isRead ? 1 : 0)) }
         out.number(cells.count)
         for (cell, tokens) in cells {
             out.number(Int(cell.quarter)); out.number(Int(cell.model) * 2 + (cell.bySubagent ? 1 : 0)); out.tokens(tokens)
@@ -170,12 +217,18 @@ struct UsageLedger {
             models.append(text)
         }
         guard let context = from.number(), let own = from.number(), let folded = from.number(),
-              let with = from.number(), let without = from.number(), let cellCount = from.count(of: 5) else { return nil }
+              let replies = from.number(), let unread = from.number(), let newestCount = from.count(of: 1),
+              newestCount <= Newest.length else { return nil }
         self.context = context
         contextIsOwn = own == 1
         foldedBefore = Int32(clamping: folded)
-        recordsWithUsage = with
-        recordsWithout = without
+        self.replies = replies
+        self.unread = unread
+        for _ in 0..<newestCount {
+            guard let entry = from.number() else { return nil }
+            newest.add(at: entry >> 1, isRead: entry & 1 == 1)
+        }
+        guard let cellCount = from.count(of: 5) else { return nil }
         for _ in 0..<cellCount {
             guard let quarter = from.number(), let side = from.number(), let tokens = from.tokens(),
                   side >= 0, side >> 1 < models.count else { return nil }

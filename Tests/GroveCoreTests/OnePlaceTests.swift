@@ -11,6 +11,9 @@ final class OnePlaceTests: XCTestCase {
         ("NumberFormatter()", "the same", "SessionPageText.whole"),
         ("RelativeDateTimeFormatter()", "the same", "Formatting.age"),
         ("Color.accentColor", "the Mac's own colour, whatever the panel's tint", "the environment's groveAccent"),
+        ("realpath(", "a folder spelled in two ways is two folders", "resolvedPath"),
+        ("kern.bootsessionuuid", "there is a place for it", "AwakeTime.thisBoot"),
+        ("+ Text(", "out of use since macOS 26", "one Text inside another, as Text.named"),
     ]
 
     func testTheSourcesTakeThemFromThere() throws {

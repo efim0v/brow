@@ -22,6 +22,9 @@ final class SessionPageMeasureTests: XCTestCase {
         let folder = HarnessFolder(root: try FixtureLite.tempDir("session-page-measure"))
         let live = LiveProcess(pid: 1, sessionId: id, cwd: "/", status: "busy", accountName: "work", startedAt: Date().addingTimeInterval(-3_600))
 
+        let idle = Self.processor()
+        try await Task.sleep(for: .seconds(10))
+        print(String(format: "this process with nothing open: processor %.3f %%", (Self.processor() - idle) / 10 * 100))
         for round in ["first time", "again"] {
             let model = SessionPageModel(), began = Date(), before = Self.processor()
             // A claude service of its own: nothing is in its cache, as after Brow has started.

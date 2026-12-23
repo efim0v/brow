@@ -23,7 +23,7 @@ final class PanelPagesTests: XCTestCase {
                       menuBarHeight: 24),
     ]
 
-    /// Every page of Projects, its real controls in an offscreen window, needs no more than the
+    /// Every page but Limits, its real controls in an offscreen window, needs no more than the
     /// width the panel gives it — on every screen, with a graph 46 lanes wide, branch names of 65
     /// characters and long repository names. What needs more is drawn centred and cut off on both
     /// sides, checkboxes and buttons included.
@@ -33,7 +33,8 @@ final class PanelPagesTests: XCTestCase {
                 let (world, notch) = try PanelPages.open(page, now: now, screen: screen)
                 let layout = NotchShellLayout(frames: notch.controller.model.frames, showsSwitch: true, showEars: true)
                 let granted = layout.contentWidth
-                XCTAssertLessThanOrEqual(PanelPages.neededWidth(world.state, granted: granted), granted + 0.5,
+                let bare = try PanelPages.screen(page, world: world, notch: notch.controller)
+                XCTAssertLessThanOrEqual(PanelPages.neededWidth(world.state, screen: bare, granted: granted), granted + 0.5,
                                          "\(page) on \(Int(screen.frame.width)) pt")
                 withExtendedLifetime(world) {}
             }
@@ -71,6 +72,7 @@ final class PanelPagesTests: XCTestCase {
                 for _ in 0..<100 where !world.state.isStatsScanning { await Task.yield() }
                 world.state.isStatsScanning = false
             }
+            XCTAssertEqual(notch.controller.model.tab, page.tab)
             let window = notch.controller.model.frames.expanded.size
             let view = NotchRootView(model: notch.controller.model)
                 .padding(EdgeInsets(top: 0, leading: 40, bottom: 24, trailing: 40))

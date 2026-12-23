@@ -404,6 +404,7 @@ public final class WorkspacesHost: ObservableObject {
             self?.lastHandOff = Date()
             self?.notch?.dismiss(.handOff)
         }
+        connectPages(state)
         state.addFolder = { [weak self] in self?.addFolder() }
         state.hostAccounts = hostAccounts()
         // The sessions that keep no record of their own, and the folders to suggest: Brow's
@@ -434,6 +435,12 @@ public final class WorkspacesHost: ObservableObject {
         }
         self.engine = engine
         return engine
+    }
+
+    /// Pages the screens open and go back from: in this section and in the panel's others.
+    private func connectPages(_ state: AppState) {
+        state.openPlace = { [weak self] in self?.notch?.open($0) ?? false }
+        state.goBackToPlace = { [weak self] in self?.notch?.goBack(from: $0) ?? false }
     }
 
     // MARK: - Brow's accounts in the pickers
@@ -584,6 +591,7 @@ public final class WorkspacesHost: ObservableObject {
         self.dormantAccounts = dormant
         isPreview = true
         state?.hostAccounts = hostAccounts()
+        if let state { connectPages(state) }
         syncSection()
     }
 

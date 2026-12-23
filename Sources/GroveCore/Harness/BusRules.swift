@@ -17,8 +17,8 @@ public enum BusRules {
     static let longestMove = 10 * 60
     /// More time while others wait: once, and this much.
     public static let extraMinutes = 30
-    /// This long before the end the session is told, when somebody waits.
-    static let warning = 5 * 60
+    /// This long before the end the session is told, when somebody waits; of a short turn, half way.
+    static func warning(of minutes: Int) -> Int { min(10, minutes) * 30 }
     /// This much later than announced, one who waits is told to do something else.
     static let longWait = 30 * 60
 
@@ -304,7 +304,7 @@ extension BusBoard {
             // The end is a whole second, up to one later than the length says.
             let minutes = max(1, Int(((TimeInterval(ends) - facts.now.seconds - 1) / 60).rounded(.up)))
             if hold.state == .offered { news.append(.yourTurn(thing: thing, minutes: minutes)) }
-            else if ends - facts.second <= BusRules.warning, line.contains(where: { $0.thing == thing }) { news.append(.endsSoon(thing: thing, minutes: minutes)) }
+            else if ends - facts.second <= BusRules.warning(of: hold.minutes), line.contains(where: { $0.thing == thing }) { news.append(.endsSoon(thing: thing, minutes: minutes)) }
             else { continue }
             holds[thing]?.isTold = true
         }
@@ -320,7 +320,7 @@ extension BusBoard {
     func nextMoment(after now: AwakeTime) -> Int? {
         var moments: [Int] = []
         for hold in holds.values where hold.state != .user {
-            if hold.state == .offered || hold.run == nil, let ends = hold.ends { moments += [ends, ends - BusRules.warning] }
+            if hold.state == .offered || hold.run == nil, let ends = hold.ends { moments += [ends, ends - BusRules.warning(of: hold.minutes)] }
             if let closed = hold.closedSince { moments.append(closed + BusRules.grace) }
         }
         for place in line where place.run == nil {

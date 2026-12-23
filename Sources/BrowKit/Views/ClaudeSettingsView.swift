@@ -10,6 +10,7 @@ struct ClaudeSettingsTab: View {
     @ObservedObject var store: LimitsStore
     /// The groups that have tools. A switch for nothing is not shown.
     var groups = Set(McpTools.all.map(\.group))
+    @State private var hasDeletedMessages = false
 
     var body: some View {
         Form {
@@ -47,6 +48,14 @@ struct ClaudeSettingsTab: View {
                                    isOn: Binding(get: { access.crossesModes }, set: access.setCrossesModes))
                                 .disabled(!access.isOn(.messages))
                             note("Off: such a message waits until you let it through.")
+                        }
+                        .padding(.leading, 16)
+                        HStack {
+                            note("What sessions write to each other is deleted after 7 days.")
+                            Spacer()
+                            Button(hasDeletedMessages ? "Deleted" : "Delete now") { Task { hasDeletedMessages = await access.deleteMessages() } }
+                                .controlSize(.small)
+                                .disabled(hasDeletedMessages)
                         }
                         .padding(.leading, 16)
                     }

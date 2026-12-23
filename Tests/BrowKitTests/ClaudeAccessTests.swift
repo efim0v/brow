@@ -56,6 +56,18 @@ final class ClaudeAccessTests: XCTestCase {
         XCTAssertEqual(plugin.calls, [])
     }
 
+    func testMessagesAreDeletedNow() async throws {
+        let access = access(MadeUpPlugin())
+        let nothing = await access.deleteMessages()
+        XCTAssertTrue(nothing)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: switches.folder.database.path), "no store is made for it")
+        // No folder of that name can be: what the store says is passed on.
+        try FileManager.default.createDirectory(at: switches.folder.database, withIntermediateDirectories: true)
+        let broken = await access.deleteMessages()
+        XCTAssertFalse(broken)
+        XCTAssertTrue(access.problem?.hasPrefix("Brow could not delete the messages: ") ?? false)
+    }
+
     func testOnAndOffForEveryAccount() async {
         let plugin = MadeUpPlugin(["/off": .switchedOff], refuses: ["/full"])
         let access = access(plugin)

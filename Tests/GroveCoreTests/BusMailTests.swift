@@ -415,10 +415,10 @@ final class BusMailTests: XCTestCase {
         XCTAssertNil(try bytes().range(of: Data("A secret plan".utf8)), "nor is it on the disk")
     }
 
-    func testClearNow() throws {
+    func testDeleteNow() throws {
         try send(Letter(to: "offline-sync", "A secret plan"), by: media)
         _ = try ask("A secret question?")
-        try bus.clearMessages()
+        try Bus.deleteMessages(in: mac.harness.folder)
         XCTAssertEqual(try texts(sync), [])
         XCTAssertNil(try bytes().range(of: Data("secret".utf8)))
         XCTAssertEqual(try woken(media).count, 1, "it does not wait for an answer that cannot come")

@@ -152,6 +152,17 @@ final class BusTests: XCTestCase {
         assertRefused("Others wait", try bus.reserve(staging(5, extend: true), by: media))
     }
 
+    /// It has only just begun: there is nothing to finish yet.
+    func testAShortTurnIsNotWarnedAtOnce() throws {
+        _ = try held(bus.reserve(staging(4), by: media))
+        _ = try waiting(bus.reserve(staging(20), by: sync))
+        XCTAssertEqual(try bus.takeNews(for: media), [])
+        let (board, facts) = try bus.look()
+        XCTAssertEqual(board.nextMoment(after: facts.now), facts.second + 120)
+        mac.pass(minutes: 2)
+        XCTAssertEqual(try bus.takeNews(for: media), [.endsSoon(thing: "staging", minutes: 2)])
+    }
+
     func testWhenTheTimeIsUpTheNextOneIsWarned() throws {
         _ = try held(bus.reserve(staging(40), by: media))
         _ = try waiting(bus.reserve(staging(20), by: sync))

@@ -154,10 +154,10 @@ public enum McpTools {
 /// in every session. One switched on is seen by the sessions that connect from then on: a
 /// session asks for the list once.
 public struct McpSwitches: Sendable {
-    private let folder: String
-    private var file: String { folder + "/mcp.json" }
+    public let folder: HarnessFolder
+    private var file: String { folder.root.path + "/mcp.json" }
 
-    public init(folder: String = HarnessFolder.live().root.path) { self.folder = folder }
+    public init(folder: String = HarnessFolder.live().root.path) { self.folder = HarnessFolder(root: URL(fileURLWithPath: folder, isDirectory: true)) }
 
     /// One that is there and cannot be read switches everything off: what the user had switched
     /// off in it does not come back on by an accident.
@@ -223,7 +223,7 @@ public struct McpSwitches: Sendable {
             return object
         }
         // Whoever sits by a session (`BusWaiter`) goes when it is switched off.
-        utimes(HarnessFolder(root: URL(fileURLWithPath: folder, isDirectory: true)).signal.path, nil)
+        utimes(folder.signal.path, nil)
     }
 }
 

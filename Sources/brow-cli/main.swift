@@ -338,7 +338,9 @@ func cmdDoctor(_ rest: [String]) async -> Int32 {
 
 let usageText = ToolName.usage(toolName)
 
-let argv = Array(CommandLine.arguments.dropFirst())
+var argv = Array(CommandLine.arguments.dropFirst())
+// `brow help move` is `brow move --help`.
+if argv.count > 1, argv[0] == "help" { argv = [argv[1], "--help"] }
 guard let command = argv.first else {
     eprint(usageText)
     exit(2)

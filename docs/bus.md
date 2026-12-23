@@ -49,7 +49,7 @@ An agent that needs the server for more than one command calls `reserve`. It get
 
 ## Messages
 
-`send` writes to one session, by its name. A question wants an answer, within 30 minutes if nothing else is said (at most 12 hours). When none comes, the session that asked is told so and goes on; what comes later is still delivered. An answer names its question (`answers`); without it, word to a session whose question has been read and is open counts as the answer, or it would wake nobody. An agent that a session has started sees who is there and what they share, but not the messages, answers and news for its session: they are for the main conversation, and would be lost in an agent.
+`send` writes to one session, by its name. A question wants an answer, within 30 minutes if nothing else is said (at most 12 hours). When none comes, the session that asked is told so and goes on; what comes later is still delivered. An answer names its question (`answers`); without it, word to a session whose question has been read and is open counts as the answer, or it would wake nobody. Where two are open, it has to say which. An agent that a session has started sees who is there and what they share, but not the messages, answers and news for its session: they are for the main conversation, and would be lost in an agent.
 
 **Which ones wait for you.** Claude Code asks for permission before it does something, unless it was started to skip that. A message between one session that asks and one that skips it is held in Brow until you let it go or drop it: otherwise a session that has read a harmful page could steer another one that may do anything. The same when Brow does not know yet how a session is set, which is so until its first tool call of Brow's or the end of its first turn. The one answer to a question you have let through needs no second look; whatever comes after it, or asks something back, does. If the time for an answer is over before you let the question through, it begins again then.
 
@@ -88,7 +88,7 @@ The line is Brow's own and holds nothing of what a session wrote, except names o
 
 What does not wake it is told to a session that is working at once, and to an idle one with its next call.
 
-- One wake is a turn, and costs what a turn costs. A session whose account is full is woken after the reset.
+- One wake is a turn, and costs what a turn costs. From 95 % of a limit on, only the user's own answer wakes a session, as long as a turn still works there; the rest is told after the reset.
 - Nobody but Claude Code is ever told that a session "hears". `"hears": true` means that a waiter runs next to it.
 - Sessions that were open before you switched it on, or that have not finished a turn since, have none. They get everything with their next call of a tool. `/reload-plugins` or a restart helps.
 - In an editor, in the desktop app and under `claude -p` there is none: Claude Code would wait for it. There the answers of `send` and `reserve` tell the session to look once more before its turn ends. What Brow starts itself runs without hooks.

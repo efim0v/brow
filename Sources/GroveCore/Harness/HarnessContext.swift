@@ -22,8 +22,12 @@ public struct HarnessContext: Sendable {
     var inbound: @Sendable (_ configDir: String?, _ cwd: String?) -> Inbound = { Inbound.of(configDir: $0, cwd: $1) }
     /// How the session of a Claude Code process asked for permission when the user last typed something.
     var prompted: @Sendable (_ process: ProcessIdentity, _ configDir: String) -> Prompted? = HarnessContext.prompted
-    /// Until when an account has nothing left; nil: it has.
-    var fullUntil: @Sendable (_ configDir: String) -> Date? = HarnessContext.fullUntil(McpContext())
+    /// Until when a limit of an account stands at `used` percent or more; nil: none does.
+    var reset: @Sendable (_ configDir: String, _ used: Double) -> Date? = HarnessContext.reset(McpContext())
+    /// It counts as full: what is left is not for what other sessions want.
+    func fullUntil(_ configDir: String) -> Date? { reset(configDir, McpReading.full) }
+    /// Nothing is left, and a turn would fail.
+    func emptyUntil(_ configDir: String) -> Date? { reset(configDir, AccountQueue.empty) }
 
     /// A mode in Claude Code's words, and when it was so.
     struct Prompted: Sendable, Equatable {
@@ -60,12 +64,12 @@ public struct HarnessContext: Sendable {
     }
 
     /// What `context` knows of the limits: in a test it has a home and a clock of its own.
-    mutating func useLimits(of context: McpContext) { fullUntil = Self.fullUntil(context) }
+    mutating func useLimits(of context: McpContext) { reset = Self.reset(context) }
 
-    private static func fullUntil(_ context: McpContext) -> @Sendable (String) -> Date? {
+    private static func reset(_ context: McpContext) -> @Sendable (String, Double) -> Date? {
         // Nobody writes it from here on.
         nonisolated(unsafe) let context = context
-        return { McpReading.of(configDir: $0, context: context)?.fullUntil(context.now()) }
+        return { McpReading.of(configDir: $0, context: context)?.reset(at: $1, context.now()) }
     }
 
     /// The hooks say how a session asks for permission when a turn ends and when it calls one of

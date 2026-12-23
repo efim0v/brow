@@ -62,12 +62,14 @@ struct McpReading {
     /// The limit whose reset gives the account room again; nil when it has room, or its reset has
     /// passed since the reading. With two full there is room only after the later reset. One
     /// model's week does not count: the session may use another model.
-    var fullLimit: Limit? {
-        limits.filter { $0.model == nil && $0.resetsAt != nil && $0.used >= Self.full }.max { $0.resetsAt! < $1.resetsAt! }
+    var fullLimit: Limit? { last(at: Self.full) }
+
+    private func last(at used: Double) -> Limit? {
+        limits.filter { $0.model == nil && $0.resetsAt != nil && $0.used >= used }.max { $0.resetsAt! < $1.resetsAt! }
     }
 
-    /// Until when the account has nothing left.
-    func fullUntil(_ now: Date) -> Date? { fullLimit?.resetsAt.flatMap { $0 > now ? $0 : nil } }
+    /// Until when a limit of the account stands at `used` percent or more.
+    func reset(at used: Double, _ now: Date) -> Date? { last(at: used)?.resetsAt.flatMap { $0 > now ? $0 : nil } }
 
     /// What to say when it cannot be known who the folder is signed in as, for its file
     /// cannot be read; nil when it can.

@@ -93,6 +93,15 @@ final class BusMailTests: XCTestCase {
         XCTAssertNil(try send(Letter(to: "media-upload", "The tests are green."), by: sync).answers, "one answer, and then notes again")
     }
 
+    /// With two open the wrong one would be closed, and its sender would go on by it.
+    func testOfTwoQuestionsAnAnswerSaysWhichItIsFor() throws {
+        let first = try ask(), second = try ask("And the index?")
+        XCTAssertEqual(try texts(sync).count, 2)
+        try assertRefused("\(first.id) (“Is the schema final?”), \(second.id) (“And the index?”)", Letter(to: "media-upload", "Yes."), by: sync)
+        XCTAssertEqual(try send(Letter(to: "media-upload", "Yes.", answers: first.id), by: sync).answers, first.id)
+        XCTAssertEqual(try send(Letter(to: "media-upload", "It stays."), by: sync).answers, second.id, "one is left")
+    }
+
     func testANoteWakesNobody() throws {
         try send(Letter(to: "offline-sync", "The API moved to /v2."), by: media)
         XCTAssertEqual(try woken(sync), [])

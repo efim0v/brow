@@ -30,6 +30,8 @@ public struct AccountQueue: Codable, Sendable, Equatable {
     /// At this much of a window an account is as good as full: a turn begun there would not
     /// be finished.
     public static let threshold: Double = 95
+    /// Nothing is left of the limit: a turn fails.
+    public static let empty: Double = 100
 
     /// An account whose sign-in ends sooner than this comes after the others: a conversation that
     /// went there would stop in the middle of the night.

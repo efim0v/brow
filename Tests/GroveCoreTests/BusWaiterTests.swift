@@ -264,28 +264,44 @@ final class BusWaiterTests: XCTestCase {
         try eventually("it is woken") { sync.code(1) == BusWaiter.wakes }
     }
 
+    /// So much of the 5-hour limit of the account is used, as Brow has read it.
+    private func use(_ percent: Double) throws {
+        try JSONSerialization.data(withJSONObject: ["oauthAccount": ["organizationUuid": "org-1", "emailAddress": "someone@example.com"]])
+            .write(to: fixture.root.appendingPathComponent(".claude.json"))
+        let store = LimitSnapshotStore(directory: fixture.folder.root.path)
+        var file = store.loadFile()
+        let reset = ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600))
+        file.snapshots["org-1"] = LimitSnapshot(organizationUuid: "org-1", fetchedAt: Date(),
+                                                fiveHour: CapturedWindow(usedPercentage: percent, resetsAt: reset), sevenDay: nil, scoped: [])
+        try store.saveFile(file)
+    }
+
     /// A turn would fail there. It is woken when there is room again, and nothing is lost.
     func testAFullAccountIsLeftAlone() throws {
         let (media, sync) = try two()
-        try JSONSerialization.data(withJSONObject: ["oauthAccount": ["organizationUuid": "org-1", "emailAddress": "someone@example.com"]])
-            .write(to: fixture.root.appendingPathComponent(".claude.json"))
-        func used(_ percent: Double) throws {
-            let store = LimitSnapshotStore(directory: fixture.folder.root.path)
-            var file = store.loadFile()
-            let reset = ISO8601DateFormatter().string(from: Date().addingTimeInterval(3600))
-            file.snapshots["org-1"] = LimitSnapshot(organizationUuid: "org-1", fetchedAt: Date(),
-                                                    fiveHour: CapturedWindow(usedPercentage: percent, resetsAt: reset), sevenDay: nil, scoped: [])
-            try store.saveFile(file)
-        }
-        try used(100)
+        try use(100)
         _ = try bus.send(Letter(to: "offline-sync", "Is the schema final?", asks: true), by: media.asker)
         usleep(1_000_000)
         XCTAssertNil(sync.code(1))
-        try used(3)
+        try use(3)
         // Any change makes it look, and otherwise it looks at the time of the reset.
         _ = try bus.send(Letter(to: "offline-sync", "And the index?"), by: media.asker)
         try eventually("it is woken") { sync.code(1) == BusWaiter.wakes }
         XCTAssertEqual(sync.text(1), "Brow: 2 messages from media-upload wait. Call \"around\".")
+    }
+
+    /// Near the end of a limit another session's word waits for the reset, and the user's answer does not.
+    func testTheLastOfALimitIsTheUsers() throws {
+        let (media, sync) = try two()
+        let asked = try bus.store.ask([NewQuestion(title: "Keep the old table?", why: "It is 2 GB.", kind: .choice,
+                                                   parts: [.init(options: [.init(key: "1", text: "Yes"), .init(key: "2", text: "No")])])], from: sync.asker)
+        try use(97)
+        _ = try bus.send(Letter(to: "offline-sync", "Is the schema final?", asks: true), by: media.asker)
+        usleep(1_000_000)
+        XCTAssertNil(sync.code(1))
+        try bus.store.answer(asked[0].id, with: Reply(.picks([.option("1")])), pause: 0)
+        try eventually("it is woken") { sync.code(1) == BusWaiter.wakes }
+        XCTAssertEqual(sync.text(1), "Brow: 1 answer from the user waits. Call \"answers\".\nBrow: 1 message from media-upload waits. Call \"around\".")
     }
 
     func testABrokenStoreIsNoTrouble() throws {

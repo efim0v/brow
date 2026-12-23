@@ -51,6 +51,8 @@ final class SessionCommandsTests: XCTestCase {
                 XCTAssertEqual(answer.error, "", "\(command) \(help)")
             }
         }
+        XCTAssertEqual(try brow("help", "bus").output, try brow("bus", "--help").output)
+        XCTAssertEqual(try brow("help", "nothing").code, 1)
     }
 
     /// A branch the user has made says it comes from the first one too, and is no move of Brow's.

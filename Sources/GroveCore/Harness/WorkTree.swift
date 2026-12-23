@@ -100,6 +100,8 @@ public struct WorkTree: Sendable, Equatable {
     public var answers: [String: LeafAnswer] = [:]
     /// Files that could not be read, in words for the user.
     public var problems: [String] = []
+    /// Sources whose file cannot be read now: what is here of them is what it said when it could.
+    public var stale: Set<String> = []
 
     static let contract = 1
 
@@ -134,9 +136,15 @@ public struct WorkTree: Sendable, Equatable {
     // MARK: - Reading
 
     /// Reads the folder as it is now. A file that does not follow the contract is left out and
-    /// named; the others are read. The files are replaced whole by their tool, so none is ever
-    /// read half written.
+    /// named; the others are read.
     static func read(folder: String, answers: [String: Any]) -> WorkTree {
+        var none: [String: Data] = [:]
+        return read(folder: folder, answers: answers, last: &none)
+    }
+
+    /// The same for somebody who reads it again and again. `last`: each file as it was when it could
+    /// be read; that stands in for one that cannot, until it is whole again or gone.
+    static func read(folder: String, answers: [String: Any], last: inout [String: Data]) -> WorkTree {
         var tree = WorkTree(folder: folder)
         let dir = sourcesFolder(folder)
         guard let listed = try? FileManager.default.contentsOfDirectory(atPath: dir) else {
@@ -144,22 +152,28 @@ public struct WorkTree: Sendable, Equatable {
             return tree
         }
         var files: [(name: String, object: [String: Any])] = []
+        let known = last
+        last = [:]
         for file in listed.sorted() where file.hasSuffix(".json") && !file.hasPrefix(".") {
             let name = String(file.dropLast(".json".count))
-            guard let data = FileManager.default.contents(atPath: dir + "/" + file),
-                  let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-                tree.problems.append("\(file) is not JSON.")
-                continue
+            let data = FileManager.default.contents(atPath: dir + "/" + file)
+            let object = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let problem: String
+            if let object, let data {
+                if object["contract"] as? Int != contract { problem = "\(file) follows another contract than \(contract)." }
+                else if object["source"] as? String != name { problem = "\(file) names another source than its own." }
+                else {
+                    files.append((name, object))
+                    last[name] = data
+                    continue
+                }
+            } else { problem = "\(file) is not JSON." }
+            tree.problems.append(problem)
+            if let before = known[name], let object = (try? JSONSerialization.jsonObject(with: before)) as? [String: Any] {
+                files.append((name, object))
+                last[name] = before
+                tree.stale.insert(name)
             }
-            guard object["contract"] as? Int == contract else {
-                tree.problems.append("\(file) follows another contract than \(contract).")
-                continue
-            }
-            guard object["source"] as? String == name else {
-                tree.problems.append("\(file) names another source than its own.")
-                continue
-            }
-            files.append((name, object))
         }
         var names: [String: String] = [:]
         for (source, object) in files {

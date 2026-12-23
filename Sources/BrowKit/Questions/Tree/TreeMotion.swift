@@ -18,6 +18,8 @@ struct TreeMotion {
     static let glide: TimeInterval = 0.32
     static let light: TimeInterval = 0.14
     static let telling: TimeInterval = 0.32
+    /// The overview comes and goes.
+    static let mapping: TimeInterval = 0.25
 
     private struct Flight {
         var from, to: TreeCamera
@@ -28,7 +30,7 @@ struct TreeMotion {
 
     private(set) var camera = TreeCamera()
     private(set) var nodes: [TreeRenderer.Node] = []
-    /// Nothing slides or flies: things fade where they are to be.
+    /// Nothing slides or flies: the camera is there at once, and a node fades in where it is to be.
     var reducesMotion = false
 
     private var flight: Flight?
@@ -37,6 +39,7 @@ struct TreeMotion {
     private var tellsFrom: TimeInterval?
     private var hovered: (now: Int, before: Int, from: TimeInterval) = (-1, -1, -.infinity)
     private var selected: (now: Int, before: Int, from: TimeInterval) = (-1, -1, -.infinity)
+    private var mapped: (now: Bool, from: TimeInterval) = (true, -.infinity)
 
     init(camera: TreeCamera = TreeCamera()) { self.camera = camera }
 
@@ -53,12 +56,7 @@ struct TreeMotion {
     mutating func fly(to camera: TreeCamera, middle: CGPoint, folding: Bool = false, at now: TimeInterval) {
         throwing = nil
         guard camera != self.camera else { flight = nil; return }
-        if reducesMotion {
-            look(camera)
-            for index in nodes.indices { nodes[index].alphaFrom = 0; nodes[index].from = nodes[index].to }
-            movesFrom = now
-            return
-        }
+        if reducesMotion { look(camera); return }
         flight = Flight(from: self.camera, to: camera, middle: middle, start: now, spring: folding ? Self.folding : Self.flying)
     }
 
@@ -122,6 +120,13 @@ struct TreeMotion {
         selected = (index ?? -1, selected.now, now)
     }
 
+    var showsMap: Bool { mapped.now }
+
+    mutating func showMap(_ shows: Bool, at now: TimeInterval) {
+        guard mapped.now != shows else { return }
+        mapped = (shows, now)
+    }
+
     /// The nodes have other numbers now.
     mutating func renumber(selected: Int?, hovered: Int?) {
         self.selected = (selected ?? -1, -1, -.infinity)
@@ -172,7 +177,7 @@ struct TreeMotion {
         if let from = tellsFrom {
             if now - from >= Self.telling { tellsFrom = nil } else { moves = true }
         }
-        if now - hovered.from < Self.light || now - selected.from < Self.light { moves = true }
+        if now - hovered.from < Self.light || now - selected.from < Self.light || now - mapped.from < Self.mapping { moves = true }
         return moves
     }
 
@@ -201,6 +206,8 @@ struct TreeMotion {
             frame.window = four(window)
             frame.mapOrigin = SIMD2(Float(map.origin.x), Float(map.origin.y))
             frame.mapScale = SIMD2(Float(map.scale.width), Float(map.scale.height))
+            let part = Self.ramp(mapped.from, now, Self.mapping)
+            frame.mapShows = mapped.now ? part : 1 - part
         }
         return frame
     }

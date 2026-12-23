@@ -103,6 +103,53 @@ final class QuestionTreeViewTests: XCTestCase {
         XCTAssertFalse(section.canvas.layout.places[branch].isOpen, "space folds")
     }
 
+    /// A file that is broken for a moment, as when a session writes it by hand: its questions stay, the page
+    /// says so, and an answer waits until it is whole.
+    func testASourceThatCannotBeReadKeepsItsQuestions() async throws {
+        let world = try QuestionsWorld(tree: true)
+        await world.read()
+        let section = section(world)
+        section.turn(to: .tree(at: nil))
+        try await world.eventually("a tree") { section.canvas.isReady && section.canvas.tree.node("tree/guide-map") != nil }
+        section.canvas.go(to: "tree/guide-map")
+        try Data("{ half".utf8).write(to: URL(fileURLWithPath: world.tree + "/sources/guide.json"))
+        await world.read()
+        try await world.eventually("a word about it") { section.canvas.tree.problems == ["guide.json is not JSON."] }
+        XCTAssertTrue(section.canvas.tree.isPartlyOld)
+        XCTAssertEqual(section.canvas.selected, "tree/guide-map")
+        XCTAssertEqual(world.model.open.count, 3, "on the home page too")
+        let form = section.form(for: try world.question("tree/guide-map"))
+        form.choose(.option("1"))
+        form.answer()
+        await world.model.caughtUp()
+        world.clock.pass(20)
+        await world.read()
+        XCTAssertNil(try world.leaf("guide-map"), "nobody knows what it asks now")
+        XCTAssertNil(world.model.problem)
+        try world.publish()
+        await world.read()
+        XCTAssertNotNil(try world.leaf("guide-map"))
+        try await world.eventually("all is well") { section.canvas.tree.problems.isEmpty && !section.canvas.tree.isPartlyOld }
+    }
+
+    /// ⌘F twice is what one does to go back to the field.
+    func testFindOnTheTreeNeverOpensTheHomesSearch() async throws {
+        let world = try QuestionsWorld(tree: true)
+        await world.read()
+        let section = section(world)
+        section.turn(to: .tree(at: nil))
+        try await world.eventually("a tree") { section.canvas.isReady }
+        section.takesKeys(on: .tree(at: nil), { section.canvas.press($0) })
+        for _ in 0..<2 {
+            XCTAssertTrue(section.handleKey(.find))
+            XCTAssertTrue(section.canvas.isSearching)
+            XCTAssertFalse(section.search.isOpen)
+        }
+        section.takesKeys(on: .tree(at: nil), { _ in false })
+        XCTAssertFalse(section.handleKey(.find), "whatever the canvas does with it")
+        XCTAssertFalse(section.search.isOpen)
+    }
+
     /// Where the user left the tree is kept beside the questions, and nowhere before that.
     func testTheWayItWasLeftIsKept() async throws {
         let world = try QuestionsWorld(tree: true)

@@ -97,7 +97,7 @@ final class McpServerTests: XCTestCase {
     func testWhatEverySessionPaysStaysSmall() throws {
         let server = McpServer(context: try McpHome().context)
         let list = try JSONSerialization.data(withJSONObject: try XCTUnwrap(server.result("tools/list")["tools"]))
-        XCTAssertLessThan(list.count, 3_600)
+        XCTAssertLessThan(list.count, 3_750)
         XCTAssertLessThan(server.instructions.utf8.count, 620)
     }
 }

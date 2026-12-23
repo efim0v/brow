@@ -122,7 +122,7 @@ func cmdMove(_ rest: [String]) async -> Int32 {
         }
         mover = SessionMover(.init(folders: folders, store: try HarnessStore(), tool: try SupervisorTool.install(shipped, in: folders)))
     } catch {
-        eprint((error as? LocalizedError)?.errorDescription ?? "\(error)")
+        eprint(error.inWords)
         return 1
     }
     // What an earlier move left unfinished comes first, whether it is asked for or not. A look

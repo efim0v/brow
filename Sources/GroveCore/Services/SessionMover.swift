@@ -58,6 +58,7 @@ public struct SessionMover: Sendable {
     /// How long each step may take before it counts as failed.
     struct Patience {
         var copy: TimeInterval = 60
+        var login: TimeInterval = 20
         var end: TimeInterval = 10
         /// How long a transcript has to stand still before its session is killed.
         var still: TimeInterval = 2
@@ -311,7 +312,10 @@ public struct SessionMover: Sendable {
     }
 
     func signedIn(_ account: AccountConfig) async throws -> Bool {
-        let result = try await claude(["auth", "status"], as: account, cwd: setup.home, timeout: 20)
+        let result: ProcessResult
+        do { result = try await claude(["auth", "status"], as: account, cwd: setup.home, timeout: patience.login) } catch GroveError.timeout {
+            throw MoveProblem.noAnswer(seconds: Int(patience.login))
+        }
         let status = (try? JSONSerialization.jsonObject(with: Data(result.stdout.utf8))) as? [String: Any]
         return status?["loggedIn"] as? Bool == true
     }
@@ -337,8 +341,10 @@ public struct SessionMover: Sendable {
             }
             let words = result.stderr.split(separator: "\n").last { !$0.hasPrefix("Warning:") }
             return words.map(String.init) ?? "claude ended with \(result.exitCode)"
+        } catch GroveError.timeout {
+            return "it took longer than \(Int(patience.copy)) seconds"
         } catch {
-            return String(describing: error)
+            return error.inWords
         }
     }
 
@@ -535,7 +541,8 @@ public struct SessionMover: Sendable {
             try enter(.ending, &journal, progress)
         } catch {
             // It goes on running. Held, it would come back when its user leaves it.
-            runs.clearHold(run)
+            journal.problem = error.inWords
+            finish(.kept, &journal, progress)
             throw error
         }
         guard await end(plan.process, writing: plan.transcript) else {
@@ -583,7 +590,7 @@ public struct SessionMover: Sendable {
             try record(journal)
             note(.starting, &journal, progress)
         } catch {
-            return try await goBack(&journal, original, because: String(describing: error), notes: dropped, progress)
+            return try await goBack(&journal, original, because: error.inWords, notes: dropped, progress)
         }
         stopped.moved = true
         look(at: &journal, telling: &stopped)
@@ -1083,7 +1090,7 @@ public struct SessionMover: Sendable {
     func start(_ command: SupervisedCommand, session: String, in configDir: String, run: String, within limit: TimeInterval? = nil) async -> String? {
         let limit = limit ?? patience.start
         let starts = runs.run(run)?.starts ?? 0
-        do { try runs.setNext(command, for: run) } catch { return String(describing: error) }
+        do { try runs.setNext(command, for: run) } catch { return error.inWords }
         var failure: String?
         let isUp = await wait(limit, every: 20_000_000) {
             if Self.isOpen(session, in: configDir) { return true }
@@ -1127,6 +1134,7 @@ public enum MoveProblem: Error, Sendable, Equatable, CustomStringConvertible {
     case notReady(String, AccountReadiness.Obstacle)
     case cannotStay(TerminalPlace.Obstacle)
     case cannotCopy(String)
+    case noAnswer(seconds: Int)
     case didNotEnd
     /// Ended, and not running anywhere. `resume` opens it by hand.
     case lost(String, resume: String)
@@ -1185,6 +1193,8 @@ public enum MoveProblem: Error, Sendable, Equatable, CustomStringConvertible {
             return "This session cannot be started again in place. \(obstacle.sentence) It can open in a new tab."
         case .cannotCopy(let words):
             return "Claude Code cannot copy this conversation: \(words)"
+        case .noAnswer(let seconds):
+            return "Claude Code did not answer in \(seconds) seconds. Try again."
         case .didNotEnd:
             return "The session did not end, so it was not moved."
         case .lost(let reason, let resume):

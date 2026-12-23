@@ -129,7 +129,7 @@ public struct SessionEngine: SessionMoving {
 
     /// The engine's own reason, closed with a full stop: another sentence follows it.
     static func sentence(_ error: Error) -> String {
-        let text = ((error as? LocalizedError)?.errorDescription ?? String(describing: error)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = error.inWords.trimmingCharacters(in: .whitespacesAndNewlines)
         return text.isEmpty || ".!?…".contains(text.last!) ? text : text + "."
     }
 }

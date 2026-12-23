@@ -52,7 +52,7 @@ final class SessionMoverTests: XCTestCase {
     sub slurp { open(my $f, "<", shift) or return; local $/; <$f> }
     sub spill { my ($path, $text) = @_; open(my $f, ">", "$path.tmp"); print $f $text; close $f; rename "$path.tmp", $path }
     sub note { open(my $f, ">>", "$dir/../log"); print $f join(" ", @_), "\n"; close $f }
-    if ($is{auth}) { print -e "$dir/signed-out" ? "{\"loggedIn\": false}" : "{\"loggedIn\": true}"; exit }
+    if ($is{auth}) { sleep 0.02 while -e "$dir/slow-to-answer"; print -e "$dir/signed-out" ? "{\"loggedIn\": false}" : "{\"loggedIn\": true}"; exit }
     my $cwd = $ENV{PWD}; { require Cwd; $cwd = Cwd::getcwd() } $cwd .= "/.claude/worktrees/" . after("--worktree") if $is{"--worktree"}; (my $name = $cwd) =~ s/[^A-Za-z0-9]/-/g;
     if ($is{"-p"}) {
         my $text = slurp(after("--resume")) // do { print STDERR "No conversation found\n"; exit 1 };
@@ -647,6 +647,41 @@ final class SessionMoverTests: XCTestCase {
         XCTAssertEqual(running(first).map(\.sessionId), [session])
     }
 
+    /// It stands on the session's card: no command line, and nothing only a program reads.
+    func testWhatWentWrongIsSaidInWords() async throws {
+        try mark("slow-copy", second)
+        let late = try start()
+        var mover = try mover(late)
+        let ready = try await mover.plan(current(), to: second, accounts: [first, second])
+        mover.patience.copy = 2
+        let slow = try await mover.move(ready)
+        XCTAssertEqual(slow.problem, "Claude Code did not copy the conversation: it took longer than 2 seconds")
+        late.send("/exit\n")
+        XCTAssertNotNil(late.waitForEnd())
+        try FileManager.default.removeItem(atPath: second.configDir + "/slow-copy")
+
+        let terminal = try start(), store = HarnessFolder(root: folders.root).database.path
+        mover = try self.mover(terminal)
+        mover.patience.login = 2
+        try mark("slow-to-answer", second)
+        do {
+            _ = try await mover.plan(current(), to: second, accounts: [first, second])
+            XCTFail("nobody knows whether it is signed in")
+        } catch { XCTAssertEqual("\(error)", "Claude Code did not answer in 2 seconds. Try again.") }
+        try FileManager.default.removeItem(atPath: second.configDir + "/slow-to-answer")
+        let plan = try await mover.plan(current(), to: second, accounts: [first, second])
+        let unwritten = try await mover.move(plan) { step in
+            guard step == .copied else { return }
+            let sqlite = Process()
+            sqlite.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+            sqlite.arguments = [store, "ALTER TABLE session RENAME TO gone"]
+            try? sqlite.run()
+            sqlite.waitUntilExit()
+        }
+        XCTAssertEqual(unwritten.step, .returned)
+        XCTAssertEqual(unwritten.problem?.hasPrefix("Brow's store: "), true, unwritten.problem ?? "")
+    }
+
     func testASessionThatOpensNowhereIsLostAndSaysHowToOpenIt() async throws {
         try mark("broken", second)
         let terminal = try start()
@@ -1079,6 +1114,24 @@ final class SessionMoverTests: XCTestCase {
         XCTAssertEqual(settled.map(\.step), [.kept])
         XCTAssertFalse(terminal.output.contains("run ab12"))
         XCTAssertEqual(running(first).map(\.sessionId), [])
+    }
+
+    /// Its user has read why: nothing is left to settle, and to say in other words.
+    func testAMoveThatCouldNotBeginIsOver() async throws {
+        let terminal = try startInShell(), mover = try mover(terminal, shell: true), runs = folders.runs
+        let plan = try await mover.plan(current(), to: second, accounts: [first, second])
+        try PrivateFile.makeFolder(runs)
+        defer { chmod(runs.path, 0o700) }
+        do {
+            _ = try await mover.move(plan) { if $0 == .planned { chmod(runs.path, 0o500) } }
+            XCTFail("the supervisor cannot be told")
+        } catch {}
+        chmod(runs.path, 0o700)
+        XCTAssertEqual(mover.journals.all().map(\.step), [.kept])
+        XCTAssertEqual(mover.journals.all().first?.problem?.contains("cannot write"), true)
+        XCTAssertEqual(running(first).map(\.sessionId), [session])
+        let settled = await mover.recover()
+        XCTAssertEqual(settled.map(\.step), [])
     }
 
     func testAMoveFromLongAgoIsNotTakenUpAgain() async throws {

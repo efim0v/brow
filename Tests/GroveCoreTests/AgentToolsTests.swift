@@ -41,7 +41,7 @@ final class AgentToolsTests: XCTestCase {
     private let video = #"""
         {"questions":[{"title":"Raise the upload limit for video?","why":"Phones now record 4K. A 20 s clip is about 90 MB.",
           "options":["200 MB for video only","Keep 25 MB"],"advice":1,"holds_up_work":true,"minutes":1,"topic":"Upload",
-          "without_answer":{"after_hours":8,"do":1}}]}
+          "without_answer":{"after_hours":8,"do":1,"can_be_undone":true}}]}
         """#
 
     func testAskAnswerAndRead() throws {
@@ -103,8 +103,11 @@ final class AgentToolsTests: XCTestCase {
         XCTAssertTrue(refusal(.ask, #"{"questions":[{"title":"A?","why":"b","options":["x","y"],"advice":3}]}"#).contains("no option 3"))
         XCTAssertTrue(refusal(.ask, #"{"questions":[{"title":"A?","why":"b","options":["x","y"],"minutes":true}]}"#).contains("`minutes`"))
         XCTAssertTrue(refusal(.ask, #"{"questions":[{"title":"A?","why":"b","kind":"approval","without_answer":{"after_hours":1,"do":"Go"}}]}"#).contains("own yes"))
-        XCTAssertTrue(refusal(.ask, #"{"questions":[{"title":"Old files?","why":"b","options":["Keep","Delete them"],"without_answer":{"after_hours":1,"do":2}}]}"#)
+        XCTAssertTrue(refusal(.ask, #"{"questions":[{"title":"Old files?","why":"b","options":["Keep","Delete them"],"without_answer":{"after_hours":1,"do":2,"can_be_undone":true}}]}"#)
             .contains("publishing, paying or deleting"))
+        XCTAssertTrue(refusal(.ask, #"{"questions":[{"title":"A?","why":"b","options":["x","y"],"without_answer":{"after_hours":1,"do":2}}]}"#)
+            .contains("`can_be_undone`"), "only the agent knows, so it has to say it")
+        XCTAssertTrue(refusal(.ask, #"{"questions":[{"title":"A?","why":"b","options":["x","y"],"topic":[1]}]}"#).contains("`topic`"))
         XCTAssertTrue(refusal(.ask, "{}").contains("needs `questions`"))
         XCTAssertTrue(refusal(.ask, "[1]").contains("JSON object"))
         XCTAssertTrue(refusal(.answers, #"{"answer":"yes"}"#).contains("no field `answer`"), "no tool gives an answer")
@@ -116,6 +119,24 @@ final class AgentToolsTests: XCTestCase {
         XCTAssertEqual(try store.progress(of: "media-upload").map(\.percent), [40])
         _ = try call(.progress, #"{"items":[{"key":"upload","done":true}]}"#)
         XCTAssertEqual(try store.progress(of: "media-upload").map(\.done), [true])
+    }
+
+    func testATopicCanBeAPath() throws {
+        let asked = try call(.ask, #"{"questions":[{"title":"A?","why":"b","options":["x","y"],"topic":["acme-shop","Upload","Limits"]}]}"#)
+        let id = try XCTUnwrap((asked["asked"] as? [[String: Any]])?.first?["id"] as? String)
+        XCTAssertEqual(try store.question(id)?.path, ["acme-shop", "Upload", "Limits"])
+        _ = try call(.progress, #"{"items":[{"key":"a","title":"Upload in parts","topic":["acme-shop","Upload"]},{"key":"b","title":"B","topic":"Upload"}]}"#)
+        XCTAssertEqual(Set(try store.progress().compactMap(\.topic)), ["acme-shop › Upload", "Upload"])
+    }
+
+    func testAWithdrawalThatComesTooLateGetsTheAnswer() throws {
+        let asked = try call(.ask, #"{"questions":[{"title":"A?","why":"b","options":["x","y"]}]}"#)
+        let id = try XCTUnwrap((asked["asked"] as? [[String: Any]])?.first?["id"] as? String)
+        try store.answer(id, with: Reply(.picks([.option("1")])), pause: 0, now: clock.now)
+        let output = try call(.answers, #"{"withdraw":["\#(id)"]}"#)
+        XCTAssertEqual(output["withdrawn"] as? [String], [])
+        XCTAssertEqual(output["already_answered"] as? [String], [id])
+        XCTAssertEqual((output["answers"] as? [[String: Any]])?.first?["answer"] as? String, "x")
     }
 
     // MARK: - Who calls
@@ -130,7 +151,8 @@ final class AgentToolsTests: XCTestCase {
         // brow (400) ← zsh (300) ← claude (200) ← zsh (100)
         let parents: [Int32: Int32] = [400: 300, 300: 200, 200: 100, 100: 1]
         func current(_ environment: [String: String] = [:]) -> Asker? {
-            Asker.current(of: 400, environment: environment, home: fixture.root.path, isLive: { _ in true }, parent: { parents[$0] })
+            Asker.current(of: 400, environment: environment, home: fixture.root.path, isLive: { _ in true },
+                          isClaudeCode: { _ in false }, parent: { parents[$0] })
         }
         XCTAssertNil(current())
         XCTAssertEqual(current(["CLAUDE_CODE_SESSION_ID": "from-environment"])?.id, "from-environment")
@@ -141,9 +163,67 @@ final class AgentToolsTests: XCTestCase {
         XCTAssertEqual(current()?.id, "after-clear", "/clear makes another session in the same process")
     }
 
+    /// One session has started another in its shell, with `-p`, which writes no record. It is
+    /// not the outer one, whose record is further up.
+    func testANestedSessionIsNotTheOuterOne() throws {
+        // brow (400) ← claude -p (300) ← zsh (250) ← claude (200)
+        let parents: [Int32: Int32] = [400: 300, 300: 250, 250: 200, 200: 1]
+        try record(200, "outer", in: ".claude")
+        func current(_ environment: [String: String]) -> Asker? {
+            Asker.current(of: 400, environment: environment, home: fixture.root.path, isLive: { _ in true },
+                          isClaudeCode: { [200, 300].contains($0) }, parent: { parents[$0] })
+        }
+        XCTAssertNil(current([:]), "nobody can say who it is")
+        XCTAssertEqual(current(["CLAUDE_CODE_SESSION_ID": "inner"])?.id, "inner")
+        XCTAssertFalse(Asker.isClaudeCode(getpid()))
+    }
+
+    /// An agent runs `brow` in its shell: it sees its own questions and speaks for nobody else.
+    /// Here this very test is the session, in a home folder of its own.
+    func testASessionSeesAndDoesOnlyItsOwnFromTheCommandLine() throws {
+        let home = fixture.root.path
+        try record(getpid(), "own", in: ".claude")
+        let real = try HarnessStore(folder: .standard(home: home))
+        let foreign = try real.ask([HarnessFixture.choice("Keep the old address format?")], from: Asker(id: "other"))[0].id
+        let own = try real.ask([HarnessFixture.choice()], from: Asker(id: "own"))[0].id
+        try real.answer(foreign, with: Reply(.picks([.option("1")])), pause: 0)
+        let open = try real.ask([HarnessFixture.choice("Which court?")], from: Asker(id: "other"))[0].id
+        func brow(_ arguments: String...) throws -> (status: Int32, output: String) {
+            let process = Process(), pipe = Pipe()
+            process.executableURL = try HarnessFixture.tool()
+            process.arguments = arguments
+            process.environment = ["HOME": home, "CFFIXED_USER_HOME": home, "PATH": "/usr/bin:/bin"]
+            process.standardOutput = pipe
+            process.standardError = pipe
+            try process.run()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+        }
+        XCTAssertEqual(try brow("questions", "show", own).status, 0)
+        for id in [open, foreign] { XCTAssertEqual(try brow("questions", "show", id).status, 1) }
+        let list = try brow("questions")
+        XCTAssertTrue(list.output.contains(own), list.output)
+        XCTAssertFalse(list.output.contains(open), list.output)
+        XCTAssertEqual(try brow("questions", "answers", "--session", "other").status, 1)
+        XCTAssertEqual(try real.waitingAnswers(for: "other"), 1, "it is still there for whoever it is for")
+        XCTAssertEqual(try brow("ask", "Mine?", "--why", "b", "--option", "x", "--option", "y", "--session", "other").status, 1)
+        XCTAssertEqual(try brow("questions", "answer", own, "--option", "1").status, 1)
+        XCTAssertEqual(try brow("questions", "answers", "--session", "own").status, 0)
+    }
+
+    /// A person reads folders, not ids.
+    func testTheListNamesSessionsByTheirFolder() throws {
+        _ = try store.ask([HarnessFixture.choice()], from: Asker(id: "0f3a9c21-1111-4222-8333-444455556666", cwd: "/work/acme-shop"))
+        let list = try fixture.run(["questions"]).output
+        XCTAssertTrue(list.contains("acme-shop · 0f3a9c21 "), list)
+        XCTAssertFalse(list.contains("4222"), list)
+    }
+
     func testARecordOfAProcessThatIsGoneDoesNotCount() throws {
         try record(200, "gone", in: ".claude")
-        XCTAssertNil(Asker.current(of: 400, environment: [:], home: fixture.root.path, isLive: { _ in false }, parent: { [400: 200][$0] }))
+        XCTAssertNil(Asker.current(of: 400, environment: [:], home: fixture.root.path, isLive: { _ in false },
+                                   isClaudeCode: { _ in false }, parent: { [400: 200][$0] }))
         XCTAssertEqual(Asker.parent(of: getpid()), getppid())
     }
 }

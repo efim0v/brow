@@ -69,7 +69,7 @@ public struct AccountReadiness: Sendable, Equatable {
             return AccountReadiness(obstacles: [.neverOpened], asksAboutChrome: true)
         }
         var obstacles: [Obstacle] = []
-        if SharedSessionStore.isBroken("\(dir)/projects/\(ClaudeService.mangle(folder))") { obstacles.append(.brokenLink) }
+        if SharedSessionStore.isBroken("\(AccountQueue.key(configDir))/projects/\(ClaudeService.mangle(folder))") { obstacles.append(.brokenLink) }
         let projects = own["projects"] as? [String: Any] ?? [:]
         for folder in [folder] + addedFolders.map({ $0.hasPrefix("/") ? $0 : folder + "/" + $0 }) {
             let asked = trustFolder(for: folder)

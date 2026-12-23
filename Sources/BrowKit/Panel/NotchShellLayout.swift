@@ -69,6 +69,12 @@ public struct NotchShellLayout: Equatable, Sendable {
     /// What the page in front asked for, or what the screen has: 432 pt on a 460 pt panel.
     public var contentWidth: CGFloat { frames.expanded.width - 2 * contentInsetX }
 
+    /// What a page is laid out at: its width, and the room between the switch row and the footer
+    /// of the panel as it will be, wherever its spring is now.
+    public var contentSize: CGSize {
+        CGSize(width: contentWidth, height: contentRoom(height: frames.expanded.height))
+    }
+
     /// Everything that is not the content: what a section's own height is added to.
     public var chrome: CGFloat { contentTop + Self.contentBottomGap + Self.footerHeight }
 

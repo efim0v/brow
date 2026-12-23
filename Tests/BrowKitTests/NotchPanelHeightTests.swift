@@ -232,6 +232,7 @@ final class StubSection: NotchSection {
     var keepsAlive = false
     var keepsAliveWhileClosed: Bool { keepsAlive }
     var preferredContentWidth: CGFloat = NotchGeometry.contentWidth
+    var wantsStage = false
 
     var page = AnyView(Color.clear)
 

@@ -409,6 +409,29 @@ final class WorkTreesTests: XCTestCase {
         XCTAssertEqual(left, ["answers.json"])
     }
 
+    /// An old page wipes an answer again and again, each time between Brow's look and its next
+    /// write: it is news for the look after, never the user clearing that answer.
+    func testAnAnswerWipedBetweenALookAndItsWriteComesBackEachTime() throws {
+        var source = Self.app
+        source["leaves"] = (0..<4).map { ["id": "app-\($0)", "path": "app", "title": "Question \($0)?", "kind": "go", "state": "ask"] }
+        try publish(source)
+        try trees.refresh(now: fixture.at(1))
+        let page = try Page(file)
+        try answer("app-0", Reply(.yes), at: 10)
+        for round in 1...3 {
+            trees.afterLook = {
+                self.trees.afterLook = nil
+                page.answers = (try? AnswersFile.read(self.file)) ?? [:]
+                page.answers["app-0"] = nil
+                try? page.set("app-older", ["text": "save \(round)"])
+            }
+            try answer("app-\(round)", Reply(.yes), at: TimeInterval(10 + round * 10))
+            XCTAssertNil(try inFile("app-0"), "the page has wiped it")
+            try trees.refresh(now: fixture.at(TimeInterval(15 + round * 10)))
+            for index in 0...round { XCTAssertEqual(try inFile("app-\(index)"), #"{"opt":"yes"}"#, "\(index) after save \(round)") }
+        }
+    }
+
     /// A save that lands exactly between Brow's look and its write.
     func testASaveInTheVeryMomentOfAWriteIsNotLost() throws {
         let page = try Page(file)

@@ -127,19 +127,20 @@ final class SessionPageModelTests: XCTestCase {
 
     func testTheRestGrowsWithTheRound() {
         XCTAssertEqual(SessionPageModel.rest(after: .milliseconds(20)), .seconds(5))
-        XCTAssertEqual(SessionPageModel.rest(after: .milliseconds(400)), .seconds(8))
+        XCTAssertEqual(SessionPageModel.rest(after: .milliseconds(800)), .seconds(8))
+        XCTAssertEqual(SessionPageModel.rest(after: .seconds(30)), .seconds(15), "a busy Mac does not stop the page")
     }
 
     func testTheFirstCountSaysHowFarItIsAndLaterOnesDoNot() async throws {
         let script = Script(), model = SessionPageModel()
-        script.steps = [0.2, 0.1, 0.6]
-        script.countTakes = .milliseconds(300)
+        script.steps = [0, 0.2, 0.1, 0.6]
+        script.countTakes = .milliseconds(400)
         var seen: [Double] = []
         let watch = model.$page.sink { if case .counting(let part)? = $0?.count { seen.append(part) } }
         defer { watch.cancel() }
         var following = Task { await model.follow(id, reader: script) { nil } }
         await until("it is counted") { model.page?.usage != nil }
-        XCTAssertEqual(seen, [0.2, 0.6], "never back")
+        XCTAssertEqual(seen, [0, 0.2, 0.6], "never back")
         following.cancel()
         await following.value
 

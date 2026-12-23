@@ -290,7 +290,7 @@ struct SessionPageTokens: View {
     }
 
     private func counting(_ part: Double) -> some View {
-        Text("counting… \(Int(part * 100))%")
+        Text(part > 0 ? "counting… \(Int(part * 100))%" : "counting…")
             .font(.system(size: 12)).monospacedDigit().foregroundStyle(PanelWhite.secondary(increased))
             .contentTransition(reduceMotion ? .opacity : .numericText(value: part))
             .transition(.opacity.animation(.easeOut(duration: 0.12)))

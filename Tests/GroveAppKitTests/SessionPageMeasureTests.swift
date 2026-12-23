@@ -40,10 +40,14 @@ final class SessionPageMeasureTests: XCTestCase {
             print("exchanges \(model.exchanges.count), trusted \(model.page?.usage != nil), subagents \(model.page?.usage?.subagents.started ?? 0), working \(model.page?.usage?.subagents.working.count ?? 0)")
 
             var changes = 0
-            let watch = model.$page.dropFirst().sink { _ in changes += 1 }
+            var written: [Int] = []
+            let watch = model.$page.dropFirst().sink { page in
+                changes += 1
+                if let now = page?.usage?.all.total.written, now != written.last { written.append(now) }
+            }
             let open = Self.processor()
             try await Task.sleep(for: .seconds(seconds))
-            print(String(format: "open for %.0f s: processor %.2f %%, published %d times", seconds, (Self.processor() - open) / seconds * 100, changes))
+            print(String(format: "open for %.0f s: processor %.2f %%, published %d times, %d of them other tokens", seconds, (Self.processor() - open) / seconds * 100, changes, written.count))
             watch.cancel()
             following.cancel()
             await following.value

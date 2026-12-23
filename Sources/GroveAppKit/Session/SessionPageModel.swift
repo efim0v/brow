@@ -53,11 +53,13 @@ public final class SessionPageModel: ObservableObject {
     /// How often a session without a transcript is looked at again.
     static let search: Duration = .seconds(2)
     static let clock: Duration = .seconds(20)
-    /// The count rests this long after each round, as `SessionUsageCounter` asks, and at least
-    /// twenty times as long as the round took: a session with thousands of subagents takes longer
-    /// to look through, and still costs no more than a twentieth of one core.
+    /// The first count is said to go on after this long, also before it knows how far it is.
+    static let patience: Duration = .milliseconds(300)
+    /// The count rests this long after each round, as `SessionUsageCounter` asks; longer after a
+    /// slow one — thousands of subagents, a busy Mac — and never so long that a page in view
+    /// looks forgotten.
     static let rest: Duration = .seconds(5)
-    static func rest(after round: Duration) -> Duration { max(rest, round * 20) }
+    static func rest(after round: Duration) -> Duration { min(max(rest, round * 10), rest * 3) }
 
     // MARK: - Showing
 
@@ -171,18 +173,27 @@ public final class SessionPageModel: ObservableObject {
 
     private func followCount(_ id: String, _ reader: any SessionPageReading, _ live: @MainActor () -> LiveProcess?, news: Signal) async {
         let clock = ContinuousClock()
+        var isFirst = true
         while !Task.isCancelled {
             let process = live()
             let began = clock.now
             let result: SessionUsage?
+            // Finding the files of thousands of subagents takes its time too, on a busy Mac.
+            let patience = Task { [weak self] in
+                try await Task.sleep(for: Self.patience)
+                self?.counted(id, 0)
+            }
             do {
                 result = try await reader.usage(runningSince: process.map { $0.startedAt ?? .distantPast }) { part in
                     Task { @MainActor [weak self] in self?.counted(id, part) }
                 }
             } catch { result = nil }
+            patience.cancel()
             guard !Task.isCancelled else { return }
             if let result { change(id) { $0.count = result.isTrustworthy ? .done(result) : .unreadable(result) } }
-            try? await Task.sleep(for: Self.rest(after: clock.now - began))
+            // The first round may have read gigabytes; the next ones read what is new.
+            try? await Task.sleep(for: isFirst ? Self.rest : Self.rest(after: clock.now - began))
+            isFirst = false
             let isBusy = live().map { SessionState.of($0, turn: preview?.turn) == .working } ?? false
             if !isBusy, result?.subagents.working.isEmpty ?? true { await news.next() }
         }

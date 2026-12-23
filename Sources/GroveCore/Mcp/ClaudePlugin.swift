@@ -150,7 +150,7 @@ public struct ClaudePlugin: Sendable {
     /// `claude mcp add` was how a Brow before this one reached a session. With both, Claude Code
     /// drops the plugin's server, and the tools have names its hook does not know.
     private func removeOldServer(_ configDir: String) async throws {
-        let path = McpFiles.account(configDir: configDir, home: home)
+        let path = claudeJSONPath(configDir: configDir, home: home)
         try check(path)
         func isThere() -> Bool {
             let entry = (McpFiles.object(path)["mcpServers"] as? [String: Any])?[Self.name] as? [String: Any]

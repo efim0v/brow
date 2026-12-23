@@ -70,7 +70,7 @@ struct McpReading {
     /// What to say when it cannot be known who the folder is signed in as, for its file
     /// cannot be read; nil when it can.
     static func unreadable(configDir: String, context: McpContext) -> String? {
-        do { _ = try McpFiles.read(McpFiles.account(configDir: configDir, home: context.home)) } catch {
+        do { _ = try McpFiles.read(claudeJSONPath(configDir: configDir, home: context.home)) } catch {
             return "Claude Code's file of this account cannot be read, so Brow cannot tell which account it is. Try again in a minute."
         }
         return nil

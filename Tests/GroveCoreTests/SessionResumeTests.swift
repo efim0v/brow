@@ -151,6 +151,41 @@ final class SessionResumeTests: XCTestCase {
         XCTAssertEqual(screens.count, 1)
     }
 
+    /// A move had brought the conversation here, and while it ran it went on with the notes of the
+    /// account it came from. So it does when it is opened again, here or under a third account.
+    func testAConversationGoesOnWithTheNotesItCameWith() async throws {
+        let copy = "bbbbbbbb-0000-4000-8000-000000000002", third = AccountConfig(name: "Fig", configDir: root.appendingPathComponent("fig").path)
+        let fm = FileManager.default
+        try fm.copyItem(atPath: second.configDir, toPath: third.configDir)
+        try write(copy, second, "Paint the boat")
+        try store.recordMove(from: session, to: copy)
+        try store.finishMove(from: session, to: copy)
+        func note(_ account: AccountConfig) throws {
+            try fm.createDirectory(atPath: "\(project(account))/memory", withIntermediateDirectories: true)
+            try Data("The hull is blue.".utf8).write(to: URL(fileURLWithPath: "\(project(account))/memory/MEMORY.md"))
+        }
+        let mover = try mover(), accounts = [first, second, third]
+        func settings(as account: AccountConfig) async throws -> [String] {
+            let closed = try XCTUnwrap(mover.closedSession(copy, accounts: accounts))
+            let plan = try await mover.plan(resuming: closed, as: account, accounts: accounts)
+            let command = mover.command(plan.move, sessionId: plan.isOwn ? copy : session, as: account, run: "ab12", now: plan.now)
+            return command.arguments.filter { $0.contains("autoMemoryDirectory") }
+        }
+        let none = try await settings(as: second)
+        XCTAssertEqual(none, [], "there are no notes")
+        try note(first)
+        let theirs = [#"{"autoMemoryDirectory":"\#(project(first))/memory"}"#]
+        for account in [second, third] {
+            let found = try await settings(as: account)
+            XCTAssertEqual(found, theirs, account.name)
+        }
+        try note(second)
+        let own = try await settings(as: second)
+        XCTAssertEqual(own, [], "the account has notes of its own")
+        let kept = try await settings(as: third)
+        XCTAssertEqual(kept, [#"{"autoMemoryDirectory":"\#(project(second))/memory"}"#])
+    }
+
     /// A move that was cut off once the copy was made: the copy is the conversation's newest
     /// part, and nobody has opened it.
     func testACopyNobodyHasOpenedYetIsTheSession() async throws {

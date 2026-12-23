@@ -22,7 +22,7 @@ public enum ToolName {
     /// The tool's help text, for the name it was run as. Grove's scripts and their readers
     /// know Grove's subcommands: what `brow` has learned since is told under its own name.
     public static func usage(_ name: String) -> String {
-        name == primary ? groveUsage(name) + "\n\n" + sessionsUsage(name) : groveUsage(name)
+        name == primary ? [groveUsage(name), sessionsUsage(name), mcpUsage(name)].joined(separator: "\n\n") : groveUsage(name)
     }
 
     private static func sessionsUsage(_ name: String) -> String {
@@ -33,6 +33,16 @@ public enum ToolName {
           \(name) queue [<session>] [--set <account>,<account> | --clear] [--json]
           \(name) queue <session> --next --readings <file.json>|- [--json]
           \(name) run -- <command>            Run a session so that it can be moved without typing into its terminal.
+        """
+    }
+
+    private static func mcpUsage(_ name: String) -> String {
+        """
+        tools for Claude Code sessions:
+          \(name) mcp                                     The server itself. Claude Code starts it.
+          \(name) mcp install <account folder>...         Add it to these accounts.
+          \(name) mcp remove <account folder>...
+          \(name) mcp status <account folder>... [--json]
         """
     }
 

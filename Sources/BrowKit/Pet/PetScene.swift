@@ -6,11 +6,11 @@ import Foundation
 
 // What the rig poses the pet in, besides the timeline: where it may be (zones), where the pointer has
 // been, when the panel opened and closed (dock), and the display options. Every position is in window
-// coordinates: points from the top-left corner of `NotchFrames.expanded`, y down. That is the space of
-// `NotchRootView`, where the pet's layer lives, and the one `NotchPanelController.hostPoint(fromScreen:)`
-// converts the pointer into. The window never moves, so the strip and the panel share it. A screen x is
-// a window x plus `frames.expanded.minX`; on the pill, an x measured from the pill's left edge is a
-// window x minus that edge.
+// coordinates: points from the top-left corner of `NotchFrames.expanded` at the panel's narrow width,
+// y down, whatever width the page in front has. That is the space of the pet's layer, and the one
+// `NotchPanelController.petPoint` converts the pointer into. It never moves, so the strip and the panel
+// share it. A screen x is a window x plus that `frames.expanded.minX`; on the pill, an x measured from
+// the pill's left edge is a window x minus that edge.
 
 /// Which of the pet's places a zone is.
 public enum PetZoneKind: String, Sendable, Hashable, CaseIterable {

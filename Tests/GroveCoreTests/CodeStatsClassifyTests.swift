@@ -19,6 +19,7 @@ final class CodeStatsClassifyTests: XCTestCase {
         XCTAssertEqual(c.code, code, "code mismatch", file: file, line: line)
         XCTAssertEqual(c.comment, comment, "comment mismatch", file: file, line: line)
         XCTAssertEqual(c.blank, blank, "blank mismatch", file: file, line: line)
+        XCTAssertEqual(c, ReferenceClassifier.classify(contents: source, language: try lang(ext)), file: file, line: line)
     }
 
     // MARK: - Language table integrity
@@ -35,9 +36,9 @@ final class CodeStatsClassifyTests: XCTestCase {
         XCTAssertEqual(try lang("json").name, "JSON")
         XCTAssertEqual(try lang("md").name, "Markdown")
         // Lookup is case-insensitive and uses the path extension.
-        XCTAssertEqual(CodeStatsEngine.language(forPath: "/a/b/Main.SWIFT")?.name, "Swift")
-        XCTAssertNil(CodeStatsEngine.language(forPath: "/a/b/Makefile"))   // no extension
-        XCTAssertNil(CodeStatsEngine.language(forPath: "/a/b/data.xyz"))   // unknown ext
+        XCTAssertEqual(CodeStatsEngine.countedLanguage(of: "/a/b/Main.SWIFT")?.name, "Swift")
+        XCTAssertNil(CodeStatsEngine.countedLanguage(of: "/a/b/Makefile"))   // no extension
+        XCTAssertNil(CodeStatsEngine.countedLanguage(of: "/a/b/data.xyz"))   // unknown ext
     }
 
     // MARK: - Swift: line comment, multi-line block, code-after-block-close
@@ -245,10 +246,11 @@ final class CodeStatsClassifyTests: XCTestCase {
 
     // MARK: - Binary guard
 
-    func testIsLikelyBinaryDetectsNulByte() {
-        XCTAssertTrue(CodeStatsEngine.isLikelyBinary(Data([0x68, 0x00, 0x69])))     // has NUL
-        XCTAssertFalse(CodeStatsEngine.isLikelyBinary(Data("hello\n".utf8)))        // pure text
-        XCTAssertFalse(CodeStatsEngine.isLikelyBinary(Data()))                      // empty
+    func testBinaryIsAFileWithANulByte() {
+        func isBinary(_ bytes: [UInt8]) -> Bool { bytes.withUnsafeBufferPointer { LineCounts(of: $0, language: 0).isBinary } }
+        XCTAssertTrue(isBinary([0x68, 0x00, 0x69]))           // has NUL
+        XCTAssertFalse(isBinary(Array("hello\n".utf8)))      // pure text
+        XCTAssertFalse(isBinary([]))                          // empty
     }
 
     // MARK: - Edge: empty + trailing newline handling

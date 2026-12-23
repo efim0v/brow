@@ -20,7 +20,7 @@ enum Fix {
         createdAt: Date? = nil,
         ahead: Int = 0,
         behind: Int = 0,
-        dirty: Int = 0,
+        dirty: Int? = 0,
         hasMeta: Bool = true
     ) -> WorkspaceRepoState {
         let repo = RepoInfo(path: "/proj/\(dirName)", dirName: dirName)

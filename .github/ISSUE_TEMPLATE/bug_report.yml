@@ -20,7 +20,7 @@ body:
       options:
         - "Notch and limits: the readouts, the panel, limit warnings, copy my week"
         - "Accounts and sign-in: adding an account, Sign in again, browser profiles, Keychain access"
-        - "Workspaces and sessions: Projects, Agents, workspaces, Resume as, Copy to account, Share with all accounts, Graph, Stats"
+        - "Workspaces and sessions: Projects, workspaces, Resume as, Copy to account, Share with all accounts, Graph, Stats"
         - Transcript safety net
         - Settings
         - brow command-line tool
@@ -109,7 +109,7 @@ body:
     attributes:
       label: Accounts
       description: "How many accounts Brow shows, and their plans (Tier in Settings → Accounts)."
-      placeholder: "3: Pro, Max 5x, Max 20x"
+      placeholder: "3: Pro, Max, Ultra"
     validations:
       required: true
 

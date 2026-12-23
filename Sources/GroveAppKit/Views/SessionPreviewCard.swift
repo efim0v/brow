@@ -85,7 +85,7 @@ struct SessionPreviewCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(SessionCardBackground(focused: focused, hovered: hoveredNow))
         .background(GeometryReader { geo in
-            Color.clear.preference(key: SessionCardFrames.self, value: [ref.sessionId: geo.frame(in: .global)])
+            Color.clear.preference(key: SessionCardFrames.self, value: [ref.sessionId: geo.frame(in: .named(SessionCardFrames.hostSpace))])
         })
         .opacity(sessionState == .closed ? 0.7 : 1)
         .contentShape(Rectangle())
@@ -147,7 +147,7 @@ struct SessionPreviewCard: View {
         } else {
             parts.append(Text(" · " + state.displayName(forAccountNamed: ref.accountName)).foregroundStyle(quiet))
         }
-        if case .peer(let name)? = preview?.sender {
+        if let name = preview?.peer ?? preview?.sender.peer {
             parts.append(Text(" · ↔ " + name).foregroundStyle(quiet))
         }
         return Text.joined(parts).font(.system(size: 10.5))
@@ -393,10 +393,12 @@ private struct HostHoveredSessionKey: EnvironmentKey {
     static let defaultValue: String? = nil
 }
 
-/// Every session card's frame in the hosting view's space (`.global`), by its session: what a
-/// host that follows the pointer itself hit-tests to say which card is under it
-/// (`hostHoveredSession`).
+/// Every session card's frame in the host's space, by its session: what a host that follows the
+/// pointer itself hit-tests to say which card is under it (`hostHoveredSession`).
 public struct SessionCardFrames: PreferenceKey {
+    /// The space such a host names on its root. Not `.global`: that is the window's, and the
+    /// panel's hosting view stands anywhere in its window.
+    public static let hostSpace = "PanelHost"
     public static let defaultValue: [String: CGRect] = [:]
     public static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
         value.merge(nextValue()) { $1 }

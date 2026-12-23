@@ -11,8 +11,11 @@ public struct DiscoveredAccount: Sendable, Equatable, Identifiable {
     public var id: String { organizationUuid }
     public let organizationUuid: String
     public let email: String?
-    /// `oauthAccount.organizationRateLimitTier` — the namespace `RateLimitModel.tierWeights` keys on.
+    /// `oauthAccount.organizationRateLimitTier` — the namespace `RateLimitModel.capacities` keys on.
     public let tier: String?
+    /// `oauthAccount.planDisplayName` — the plan as Anthropic names it ("Ultra"). nil in a
+    /// file an older Claude Code wrote.
+    public let plan: String?
     /// The dir whose Keychain token expires latest: the one to fetch limits with.
     public let configDir: String
     /// Other dirs that resolve to the same organisation.
@@ -23,11 +26,12 @@ public struct DiscoveredAccount: Sendable, Equatable, Identifiable {
     /// app may not read without the user's consent — the fix is a grant, not a login.
     public let keychainLocked: Bool
 
-    public init(organizationUuid: String, email: String?, tier: String?, configDir: String,
+    public init(organizationUuid: String, email: String?, tier: String?, plan: String? = nil, configDir: String,
                 aliasDirs: [String], tokenExpiresAt: Date?, keychainLocked: Bool = false) {
         self.organizationUuid = organizationUuid
         self.email = email
         self.tier = tier
+        self.plan = plan
         self.configDir = configDir
         self.aliasDirs = aliasDirs
         self.tokenExpiresAt = tokenExpiresAt
@@ -58,14 +62,14 @@ public struct AccountDirectory: Sendable {
         // directory's metadata while fetching with another's token — and a `tier`
         // read from a dir written by an older CLI silently weighs the account at
         // 1/20th of its real capacity in the tier-weighted aggregate.
-        var members: [String: [(dir: String, expiry: Date?, locked: Bool, email: String?, tier: String?)]] = [:]
+        var members: [String: [(dir: String, expiry: Date?, locked: Bool, id: Identity)]] = [:]
         for dir in Self.candidateDirs(home: home, extraDirs: extraDirs) {
             guard let id = Self.identity(configDir: dir, home: home) else { continue }
             let access = credentials.access(configDir: dir)
             let expiry: Date?
             if case .token(let token) = access { expiry = token.expiresAt } else { expiry = nil }
             if members[id.org] == nil { order.append(id.org) }
-            members[id.org, default: []].append((dir, expiry, access == .locked, id.email, id.tier))
+            members[id.org, default: []].append((dir, expiry, access == .locked, id))
         }
         return order.compactMap { org in
             let dirs = members[org] ?? []
@@ -82,10 +86,11 @@ public struct AccountDirectory: Sendable {
             // Primary first; a member that still carries the field is the fallback,
             // so a primary dir whose `.claude.json` predates `organizationRateLimitTier`
             // does not erase a tier another dir of the same org knows.
-            let email = primary.email ?? ranked.first { $0.email != nil }?.email
-            let tier = primary.tier ?? ranked.first { $0.tier != nil }?.tier
+            func known(_ field: KeyPath<Identity, String?>) -> String? {
+                ranked.lazy.compactMap { $0.id[keyPath: field] }.first
+            }
             return DiscoveredAccount(organizationUuid: org,
-                                     email: email, tier: tier,
+                                     email: known(\.email), tier: known(\.tier), plan: known(\.plan),
                                      configDir: primary.dir,
                                      aliasDirs: ranked.dropFirst().map(\.dir),
                                      tokenExpiresAt: primary.expiry,
@@ -147,16 +152,30 @@ public struct AccountDirectory: Sendable {
         return dirs
     }
 
+    /// Who a config dir is signed in as.
+    public struct Identity: Sendable, Equatable {
+        public let org: String
+        public let email: String?
+        public let tier: String?
+        public let plan: String?
+        /// When Claude Code last asked who this is: at the login, and about daily since. The
+        /// folder has been this account's from then on; before, it may have been another's.
+        public let confirmedAt: Date?
+    }
+
     /// Reads `oauthAccount` from the dir's `.claude.json`. The default account
     /// keeps that file in `$HOME`, custom dirs keep it inside the dir — same rule
     /// as `AppState.claudeJSONPath(for:)`.
-    public static func identity(configDir: String, home: String) -> (org: String, email: String?, tier: String?)? {
+    public static func identity(configDir: String, home: String) -> Identity? {
         let path = configDir == home + "/.claude" ? home + "/.claude.json" : configDir + "/.claude.json"
         guard let data = FileManager.default.contents(atPath: path),
               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let oauth = json["oauthAccount"] as? [String: Any],
               let org = oauth["organizationUuid"] as? String, !org.isEmpty
         else { return nil }
-        return (org, oauth["emailAddress"] as? String, oauth["organizationRateLimitTier"] as? String)
+        return Identity(org: org, email: oauth["emailAddress"] as? String,
+                        tier: oauth["organizationRateLimitTier"] as? String,
+                        plan: (oauth["planDisplayName"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                        confirmedAt: (oauth["profileFetchedAt"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) })
     }
 }

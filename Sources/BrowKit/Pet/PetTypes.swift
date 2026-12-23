@@ -78,14 +78,27 @@ public enum PetEvent: Sendable, Equatable {
 }
 
 /// One visible account as the pet sees it, built by the controller from a `LimitsStore` row: `id` is
-/// `organizationUuid` and `weight` is `RateLimitModel.weight(forTier:)` (20, 5, 1; unknown 1). The
+/// `organizationUuid` and the weights are `RateLimitModel.weight(forTier:window:)`. The
 /// model weekly window (Fable, Opus) is left out on purpose: it never feeds the pet or puts it to
 /// sleep, since other models still work when it is used up.
 public struct PetAccount: Sendable, Equatable {
     public var id: String
+    /// In the 5-hour aggregate, and in the food: shares are of one table whichever window feeds.
     public var weight: Double
+    /// In the weekly aggregate and the week's pace.
+    public var weeklyWeight: Double
     /// nil: the account is visible but has no reading yet (the readout's `—`).
     public var reading: PetReading?
+
+    /// `weeklyWeight` nil: the same as `weight`.
+    public init(id: String, weight: Double, weeklyWeight: Double? = nil, reading: PetReading?) {
+        self.id = id
+        self.weight = weight
+        self.weeklyWeight = weeklyWeight ?? weight
+        self.reading = reading
+    }
+
+    public func weight(in window: PetWindowKind) -> Double { window == .fiveHour ? weight : weeklyWeight }
 }
 
 /// One account's last reading: its snapshot's 5-hour and weekly windows.
@@ -95,13 +108,19 @@ public struct PetReading: Sendable, Equatable {
     /// nil: the window has not started (0 % used, no reset instant).
     public var fiveHour: PetWindow?
     public var sevenDay: PetWindow?
+    /// `LimitSnapshot.noFiveHourLimit`: there is no 5-hour window to start.
+    public var noFiveHourLimit = false
+
+    /// The one window that feeds the pet from this account. One prompt moves both numbers, and
+    /// counting both would count it twice.
+    public var foodWindow: PetWindowKind { noFiveHourLimit ? .sevenDay : .fiveHour }
 }
 
 /// One window of one reading.
 public struct PetWindow: Sendable, Equatable {
     /// `usedPercentage`, 0 to 100.
     public var used: Double
-    /// `Formatting.resetInstant(resetsAt)`, to the minute as the panel and `LimitWarnings` round it;
+    /// `RateLimitModel.resetInstant(resetsAt)`, to the minute as the panel and `LimitWarnings` round it;
     /// nil for a reading that carries no date (it counts toward the aggregate, never as food).
     public var resetAt: Date?
 }

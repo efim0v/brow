@@ -13,11 +13,44 @@ public struct AccountLimits: Equatable, Sendable {
     public var weekly: Double?
     /// The reading is older than the host calls fresh.
     public var stale: Bool
+    /// When each window resets; nil when it has not started.
+    public var fiveHourResetsAt: Date?
+    public var weeklyResetsAt: Date?
+    /// The account has no 5-hour limit: `fiveHour` is nil because there is nothing to know.
+    public var noFiveHourLimit: Bool
+    /// The models that have a week of their own, the active one first.
+    public var scoped: [Scoped]
+    /// When the two windows were read.
+    public var readAt: Date?
 
-    public init(fiveHour: Double?, weekly: Double?, stale: Bool) {
+    /// One model's week.
+    public struct Scoped: Equatable, Sendable {
+        /// The model as Anthropic names it ("Fable"); nil when it did not say.
+        public var model: String?
+        public var used: Double
+        public var resetsAt: Date?
+        /// Its own: a status-line capture dates the other windows and never brings this one.
+        public var readAt: Date
+
+        public init(model: String?, used: Double, resetsAt: Date?, readAt: Date) {
+            self.model = model
+            self.used = used
+            self.resetsAt = resetsAt
+            self.readAt = readAt
+        }
+    }
+
+    public init(fiveHour: Double?, weekly: Double?, stale: Bool, fiveHourResetsAt: Date? = nil,
+                weeklyResetsAt: Date? = nil, noFiveHourLimit: Bool = false, scoped: [Scoped] = [],
+                readAt: Date? = nil) {
         self.fiveHour = fiveHour
         self.weekly = weekly
         self.stale = stale
+        self.fiveHourResetsAt = fiveHourResetsAt
+        self.weeklyResetsAt = weeklyResetsAt
+        self.noFiveHourLimit = noFiveHourLimit
+        self.scoped = scoped
+        self.readAt = readAt
     }
 
     /// "5h 42% · week 61%", with "· old" when the reading is stale; nil when neither
@@ -34,7 +67,7 @@ public struct AccountLimits: Equatable, Sendable {
 
 /// One account as the host app shows it — Brow's notch and Settings › Accounts — so
 /// Workspaces calls it the same: the name the user gave it there (else its email) and
-/// its plan as the notch writes it ("Max 20x"), not Grove's own account name and the
+/// its plan as the notch writes it ("Ultra"), not Grove's own account name and the
 /// raw tier id.
 public struct AccountLabel: Equatable, Sendable {
     public var name: String

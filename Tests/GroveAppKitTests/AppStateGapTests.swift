@@ -17,6 +17,7 @@ final class AppStateGapTests: XCTestCase {
 
     private func state(_ runner: ScriptedRunner = ScriptedRunner(responses: ["ping": .ok("PONG")])) -> AppState {
         let s = AppState(configStore: ConfigStore(url: configURL))
+        s.fileExists = { _ in true }   // the folders here are made up
         s.cmuxOverride = stubbedCmux(runner)
         s.folders.canonicalDir = root.appendingPathComponent("canonical").path
         return s

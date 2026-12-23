@@ -27,6 +27,7 @@ final class AppStateActionTests: XCTestCase {
     /// real ~/.claude — tests that need a specific canonical dir re-point it after.
     private func makeState(runner: ScriptedRunner) -> AppState {
         let state = AppState(configStore: ConfigStore(url: configURL))
+        state.fileExists = { _ in true }   // the folders and transcripts here are made up
         state.cmuxOverride = stubbedCmux(runner)
         // Fail-safe: default the canonical store to a temp dir, NEVER $HOME/.claude.
         state.folders.canonicalDir = root.appendingPathComponent("canonical-default").path

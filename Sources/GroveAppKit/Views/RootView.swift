@@ -36,11 +36,11 @@ public struct RootView: View {
         .task(id: state.isPanelOpen) {
             guard !isSnapshotRender, state.isPanelOpen else { return }
             // Nothing here talks to the network: per-account limits are Brow's job.
-            if state.needsRefreshOnOpen() { await state.refresh() }
+            if state.needsRefreshOnOpen() { await state.refreshTick() }
             while !Task.isCancelled && state.isPanelOpen {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
                 if Task.isCancelled || !state.isPanelOpen { break }
-                await state.refresh()
+                await state.refreshTick()
             }
         }
     }
@@ -48,16 +48,18 @@ public struct RootView: View {
     // MARK: - Routes
 
     @ViewBuilder private var routedScreen: some View {
-        if host.isNotch {
+        if case .notch(let width) = host {
             ZStack(alignment: .top) {
                 screen
+                    // Its own width, not the room's: the screen that leaves keeps the width it
+                    // had while the panel takes the next one's. The panel's black clips both.
+                    .frame(width: width)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .id(state.route)
                     .transition(transition)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .animation(.easeOut(duration: reduceMotion ? 0.15 : 0.22), value: state.route)
-            .clipped()
         } else {
             screen
                 .modifier(RouteFrame(size: Self.panelSize(for: state.route)))
@@ -73,7 +75,8 @@ public struct RootView: View {
                            removal: .opacity.combined(with: .offset(x: -edge)))
     }
 
-    @ViewBuilder private var screen: some View {
+    /// The route's screen, bare. Not private, for the tests.
+    @ViewBuilder var screen: some View {
         switch state.route {
         case .projects:
             RootShell(state: state)

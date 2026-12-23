@@ -8,10 +8,8 @@ import XCTest
 ///
 /// `ProcessRunnerTests` drives real children, which is the right level for "does the
 /// drain stay bounded" — but it cannot reach the one state that matters here: a reader
-/// task that has not been SCHEDULED by the time the 2 s grace expires. Both readers are
-/// `Task.detached` on the cooperative pool and each blocks a pool thread for the child's
-/// whole life, so a wide fan-out of long-lived children (`WorkspaceService` starts an
-/// unbounded group of 300 s hook processes) can starve one. The abandon check sits at the
+/// that has not RUN by the time the 2 s grace expires, which a thread of its own makes rare
+/// and a machine under heavy load still allows. The abandon check sits at the
 /// TOP of the loop, before the first `poll`, so such a reader used to return an empty
 /// `Data` for a child whose output had been sitting in the kernel pipe buffer since long
 /// before it exited — and the caller saw exit 0 with no stdout, indistinguishable from a

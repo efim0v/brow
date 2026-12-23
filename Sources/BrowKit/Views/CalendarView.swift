@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Artem Efimov
 
+import GroveAppKit
 import SwiftUI
 
 /// The month under the accounts: a dot per weekly reset in the account's colour, a
@@ -229,11 +230,11 @@ struct CalendarView: View {
         )
         .contentShape(Rectangle())
         .background(GeometryReader { geo in
-            Color.clear.preference(key: CellFrames.self, value: [calendar.startOfDay(for: day): geo.frame(in: .global)])
+            Color.clear.preference(key: CellFrames.self, value: [calendar.startOfDay(for: day): geo.frame(in: .named(SessionCardFrames.hostSpace))])
         })
     }
 
-    /// Every cell's frame in the hosting view's space, merged up the tree.
+    /// Every cell's frame in the host's space, merged up the tree.
     private struct CellFrames: PreferenceKey {
         static let defaultValue: [Date: CGRect] = [:]
         static func reduce(value: inout [Date: CGRect], nextValue: () -> [Date: CGRect]) {

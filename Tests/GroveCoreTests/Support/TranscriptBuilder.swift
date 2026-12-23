@@ -155,6 +155,45 @@ struct TranscriptBuilder {
         ]], at: seconds))
     }
 
+    /// What the user typed while Claude worked, handed to it mid-turn. `last-prompt` is not
+    /// renewed for it.
+    mutating func typedAhead(_ prompt: Any, mode: String = "prompt", origin: String? = "human", at seconds: Int) {
+        var attachment: [String: Any] = ["type": "queued_command", "prompt": prompt, "commandMode": mode, "timestamp": stamp(seconds)]
+        if let origin { attachment["origin"] = ["kind": origin] }
+        append(entry("attachment", ["attachment": attachment], at: seconds + 1))
+    }
+
+    /// A record of the queue typed-ahead prompts wait in.
+    mutating func queue(_ operation: String, _ content: String? = nil, reason: String? = nil, at seconds: Int) {
+        var object: [String: Any] = ["type": "queue-operation", "operation": operation, "timestamp": stamp(seconds), "sessionId": sessionId]
+        if let content { object["content"] = content }
+        if let reason { object["reason"] = reason }
+        append(object)
+    }
+
+    /// A user entry with any content, and the marks Claude Code sets on it.
+    mutating func userEntry(_ content: Any, origin: String? = nil, marks: [String: Any] = [:], at seconds: Int) {
+        var fields = marks
+        fields["message"] = ["role": "user", "content": content]
+        if let origin { fields["origin"] = ["kind": origin] }
+        append(entry("user", fields, at: seconds))
+    }
+
+    /// What fills a long session between two prompts, `bytes` of it: tool calls and their
+    /// results, subagents' reports, reminders.
+    mutating func work(bytes: Int, at seconds: Int) {
+        let stop = byteCount + bytes
+        while byteCount < stop {
+            toolCall("Read", input: ["file_path": cwd + "/Sources/Upload.swift"], at: seconds)
+            toolResult(bytes: 20_000, at: seconds)
+            userEntry("<task-notification>\n<task-id>a1</task-id>\n<result>The scout is done.</result>\n</task-notification>",
+                      origin: "task-notification", marks: ["promptSource": "system"], at: seconds)
+            typedAhead("<task-notification><task-id>a2</task-id></task-notification>", mode: "task-notification",
+                       origin: "task-notification", at: seconds)
+            meta("<system-reminder>The date has changed.</system-reminder>", at: seconds)
+        }
+    }
+
     /// The summary a compaction leaves in place of the conversation.
     mutating func compactSummary(_ text: String, at seconds: Int) {
         append(entry("user", ["message": ["role": "user", "content": text], "isCompactSummary": true], at: seconds))

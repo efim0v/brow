@@ -107,6 +107,75 @@ final class WorkspaceCreateTests: XCTestCase {
         XCTAssertEqual(try revParse(r2, "feat/delta-from-alpha"), mainTip2)
     }
 
+    /// The parent as the screen shows it may be a launch old: what it is on now is read, not
+    /// taken from the picture.
+    func testForkFromParentFollowsTheBranchItIsOnNow() async throws {
+        let checkout = baseDir.appendingPathComponent("alpha-wt")
+        try Fixture.addWorktree(repo: r1, branch: "feat/alpha", from: "main", at: checkout)
+        let shown = FeatureWorkspace(
+            name: "alpha", umbrellaPath: checkout.path,
+            repos: [WorkspaceRepoState(repo: repo1, entry: WorktreeEntry(path: checkout.path, branch: "feat/alpha",
+                                                                         head: try revParse(checkout, "HEAD"), isMain: false),
+                                       meta: nil, scanError: nil)],
+            parentName: nil, sessions: [], liveProcesses: [], cmuxWorkspaces: [])
+        // Since then its checkout moved to another branch, with work of its own.
+        try Fixture.sh("git -C \(checkout.path) checkout -q -b feat/alpha-2")
+        try Fixture.commit(repo: checkout, file: "a2.txt", content: "a", message: "newer work")
+        let tip = try revParse(checkout, "HEAD")
+
+        let report = await makeService().createWorkspace(
+            project: makeProject(), name: "child", branch: "feat/child", repos: [repo1], forkFrom: shown)
+        XCTAssertNil(report.failure)
+        XCTAssertEqual(try revParse(r1, "feat/child"), tip)
+
+        // And once it is gone, nothing is made from its memory.
+        try Fixture.sh("git -C \(r1.path) worktree remove --force \(checkout.path)")
+        let gone = await makeService().createWorkspace(
+            project: makeProject(), name: "orphan", branch: "feat/orphan", repos: [repo1], forkFrom: shown)
+        XCTAssertNotNil(gone.failure)
+        XCTAssertFalse(isDirectory(workspacesRoot.appendingPathComponent("orphan").path), "not even its folder")
+        XCTAssertFalse(try branchExists(r1, "feat/orphan"))
+    }
+
+    /// A parent in the middle of a rebase has a checkout but no branch. The child used to
+    /// start from the base then, without the parent's work, and be reported as made.
+    func testAParentOnNoBranchIsNotTradedForTheBase() async throws {
+        let checkout = baseDir.appendingPathComponent("alpha-wt")
+        try Fixture.addWorktree(repo: r1, branch: "feat/alpha", from: "main", at: checkout)
+        try Fixture.commit(repo: checkout, file: "a.txt", content: "a", message: "alpha work")
+        let tip = try revParse(checkout, "HEAD")
+        let shown = FeatureWorkspace(
+            name: "alpha", umbrellaPath: checkout.path,
+            repos: [WorkspaceRepoState(repo: repo1, entry: WorktreeEntry(path: checkout.path, branch: "feat/alpha",
+                                                                         head: tip, isMain: false),
+                                       meta: nil, scanError: nil)],
+            parentName: nil, sessions: [], liveProcesses: [], cmuxWorkspaces: [])
+        try Fixture.sh("git -C \(checkout.path) checkout -q --detach")
+
+        let report = await makeService().createWorkspace(
+            project: makeProject(), name: "child", branch: "feat/child", repos: [repo1], forkFrom: shown)
+        XCTAssertTrue(try XCTUnwrap(report.failure).contains("on no branch"))
+        XCTAssertFalse(isDirectory(workspacesRoot.appendingPathComponent("child").path))
+        XCTAssertFalse(try branchExists(r1, "feat/child"))
+
+        // A start point chosen by hand does not need the parent's.
+        let chosen = await makeService().createWorkspace(
+            project: makeProject(), name: "child", branch: "feat/child", repos: [repo1], forkFrom: shown,
+            startPointOverrides: ["repo-one": tip])
+        XCTAssertNil(chosen.failure)
+        XCTAssertEqual(try revParse(r1, "feat/child"), tip)
+    }
+
+    func testARepositoryThatIsGoneMakesNothing() async throws {
+        try FileManager.default.removeItem(at: r2)
+        let report = await makeService().createWorkspace(
+            project: makeProject(), name: "half", branch: "feat/half", repos: [repo1, repo2], forkFrom: nil)
+        XCTAssertEqual(report.artifacts.count, 0)
+        XCTAssertTrue(try XCTUnwrap(report.failure).contains("repo-two"))
+        XCTAssertFalse(isDirectory(workspacesRoot.appendingPathComponent("half").path))
+        XCTAssertFalse(try branchExists(r1, "feat/half"))
+    }
+
     // MARK: - startPointOverrides
 
     func testStartPointOverrideBeatsBase() async throws {

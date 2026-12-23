@@ -4,7 +4,8 @@
 import SwiftUI
 import GroveCore
 
-/// One account: header line + up to three bars (5h, weekly, model weekly).
+/// One account: header line + up to three bars (5h, weekly, model weekly). No 5h bar for an
+/// account without that limit.
 ///
 /// The header carries the two things the owner asked to have IN the panel, not in
 /// Settings: copy the command that runs Claude Code as this account, and open a
@@ -40,7 +41,7 @@ public struct AccountBlockView: View {
                 Text(tag).font(.system(size: 10)).foregroundStyle(tagColor).lineLimit(1)
                 actions
             }
-            bar("5h", row.snapshot?.fiveHour)
+            if row.snapshot?.noFiveHourLimit != true { bar("5h", row.snapshot?.fiveHour) }
             bar("Weekly", row.snapshot?.sevenDay)
             if let scoped = row.snapshot?.weeklyScoped {
                 // Its own age: a statusline capture refreshes the two bars above but
@@ -124,7 +125,7 @@ public struct AccountBlockView: View {
     }
 
     private var tag: String {
-        PanelText.accountTag(tier: row.account.tier, snapshot: row.snapshot, status: row.status,
+        PanelText.accountTag(plan: row.account.plan, tier: row.account.tier, snapshot: row.snapshot, status: row.status,
                              renewsAt: row.renewsAt, now: now)
     }
     private var tagColor: Color {

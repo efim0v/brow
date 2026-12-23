@@ -40,9 +40,9 @@ public enum ResetCalendar {
                 guard let at else { return }
                 marks.append(CalendarMark(accountID: row.id, accountName: row.name, colorIndex: index, kind: kind, at: at))
             }
-            add(.weekly("Weekly"), Formatting.resetInstant(row.snapshot?.sevenDay?.resetsAt))
+            add(.weekly("Weekly"), RateLimitModel.resetInstant(row.snapshot?.sevenDay?.resetsAt))
             if let scoped = row.snapshot?.weeklyScoped {
-                add(.weekly(row.snapshot?.weeklyScopedModel ?? "Model"), Formatting.resetInstant(scoped.resetsAt))
+                add(.weekly(row.snapshot?.weeklyScopedModel ?? "Model"), RateLimitModel.resetInstant(scoped.resetsAt))
             }
             add(.renewal, row.renewsAt)
         }

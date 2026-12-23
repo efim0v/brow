@@ -4,10 +4,6 @@
 import Foundation
 import GroveCore
 
-/// The windows a limit warning can be about: the 5-hour, the weekly and the
-/// model-scoped weekly one (Fable, Opus).
-public enum LimitWindowKind: String, Sendable, CaseIterable { case fiveHour, weekly, weeklyScoped }
-
 /// One notification Brow wants on screen, now or at `deliverAt`.
 public struct LimitNotice: Sendable, Equatable {
     /// `.test` is the Settings button's notice, never produced by `LimitWarnings`.
@@ -36,11 +32,6 @@ public struct LimitWarnings: Sendable {
     public static let defaultLevels = [80, 95]
     /// The Settings picker's choices, in its order.
     public static let presets: [[Int]] = [[80, 95], [70, 90], [90]]
-    /// Two readings of one window whose reset instants are this close are the same
-    /// period. Absorbs the endpoint's `…:59.64` vs `:00` (see `Formatting.resetInstant`);
-    /// two 5-hour periods are never this close.
-    static let samePeriod: TimeInterval = 600
-
     /// What a notice calls an account: the name set in Settings, or "Account N" by its
     /// place in `rows`, the panel's order, as on the week card. Never `row.name`, which
     /// falls back to the email.
@@ -89,7 +80,7 @@ public struct LimitWarnings: Sendable {
             for (kind, window, stale, model) in windows {
                 // A persisted or stale reading, a window that has not started and one
                 // whose reset has passed say nothing about now: no notice, no baseline.
-                guard !stale, let window, let reset = Formatting.resetInstant(window.resetsAt), reset > now
+                guard !stale, let window, let reset = RateLimitModel.resetInstant(window.resetsAt), reset > now
                 else { continue }
                 let key = Key(org: row.id, kind: kind, model: model)
                 let used = window.usedPercentage
@@ -97,7 +88,7 @@ public struct LimitWarnings: Sendable {
                 let previous: Double
                 let period: Date
                 switch seen[key] {
-                case let entry? where abs(entry.period.timeIntervalSince(reset)) <= Self.samePeriod:
+                case let entry? where abs(entry.period.timeIntervalSince(reset)) <= RateLimitModel.samePeriod:
                     (baseline, previous, period) = (false, entry.highest, entry.period)
                 case .some:
                     (baseline, previous, period) = (false, 0, reset)   // a new period counts from 0

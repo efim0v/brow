@@ -71,13 +71,12 @@ Workspaces 为多仓库产品的每个功能单独建一个文件夹，里面是
   <img alt="刘海面板中的 Resume with options：每个账号及其 5 小时和每周用量、会话在哪里打开、模型和 effort" src="docs/screenshots/brow-panel-resume-050.png" width="420" />
 </p>
 
-### 每个会话最后说了什么，谁在和谁对话
+### 每个会话最后说了什么
 
-Workspaces 开启时，刘海面板顶部有一个切换器：**Limits**、**Projects** 和 **Agents**。Projects 按状态和最后一轮对话显示每个 Claude Code 会话，需要你处理的排在最前，并建议 Claude Code 正在运行的文件夹。Agents 画出谁在和谁对话：你的会话、它们的子智能体和智能体团队，以及正在传递的消息。
+Workspaces 开启时，刘海面板顶部有一个切换器：**Limits** 和 **Projects**。Projects 按状态和最后一轮对话显示每个 Claude Code 会话，需要你处理的排在最前，并建议 Claude Code 正在运行的文件夹。
 
 <p align="center">
   <img alt="刘海面板中的 Projects：两个建议的文件夹，然后是每个项目的会话，显示状态、你最近的提示词和 Claude 最近的一行回复，需要你处理的排在最前" src="docs/screenshots/brow-panel-projects-050.png" width="420" />
-  <img alt="刘海面板中的 Agents：三个由弧线相连的会话，下面是它们的子智能体和一名团队成员，一条正在传递的消息，以及最近十分钟的消息" src="docs/screenshots/brow-panel-agents-050.png" width="420" />
 </p>
 
 所有演示和截图均使用虚构数据。
@@ -96,11 +95,11 @@ Workspaces 开启时，刘海面板顶部有一个切换器：**Limits**、**Pro
 - **一键添加账号**：Brow 会创建账号文件夹，并打开 Anthropic 自己的登录流程。
 - **令牌保持有效**：Brow 在后台为每个账号续期令牌，所以数字不会过时；账号中开着 Claude Code 会话时也是如此。正在工作的会话可以先自行续期。
 
-Workspaces 里，也就是同一个面板的 **Projects** 和 **Agents** 两侧（通过面板顶部的切换器；关闭 Workspaces 时，面板里只有限额）：
+Workspaces 里，也就是同一个面板的 **Projects** 一侧（通过面板顶部的切换器；关闭 Workspaces 时，面板里只有限额）：
 
 - **每个功能一个工作区**：一个文件夹，里面是你选中的每个仓库的 git worktree，全部位于按你的模板命名的同一分支上。`CLAUDE.md` 等共享文件会自动放进去，每个仓库可以运行自己的创建后钩子，一个工作区还可以从另一个工作区分出来。
 - **跨账号的会话**：每个会话都有一个菜单：**Resume as** 不复制任何东西，直接以另一个账号继续会话；**Copy to account** 把会话完整复制过去，即使目标账号正在使用中也可以；**Share with all accounts** 让所有已关联的账号都能看到它。菜单里的账号就是刘海里的账号，顺序相同，名称与你在 Settings → Accounts 里给它们起的名字一致，每个账号都附有其限额。
-- **每个会话最后说了什么，谁在和谁对话**：Projects 按状态和最后一轮对话显示每个会话，需要你处理的排在最前，并建议 Claude Code 正在运行的文件夹；**Agents** 实时画出你的会话、子智能体和智能体团队之间的消息往来。
+- **每个会话最后说了什么**：Projects 按状态和最后一轮对话显示每个会话，需要你处理的排在最前，并建议 Claude Code 正在运行的文件夹。
 - **提交图和统计**：每个仓库的提交图，以及整个项目随时间变化的代码行数。
 - **命令行工具 `brow`**，包含 `scan`、`workspaces`、`sessions`、`create`、`graph` 和 `doctor` 命令，每个都支持 `--json`。
 
@@ -133,11 +132,11 @@ Workspaces 部分，只在你开启它之后（或 Brow 找到 Grove 的设置�
 - **只有在 Settings → Accounts 中为某个账号开启 Capture the status line 后，它才会修改该账号的 `settings.json`**（Grove 已经在捕获的账号保持不变）。它会把 `statusLine.command` 指向 Brow 的包装脚本：脚本记录每个会话的模型、上下文用量和限额，然后把同样的输入交给你原来的命令，所以你自己的状态栏照常工作。关闭后会恢复你原来的命令。即使关闭 Workspaces，Claude Code 仍会继续运行这个包装脚本，所以在你关闭捕获之前，这个开关会一直留在 Settings → Accounts 中。
 - **为账号开启会话共享会把它的会话文件移入 `~/.claude`**。任何会被覆盖的内容都会先备份到 `<账号>/grove-backup/` 下。
 - **转录安全网默认关闭，除非你开启它**（Grove 的设置会保留）。开启后，Brow 会在 `~/.claude/grove/transcripts/` 下为每份转录保留一个硬链接。消失的转录会列在 Settings → Workspaces 中，只有在你点击 **Restore** 后才会恢复。任何转录的保存时间都不会超过 Claude Code 自己的保留期限：[`cleanupPeriodDays`](https://code.claude.com/docs/en/settings-reference#cleanupperioddays)，取你所在组织的托管设置、账号设置以及该账号的会话运行过的各个项目文件夹的项目设置中最短的一个（多个账号共享的工作区，取所有这些账号中最短的期限）；距期限结束不到一天的转录也不会提供恢复。Brow 唯一无法看到的，是通过 `--settings` 传给 `claude` 的期限。
-- **它会在你的仓库中运行 git**：创建工作区时在每个仓库里执行 `git worktree add` 并创建分支，以及运行你配置的创建后钩子。它从不自行删除 worktree 或分支。
+- **它会在你的仓库中运行 git。** 列出工作区时它只读取：有哪些 worktree、它们的分支与基准分支相差多少、有多少文件被改动。读取发生在 Brow 启动时、面板打开期间 git 自己的文件发生变化时（macOS 会把每个项目仓库的 `.git` 文件夹的变化告诉 Brow），以及面板保持打开期间每五分钟一次。只有创建工作区时它才会写入：在每个仓库里执行 `git worktree add` 并创建分支，以及运行你配置的创建后钩子。它从不自行删除 worktree 或分支。
 - **它会操控 cmux**：通过 cmux 的套接字（如果 cmux 需要，会使用 `~/.config/cmux/cmux.json` 中的密码），以及通过 AppleScript，macOS 会询问你一次是否允许。
 - **只有在你要求时才使用 `--dangerously-skip-permissions`**，可以按项目或按单次启动设置。
-- **它会查看 Claude Code 在哪些文件夹里运行，以及每个会话的对话停在了哪里。** 面板打开时，以及 Projects 列表可见期间每隔几秒，Brow 会读取 Claude Code 在每个账号的 `sessions/` 文件夹中保存的会话记录，并查看正在运行的 `claude` 进程：它们的命令行、工作文件夹，以及环境中的 `CLAUDE_CONFIG_DIR`（环境中只取这一项）。这样每个会话就有了状态，而 Claude 正在运行、但还不是项目的文件夹会作为建议列出。为了显示预览，它会读取会话转录的最后 64 KB：你最近的提示词和 Claude 最近的一行回复。Settings → Workspaces → **Show message previews** 可以关闭预览。这些内容都不会写入任何地方，也不会发往任何地方。
-- **Agents 标签页会读取智能体互相发消息时 Claude Code 写下的内容**，只在面板打开期间以及关闭后的半分钟内：最近半小时内写入的转录、每个账号 `teams/` 下的智能体团队信箱，以及会话记录。每条消息只保留第一行，只存在内存中，最多保留一小时。它从不连接会话的套接字，从不打开会话记录旁边的收件密钥，也从不加入任何对话。
+- **它会查看 Claude Code 在哪些文件夹里运行，以及每个会话的对话停在了哪里。** Brow 启动时、面板打开时、Projects 列表可见期间每隔几秒，以及列表不可见时每隔一分半钟，Brow 会读取 Claude Code 在每个账号的 `sessions/` 文件夹中保存的会话记录，并查看正在运行的 `claude` 进程：它们的命令行、工作文件夹，以及环境中的 `CLAUDE_CONFIG_DIR`（环境中只取这一项）。这样每个会话就有了状态，而 Claude 正在运行、但还不是项目的文件夹会作为建议列出。为了显示预览，它会从会话转录的末尾往回读，直到你最近的提示词和 Claude 最近的回复；文件变长时，只再读末尾新增的部分。Settings → Workspaces → **Show message previews** 可以关闭预览。这些内容都不会发往任何地方。
+- **它会把上一次的列表保存在磁盘上**，这样 Brow 一启动，项目和会话就已经在那里：`~/Library/Application Support/Brow/workspaces-cache.json`，只有你的用户可以读取。里面有会话的名称和文件夹、预览中显示的几行文字，以及 worktree 和它们的分支；关闭 **Show message previews** 后，里面不会有任何一行对话。它不记录哪些会话正在运行，Brow 也不会仅凭它执行操作：点击 Go、Resume 等按钮时，都会重新查看实际情况。
 
 [卸载](#卸载)一节说明了如何撤销以上所有更改。
 
@@ -170,7 +169,7 @@ xattr -dr com.apple.quarantine /Applications/Brow.app
 
 如果 macOS 不让 Brow 读取某个账号的钥匙串项目，该账号会显示一把橙色钥匙，Settings → Accounts 中会把它的令牌标为 *Keychain access needed*：点击钥匙，或点击那里的 **Grant Keychain access**，然后选择**始终允许**。由于构建使用 ad hoc 签名，更新到新版本后，钥匙可能会再次出现。
 
-Brow 没有程序坞图标：它待在刘海里，设置和退出都从面板底部的 ⚙ 打开。在 Settings → General 中开启 **Launch at login**，即可在登录时自动启动 Brow。要开始使用 Workspaces，请打开 **Settings → Workspaces**，开启它并添加一个项目；之后面板里 **Limits** 旁边会出现 **Projects** 和 **Agents**。
+Brow 没有程序坞图标：它待在刘海里，设置和退出都从面板底部的 ⚙ 打开。在 Settings → General 中开启 **Launch at login**，即可在登录时自动启动 Brow。要开始使用 Workspaces，请打开 **Settings → Workspaces**，开启它并添加一个项目；之后面板里 **Limits** 旁边会出现 **Projects**。
 
 ## 从 Grove 迁移
 

@@ -12,6 +12,16 @@ struct SessionIndex: Sendable {
     var other: [ClaudeSession]
     var otherFolders: [OtherFolder]
     var live: [LiveProcess]
+
+    /// The transcripts of the sessions whose previews may not have the newest prompt yet.
+    var unsettled: [String] {
+        let listed = rows.values.joined().map { ($0.transcriptPath, $0.preview) }
+            + (byProject.values.joined() + other).map { ($0.transcriptPath, $0.preview) }
+        var seen = Set<String>()
+        return listed.compactMap { path, preview in
+            preview?.isSettled == false ? path.flatMap { seen.insert($0).inserted ? $0 : nil } : nil
+        }
+    }
 }
 
 extension AppState {
@@ -47,7 +57,9 @@ extension AppState {
             (job.id, [job.path, job.root].filter { !$0.isEmpty }.map { canonicalPath($0) })
         }
         let read = beginLiveRead()
-        let index = await Task.detached(priority: .utility) { () -> SessionIndex in
+        let started = Date()
+        // The first one has the user waiting for it.
+        let index = await Task.detached(priority: hasIndex ? .utility : .userInitiated) { () -> SessionIndex in
             let live = liveReader.allLiveProcesses(accounts: accounts)
             let owner = Self.sessionOwner(projectRoots: projectRoots)
             var rows: [UUID: [ProjectSessionRow]] = [:]
@@ -94,7 +106,14 @@ extension AppState {
             return SessionIndex(rows: rows, counts: counts, byProject: byProject, other: other,
                                 otherFolders: folders, live: live)
         }.value
+        GroveLog.perf.info("""
+            index: \(index.counts.values.reduce(0, +), privacy: .public) sessions of projects, \(index.other.count, privacy: .public) others, \
+            \(Int(Date().timeIntervalSince(started) * 1000), privacy: .public)ms
+            """)
         apply(index, liveRead: read)
+        // Listed at once with what is known; the newest prompts that lie far from their
+        // transcripts' ends come with a second reading, from the cache.
+        if await claude.settlePreviews(ofTranscriptsAt: index.unsettled) { await refreshSessionIndex() }
     }
 
     /// The project a session in `cwd` belongs to: the one whose folder or workspaces folder
@@ -128,16 +147,39 @@ extension AppState {
     func apply(_ index: SessionIndex, liveRead: Int? = nil) {
         let isNewest = liveRead.map { $0 > liveReadShown } ?? true
         let live = isNewest ? index.live : liveSessions
-        let rows = isNewest ? index.rows : Self.restated(index.rows, live: live)
+        let rows = Self.keeping(recentSessionsByProject, in: isNewest ? index.rows : Self.restated(index.rows, live: live))
+        refreshSnapshotSessions()
         if recentSessionsByProject != rows { recentSessionsByProject = rows }
         if sessionCountByProject != index.counts { sessionCountByProject = index.counts }
         if externalSessionsByProject != index.byProject { externalSessionsByProject = index.byProject }
         if otherSessions != index.other { otherSessions = index.other }
         if otherFolders != index.otherFolders { otherFolders = index.otherFolders }
-        guard isNewest else { return }
-        if let liveRead { liveReadShown = liveRead }
-        if liveSessions != live { liveSessions = live }
-        sessionWatch.liveChanged(live)
+        hasIndex = true
+        noteFirstRows(from: "the transcripts")
+        saveCacheSoon()
+        if isNewest {
+            if let liveRead { liveReadShown = liveRead }
+            if liveSessions != live { liveSessions = live }
+            sessionWatch.liveChanged(live)
+        }
+        keepOrderIfAwaited()
+    }
+
+    /// `rows` with the newest prompts `shown` already has, where the index has not found them
+    /// yet (`SessionPreview.keeping`). An unnamed session's title is its prompt, and stays too.
+    static func keeping(_ shown: [UUID: [ProjectSessionRow]],
+                        in rows: [UUID: [ProjectSessionRow]]) -> [UUID: [ProjectSessionRow]] {
+        rows.reduce(into: [:]) { out, project in
+            out[project.key] = project.value.map { row in
+                guard let preview = row.preview, !preview.isSettled,
+                      let old = shown[project.key]?.first(where: { $0.sessionId == row.sessionId }),
+                      case let kept = preview.keeping(old.preview), kept != preview else { return row }
+                return ProjectSessionRow(sessionId: row.sessionId, title: old.title, cwd: row.cwd, location: row.location,
+                                         accountName: row.accountName, lastActivity: row.lastActivity, state: row.state,
+                                         cmuxWorkspaceId: row.cmuxWorkspaceId, preview: kept, gitBranch: row.gitBranch,
+                                         transcriptPath: row.transcriptPath)
+            }
+        }
     }
 
     /// `rows` with each one's state read again from `live`.
@@ -183,6 +225,8 @@ extension AppState {
         let listed = Set(next.values.flatMap { $0.map(\.sessionId) } + otherSessions.map(\.id))
         if live.contains(where: { !$0.sessionId.isEmpty && !listed.contains($0.sessionId) && !$0.isAutomated }) {
             sessionWatch.indexSoon()
+        } else if hasIndex {
+            keepOrderIfAwaited()
         }
     }
 
@@ -214,6 +258,16 @@ extension AppState {
             }
         }
         if next != recentSessionsByProject { recentSessionsByProject = next }
+        refreshSnapshotSessions()
+    }
+
+    /// The sessions the projects' snapshots hold, as their transcripts have been read since: a
+    /// project's page must not show an older prompt than the list, nor keep one until its next
+    /// scan. Reads no file.
+    func refreshSnapshotSessions() {
+        for (id, snapshot) in snapshots {
+            if let next = snapshot.replacingSessions({ claude.newest($0) }) { snapshots[id] = next }
+        }
     }
 
     /// A session's state for a screen that lists it from the disk-wide pass (the project's
@@ -262,15 +316,26 @@ extension AppState {
                                   account: accountFilter, needle: searchNeedle, order: frozenOrder)
     }
 
-    /// Keeps the list's order while it is in view: called as it comes into view.
+    /// Keeps the list's order while it is in view: called as it comes into view. The order
+    /// kept is the one of the first read that lands from then on, a moment later. What is
+    /// known already can be as old as the last time anybody looked — a launch, an hour — and
+    /// would hold a project with something running by now among the quiet ones.
     public func freezeOrder() {
-        frozenOrder = nil
-        frozenOrder = ProjectsListModel.order(of: projectsList)
+        awaitsOrder = true
+        if frozenOrder != nil { frozenOrder = nil }
     }
 
     /// The list may sort again: it left the view.
     public func thawOrder() {
+        awaitsOrder = false
         if frozenOrder != nil { frozenOrder = nil }
+    }
+
+    /// The list on screen is current now: this is the order to keep, if one is wanted.
+    private func keepOrderIfAwaited() {
+        guard awaitsOrder else { return }
+        awaitsOrder = false
+        frozenOrder = ProjectsListModel.order(of: projectsList)
     }
 
     /// The other folders' sessions the search finds (all of them without one), the account
@@ -363,19 +428,6 @@ extension AppState {
             if path.hasPrefix(home + "/") { return "~" + path.dropFirst(home.count) }
         }
         return path
-    }
-
-    /// "acme-shop › checkout-redesign": the project a folder is in and its place there (a
-    /// workspace, a repository); the project alone at its own folder; nil outside every
-    /// project. What the Agents tab writes under a session.
-    public func placeDescription(ofCwd cwd: String) -> String? {
-        guard let project = owningProject(forCwd: cwd) else { return nil }
-        let path = canonicalPath(cwd)
-        let projectPath = canonicalPath(expandTilde(project.path))
-        if path == projectPath { return project.name }
-        let place = sessionPlace(cwd: cwd, branch: nil, projectPath: projectPath,
-                                 workspacesRoot: canonicalPath(workspacesRoot(of: project)))
-        return project.name + " › " + place
     }
 
     /// Adds a suggested folder as a project: it moves into the list with its sessions.

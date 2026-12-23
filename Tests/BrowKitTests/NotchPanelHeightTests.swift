@@ -138,6 +138,10 @@ final class NotchPanelHeightTests: XCTestCase {
         XCTAssertEqual(NotchPanelController.barCount(row(base)), 2)
         XCTAssertEqual(NotchPanelController.barCount(row(scoped)), 3)
         XCTAssertEqual(NotchPanelController.barCount(row(nil)), 2)
+        let weekOnly = LimitSnapshot(organizationUuid: "org", fetchedAt: Date(), fiveHour: nil,
+                                     sevenDay: CapturedWindow(usedPercentage: 1, resetsAt: nil),
+                                     weeklyScoped: nil, weeklyScopedModel: nil, noFiveHourLimit: true)
+        XCTAssertEqual(NotchPanelController.barCount(row(weekOnly)), 1)
     }
 
     // MARK: - What it costs
@@ -179,7 +183,8 @@ final class NotchPanelHeightTests: XCTestCase {
             window.updateConstraintsIfNeeded()
             window.layoutIfNeeded()
             XCTAssertEqual(window.frame, panel.model.frames.expanded, label)
-            XCTAssertEqual(panel.host.frame.size, panel.model.frames.expanded.size, label)
+            XCTAssertEqual(panel.host.frame.height, panel.model.frames.expanded.height, label)
+            XCTAssertEqual(panel.host.frame.midX, window.contentLayoutRect.midX, label)
             XCTAssertEqual(window.contentMinSize, .zero, "\(label): the window's limits are not the root's")
         }
         try check("first render")
@@ -226,8 +231,11 @@ final class StubSection: NotchSection {
     var popsOnEscape = false
     var keepsAlive = false
     var keepsAliveWhileClosed: Bool { keepsAlive }
+    var preferredContentWidth: CGFloat = NotchGeometry.contentWidth
 
-    func content(layout: NotchShellLayout) -> AnyView { AnyView(Color.clear) }
+    var page = AnyView(Color.clear)
+
+    func content(layout: NotchShellLayout) -> AnyView { page }
     func footerStatus() -> AnyView { AnyView(Text("stub")) }
     func refreshButton() -> AnyView { AnyView(Image(systemName: "arrow.clockwise")) }
     func refresh() { refreshes += 1 }

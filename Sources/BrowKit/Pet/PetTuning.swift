@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Artem Efimov
 
 import Foundation
+import GroveCore
 
 /// Every number the pet runs on, in one place and grouped by what it tunes. Units: seconds, points on
 /// screen (pt), percent used (0 to 100) and food points, where one point of food is one point of the
@@ -19,11 +20,19 @@ public enum PetTuning {
     /// What counts as food.
     public enum Food {
         /// Two reset instants this close are the same period. Absorbs the endpoint's `…:59.64`
-        /// beside `:00`, as `LimitWarnings.samePeriod` does; two 5-hour periods are never this close.
-        public static let samePeriod: TimeInterval = 600
+        /// beside `:00`; two 5-hour periods are never this close.
+        public static let samePeriod: TimeInterval = RateLimitModel.samePeriod
         /// A reading whose reset instant lies more than this before its own `fetchedAt` describes a
         /// window that had already closed when it was fetched, and is ignored.
         public static let closedReadingSlack: TimeInterval = 60
+        /// What one weekly point feeds an account with no 5-hour limit, in 5-hour points.
+        ///
+        /// Measured on a Max 20x (now Ultra) account from before it lost that limit: over the
+        /// same work its 5-hour number grew by 89 points while its week grew by 18, 4.9 to one.
+        /// The other way round: a week used up evenly is 100 / 7 = 14 weekly points a day, 71
+        /// points of food at five to one, inside the 40 to 100 the pet got on ordinary days
+        /// while the 5-hour number fed it. Hunger needs no other rate for these accounts.
+        public static let perWeeklyPoint: Double = 5
     }
 
     /// The plate: the queue of food the pet has not been seen eating yet.

@@ -25,17 +25,17 @@ final class QueueRenderTests: XCTestCase {
         return world
     }
 
-    private func page<V: View>(_ view: V, height: CGFloat? = nil) -> some View {
-        view.environment(\.groveHost, .notch(width: 432))
+    private func page<V: View>(_ view: V, height: CGFloat? = nil, width: CGFloat = 432) -> some View {
+        view.environment(\.groveHost, .notch(width: width))
             .environment(\.groveAccent, NotchTheme.cream)
             .environment(\.colorScheme, .dark)
-            .frame(width: 432, height: height, alignment: .top)
+            .frame(width: width, height: height, alignment: .top)
             .padding(14)
             .background(Color.black)
     }
 
-    private func draw<V: View>(_ name: String, _ view: V, height: CGFloat? = nil) throws {
-        let view = page(view, height: height).snapshotRender()
+    private func draw<V: View>(_ name: String, _ view: V, height: CGFloat? = nil, width: CGFloat = 432) throws {
+        let view = page(view, height: height, width: width).snapshotRender()
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         XCTAssertNotNil(renderer.cgImage, name)
@@ -108,6 +108,21 @@ final class QueueRenderTests: XCTestCase {
         try draw("launch-resume-credits", LaunchFormScreen(state: state), height: 620)
     }
 
+    /// Beside "Moved from Work just now" stand the numbers of the account it runs on by then.
+    func testAfterAMoveTheLineStartsAtTheNewAccount() async throws {
+        let engine = StillEngine()
+        let state = try world(work: 96, mover: engine).state
+        state.queues.move(accounts.ref(state), to: "work")
+        state.queues.confirm(MadeUpQueue.session)
+        try await until { !engine.asked.isEmpty }
+        engine.say(.session("s-checkout-2"))
+        engine.finish(.moved(session: "s-checkout-2", pause: 3, note: nil))
+        try await until { state.queues.moves[MadeUpQueue.session]?.isUnderWay == false }
+        let told = AccountQueueStrip(state: state, ref: accounts.ref(state), models: []).help
+        XCTAssertTrue(told.hasPrefix("Runs on Personal, week 34%; then Team"), told)
+        try draw("card-10-moved", card(state))
+    }
+
     /// Long names, one account, and two hundred of them.
     func testTheOddOnes() throws {
         accounts.accounts[0].name = "Client — Northwind Enterprise, payments and checkout"
@@ -121,6 +136,19 @@ final class QueueRenderTests: XCTestCase {
         let many = try world(queue: accounts.accounts.map(\.key))
         try draw("many-card", card(many.state))
         try draw("many-editor", AccountQueueScreen(state: many.state, sessionID: MadeUpQueue.session), height: 560)
+    }
+
+    /// The name over a limit's bar is as bright as the line beside it, and follows the display's
+    /// contrast as that does.
+    func testTheNameOverABarCanBeRead() throws {
+        func brightest(increased: Bool) throws -> Int {
+            let meter = QueueMeter(meter: .init(label: "week", used: 34), increased: increased).foregroundStyle(.white).environment(\.colorScheme, .dark)
+            let ink = try PetZoneRenderTests.pixels(meter, size: CGSize(width: 96, height: 24))
+            return (0..<56).map { x in (0..<26).map { Int(ink.white(x, $0)) }.max()! }.max()!
+        }
+        let usual = try brightest(increased: false)
+        XCTAssertEqual(usual, 92, accuracy: 10)
+        XCTAssertGreaterThan(try brightest(increased: true), usual + 40)
     }
 
     // MARK: - In motion

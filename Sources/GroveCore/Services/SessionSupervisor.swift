@@ -3,6 +3,7 @@
 
 import Darwin
 import Foundation
+import Synchronization
 
 /// A command for a terminal, with the folder it runs in and what it changes in the
 /// environment it finds there.
@@ -14,6 +15,9 @@ public struct SupervisedCommand: Codable, Sendable, Equatable {
     public var unset: [String]
     /// nil: the folder the supervisor is in.
     public var cwd: String?
+    /// What its user had typed and not sent (`SessionDraft`), for the input box of the session
+    /// this starts. It is in the supervisor's own files and nowhere else.
+    var draft: String?
 
     public init(executable: String, arguments: [String], set: [String: String] = [:], unset: [String] = [],
                 cwd: String? = nil) {
@@ -168,11 +172,14 @@ public final class SessionSupervisor {
     /// focus reports, bracketed paste, a hidden cursor, the alternate screen.
     static let reset = "\u{1B}[<u\u{1B}[?1006l\u{1B}[?1002l\u{1B}[?1004l\u{1B}[?2004l\u{1B}[?25h\u{1B}[?1049l"
 
-    /// The child signals go on to, for the handler, which can reach nothing else.
-    nonisolated(unsafe) private static var child: pid_t = 0
+    /// The child signals go on to, for the handler, which can reach nothing else. Both atomic: a
+    /// signal comes at any moment, and one that found a plain variable just being set would end
+    /// the run, by Swift's check for overlapping access.
+    private static let child = Atomic<pid_t>(0)
     /// The signal that ends the run itself: SIGHUP, the terminal is gone; or SIGTERM with no
     /// child to hand it to.
-    nonisolated(unsafe) private static var stopSignal: Int32 = 0
+    private static let stopSignal = Atomic<Int32>(0)
+    private static var isStopped: Bool { stopSignal.load(ordering: .sequentiallyConsistent) != 0 }
 
     public init(runs: SupervisorRuns, id: String) {
         self.runs = runs
@@ -191,7 +198,7 @@ public final class SessionSupervisor {
         defer { runs.forget(id) }
 
         var next = command ?? (runs.hold(id) != nil || runs.hasNext(id) ? wait(startedWaiting: Date()) : nil)
-        if next == nil, command == nil, Self.stopSignal == 0 {
+        if next == nil, command == nil, !Self.isStopped {
             complain("nothing to run for \(id)")
             return 1
         }
@@ -211,11 +218,12 @@ public final class SessionSupervisor {
             state.child = ProcessIdentity(pid: pid)
             state.lastExit = nil
             runs.record(state)
+            if let draft = current.draft { type(draft, for: current, pid) }
             let status = follow(pid)
             state.child = nil
             state.lastExit = Self.shellCode(status)
             runs.record(state)
-            next = Self.stopSignal == 0 ? afterExit(childStarted: started, code: state.lastExit) : nil
+            next = Self.isStopped ? nil : afterExit(childStarted: started, code: state.lastExit)
             if next == nil {
                 restoreTerminal()
                 runs.forget(id)                 // the child's signal may end this process at once
@@ -223,7 +231,7 @@ public final class SessionSupervisor {
             }
         }
         restoreTerminal()
-        return 128 + Self.stopSignal
+        return 128 + Self.stopSignal.load(ordering: .sequentiallyConsistent)
     }
 
     // MARK: - The child
@@ -259,15 +267,44 @@ public final class SessionSupervisor {
             ? posix_spawn(&pid, command.executable, &actions, &attributes, argv, envp)
             : posix_spawnp(&pid, command.executable, &actions, &attributes, argv, envp)
         guard error == 0 else { return nil }
-        Self.child = pid
+        Self.child.store(pid, ordering: .sequentiallyConsistent)
+        // One that came while it was being started was meant for it too.
+        if Self.isStopped { kill(pid, Self.stopSignal.load(ordering: .sequentiallyConsistent)) }
         hasRun = true
         isQuiet = false
         return pid
     }
 
+    /// Writes `draft` into the input box of the session `command` has started, once there is one.
+    /// By the terminal, which takes keys from any process in it, and not by an option of Claude
+    /// Code's: a process's arguments are for everybody to read.
+    private func type(_ draft: String, for command: SupervisedCommand, _ pid: pid_t) {
+        guard let flag = command.arguments.firstIndex(of: "--resume"), let session = command.arguments.dropFirst(flag + 1).first else { return }
+        let configDir = command.set[ProcessArguments.configDirName] ?? NSHomeDirectory() + "/.claude"
+        let terminal = terminal, isThere = { @Sendable in Self.child.load(ordering: .sequentiallyConsistent) == pid }
+        Thread.detachNewThread {
+            // Keys that come before the session has a status are lost: it is loading still, or
+            // asks its user something first.
+            let deadline = Date().addingTimeInterval(Self.holdLimit)
+            while !SessionRegistry.sessions(configDir: configDir).contains(where: { $0.sessionId == session && $0.status != nil }) {
+                guard isThere(), Date() < deadline else { return }
+                usleep(50_000)
+            }
+            for var key in SessionDraft.keys(for: draft) {
+                // The terminal keeps about a thousand, and drops the ones after them.
+                var unread: Int32 = 0
+                while ioctl(terminal, Self.unreadKeys, &unread) == 0, unread > 512, isThere() { usleep(2_000) }
+                guard isThere(), ioctl(terminal, TIOCSTI, &key) == 0 else { return }
+            }
+        }
+    }
+
+    /// `FIONREAD`, which Swift does not import.
+    private static let unreadKeys: UInt = 0x4004_667F
+
     /// Waits for the child's end, stopping and going on with it.
     private func follow(_ pid: pid_t) -> Int32 {
-        defer { Self.child = 0 }
+        defer { Self.child.store(0, ordering: .sequentiallyConsistent) }
         while true {
             var status: Int32 = 0
             let got = waitpid(pid, &status, WUNTRACED)
@@ -294,11 +331,14 @@ public final class SessionSupervisor {
         // Typed at the terminal, these reach the child by themselves, and what it does about
         // them is its own business.
         for number in [SIGINT, SIGQUIT, SIGTSTP, SIGTTIN, SIGTTOU] { signal(number, SIG_IGN) }
-        // Sent to this process, they are meant for the session.
+        // Sent to this process, they are meant for the session. Both numbers are made before the
+        // first can come: that takes a lock, which a handler must not wait for.
+        Self.child.store(0, ordering: .sequentiallyConsistent)
+        Self.stopSignal.store(0, ordering: .sequentiallyConsistent)
         for number in [SIGTERM, SIGHUP] {
             signal(number) { received in
-                let child = SessionSupervisor.child
-                if child == 0 || received == SIGHUP { SessionSupervisor.stopSignal = received }
+                let child = SessionSupervisor.child.load(ordering: .sequentiallyConsistent)
+                if child == 0 || received == SIGHUP { SessionSupervisor.stopSignal.store(received, ordering: .sequentiallyConsistent) }
                 if child > 0 { kill(child, received) }
             }
         }
@@ -349,7 +389,7 @@ public final class SessionSupervisor {
         var shown: String?
         var looks = 0
         defer { if shown != nil { say("\r\u{1B}[2K") } }
-        while Self.stopSignal == 0 {
+        while !Self.isStopped {
             if let next = take() { return next }
             // Let go without a command: the move was called off, and nothing is left to run.
             guard let hold = runs.hold(id) else { return take() }

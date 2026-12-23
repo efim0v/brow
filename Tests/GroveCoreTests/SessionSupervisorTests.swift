@@ -94,6 +94,21 @@ final class SessionSupervisorTests: XCTestCase {
         terminal.wait(for: "code:5")
     }
 
+    /// Signals that come while the numbers they go by are being set: they end the run as signals do.
+    func testASignalAtTheWorstMomentIsStillOnlyASignal() throws {
+        for _ in 0..<12 {
+            let terminal = try supervise("exec sleep 20")
+            eventually { runs.live().first?.child != nil }
+            // Until it has ended and not beyond: its number is nobody else's before `waitForEnd`.
+            var info = siginfo_t()
+            while waitid(P_PID, id_t(terminal.pid), &info, WEXITED | WNOHANG | WNOWAIT) == 0, info.si_pid == 0 {
+                for _ in 0..<50 { kill(terminal.pid, SIGTERM); kill(terminal.pid, SIGHUP) }
+            }
+            let status = try XCTUnwrap(terminal.waitForEnd())
+            XCTAssertTrue([SIGTERM, SIGHUP].contains(status & 0x7F), "it ended with \(status): \(terminal.output.suffix(300))")
+        }
+    }
+
     func testAMissingCommandIsSaidAndCountsAsNotFound() throws {
         let terminal = try PtySession(browTool().path, ["run", "--", "/no/such/program"], environment: environment)
         XCTAssertEqual(try XCTUnwrap(terminal.waitForEnd()) >> 8, 127)

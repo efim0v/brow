@@ -157,8 +157,9 @@ final class SessionPageReader: SessionPageReading, @unchecked Sendable {
                 open += try WorkTrees(store: store).refresh().questions.filter { question in
                     try question.session.map { try $0 == id || store.currentSession(of: $0) == own } ?? false
                 }
+                // Also those the user can still take back: opening the session sends them.
                 return SessionQuestions(open: SessionQuestions.ordered(open, now: Date()),
-                                        answersWaiting: try store.waitingAnswers(for: id))
+                                        answersWaiting: try store.waitingAnswers(for: id, now: .distantFuture))
             } catch {
                 GroveLog.workspaces.error("the session page could not read its questions: \(String(describing: type(of: error)), privacy: .public)")
                 return nil
@@ -188,10 +189,11 @@ final class SessionPageReader: SessionPageReading, @unchecked Sendable {
     func close() async { await lock.withLock({ counter?.it })?.save() }
 
     /// The prompt a closed session is resumed with, so that the user's answers come along; nil
-    /// when none wait any more. Whoever has Brow's tools fetches them itself. They wait until
-    /// `started` is called, so that a start that fails loses none.
-    static func answers(for id: String, openingOn account: AccountConfig, folder: HarnessFolder) async -> StartWords? {
-        guard let prompt = await prompt(for: id, account: account, folder: folder) else { return nil }
+    /// when none wait any more. Whoever has Brow's tools fetches them itself, and is told of them
+    /// as soon as it is up: it needs a prompt only when the button has promised one (`sending`).
+    /// They wait until `started` is called, so that a start that fails loses none.
+    static func answers(for id: String, openingOn account: AccountConfig, folder: HarnessFolder, sending: Bool) async -> StartWords? {
+        guard let prompt = await prompt(for: id, account: account, folder: folder, sending: sending) else { return nil }
         return StartWords(text: prompt.text) {
             await away(.userInitiated) {
                 do {
@@ -203,12 +205,18 @@ final class SessionPageReader: SessionPageReading, @unchecked Sendable {
         }
     }
 
-    private static func prompt(for id: String, account: AccountConfig, folder: HarnessFolder) async -> StartPrompt? {
+    private static func prompt(for id: String, account: AccountConfig, folder: HarnessFolder, sending: Bool) async -> StartPrompt? {
         await away(.userInitiated) {
             guard FileManager.default.fileExists(atPath: folder.database.path) else { return nil }
-            let configDir = expandTilde(account.configDir)
-            let hasTools = McpSwitches().isOn(.questions) && ClaudePlugin.isOn(configDir: configDir)
-            do { return try HarnessStore(folder: folder).startPrompt(for: Asker(id: id), hasTools: hasTools) } catch {
+            let configDir = AccountQueue.key(account.configDir), switches = McpSwitches(folder: folder.root.path)
+            let hasTools = switches.isOn(.questions) && switches.letsIn(configDir) && ClaudePlugin.isOn(configDir: configDir)
+            guard sending || !hasTools else { return nil }
+            do {
+                let store = try HarnessStore(folder: folder), now = Date()
+                // The user has some seconds to take an answer back, and has opened the session instead.
+                try store.release(id, at: now, now: now)
+                return try store.startPrompt(for: Asker(id: id), hasTools: hasTools, now: now)
+            } catch {
                 GroveLog.workspaces.error("the answers for a session could not be read: \(String(describing: type(of: error)), privacy: .public)")
                 return nil
             }

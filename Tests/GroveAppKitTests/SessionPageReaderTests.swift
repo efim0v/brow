@@ -114,13 +114,54 @@ final class SessionPageReaderTests: XCTestCase {
         XCTAssertEqual(questions.answersWaiting, 1)
 
         // Resume and send: this account has no Brow tools, so the prompt carries the answer.
-        let account = AccountConfig(name: "work", configDir: root.appendingPathComponent("somebody").path)
-        let prompt = await SessionPageReader.answers(for: id, openingOn: account, folder: harness)
+        let prompt = await answers(sending: true)
         XCTAssertTrue(try XCTUnwrap(prompt).text.contains("Green"))
-        let again = await SessionPageReader.answers(for: id, openingOn: account, folder: harness)
+        let again = await answers(sending: true)
         XCTAssertEqual(again?.text, prompt?.text, "it did not start: they wait")
         await prompt?.started()
-        let last = await SessionPageReader.answers(for: id, openingOn: account, folder: harness)
+        let last = await answers(sending: true)
         XCTAssertNil(last, "it has them now")
+    }
+
+    private var somebody: String { root.appendingPathComponent("somebody").path }
+
+    private func answers(sending: Bool) async -> StartWords? {
+        await SessionPageReader.answers(for: id, openingOn: AccountConfig(name: "work", configDir: somebody), folder: harness, sending: sending)
+    }
+
+    /// Asked a while ago, and answered just now: the user can still take it back.
+    private func answerJustNow() throws -> HarnessStore {
+        let store = try HarnessStore(folder: harness)
+        let asked = try store.ask([NewQuestion(title: "Which font?", why: "Two fit.", parts: [.init(options: [.init(key: "1", text: "Serif"), .init(key: "2", text: "Sans")])])],
+                                  from: Asker(id: id), now: Date().addingTimeInterval(-600))
+        try store.answer(asked[0].id, with: Reply(.picks([.option("2")])))
+        return store
+    }
+
+    /// Without Brow's tools the session would never hear of an answer that comes after its start.
+    func testAnAnswerGivenAMomentAgoGoesAlong() async throws {
+        let store = try answerJustNow()
+        let questions = await reader(nil).questions()
+        XCTAssertEqual(questions?.answersWaiting, 1, "the button says that it goes along")
+        let words = await answers(sending: true)
+        XCTAssertTrue(try XCTUnwrap(words).text.contains("Sans"))
+        await words?.started()
+        XCTAssertEqual(try store.waitingAnswers(for: id, now: .distantFuture), 0)
+    }
+
+    /// A list and the launch form say nothing about answers, and "kept until it is resumed" holds
+    /// for them too. With Brow's tools the session is told by itself as soon as it is up.
+    func testAnyOtherResumeBringsThemWhereNothingElseDoes() async throws {
+        let store = try answerJustNow()
+        try FileManager.default.createDirectory(atPath: somebody, withIntermediateDirectories: true)
+        try Data(#"{"enabledPlugins":{"brow@brow-app":true}}"#.utf8).write(to: URL(fileURLWithPath: somebody + "/settings.json"))
+        let told = await answers(sending: false)
+        XCTAssertNil(told, "it is told by itself")
+        XCTAssertEqual(try store.waitingAnswers(for: id), 0, "the user can still take it back")
+
+        // The user has taken this account out, and its plugin has not gone yet.
+        try McpSwitches(folder: harness.root.path).set(account: somebody, .leaving)
+        let words = await answers(sending: false)
+        XCTAssertTrue(try XCTUnwrap(words).text.contains("Sans"))
     }
 }

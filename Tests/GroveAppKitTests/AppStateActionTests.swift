@@ -158,13 +158,13 @@ final class AppStateActionTests: XCTestCase {
     }
 
     func testASessionIsResumedWithWhatItIsToldAndWithoutAWordOtherwise() async throws {
-        for isAnswered in [true, false] {
+        for (isAnswered, sending) in [(true, true), (true, false), (false, true), (false, false)] {
             let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
             let state = makeState(runner: runner)
             state.config.accounts = [account]
-            state.folders.home = root.appendingPathComponent("home-\(isAnswered)").path
+            state.folders.home = root.appendingPathComponent("home-\(isAnswered)-\(sending)").path
             if isAnswered { try answerAQuestion(of: "s1", in: HarnessStore(folder: state.harness)) }
-            await state.resume(ref("s1", "work"), sending: true)
+            await state.resume(ref("s1", "work"), sending: sending)
             let call = try XCTUnwrap(runner.calls(startingWith: "new-workspace").first)
             let commandIndex = try XCTUnwrap(call.args.firstIndex(of: "--command"))
             let command = call.args[commandIndex + 1]

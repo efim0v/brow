@@ -26,9 +26,14 @@ public struct CopyRehearsal: Sendable {
         /// "the goal, the scheduled jobs"; nil when nothing was lost.
         public var loss: String? { lost.isEmpty ? nil : lost.map(\.words).joined(separator: ", ") }
 
+        /// No copy came of it. The version need not be the reason: the Mac may have been busy, or
+        /// asleep in the middle of it.
+        var hasFailed: Bool { lost == [.conversation] }
+
         /// For the user, where a session is moved. nil when all is well.
         public var alarm: String? {
-            loss.map { "\(version.map { "Claude Code \($0)" } ?? "This Claude Code") is new. Brow's test copy lost: \($0)." }
+            let new = "\(version.map { "Claude Code \($0)" } ?? "This Claude Code") is new"
+            return hasFailed ? new + ", and Brow could not try it out." : loss.map { "\(new). Brow's test copy lost: \($0)." }
         }
     }
 
@@ -40,9 +45,8 @@ public struct CopyRehearsal: Sendable {
     /// Copies the conversation from where it lies, outside the account it goes to, as Brow did
     /// before 0.6. For a test: Claude Code then leaves things out, and that has to be noticed.
     var isLent = true
-    /// A copy that failed as a whole is tried again after this long: the Mac may have been busy, or
-    /// asleep in the middle of it.
-    var patience: TimeInterval = 3600
+    /// One that has failed is tried again after this long.
+    var patience: TimeInterval = 300
 
     /// Versions kept on file: people go back to an earlier one.
     private static let keep = 10
@@ -80,7 +84,7 @@ public struct CopyRehearsal: Sendable {
     }
 
     private func settled() -> Outcome? {
-        known().flatMap { $0.lost == [.conversation] && Date().timeIntervalSince1970 - $0.at > patience ? nil : $0 }
+        known().flatMap { $0.hasFailed && Date().timeIntervalSince1970 - $0.at > patience ? nil : $0 }
     }
 
     /// Tries the installed version again, whatever is on file.

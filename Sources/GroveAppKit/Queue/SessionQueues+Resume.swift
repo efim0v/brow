@@ -83,8 +83,8 @@ extension AppState {
     /// ↩ on a closed session: opens it where its button says, or as `account`. One that runs
     /// by now is gone to.
     /// `offered`: what the button said at the click. When it says something else by now, nothing
-    /// is opened, and the next click decides. `sending`: the user's answers to its questions go
-    /// with it.
+    /// is opened, and the next click decides. `sending`: the button has said that the user's
+    /// answers to its questions go with it.
     func resume(_ ref: SessionRef, on account: AccountConfig? = nil, offered: ResumeOffer? = nil, sending: Bool = false) async {
         let skips = effectiveSkipPermissions(cwd: ref.cwd)
         if account == nil, queues.mover != nil {
@@ -115,8 +115,7 @@ extension AppState {
         }
         if isChosen { _ = queueLaunch(request) }
         let folder = harness, target = request.target
-        var saying: SessionMover.Saying?
-        if sending { saying = { await SessionPageReader.answers(for: $0, openingOn: $1, folder: folder) } }
+        let saying: SessionMover.Saying = { await SessionPageReader.answers(for: $0, openingOn: $1, folder: folder, sending: sending) }
         let options = ResumeOptions(model: request.model, effort: request.effort, skipsPermissions: request.skipPermissions, areChosen: isChosen)
         let opening: SessionMover.Opening = { [weak self] line, title, cwd in
             try await self?.openTerminal(line, title: title, cwd: cwd, target: target)
@@ -131,7 +130,7 @@ extension AppState {
             let queues = queues
             guard !queues.isBusy(ref.sessionId) else { return }
             queues.reopening.insert(ref.sessionId)
-            let words = await saying?(ref.sessionId, account)
+            let words = await saying(ref.sessionId, account)
             let hasStarted = await launchClaude(cwd: ref.cwd, title: request.title, account: account, resume: ref.sessionId, model: request.model,
                                                 effort: request.effort, skipPermissions: request.skipPermissions,
                                                 arguments: words.map { [$0.text] } ?? [], target: target)

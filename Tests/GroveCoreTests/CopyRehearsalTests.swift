@@ -96,6 +96,7 @@ final class CopyRehearsalTests: XCTestCase {
         try install("2.1.360", .failing)
         let outcome = await rehearsal.outcome(), second = await rehearsal.outcome()
         XCTAssertEqual(outcome?.lost, [.conversation])
+        XCTAssertEqual(outcome?.alarm, "Claude Code 2.1.360 is new, and Brow could not try it out.")
         XCTAssertEqual(second, outcome)
         XCTAssertEqual(runs.count, 1, "a failure is a result")
         XCTAssertFalse(isLeftBehind)

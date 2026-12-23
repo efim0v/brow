@@ -19,6 +19,8 @@ enum Fixture {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/zsh")
         process.arguments = ["-c", command]
+        // An author or a date of the shell the tests run in would go into the repositories.
+        process.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
         if let cwd { process.currentDirectoryURL = cwd }
         let outPipe = Pipe()
         let errPipe = Pipe()

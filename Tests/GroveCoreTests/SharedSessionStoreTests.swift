@@ -46,61 +46,6 @@ final class SharedSessionStoreTests: XCTestCase {
         XCTAssertEqual(SharedSessionStore.wholesaleDirs, ["file-history", "tasks", "session-env"])
     }
 
-    // MARK: - knownNonSharedDirs is the single source of truth for verify's allowlist
-
-    func testKnownNonSharedDirsCoverTheLocalAndBackupStores() {
-        for name in ["projects", "sessions", "shell-snapshots", "todos", "statsig", "grove-backup", "grove"] {
-            XCTAssertTrue(SharedSessionStore.knownNonSharedDirs.contains(name), name)
-        }
-        XCTAssertTrue(SharedSessionStore.knownNonSharedDirs.isDisjoint(with: SharedSessionStore.wholesaleDirs))
-    }
-
-    func testVerifyFlagsAnUnknownTopLevelStoreDir() throws {
-        // A future Claude store we don't know about surfaces as a banner, not silence:
-        // a folder keyed by session id, the shape of every store that must be shared.
-        try write("x", at: accountDir, "memory-vault/2c7e1f0a-1b2c-4d3e-9f80-0a1b2c3d4e5f.json")
-        // Link the wholesale dirs so only the unknown dir is flagged.
-        _ = try store.ensureLinked(accountDir: accountDir.path, canonicalDir: canonicalDir.path)
-        let issues = store.verify(accountDirs: [accountDir.path], canonicalDir: canonicalDir.path)
-        XCTAssertEqual(issues.count, 1, "got: \(issues)")
-        XCTAssertTrue(issues.contains { $0.contains("memory-vault") && $0.lowercased().contains("unknown") },
-                      "got: \(issues)")
-    }
-
-    /// grove#7: a linked account holding every folder a current Claude Code writes —
-    /// including ones with session-id names inside, like `debug` — is healthy. Before
-    /// the fix, 11 of these were flagged and Accounts opened with a red banner.
-    func testVerifyIsQuietForTheFoldersClaudeCodeWrites() throws {
-        let uuid = "6f9619ff-8b86-4011-b42d-00c04fc964ff"
-        for (folder, entry) in [("projects", "-Users-x-proj/\(uuid).jsonl"), ("todos", "\(uuid)-agent-\(uuid).json"),
-                                ("shell-snapshots", "snapshot-zsh-1.sh"), ("statsig", "statsig.cache"),
-                                ("debug", "\(uuid).txt"), ("cache", "changelog.md"), ("plans", "quiet-lake.md"),
-                                ("plugins", "known_marketplaces.json"), ("usage-data", "report.json"),
-                                ("agents", "reviewer.md"), ("paste-cache", "a1b2c3.txt"),
-                                ("commands", "ship.md"), ("skills", "pdf/SKILL.md"),
-                                ("backups", ".claude.json.backup.1760000000"), ("ide", "1234.lock"),
-                                ("grove", "usage/\(uuid).json"), ("sessions", "4242.json")] {
-            try write("x", at: accountDir, folder + "/" + entry)
-        }
-        _ = try store.ensureLinked(accountDir: accountDir.path, canonicalDir: canonicalDir.path)
-        XCTAssertEqual(store.verify(accountDirs: [accountDir.path], canonicalDir: canonicalDir.path), [])
-    }
-
-    /// An unknown folder that is not keyed by session id is not a session store.
-    func testVerifyIgnoresAnUnknownFolderNotKeyedBySessionId() throws {
-        try write("x", at: accountDir, "my-notes/todo.txt")
-        try write("x", at: accountDir, "empty-folder/.keep")
-        _ = try store.ensureLinked(accountDir: accountDir.path, canonicalDir: canonicalDir.path)
-        XCTAssertEqual(store.verify(accountDirs: [accountDir.path], canonicalDir: canonicalDir.path), [])
-    }
-
-    func testSessionKeyedNamesAreUUIDsWithOrWithoutASuffix() {
-        XCTAssertTrue(SharedSessionStore.isSessionKeyed(["6F9619FF-8B86-4011-B42D-00C04FC964FF"]))
-        XCTAssertTrue(SharedSessionStore.isSessionKeyed(["notes.md", "6f9619ff-8b86-4011-b42d-00c04fc964ff.jsonl"]))
-        XCTAssertFalse(SharedSessionStore.isSessionKeyed(["6f9619ff-8b86-4011-b42d", "readme.md", ".DS_Store"]))
-        XCTAssertFalse(SharedSessionStore.isSessionKeyed([]))
-    }
-
     // MARK: - fresh link creates symlinks pointing into canonical
 
     func testEnsureLinkedCreatesSymlinksForAllWholesaleDirsWhenAccountHasNone() throws {
@@ -156,41 +101,36 @@ final class SharedSessionStoreTests: XCTestCase {
     }
 
     /// Folders both sides have are joined, down to the last one; what differs is named.
-    func testLinkingJoinsAMemoryAndAnAgentsFolderAndNamesWhatItCannotJoin() throws {
-        let folder = ClaudeService.mangle("/Users/demo/Workspaces/feat-join")
-        try write("- [Boats](boats.md)\n- [Ropes](ropes.md)\n", at: canonicalDir, "projects/\(folder)/memory/MEMORY.md")
-        try write("- [Boats](boats.md)\n- [Sails](sails.md)\n", at: accountDir, "projects/\(folder)/memory/MEMORY.md")
-        try write("sails", at: accountDir, "projects/\(folder)/memory/sails.md")
-        try write("same", at: canonicalDir, "projects/\(folder)/s1/subagents/a.jsonl")
-        try write("same", at: accountDir, "projects/\(folder)/s1/subagents/a.jsonl")
-        try write("more", at: accountDir, "projects/\(folder)/s1/subagents/b.jsonl")
-        try write("theirs", at: canonicalDir, "projects/\(folder)/memory/ropes.md")
-        try write("mine", at: accountDir, "projects/\(folder)/memory/ropes.md")
+    func testLinkingJoinsATaskListAndNamesWhatItCannotJoin() throws {
+        try write("one", at: canonicalDir, "tasks/list/1.json")
+        try write("one", at: accountDir, "tasks/list/1.json")
+        try write("two", at: accountDir, "tasks/list/2.json")
+        try write("theirs", at: canonicalDir, "tasks/list/3.json")
+        try write("mine", at: accountDir, "tasks/list/3.json")
 
         var kept: [String] = [], backup = ""
-        try store.ensureWorkspaceLinked(accountDir: accountDir.path, canonicalDir: canonicalDir.path, mangledCwd: folder) { (kept, backup) = ($0, $1) }
+        try store.ensureLinked(accountDir: accountDir.path, canonicalDir: canonicalDir.path) { (kept, backup) = ($0, $1) }
 
-        XCTAssertEqual(try read(canonicalDir, "projects/\(folder)/memory/MEMORY.md"), "- [Boats](boats.md)\n- [Ropes](ropes.md)\n- [Sails](sails.md)\n")
-        XCTAssertEqual(try read(canonicalDir, "projects/\(folder)/memory/sails.md"), "sails")
-        XCTAssertEqual(try read(canonicalDir, "projects/\(folder)/s1/subagents/b.jsonl"), "more")
-        XCTAssertEqual(kept, ["memory/ropes.md"])
-        XCTAssertEqual(try String(contentsOfFile: backup + "/memory/ropes.md", encoding: .utf8), "mine")
-        XCTAssertEqual(try read(canonicalDir, "projects/\(folder)/memory/ropes.md"), "theirs")
+        XCTAssertEqual(try read(canonicalDir, "tasks/list/2.json"), "two")
+        XCTAssertEqual(kept, ["list/3.json"])
+        XCTAssertEqual(try String(contentsOfFile: backup + "/list/3.json", encoding: .utf8), "mine")
+        XCTAssertEqual(try read(canonicalDir, "tasks/list/3.json"), "theirs")
     }
 
-    func testABrokenProjectLinkIsNamedAndRepaired() throws {
-        let folder = ClaudeService.mangle("/Users/demo/Workspaces/feat-gone")
+    func testBrokenLinksAreCountedAndRepaired() throws {
+        let folder = ClaudeService.mangle("/Users/demo/Workspaces/feat-gone"), theirs = canonicalDir.appendingPathComponent("projects/\(folder)")
         try store.ensureLinked(accountDir: accountDir.path, canonicalDir: canonicalDir.path)
-        try store.ensureWorkspaceLinked(accountDir: accountDir.path, canonicalDir: canonicalDir.path, mangledCwd: folder)
+        try fm.createDirectory(at: theirs, withIntermediateDirectories: true)
+        try fm.createDirectory(at: accountDir.appendingPathComponent("projects"), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(atPath: accountDir.path + "/projects/" + folder, withDestinationPath: theirs.path)
         XCTAssertEqual(store.brokenLinks(accountDir: accountDir.path), 0)
-        try fm.removeItem(at: canonicalDir.appendingPathComponent("projects/\(folder)"))
+        try fm.removeItem(at: theirs)
         try fm.removeItem(at: canonicalDir.appendingPathComponent("tasks"))
-        let issues = store.verify(accountDirs: [accountDir.path], canonicalDir: canonicalDir.path)
-        XCTAssertTrue(issues.contains { $0.contains("projects/\(folder) symlink is broken") }, "\(issues)")
+        XCTAssertEqual(store.brokenProjectLinks(accountDir: accountDir.path), [folder])
         XCTAssertEqual(store.brokenLinks(accountDir: accountDir.path), 2)
         try store.repairLinks(accountDir: accountDir.path, canonicalDir: canonicalDir.path)
         XCTAssertEqual(store.brokenLinks(accountDir: accountDir.path), 0)
-        XCTAssertEqual(store.verify(accountDirs: [accountDir.path], canonicalDir: canonicalDir.path), [])
+        XCTAssertTrue(fm.fileExists(atPath: accountDir.path + "/projects/" + folder))
     }
 
     // MARK: - idempotent re-link
@@ -212,102 +152,6 @@ final class SharedSessionStoreTests: XCTestCase {
                        "re-linking an already-linked account takes no new backup")
         XCTAssertTrue(log.allSatisfy { $0.lowercased().contains("already") },
                       "idempotent re-link reports already-linked, got: \(log)")
-    }
-
-    // MARK: - per-workspace projects symlink
-
-    func testEnsureWorkspaceLinkedSymlinksTheCwdProjectsDir() throws {
-        let mangled = ClaudeService.mangle("/Users/demo/Workspaces/feat-x")
-        // Account already has a real projects/<mangled> with one transcript →
-        // migrate-merge then symlink (UUID jsonl is collision-free).
-        try write("transcript", at: accountDir, "projects/\(mangled)/sess.jsonl")
-
-        let created = try store.ensureWorkspaceLinked(
-            accountDir: accountDir.path, canonicalDir: canonicalDir.path, mangledCwd: mangled)
-
-        XCTAssertTrue(created, "returns true when it established/changed the link")
-        let link = accountDir.appendingPathComponent("projects/\(mangled)")
-        XCTAssertTrue(isSymlink(link))
-        XCTAssertEqual(try symlinkTarget(link),
-                       canonicalDir.appendingPathComponent("projects/\(mangled)").path)
-        XCTAssertEqual(try read(canonicalDir, "projects/\(mangled)/sess.jsonl"), "transcript")
-    }
-
-    func testEnsureWorkspaceLinkedIsIdempotent() throws {
-        let mangled = ClaudeService.mangle("/Users/demo/Workspaces/feat-y")
-        _ = try store.ensureWorkspaceLinked(
-            accountDir: accountDir.path, canonicalDir: canonicalDir.path, mangledCwd: mangled)
-        let created = try store.ensureWorkspaceLinked(
-            accountDir: accountDir.path, canonicalDir: canonicalDir.path, mangledCwd: mangled)
-        XCTAssertFalse(created, "already a correct symlink → no change")
-    }
-
-    /// Target-side migrate-merge: the TARGET account already owns a real
-    /// projects/<mangled> dir holding an UNRELATED transcript while canonical (the
-    /// owner's already-linked copy) holds the shared one. Linking the target must
-    /// migrate-merge the target's unrelated transcript into canonical (collision-
-    /// free — different sessionId → different filename) and replace target's dir
-    /// with a symlink, so BOTH transcripts end up under canonical.
-    func testEnsureWorkspaceLinkedMigratesTargetSideUnrelatedTranscriptIntoCanonical() throws {
-        let mangled = ClaudeService.mangle("/Users/demo/Workspaces/feat-merge")
-        // Canonical already owns the shared transcript (owner linked first).
-        try write("OWNER", at: canonicalDir, "projects/\(mangled)/owner-id.jsonl")
-        // The target account independently has its own UNRELATED transcript at the same cwd.
-        try write("TARGET", at: accountDir, "projects/\(mangled)/other-id.jsonl")
-
-        let created = try store.ensureWorkspaceLinked(
-            accountDir: accountDir.path, canonicalDir: canonicalDir.path, mangledCwd: mangled)
-
-        XCTAssertTrue(created, "target's real dir is migrate-merged then symlinked")
-        // Target's dir is now a symlink into canonical.
-        let link = accountDir.appendingPathComponent("projects/\(mangled)")
-        XCTAssertTrue(isSymlink(link))
-        XCTAssertEqual(try symlinkTarget(link),
-                       canonicalDir.appendingPathComponent("projects/\(mangled)").path)
-        // BOTH transcripts now live under canonical, collision-free.
-        XCTAssertEqual(try read(canonicalDir, "projects/\(mangled)/owner-id.jsonl"), "OWNER")
-        XCTAssertEqual(try read(canonicalDir, "projects/\(mangled)/other-id.jsonl"), "TARGET")
-        // A backup of the target's pre-link projects/<mangled> dir exists.
-        let backups = try fm.subpathsOfDirectory(
-            atPath: accountDir.appendingPathComponent("grove-backup").path)
-        XCTAssertTrue(backups.contains { $0.contains("workspace-") },
-                      "the target's pre-link dir was backed up under grove-backup")
-    }
-
-    // MARK: - verify
-
-    func testVerifyReturnsEmptyForAHealthyLinkedAccount() throws {
-        _ = try store.ensureLinked(accountDir: accountDir.path, canonicalDir: canonicalDir.path)
-        let issues = store.verify(accountDirs: [accountDir.path], canonicalDir: canonicalDir.path)
-        XCTAssertEqual(issues, [])
-    }
-
-    func testVerifyFlagsABrokenSymlink() throws {
-        // A file-history symlink that points nowhere (canonical target deleted).
-        let link = accountDir.appendingPathComponent("file-history")
-        try fm.createSymbolicLink(
-            atPath: link.path,
-            withDestinationPath: canonicalDir.appendingPathComponent("file-history").path)
-        // canonical/file-history was never created → dangling link.
-        let issues = store.verify(accountDirs: [accountDir.path], canonicalDir: canonicalDir.path)
-        XCTAssertTrue(issues.contains { $0.contains("file-history") && $0.lowercased().contains("broken") },
-                      "got: \(issues)")
-    }
-
-    func testVerifyFlagsAWholesaleDirThatIsARealDirInsteadOfASymlink() throws {
-        // The account is marked-for-sharing but tasks is still a real dir (never linked).
-        try write("x", at: accountDir, "tasks/some/file.txt")
-        // Make the OTHER two correct so only tasks is flagged.
-        for name in ["file-history", "session-env"] {
-            try fm.createDirectory(at: canonicalDir.appendingPathComponent(name),
-                                   withIntermediateDirectories: true)
-            try fm.createSymbolicLink(
-                atPath: accountDir.appendingPathComponent(name).path,
-                withDestinationPath: canonicalDir.appendingPathComponent(name).path)
-        }
-        let issues = store.verify(accountDirs: [accountDir.path], canonicalDir: canonicalDir.path)
-        XCTAssertTrue(issues.contains { $0.contains("tasks") }, "got: \(issues)")
-        XCTAssertFalse(issues.contains { $0.contains("file-history") })
     }
 
     // MARK: - unlink restores real dirs

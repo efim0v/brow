@@ -158,6 +158,8 @@ final class AppStateActionTests: XCTestCase {
     }
 
     func testASessionIsResumedWithWhatItIsToldAndWithoutAWordOtherwise() async throws {
+        try ConfigStore(url: configURL).save(GroveConfig(
+            version: 1, workspacesRootTemplate: "~/Workspaces/{project}", projects: [], accounts: [account]))
         for (words, end) in [("The user's answers.", "--resume 's1' 'The user'\\''s answers.'"), (nil, "--resume 's1'")] as [(String?, String)] {
             let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
             let state = makeState(runner: runner)

@@ -72,6 +72,9 @@ public struct MoveJournal: Codable, Sendable, Equatable, Identifiable {
     /// Settled by a later start of Brow, so the time of the last step says nothing.
     public var isRecovered: Bool?
 
+    /// When the session was asked to end.
+    var ending: Date? { times[Step.ending.rawValue].map(Date.init(timeIntervalSince1970:)) }
+
     /// Seconds from asking the session to end until it, or its copy, was running again.
     public var gap: TimeInterval? {
         guard step == .moved || step == .returned, isRecovered != true, let ending = times[Step.ending.rawValue] else { return nil }
@@ -96,7 +99,10 @@ public struct MoveJournals: Sendable {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         for name in names where name.hasSuffix(".lock") {
             let file = folder.appendingPathComponent(name)
-            if let made = FileStat(file.path)?.mtime, now.timeIntervalSince(made) > Self.keep { PrivateFile.remove(file) }
+            // Its age says nothing of whether it is held: a lock is not written to.
+            if let made = FileStat(file.path)?.mtime, now.timeIntervalSince(made) > Self.keep, let lock = try? FileLock(file) {
+                withExtendedLifetime(lock) { PrivateFile.remove(file) }
+            }
         }
         return names.filter { $0.hasSuffix(".json") && !$0.hasPrefix(".") }.compactMap { name in
             let file = folder.appendingPathComponent(name)
@@ -107,6 +113,11 @@ public struct MoveJournals: Sendable {
             }
             return journal
         }.sorted { $0.at > $1.at }
+    }
+
+    /// The journal as it is on file now.
+    func latest(_ journal: MoveJournal) -> MoveJournal? {
+        PrivateFile.read(MoveJournal.self, from: folder.appendingPathComponent(journal.id + ".json"))
     }
 
     /// Held for as long as a conversation is being moved; nil while somebody else moves it.

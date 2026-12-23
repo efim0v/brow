@@ -57,35 +57,11 @@ struct TranscriptState: Equatable {
         (now.effort, now.permissionMode, self.credential) = (effort, mode, credential)
     }
 
-    /// The commands among `running` that the session itself had put in the background, and its
-    /// monitors, in the words it started them with. `running`: the command lines of the shells under it. A
-    /// command a subagent started, or one the session was waiting for, is not among them.
+    /// The commands among `running` that the session itself has put in the background, and its
+    /// monitors, in the words it started them with. `running`: the command lines of the shells
+    /// under a session that still runs. A command a subagent started, or one the session waits
+    /// for, is not among them.
     static func backgroundCommands(transcript path: String, running: [String]) -> [String] {
-        guard !running.isEmpty, let tail = TranscriptTail.read(path: path, bytes: 8 << 20) else { return [] }
-        var left = running
-        var found: [String] = []
-        TranscriptTail.forEachLineFromTheEnd(of: tail.data, startsMidFile: tail.offset > 0) { line in
-            func has(_ mark: StaticString) -> Bool {
-                memmem(line.baseAddress, line.count, mark.utf8Start, mark.utf8CodeUnitCount) != nil
-            }
-            guard has(#""run_in_background":true"#) || has(#""name":"Monitor""#),
-                  let object = (try? JSONSerialization.jsonObject(with: Data(buffer: line))) as? [String: Any],
-                  object["type"] as? String == "assistant", object["isSidechain"] as? Bool != true,
-                  let content = (object["message"] as? [String: Any])?["content"] as? [[String: Any]] else { return true }
-            for block in content.reversed() where block["type"] as? String == "tool_use" {
-                guard let input = block["input"] as? [String: Any],
-                      input["run_in_background"] as? Bool == true || block["name"] as? String == "Monitor",
-                      let command = (input["command"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                      !command.isEmpty else { continue }
-                // The shell gets the command quoted: 'it'"'"'s'.
-                let quoted = command.replacingOccurrences(of: "'", with: "'\"'\"'")
-                if let index = left.firstIndex(where: { $0.contains(quoted) || $0.contains(command) }) {
-                    left.remove(at: index)
-                    found.insert(command, at: 0)
-                }
-            }
-            return !left.isEmpty
-        }
-        return found
+        running.isEmpty ? [] : CutOff.commands(transcript: path, running: running)
     }
 }

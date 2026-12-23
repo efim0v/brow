@@ -19,6 +19,21 @@ final class ClaudeLaunchFlagsTests: XCTestCase {
                        ["--resume", "NEW", "--model", "opus[1m]", "--effort", "high"] + flags.kept)
     }
 
+    /// It is started again from another folder than the shell its user typed them in.
+    func testPathsAreWrittenOutAndTheMissingOnesNamed() throws {
+        let (shell, project) = (try Fixture.tempDir("shell"), try Fixture.tempDir("project"))
+        for file in [shell.appendingPathComponent("servers.json"), project.appendingPathComponent("rules.md")] { try Data("{}".utf8).write(to: file) }
+        var flags = ClaudeLaunchFlags(arguments: ["--mcp-config", "servers.json", #"{"mcpServers":{}}"#, "../gone.json", "--settings=./servers.json",
+                                                  "--append-system-prompt-file", "rules.md", "--agents", #"{"a":{}}"#, "--agent", "reviewer",
+                                                  "--append-system-prompt", "servers.json", "--plugin-dir", "/nowhere"])
+        let gone = flags.resolveFiles(in: [shell.path, project.path])
+        XCTAssertEqual(gone, ["../gone.json", "/nowhere"])
+        let servers = shell.path + "/servers.json"
+        XCTAssertEqual(flags.kept, ["--mcp-config", servers, #"{"mcpServers":{}}"#, "../gone.json", "--settings=" + servers,
+                                    "--append-system-prompt-file", project.path + "/rules.md", "--agents", #"{"a":{}}"#, "--agent", "reviewer",
+                                    "--append-system-prompt", "servers.json", "--plugin-dir", "/nowhere"])
+    }
+
     func testAResumedSessionIsNotResumedTwiceNorItsPromptSaidAgain() {
         for old in [["--resume", "OLD", "Go on"], ["-r", "OLD", "--fork-session"], ["--resume"], ["--resume=OLD"],
                     ["--", "--model", "haiku"], ["Go on"]] {

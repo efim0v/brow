@@ -191,7 +191,7 @@ private struct SessionPageHeader: View {
         }
         .fixedSize()
         // The button names the account that could start here.
-        .onAppear {
+        .task(id: ref.isLive) {
             if !ref.isLive { state.queues.readObstacles(in: ref.cwd, skipsPermissions: state.effectiveSkipPermissions(cwd: ref.cwd)) }
         }
     }

@@ -25,13 +25,24 @@ extension AccountQueueStore {
     /// Where a session goes next, by its queue and what Brow last read of the accounts in it.
     /// nil: it has no queue.
     public func decision(for session: RegisteredSession, context: McpContext = McpContext()) -> AccountQueue.Decision? {
-        guard let queue = queue(for: session.sessionId) else { return nil }
-        let readings = queue.accounts.reduce(into: [String: AccountQueue.Reading]()) {
-            $0[$1] = AccountQueue.Reading.last(configDir: $1, context: context)
-        }
         let path = "\(AccountQueue.key(session.configDir))/projects/\(ClaudeService.mangle(session.cwd))/\(session.sessionId).jsonl"
-        let models = Set([TranscriptTail.preview(path: path, reach: .near)?.model.flatMap(ModelFamily.init)].compactMap { $0 })
-        return AccountQueue.next(for: queue, current: session.configDir, readings: readings, models: models, now: context.now())
+        return decision(for: session.sessionId, current: session.configDir, transcript: path, reach: .near, context: context)
+    }
+
+    /// The same for any conversation, running or not: under the account at `current`, as
+    /// `transcript`. `readings`: the limits of its accounts, when the caller knows better than what
+    /// Brow last read.
+    public func decision(for session: String, current: String, transcript: String, reach: TranscriptMessages.Reach = .far,
+                         readings: [String: AccountQueue.Reading]? = nil, context: McpContext = McpContext()) -> AccountQueue.Decision? {
+        guard let queue = queue(for: session) else { return nil }
+        let models = Set([TranscriptTail.preview(path: transcript, reach: reach)?.model.flatMap(ModelFamily.init)].compactMap { $0 })
+        return AccountQueue.next(for: queue, current: current, readings: readings ?? self.readings(for: queue, context: context),
+                                 models: models, now: context.now())
+    }
+
+    /// What Brow last read of the accounts in `queue`, by config folder.
+    public func readings(for queue: AccountQueue, context: McpContext = McpContext()) -> [String: AccountQueue.Reading] {
+        queue.accounts.reduce(into: [:]) { $0[$1] = AccountQueue.Reading.last(configDir: $1, context: context) }
     }
 
     /// For the `limits` tool: the account the calling session goes to next, or waits for.

@@ -81,8 +81,8 @@ final class MovedSessionTests: XCTestCase {
         work.hasWorkflows = true
         let text = ContinuePrompt(moved: true, work: work, stoppedCommands: ["npm run dev"],
                                   leftRunning: [.init(pid: 42, command: "python3 -m http.server")]).text
-        XCTAssertEqual(text, "The session was moved to another account by Brow. Everything that was running was stopped, and nothing of it"
-            + " starts again by itself. Agents that were stopped in the middle: \"Paint the hull\" (a1), \"Mix the paint\" (a2, started by"
+        XCTAssertEqual(text, "The session was moved to another account by Brow. Everything that was running was stopped."
+            + " Agents that were stopped in the middle: \"Paint the hull\" (a1), \"Mix the paint\" (a2, started by"
             + " agent a1). Resume each of yours with SendMessage to its id, from where it stopped; do not start new ones. An agent does not"
             + " know that the agents it started were stopped: tell it in your message which of its own were, with their ids, and that it has"
             + " to resume them with SendMessage and wait for them. Relaunch a workflow that was running with resumeFromRunId. Background"
@@ -99,8 +99,34 @@ final class MovedSessionTests: XCTestCase {
 
     /// Told of agents it never had, a session went looking for them among the user's others.
     func testThePromptSpeaksOfNothingThatWasNotThere() {
-        XCTAssertEqual(ContinuePrompt(moved: false).text, "The session was restarted by Brow. Everything that was running was stopped,"
-            + " and nothing of it starts again by itself." + Self.end)
+        XCTAssertEqual(ContinuePrompt(moved: false).text, "The session was restarted by Brow. Everything that was running was stopped." + Self.end)
+    }
+
+    /// It said that its job was gone, and made it a second time.
+    func testThePromptSaysWhatIsStillThere() {
+        var prompt = ContinuePrompt(moved: true)
+        prompt.hasJobs = true
+        prompt.filesFolder = "/x/projects/-harbor/B"
+        XCTAssertTrue(prompt.text.contains(" Your scheduled jobs are still set: do not create them again."))
+        XCTAssertTrue(prompt.text.contains(" The files kept beside this conversation are now under /x/projects/-harbor/B; paths under the old folder are refused."))
+    }
+
+    /// Whether to run it again is nobody's business but the user's.
+    func testACommandOfTheUsersOwnIsOnlyReported() {
+        var prompt = ContinuePrompt(moved: true, usersCommands: ["npm test"], isWorking: false)
+        XCTAssertEqual(prompt.text, "The session was moved to another account by Brow. Everything that was running was stopped. A command the user"
+            + " had started with \"!\" was stopped before it ended: `npm test`. Do not run it; tell the user in one line that it was stopped and"
+            + " has to be started again.", "and there is nothing to go on with")
+        prompt.isWorking = true
+        XCTAssertTrue(prompt.text.hasSuffix("Then go on with the task you were on."))
+    }
+
+    func testWhatWasTypedAheadComesLastAndWhole() {
+        let long = "Paint the mast\n" + String(repeating: "and the hull ", count: 100)
+        let text = ContinuePrompt(moved: true, messages: [long, "[Image #2] like this"], images: [1: "/x/1.png", 2: "/x/2.png"]).text
+        XCTAssertTrue(text.hasSuffix(" Then go on with the task you were on. The user had typed this and you have not seen it yet. Do it as well:\n\n"
+            + long + "\n\n[Image #2] like this\n([Image #2] is the file /x/2.png)"))
+        XCTAssertNil(TranscriptTail.promptLine(text), "still nobody's prompt")
     }
 
     func testManyOrLongCommandsStayShort() {

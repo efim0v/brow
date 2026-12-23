@@ -115,7 +115,7 @@ extension AppState {
         if isChosen { _ = queueLaunch(request) }
         let folder = harness, target = request.target
         var saying: SessionMover.Saying?
-        if sending { saying = { await SessionPageReader.answers(for: $0, account: $1, folder: folder) } }
+        if sending { saying = { await SessionPageReader.answers(for: $0, openingOn: $1, folder: folder) } }
         let options = ResumeOptions(model: request.model, effort: request.effort, skipsPermissions: request.skipPermissions, areChosen: isChosen)
         let opening: SessionMover.Opening = { [weak self] line, title, cwd in
             try await self?.openTerminal(line, title: title, cwd: cwd, target: target)
@@ -151,7 +151,8 @@ extension AppState {
     }
 }
 
-/// What the button of a session says: "Go", "Resume", "Resume on Personal 12%".
+/// What the button of a session says: "Go", "Resume", "Resume on Personal 12%"; "… and send" when
+/// answers of the user go along (`sends`).
 struct SessionPrimaryLabel: View {
     @ObservedObject var queues: SessionQueues
     let ref: SessionRef

@@ -182,7 +182,8 @@ public final class TranscriptMessages: @unchecked Sendable {
     /// it was put there, and when it was taken back. Handed to Claude, it is written again as a
     /// message of its own. Until then — minutes, behind a long command — only the queue has it.
     private enum QueueEvent {
-        case typed(SessionMessage, key: String)
+        /// `whole`: every word of it, as it was typed.
+        case typed(SessionMessage, key: String, whole: String)
         case takenBack(key: String)
         case allTakenBack
         /// A message in the conversation, with its whole text flattened: as it was typed, for a
@@ -229,7 +230,7 @@ public final class TranscriptMessages: @unchecked Sendable {
             switch (typing, event) {
             case (.unknown, .delivered(let text, .mayHaveWaited)): typing = .before(text)
             case (.unknown, .delivered(_, .typed)), (.before, .delivered(_, .typed)), (.before, .allTakenBack): typing = .read
-            case (.before(let text), .typed(_, let key)) where text.contains(key): typing = .read
+            case (.before(let text), .typed(_, let key, _)) where text.contains(key): typing = .read
             default: break
             }
         }
@@ -244,11 +245,26 @@ public final class TranscriptMessages: @unchecked Sendable {
 
     /// The messages of the conversation, with the prompts still waiting on top.
     private static func messages(of state: State) -> SessionMessages {
-        var waiting: [(message: SessionMessage, key: String)] = []
+        let waiting = waiting(in: state)
+        guard !waiting.isEmpty else { return state.messages }
+        return state.messages.followed(by: SessionMessages(newestFirst: waiting.reversed().map(\.message)))
+    }
+
+    /// The prompts typed since `start` that Claude never got, because its session ended first:
+    /// each as it was typed, the oldest first. For a session that has ended.
+    static func undelivered(at path: String, since start: Date) -> [String] {
+        let reader = TranscriptMessages()
+        guard reader.read(path, reach: .far, isCancelled: { false }) != nil,
+              let state = reader.files.values.first?.state else { return [] }
+        return waiting(in: state).filter { $0.message.at.map { $0 >= start } ?? false }.map(\.whole)
+    }
+
+    private static func waiting(in state: State) -> [(message: SessionMessage, key: String, whole: String)] {
+        var waiting: [(message: SessionMessage, key: String, whole: String)] = []
         for event in state.queue.events.reversed() {
             switch event {
-            case .typed(let message, let key):
-                waiting.append((message, key))
+            case .typed(let message, let key, let whole):
+                waiting.append((message, key, whole))
             case .takenBack(let key):
                 if let index = waiting.firstIndex(where: { $0.key == key }) { waiting.remove(at: index) }
             case .allTakenBack:
@@ -263,8 +279,7 @@ public final class TranscriptMessages: @unchecked Sendable {
                 }
             }
         }
-        guard !waiting.isEmpty else { return state.messages }
-        return state.messages.followed(by: SessionMessages(newestFirst: waiting.reversed().map(\.message)))
+        return waiting
     }
 
     /// A line of the transcript, decoded when it can be a message.
@@ -317,7 +332,7 @@ public final class TranscriptMessages: @unchecked Sendable {
                 // A command by itself is no prompt (`promptLine`), and is not delivered as typed.
                 guard let content, let text = TranscriptTail.promptLine(content),
                       !(text.hasPrefix("/") && !text.contains(" ")) else { return nil }
-                return .typed(SessionMessage(author: .you, text: text, at: at), key: key(content))
+                return .typed(SessionMessage(author: .you, text: text, at: at), key: key(content), whole: content)
             case "remove":
                 // Taken up mid-turn: its message follows, and says so.
                 guard let content, object["reason"] as? String != "absorbed_mid_turn" else { return nil }

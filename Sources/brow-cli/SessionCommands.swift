@@ -53,7 +53,7 @@ func transcript(_ id: String, in accounts: [AccountConfig]) -> String? {
         let projects = expandTilde(dir) + "/projects"
         for folder in (try? FileManager.default.contentsOfDirectory(atPath: projects)) ?? [] {
             for file in (try? FileManager.default.contentsOfDirectory(atPath: "\(projects)/\(folder)")) ?? []
-            where file.hasSuffix(".jsonl") && file.hasPrefix(id.lowercased()) {
+            where file.hasPrefix(id.lowercased()) && ClaudeService.sessionID(ofFile: file) != nil {
                 found.insert(file)
                 path = "\(projects)/\(folder)/\(file)"
             }
@@ -153,6 +153,8 @@ func cmdMove(_ rest: [String]) async -> Int32 {
     }
     do {
         let plan = try await mover.plan(session, to: target, accounts: accounts, newTab: parsed.flags.contains("--new-tab"))
+        // Before it is ended: afterwards nobody can get it back.
+        for loss in plan.losses { eprint("note: \(loss)") }
         if parsed.flags.contains("--dry-run") {
             print("can be moved to \(target.name)\(plan.staysInPlace ? "" : ", in a new tab")")
             return 0
@@ -336,7 +338,7 @@ func cmdQueue(_ rest: [String]) async -> Int32 {
     }
 
     // The limits the caller has, or else the ones Brow read last.
-    var known = queue.accounts.reduce(into: [String: AccountQueue.Reading]()) { $0[$1] = AccountQueue.Reading.last(configDir: $1) }
+    var known = store.readings(for: queue)
     if let file = parsed.options["--readings"] {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -356,8 +358,7 @@ func cmdQueue(_ rest: [String]) async -> Int32 {
     // Where it runs, or, not running, whose folder its transcript is in.
     let current = liveSessions(session, in: accounts).first?.configDir
         ?? (path.range(of: "/projects/").map { String(path[..<$0.lowerBound]) } ?? "")
-    let models = Set([TranscriptTail.preview(path: path)?.model.flatMap(ModelFamily.init)].compactMap { $0 })
-    let decision = AccountQueue.next(for: queue, current: current, readings: known, models: models, now: Date())
+    let decision = store.decision(for: session, current: current, transcript: path, readings: known) ?? .nobody(.noQueue)
     let line: DecisionJSON
     switch decision {
     case .move(let dir): line = DecisionJSON(decision: "move", account: accountName(dir, in: accounts))

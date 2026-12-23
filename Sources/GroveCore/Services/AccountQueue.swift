@@ -75,11 +75,11 @@ public struct AccountQueue: Codable, Sendable, Equatable {
             self.credits = credits
         }
 
-        /// Whether a full account can be gone on with for money. Yes when nothing is known: the
-        /// user has put the step there.
-        func hasCredits(at now: Date) -> Bool {
+        /// Whether a full account can be gone on with for money. nil: nothing is known.
+        func hasCredits(at now: Date) -> Bool? {
             switch credits {
-            case .on, nil: return true
+            case nil: return nil
+            case .on: return true
             case .off: return false
             case .spent(let until): return until.map { $0 <= now } ?? false
             }
@@ -119,9 +119,11 @@ public struct AccountQueue: Codable, Sendable, Equatable {
     /// account has them, and the week of each family in `models`: the ones this session uses.
     /// A window whose reset has passed holds nothing any more, whatever its last number was.
     ///
-    /// With `endsOnCredits` a conversation on the last account stays there, unless its credits
-    /// are known to be off or spent. One that is elsewhere, with no room in any account, goes to
-    /// the last one for its credits.
+    /// With `endsOnCredits` a conversation on the last account stays there when its credits are
+    /// on. One that is elsewhere, with no room in any account, goes to the last one for them.
+    /// Credits of which nothing is known are the user's word against no other: a conversation that
+    /// is there already stays when no account has room, and none is moved into a full account
+    /// for them. If they were off, it would stand still there, and the first reset pass it by.
     public static func next(for queue: AccountQueue, current: String, readings: [String: Reading],
                             models: Set<ModelFamily>, now: Date, threshold: Double = threshold) -> Decision {
         guard !queue.accounts.isEmpty else { return .nobody(.noQueue) }
@@ -130,8 +132,8 @@ public struct AccountQueue: Codable, Sendable, Equatable {
         let others = (queue.accounts[place...] + queue.accounts[..<place]).filter { $0 != current }
         guard !others.isEmpty || queue.endsOnCredits else { return .nobody(.onlyThisAccount) }
         let known = Dictionary(readings.map { (key($0.key), $0.value) }) { first, _ in first }
-        let lastHasCredits = queue.endsOnCredits && known[queue.accounts.last!]?.hasCredits(at: now) ?? true
-        if lastHasCredits, current == queue.accounts.last { return .spendCredits }
+        let credits = queue.endsOnCredits ? known[queue.accounts.last!].flatMap { $0.hasCredits(at: now) } : false
+        if credits == true, current == queue.accounts.last { return .spendCredits }
 
         var isFull = false
         var first: (account: String, date: Date)?
@@ -149,7 +151,8 @@ public struct AccountQueue: Codable, Sendable, Equatable {
             // At the same moment as another, the account it is on: nothing has to be moved.
             if first.map({ free < $0.date || (free == $0.date && account == current) }) ?? true { first = (account, free) }
         }
-        if lastHasCredits, let last = queue.accounts.last, known[last]?.isSignedIn == true { return .move(last) }
+        if credits == nil, current == queue.accounts.last { return .spendCredits }
+        if credits == true, let last = queue.accounts.last, known[last]?.isSignedIn == true { return .move(last) }
         if let first { return .wait(until: first.date, account: first.account) }
         return .nobody(isFull ? .noResetKnown : others.isEmpty ? .onlyThisAccount : .unknown)
     }

@@ -125,6 +125,19 @@ final class SessionResumeTests: XCTestCase {
         try XCTUnwrap(screens.last).wait(for: "--model|claude-opus-5-5|--effort|low")
     }
 
+    func testTheUsersAnswersAreTheFirstThingItHears() async throws {
+        let mover = try mover(), options = ResumeOptions(prompt: "Paint it blue.")
+        let journal = try await mover.resume(plan(mover, options: options), opening: opening)
+        try XCTUnwrap(screens.last).wait(for: "open plum --resume|\(journal.newSession)|Paint it blue.|--effort|high")
+    }
+
+    func testUnderItsOwnAccountItHearsThemToo() async throws {
+        let mover = try mover()
+        let failure = await mover.reopen(try await plan(mover, as: first, options: ResumeOptions(prompt: "Paint it blue.")), opening: opening)
+        XCTAssertNil(failure)
+        try XCTUnwrap(screens.last).wait(for: "open pear --resume|\(session)|Paint it blue.")
+    }
+
     func testUnderItsOwnAccountItIsOpenedAsItself() async throws {
         let mover = try mover()
         let plan = try await plan(mover, as: first)

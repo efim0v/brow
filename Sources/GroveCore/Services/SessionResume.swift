@@ -182,12 +182,12 @@ extension SessionMover {
         let failure = await copy(plan, from: lend(journal), as: newSession)
         takeBack(&journal)
         if let failure {
-            try await giveUp(&journal, because: "Claude Code did not copy the conversation: \(failure)", progress)
+            await giveUp(&journal, because: "Claude Code did not copy the conversation: \(failure)", progress)
             return journal
         }
         // The copy takes a while, and somebody may have opened the old one by hand meanwhile.
         guard !Self.isRunning(old, in: resumed.accounts) else {
-            try await giveUp(&journal, because: MoveProblem.isRunning.description, progress)
+            await giveUp(&journal, because: MoveProblem.isRunning.description, progress)
             return journal
         }
         do {
@@ -196,17 +196,17 @@ extension SessionMover {
             try record(journal)
             try enter(.starting, &journal, progress)
         } catch {
-            try await giveUp(&journal, because: String(describing: error), progress)
+            await giveUp(&journal, because: String(describing: error), progress)
             return journal
         }
         // What was under way when it was closed, its last day's: which of its processes that was
         // nobody knows any more.
-        let work = goesOn ? OpenWork.read(transcript: plan.transcript, since: lastWord(plan).addingTimeInterval(-24 * 3600)) : OpenWork()
-        let prompt = goesOn ? ContinuePrompt(moved: true, work: work).text : nil
-        if let failure = await open(journal.copy!, session: newSession, in: journal.to, resumed, run: run, prompt: prompt, saying, opening) {
-            try await giveUp(&journal, because: failure, progress)
+        var stopped = ContinuePrompt(moved: true, work: OpenWork.read(transcript: plan.transcript, since: lastWord(plan).addingTimeInterval(-24 * 3600)))
+        look(at: &journal, telling: &stopped)
+        if let failure = await open(journal.copy!, session: newSession, in: journal.to, resumed, run: run, prompt: goesOn ? stopped.text : nil, saying, opening) {
+            await giveUp(&journal, because: failure, progress)
         } else {
-            try finish(.moved, &journal, progress)
+            finish(.moved, &journal, progress)
         }
         return journal
     }
@@ -258,13 +258,13 @@ extension SessionMover {
     }
 
     /// The end of a start that did not work out: whatever has come up goes, and the copy with it.
-    func giveUp(_ journal: inout MoveJournal, because reason: String, _ progress: Progress) async throws {
+    func giveUp(_ journal: inout MoveJournal, because reason: String, _ progress: Progress) async {
         journal.problem = reason
         // This start's own, by its run.
         if let copy = runs.run(journal.run)?.child { _ = await end(copy, writing: copyPath(journal)) }
         unrecord(journal)
         discardCopy(journal)
-        try finish(.kept, &journal, progress)
+        finish(.kept, &journal, progress)
     }
 
     private func lastWord(_ plan: Plan) -> Date {

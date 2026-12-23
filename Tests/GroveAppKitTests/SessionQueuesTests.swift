@@ -28,6 +28,7 @@ final class SessionQueuesTests: XCTestCase {
         let news: [MoveNews]
         let end: MoveEnd
         private(set) var asked: [(session: String, account: String, newTab: Bool)] = []
+        private(set) var prompts: [String?] = []
         init(_ news: [MoveNews] = [], end: MoveEnd) { (self.news, self.end) = (news, end) }
 
         func move(_ session: String, to account: AccountConfig, accounts: [AccountConfig], newTab: Bool,
@@ -39,7 +40,8 @@ final class SessionQueuesTests: XCTestCase {
         }
         func resume(_ session: String, cwd: String, on account: AccountConfig, accounts: [AccountConfig], options: ResumeOptions, saying: SessionMover.Saying?,
                     opening: @escaping SessionMover.Opening, news: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd {
-            await move(session, to: account, accounts: accounts, newTab: false, news: news)
+            prompts.append(await saying?(session, account))
+            return await move(session, to: account, accounts: accounts, newTab: false, news: news)
         }
         var works = true
         func isReady() async -> Bool { works }
@@ -397,6 +399,24 @@ final class SessionQueuesTests: XCTestCase {
         let offer = state.queues.offer(for: closed)
         XCTAssertEqual(offer.title(sending: true), "Resume on personal and send")
         XCTAssertTrue(offer.help(sending: false).hasSuffix("Claude Code asks first if you trust this folder."), offer.help(sending: false))
+        withExtendedLifetime(limits) {}
+    }
+
+    /// The user's answers go to the account it opens on, and only with a start that takes them.
+    func testItsAnswersGoAlongToTheAccountItOpensOn() async throws {
+        let engine = Engine([.step(.starting)], end: .moved(session: "new", pause: nil, note: nil))
+        let (state, limits) = closedState(engine, ["work": 97, "personal": 30])
+        state.folders.home = try FixtureLite.tempDir("answers").path
+        let store = try HarnessStore(folder: state.harness), long = Date().addingTimeInterval(-600)
+        let asked = try store.ask([NewQuestion(title: "Which colour?", why: "Both fit.", parts: [.init(options: [.init(key: "1", text: "Blue"), .init(key: "2", text: "Green")])])],
+                                  from: Asker(id: "old"), now: long)
+        try store.answer(asked[0].id, with: Reply(.picks([.option("2")])), now: long)
+        await state.resume(closed, sending: true)
+        await wait("asked") { state.queues.moves["old"]?.phase == .running(.starting) }
+        await state.resume(closed, sending: true)
+        XCTAssertEqual(engine.prompts.map { $0?.contains("Green") }, [true], "a second click takes nothing along")
+        engine.gate.signal()
+        await wait("done") { state.queues.moves["old"]?.isMoved == true }
         withExtendedLifetime(limits) {}
     }
 

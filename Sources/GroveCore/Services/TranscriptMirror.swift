@@ -382,6 +382,7 @@ public struct TranscriptMirror: Sendable {
 /// every ninety seconds asked up to five of them about each of thousands of transcripts.
 struct FileStat: Equatable {
     let inode: UInt64
+    let isLink: Bool
     let links: Int
     let size: Int64
     let mtime: Date
@@ -392,6 +393,7 @@ struct FileStat: Equatable {
         var info = stat()
         guard lstat(path, &info) == 0 else { return nil }
         inode = UInt64(info.st_ino)
+        isLink = info.st_mode & S_IFMT == S_IFLNK
         links = Int(info.st_nlink)
         size = Int64(info.st_size)
         mtime = Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec)

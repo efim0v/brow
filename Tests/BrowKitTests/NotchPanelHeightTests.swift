@@ -235,9 +235,10 @@ final class StubSection: NotchSection {
     var wantsStage = false
 
     var page = AnyView(Color.clear)
+    var footer = AnyView(Text("stub"))
 
     func content(layout: NotchShellLayout) -> AnyView { page }
-    func footerStatus() -> AnyView { AnyView(Text("stub")) }
+    func footerStatus() -> AnyView { footer }
     func refreshButton() -> AnyView { AnyView(Image(systemName: "arrow.clockwise")) }
     func refresh() { refreshes += 1 }
     func escape() -> Bool { escapes.append(popsOnEscape); return popsOnEscape }

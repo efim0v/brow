@@ -73,7 +73,8 @@ struct NotchShellView: View {
                         })
                 }
             }
-            .frame(width: frames.expanded.width, height: frames.expanded.height, alignment: .top)
+            .frame(width: frames.expanded.width)
+            .modifier(ChromeHeight(height: frames.expanded.height))
             if tab != .limits, model.showEars {
                 band(layout)
             }
@@ -148,6 +149,18 @@ private struct ChromeRowWidth: ViewModifier, Animatable {
     }
 
     func body(content: Content) -> some View { content.frame(width: width) }
+}
+
+/// The same for the height: the footer stays at the outline's bottom edge on its way to the stage
+/// and back. Without it the row, whose own changes are not animated, is at its new place at once.
+private struct ChromeHeight: ViewModifier, Animatable {
+    var height: CGFloat
+    nonisolated var animatableData: CGFloat {
+        get { height }
+        set { height = newValue }
+    }
+
+    func body(content: Content) -> some View { content.frame(height: height, alignment: .top) }
 }
 
 private extension View {

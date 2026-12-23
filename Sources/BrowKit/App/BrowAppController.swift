@@ -62,6 +62,7 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
     /// Brow-only user nothing does.
     private var workspaces: WorkspacesHost?
     private var pet: PetController!
+    private var claude: ClaudeAccess!
     private let clock = PanelClock()
     private var settingsWindow: NSWindow?
     /// Names typed into Settings but not committed yet. Owned here, not by the
@@ -131,6 +132,9 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
             .sink { [weak self] updated in self?.applyClaudeSettings(updated) }
             .store(in: &cancellables)
         self.addFlow = AddAccountFlow(store: store)
+        let links = ClaudePluginLinks()
+        self.claude = ClaudeAccess(isReady: { FileManager.default.fileExists(atPath: links.plugin) },
+                                   plugin: { [claudePathBox] in ClaudePlugin(folder: links.plugin, claude: claudePathBox.current, runner: runner) })
         let triggers = RefreshTriggers(store: store)
         self.triggers = triggers
         // The keeper reads reachability off a lock-guarded box; the path monitor is
@@ -182,6 +186,10 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
             }
         // Everything past here can block on the Keychain or on a login shell.
         Task { @MainActor [self] in
+            // First of all: sessions run what these lead to, and the app may have been moved.
+            do { try links.point(to: Bundle.main.bundleURL) } catch {
+                BrowLog.panel.error("links for Claude Code: \(error.localizedDescription, privacy: .public)")
+            }
             let detected = await ClaudePathResolver.resolve(runner: runner)
             if detected == nil {
                 BrowLog.tokens.error("claude not found via \(ClaudePathResolver.detectionCommand, privacy: .public)")
@@ -192,6 +200,7 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
             store.setClaudeDetection(detected.map(ClaudeDetection.found) ?? .notFound)
             applyClaudeSettings(store.settings)
             await store.bootstrap()
+            claude.follow(store)
         }
     }
 
@@ -332,7 +341,7 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
             // and detection can still be running. `SettingsView` reads it live off the
             // store instead (`store.claudeDetection`).
             let view = SettingsView(store: store, addFlow: addFlow, drafts: drafts, notifier: notifier,
-                                    workspaces: workspaces, navigation: navigation)
+                                    workspaces: workspaces, claude: claude, navigation: navigation)
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 540),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
             window.title = "Brow Settings"

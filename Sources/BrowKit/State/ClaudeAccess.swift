@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Artem Efimov
+
+import Combine
+import Foundation
+import GroveCore
+
+/// What `ClaudeAccess` asks of an account; `ClaudePlugin` does it.
+public protocol ClaudePluginInstalling: Sendable {
+    func state(configDir: String) async throws -> ClaudePlugin.State
+    func install(configDir: String) async throws -> ClaudePlugin.State
+    func uninstall(configDir: String) async throws
+}
+
+extension ClaudePlugin: ClaudePluginInstalling {}
+
+/// "Let Claude use Brow": the plugin in the accounts the user has ticked, and what Claude may
+/// do with it. The switches are in `McpSwitches`; this makes the accounts follow them.
+///
+/// Claude Code is started for one account at a time, off the main thread, and only when there
+/// is something to ask or change: at launch with the switch on, and at the user's click.
+@MainActor
+public final class ClaudeAccess: ObservableObject {
+    public enum Status: Equatable, Sendable {
+        case working
+        case known(ClaudePlugin.State)
+        case failed(String)
+    }
+
+    /// By account folder. Nothing: nobody has looked yet.
+    @Published public private(set) var statuses: [String: Status] = [:]
+    /// What keeps all of it from working.
+    @Published public private(set) var problem: String?
+
+    private let switches: McpSwitches
+    private let plugin: () -> ClaudePluginInstalling
+    private let isReady: () -> Bool
+    private var folders: [String] = []
+    private var work: Task<Void, Never>?
+    private var accounts: AnyCancellable?
+
+    /// `isReady`: this copy of the app has a plugin to give (`ClaudePluginLinks`).
+    public init(switches: McpSwitches = McpSwitches(), isReady: @escaping () -> Bool = { true },
+                plugin: @escaping () -> ClaudePluginInstalling) {
+        self.switches = switches
+        self.isReady = isReady
+        self.plugin = plugin
+    }
+
+    // MARK: - What the user sees and sets
+
+    public var isOn: Bool { switches.letsClaudeIn }
+
+    public func turn(on: Bool) {
+        guard !on || isReady() else {
+            problem = "This copy of Brow has no plugin in it. Install Brow from its release."
+            return
+        }
+        guard set({ try switches.letClaudeIn(on) }) else { return }
+        for folder in folders where switches.account(folder) != false {
+            if on { install(folder) } else { uninstall(folder) }
+        }
+    }
+
+    /// Whether the user wants it in all folders of an account.
+    public func isTicked(_ folders: [String]) -> Bool { !folders.contains { switches.account($0) == false } }
+
+    public func tick(_ folders: [String], _ isIn: Bool) {
+        for folder in folders {
+            guard set({ try switches.set(account: folder, isIn ? nil : false) }) else { return }
+            if isIn { install(folder) } else { uninstall(folder) }
+        }
+    }
+
+    public func isOn(_ group: McpGroup) -> Bool { switches.isOn(group) }
+    public func set(_ group: McpGroup, on: Bool) { set { try switches.set(group, on: on) } }
+    public var crossesModes: Bool { switches.crossesModes }
+    public func setCrossesModes(_ on: Bool) { set { try switches.setCrossesModes(on) } }
+
+    @discardableResult
+    private func set(_ change: () throws -> Void) -> Bool {
+        objectWillChange.send()
+        do {
+            try change()
+            problem = nil
+            return true
+        } catch {
+            problem = "Brow could not save this: \(Self.words(error))"
+            return false
+        }
+    }
+
+    // MARK: - Keeping the accounts in step
+
+    /// Follows the accounts Brow finds. A new one gets the plugin like the others.
+    func follow(_ store: LimitsStore) {
+        accounts = store.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self, weak store] in
+            guard let self, let store else { return }
+            self.keep(store.allRows.map(\.account).flatMap(Self.folders))
+        }
+        keep(store.allRows.map(\.account).flatMap(Self.folders))
+    }
+
+    static func folders(of account: DiscoveredAccount) -> [String] { [account.configDir] + account.aliasDirs }
+
+    /// Looks at the accounts it has not looked at since the launch.
+    func keep(_ found: [String]) {
+        let new = found.filter { !folders.contains($0) }
+        guard !new.isEmpty else { return }
+        folders += new
+        for folder in new {
+            switch (isOn, switches.account(folder)) {
+            case (true, nil): install(folder)
+            case (true, true?): check(folder)
+            // It could not be taken out when the switch was turned.
+            case (false, true?): uninstall(folder)
+            case (_, false?), (false, nil): break
+            }
+        }
+    }
+
+    /// Looks again: the user may have changed something in Claude Code since.
+    public func refresh() {
+        guard isOn else { return }
+        for folder in folders where switches.account(folder) == true && statuses[folder] != .working { check(folder) }
+    }
+
+    public func tryAgain(_ folders: [String]) { folders.forEach(install) }
+
+    /// Until everything asked for so far is done.
+    func settle() async { await work?.value }
+
+    private func check(_ folder: String) {
+        run(folder) { [switches] plugin in
+            let state = try await plugin.state(configDir: folder)
+            // Taken out in Claude Code: the same as the tick here, and not put in again.
+            if state == .missing { try switches.set(account: folder, false) }
+            return state
+        }
+    }
+
+    private func install(_ folder: String) {
+        run(folder) { [switches] plugin in
+            // The user may have thought better of it while other accounts were at work.
+            guard switches.letsClaudeIn, switches.account(folder) != false else { return .missing }
+            let state = try await plugin.install(configDir: folder)
+            try switches.set(account: folder, true)
+            return state
+        }
+    }
+
+    private func uninstall(_ folder: String) {
+        run(folder) { [switches] plugin in
+            guard !switches.letsClaudeIn || switches.account(folder) == false else { return try await plugin.state(configDir: folder) }
+            try await plugin.uninstall(configDir: folder)
+            if switches.account(folder) == true { try switches.set(account: folder, nil) }
+            return .missing
+        }
+    }
+
+    /// One account after the other: each step is a Claude Code of its own. What goes wrong in
+    /// one is said there, and the next one has its turn.
+    private func run(_ folder: String, _ step: @escaping @Sendable (ClaudePluginInstalling) async throws -> ClaudePlugin.State) {
+        statuses[folder] = .working
+        let (before, plugin) = (work, plugin())
+        work = Task { [weak self] in
+            await before?.value
+            let status: Status
+            do { status = .known(try await step(plugin)) } catch { status = .failed(Self.words(error)) }
+            self?.statuses[folder] = status
+        }
+    }
+
+    private nonisolated static func words(_ error: Error) -> String { (error as? LocalizedError)?.errorDescription ?? String(describing: error) }
+
+    /// For renders.
+    func preview(folders: [String], statuses: [String: Status], problem: String? = nil) {
+        (self.folders, self.statuses, self.problem) = (folders, statuses, problem)
+    }
+}

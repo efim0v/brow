@@ -1,5 +1,5 @@
 {
-  "description": "What a session should know at its start, a wake-up when something waits for it, and no permission question for Brow's own tools.",
+  "description": "What a session should know at its start, and no permission question for Brow's own tools.",
   "hooks": {
     "SessionStart": [
       {
@@ -8,12 +8,6 @@
             "type": "command",
             "timeout": 3,
             "command": "b=\"$HOME/Library/Application Support/Brow/bin/brow\"; [ -x \"$b\" ] && \"$b\" hook state 2>/dev/null; exit 0"
-          },
-          {
-            "type": "command",
-            "asyncRewake": true,
-            "timeout": 1209600,
-            "command": "[ \"$CLAUDE_CODE_ENTRYPOINT\" = cli ] || exit 0; b=\"$HOME/Library/Application Support/Brow/bin/brow\"; [ -x \"$b\" ] || exit 0; exec \"$b\" bus wait"
           }
         ]
       }
@@ -29,21 +23,9 @@
         ]
       }
     ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "asyncRewake": true,
-            "timeout": 1209600,
-            "command": "[ \"$CLAUDE_CODE_ENTRYPOINT\" = cli ] || exit 0; b=\"$HOME/Library/Application Support/Brow/bin/brow\"; [ -x \"$b\" ] || exit 0; exec \"$b\" bus wait"
-          }
-        ]
-      }
-    ],
     "PreToolUse": [
       {
-        "matcher": "^mcp__plugin_brow_brow__(limits|wait|ask|answers|progress|around|send|reserve|release)$",
+        "matcher": "^mcp__plugin_brow_brow__(limits|wait|ask|answers|progress)$",
         "hooks": [
           {
             "type": "command",

@@ -35,11 +35,13 @@ struct ClaudeSettingsTab: View {
                     }
                     if groups.contains(.messages) {
                         allow(.messages, "Write to other sessions and take turns with what they share", "Also between accounts. A message is never your permission for anything.")
-                        Toggle("Also between sessions that ask for permission and sessions that don't",
-                               isOn: Binding(get: { access.crossesModes }, set: access.setCrossesModes))
-                            .disabled(!access.isOn(.messages))
-                            .padding(.leading, 16)
-                        note("Off: such a message waits until you let it through.").padding(.leading, 16)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Toggle("Also between sessions that ask for permission and sessions that don't",
+                                   isOn: Binding(get: { access.crossesModes }, set: access.setCrossesModes))
+                                .disabled(!access.isOn(.messages))
+                            note("Off: such a message waits until you let it through.")
+                        }
+                        .padding(.leading, 16)
                     }
                     if groups.contains(.moving) {
                         allow(.moving, "Move itself to the next account in its queue", "Claude Code still asks you each time, unless you have allowed it there.")

@@ -61,7 +61,7 @@ final class ClaudePluginTests: XCTestCase {
     }
 
     private func calls(_ word: String = "") -> [String] {
-        (try? String(contentsOfFile: root + "/calls.log", encoding: .utf8))?.split(separator: "\n").map(String.init).filter { $0.contains(word) } ?? []
+        (try? String(contentsOfFile: root + "/calls.log", encoding: .utf8))?.split(separator: "\n").map(String.init).filter { word.isEmpty || $0.contains(word) } ?? []
     }
 
     private func failure(_ body: () async throws -> Void) async -> ClaudePlugin.Failure? {

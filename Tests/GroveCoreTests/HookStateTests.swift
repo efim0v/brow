@@ -93,13 +93,21 @@ final class HookStateTests: XCTestCase {
         }
     }
 
-    /// Under `claude -p` Claude Code waits for a hook that may wake it, and never starts.
+    /// What waits in the background and wakes an idle session with exit code 2. It joins the
+    /// plugin together with the bus's tools and not before: `brow` answers a command it does not
+    /// know with 2 as well, and would wake every session over and over.
+    private static let waiter = (events: ["SessionStart", "Stop"], timeout: 14 * 86_400,
+                                 command: #"[ "$CLAUDE_CODE_ENTRYPOINT" = cli ] || exit 0; b="$HOME/Library/Application Support/Brow/bin/brow"; "#
+                                     + #"[ -x "$b" ] || exit 0; exec "$b" bus wait"#)
+
+    /// Under `claude -p` Claude Code waits for a hook that may wake it, and never starts: hence
+    /// the guard the command begins with.
     func testNothingThatWaitsRunsUnderPrint() throws {
         let waiters = try hooks().filter { $0.hook["asyncRewake"] != nil }
-        XCTAssertEqual(waiters.map(\.event), ["SessionStart", "Stop"])
+        XCTAssertEqual(waiters.map(\.event), McpTools.all.contains { $0.name == "reserve" } ? Self.waiter.events : [])
         for waiter in waiters {
-            let command = try XCTUnwrap(waiter.hook["command"] as? String)
-            XCTAssertTrue(command.hasPrefix(#"[ "$CLAUDE_CODE_ENTRYPOINT" = cli ] || exit 0; "#), command)
+            XCTAssertEqual(waiter.hook["command"] as? String, Self.waiter.command)
+            XCTAssertEqual(waiter.hook["timeout"] as? Int, Self.waiter.timeout)
         }
         for hook in try hooks() where hook.hook["asyncRewake"] == nil {
             XCTAssertLessThanOrEqual(try XCTUnwrap(hook.hook["timeout"] as? Int), 3, "a session waits for it")
@@ -150,18 +158,16 @@ final class HookStateTests: XCTestCase {
             }
         }
         try program("#!/bin/sh\necho \"$*\"\nexit 2\n")
-        for hook in try hooks() where hook.hook["asyncRewake"] != nil {
-            let cli = try run(hook.hook, home: base)
-            XCTAssertEqual(cli.exit, 2, "how it wakes the session")
-            XCTAssertEqual(cli.output, "bus wait\n")
-            for entry in ["sdk-cli", "claude-vscode", ""] {
-                let other = try run(hook.hook, home: base, entry: entry)
-                XCTAssertEqual([other.output, "\(other.exit)"], ["", "0"], entry)
-            }
-            try program(nil)
-            XCTAssertEqual(try run(hook.hook, home: base).exit, 0)
-            try program("#!/bin/sh\necho \"$*\"\nexit 2\n")
+        let waiter = ["command": Self.waiter.command]
+        let cli = try run(waiter, home: base)
+        XCTAssertEqual(cli.exit, 2, "how it wakes the session")
+        XCTAssertEqual(cli.output, "bus wait\n")
+        for entry in ["sdk-cli", "claude-vscode", ""] {
+            let other = try run(waiter, home: base, entry: entry)
+            XCTAssertEqual([other.output, "\(other.exit)"], ["", "0"], entry)
         }
+        try program(nil)
+        XCTAssertEqual(try run(waiter, home: base).exit, 0)
     }
 
     func testTheServerIsTheToolTheLinkLeadsTo() throws {
@@ -175,15 +181,11 @@ final class HookStateTests: XCTestCase {
         XCTAssertEqual(try object(".claude-plugin/plugin.json")["version"] as? String, "@VERSION@", "filled in by Scripts/build-brow.sh")
     }
 
-    /// The skill's examples are what a model copies.
-    func testTheSkillSaysNothingTheToolsDoNotTake() throws {
+    func testTheSkillFitsClaudeCodeAndNamesEveryTool() throws {
         let skill = try String(contentsOf: Self.folder.appendingPathComponent("skills/brow/SKILL.md"), encoding: .utf8)
         let description = try XCTUnwrap(skill.split(separator: "\n").first { $0.hasPrefix("description: ") })
         XCTAssertLessThanOrEqual(description.count, 1536, "Claude Code cuts it there")
         XCTAssertFalse(skill.contains("allowed-tools"), "with it, opening the skill asks for permission")
-        let known = Set(McpTools.all.map(\.name))
-        for name in ["limits", "wait", "ask", "answers", "progress", "around", "send", "reserve", "release"] {
-            XCTAssertTrue(known.contains(name) && skill.contains("`\(name)`"), name)
-        }
+        for tool in McpTools.all where tool.isApproved { XCTAssertTrue(skill.contains("`\(tool.name)`"), tool.name) }
     }
 }

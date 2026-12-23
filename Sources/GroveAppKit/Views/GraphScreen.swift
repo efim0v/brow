@@ -68,11 +68,7 @@ struct GraphScreen: View {
                 .foregroundStyle(.secondary)
             // One row of chips that scrolls sideways and never wraps a name: a project
             // with many repositories keeps its graph where it is.
-            if isSnapshotRender {
-                chips.fixedSize().frame(maxWidth: .infinity, alignment: .leading).clipped()
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) { chips }
-            }
+            FadingRow { chips }
             Text("\(state.graphNodes.count) commits")
                 .font(.caption)
                 .foregroundStyle(.tertiary)

@@ -155,26 +155,17 @@ private struct TreeFilterRow: View {
         .onChange(of: model.isSearching) { _, now in isTyping = now }
     }
 
-    @ViewBuilder
     private var chips: some View {
-        let row = HStack(spacing: 12) {
-            ForEach(model.tree.isEmpty ? [] : model.groups) { group in
-                // Threads and trees can be many, and long: one button for all of them.
-                if group.name == "Threads" || group.name == "Whose" { TreeFilterMenu(model: model, group: group) } else {
-                    HStack(spacing: 6) { ForEach(group.items) { TreeFilterChip(model: model, item: $0) } }
-                        .accessibilityElement(children: .contain).accessibilityLabel(group.name)
-                }
-            }
-        }
-        if isSnapshotRender { row.fixedSize().frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).clipped() } else {
-            ScrollView(.horizontal) { row.padding(.trailing, 20) }
-                .scrollIndicators(.never)
-                .mask {
-                    HStack(spacing: 0) {
-                        Color.black
-                        LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 20)
+        FadingRow {
+            HStack(spacing: 12) {
+                ForEach(model.tree.isEmpty ? [] : model.groups) { group in
+                    // Threads and trees can be many, and long: one button for all of them.
+                    if group.name == "Threads" || group.name == "Whose" { TreeFilterMenu(model: model, group: group) } else {
+                        HStack(spacing: 6) { ForEach(group.items) { TreeFilterChip(model: model, item: $0) } }
+                            .accessibilityElement(children: .contain).accessibilityLabel(group.name)
                     }
                 }
+            }
         }
     }
 

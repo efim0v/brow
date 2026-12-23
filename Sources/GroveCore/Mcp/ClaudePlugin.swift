@@ -29,6 +29,7 @@ public struct ClaudePlugin: Sendable {
 
     public enum Failure: Error, Equatable, LocalizedError {
         case noClaude(String)
+        case noFolder(String)
         case tooOld(String)
         case unreadable(String)
         case refused(String)
@@ -36,6 +37,7 @@ public struct ClaudePlugin: Sendable {
         public var errorDescription: String? {
             switch self {
             case .noClaude(let path): return "Claude Code did not start (\(path))."
+            case .noFolder(let path): return "\(path) is not there."
             case .tooOld(let version):
                 return "Claude Code \(version) is too old for this. Run `claude update`: it needs \(ClaudePlugin.oldestClaude) or later."
             case .unreadable(let path): return "\(path) cannot be read, or is not valid JSON. Nothing was changed."
@@ -62,6 +64,8 @@ public struct ClaudePlugin: Sendable {
     // MARK: - What Brow does
 
     public func state(configDir: String) async throws -> State {
+        // Asked about a folder that is gone, Claude Code would make a new account of it.
+        guard FileManager.default.fileExists(atPath: configDir) else { throw Failure.noFolder(configDir) }
         // With settings it cannot read, Claude Code lists no plugin, and has not lost it.
         try check(configDir + "/settings.json")
         guard let entry = try await entry(configDir) else { return .missing }
@@ -75,8 +79,8 @@ public struct ClaudePlugin: Sendable {
     /// off: `plugin install` would switch it on without a word.
     @discardableResult
     public func install(configDir: String) async throws -> State {
-        try await checkVersion(configDir)
         let before = try await state(configDir: configDir)
+        try await checkVersion(configDir)
         try await removeOldServer(configDir)
         switch before {
         case .inStep, .switchedOff: return before
@@ -95,6 +99,7 @@ public struct ClaudePlugin: Sendable {
 
     /// Takes it out, whether it works or not. Also when Brow's folder is gone.
     public func uninstall(configDir: String) async throws {
+        guard FileManager.default.fileExists(atPath: configDir) else { return }
         try check(configDir + "/settings.json")
         try await removeOldServer(configDir)
         guard try await entry(configDir) != nil else { return }

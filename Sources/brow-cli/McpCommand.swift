@@ -51,12 +51,6 @@ func cmdPlugin(_ rest: [String]) async -> Int32 {
     var failed = false
     var states: [String: String] = [:]
     for folder in parsed.positionals.map(absolutePath) {
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory), isDirectory.boolValue else {
-            eprint("\(folder): no such folder")
-            failed = true
-            continue
-        }
         // One account that cannot be changed does not keep the others from it.
         do {
             switch action {

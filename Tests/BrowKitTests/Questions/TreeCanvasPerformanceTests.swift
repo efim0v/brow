@@ -12,10 +12,11 @@ import XCTest
 /// percentage. The numbers a user sees are a tenth of them.
 @MainActor
 final class TreeCanvasPerformanceTests: XCTestCase {
+    /// The main thread's own time: what other programs do meanwhile is not in it.
     private func milliseconds(_ work: () throws -> Void) rethrows -> Double {
-        let start = CACurrentMediaTime()
+        let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         try work()
-        return (CACurrentMediaTime() - start) * 1000
+        return Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1_000_000
     }
 
     private func median(_ values: [Double]) -> Double { values.sorted()[values.count / 2] }

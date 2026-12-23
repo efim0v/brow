@@ -78,6 +78,8 @@ struct SessionsWorld {
         }
         state.config = config
         state.limitsProvider = store
+        // The queues read the limits by the clock they were made up for, or a limit ends in the middle of the day.
+        state.queues.now = { renderNow }
 
         let now = Date()
         let shop = home + "/Desktop/acme.shop"

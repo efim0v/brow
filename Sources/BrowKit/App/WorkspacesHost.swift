@@ -459,14 +459,14 @@ public final class WorkspacesHost: ObservableObject {
         let sessions = folders == .live() ? SessionFolders.live()
             : SessionFolders(root: folders.cacheFile.deletingLastPathComponent().appendingPathComponent("sessions", isDirectory: true))
         let harness = HarnessFolder(root: folders.cacheFile.deletingLastPathComponent())
-        let claude: @MainActor @Sendable () -> String? = { [weak store] in store.flatMap { $0.settings.claudePath ?? $0.claudeDetected } }
+        let claude: @MainActor @Sendable () -> String = { [weak store] in
+            store.flatMap { $0.settings.claudePath ?? $0.claudeDetected } ?? ClaudeService.claudeExecutable()
+        }
         let browser = state.browserRouter
         state.queues.store = QueueFiles(folders: sessions)
-        state.queues.mover = SessionEngine(folders: sessions) {
+        state.queues.mover = SessionEngine(folders: sessions, claude: claude) {
             guard let shipped = SupervisorTool.shipped() else { throw GroveError.io("The brow tool is missing from this copy of Brow.") }
-            let path = await claude()
-            return SessionMover(.init(folders: sessions, store: try HarnessStore(folder: harness),
-                                      claude: path ?? ClaudeService.claudeExecutable(), tool: try SupervisorTool.install(shipped, in: sessions),
+            return SessionMover(.init(folders: sessions, store: try HarnessStore(folder: harness), claude: await claude(), tool: try SupervisorTool.install(shipped, in: sessions),
                                       environment: { _ in browser.map { ["BROWSER": $0] } ?? [:] }))
         }
         state.queues.supervise = { command in

@@ -153,7 +153,9 @@ final class BusAgentsTests: XCTestCase {
         try bus.noteMode(of: notes, in: "bypassPermissions")
         try bus.noteMode(of: checkout, in: "default")
         let poster = HeldNoticesTests.Poster(), model = AgentsModel(source: agents, clock: { [mac] in mac!.now }), host = AgentsHost(model: model)
-        host.start(store: try MadeUpLimits.store(now: MadeUpLimits.morning(), appDir: folder.root.path), isOn: { true }, turnOn: {}, poster: poster)
+        // The host does not keep it: whether a notice is wanted is asked of the app's own.
+        let limits = try MadeUpLimits.store(now: MadeUpLimits.morning(), appDir: folder.root.path)
+        host.start(store: limits, isOn: { true }, turnOn: {}, poster: poster)
         await eventually("it was looked at") { model.isRead }
         _ = try bus.send(Letter(to: "checkout-redesign", "Can you publish the notes?", asks: true), by: notes)
         await eventually("it was told") { !poster.posted.isEmpty }
@@ -162,7 +164,7 @@ final class BusAgentsTests: XCTestCase {
         try bus.noteMode(of: checkout, in: "bypassPermissions")
         await eventually("it was taken back") { poster.standing.isEmpty }
         XCTAssertEqual(poster.standing, [], "both skip the questions now, so it went on by itself")
-        withExtendedLifetime(host) {}
+        withExtendedLifetime((host, limits)) {}
     }
 
     func testMessagesWaitForTheUserAndThenGoOn() throws {

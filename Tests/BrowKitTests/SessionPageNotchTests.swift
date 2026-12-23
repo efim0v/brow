@@ -169,7 +169,12 @@ final class SessionPageNotchTests: XCTestCase {
         state.route = .session("s-promo")
         XCTAssertTrue(section.handleKey(.openWithOptions))
         XCTAssertEqual(state.launchRequest?.sessionId, "s-promo")
-        withExtendedLifetime(world) {}
+        // From there to the start of it by the keyboard alone: the arrows and space choose, ↩ is the button's own.
+        XCTAssertEqual(ProjectsFooterStatus.line(host: world.host, state: state, now: now), "space add or remove · ↩ resume")
+        XCTAssertTrue(section.handleKey(.down))
+        XCTAssertTrue(section.handleKey(.text(" ")))
+        XCTAssertEqual(state.launchRequest?.hasNewOrder, true)
+        XCTAssertFalse(section.handleKey(.open))
     }
 
     func testAnswersThatWaitGoWithTheResume() throws {

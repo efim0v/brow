@@ -114,6 +114,21 @@ struct ToolJSON: Codable {
 
 struct DoctorJSON: Codable {
     let tools: [ToolJSON]
+    /// Whether the installed Claude Code copies a conversation whole; absent when it was not tried.
+    let copy: CopyJSON?
+    /// The last moves of the week, when they went wrong.
+    let failedMoves: FailedMovesJSON?
+    /// What Claude Code writes that Brow has no word for.
+    let unknown: String?
+
+    struct CopyJSON: Codable {
+        let claude: String?
+        let lost: [String]
+    }
+    struct FailedMovesJSON: Codable {
+        let count: Int
+        let sinceClaude: String?
+    }
 }
 
 // MARK: - mapping

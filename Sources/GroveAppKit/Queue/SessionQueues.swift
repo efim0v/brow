@@ -24,6 +24,9 @@ public final class SessionQueues: ObservableObject {
         let folder: String
         let skipsPermissions: Bool
     }
+    /// What the user has to know of the installed Claude Code before a session is moved; nil when
+    /// it takes everything along.
+    @Published public private(set) var alarm: String?
     /// Sessions that are being opened again as themselves.
     var reopening: Set<String> = []
 
@@ -91,9 +94,27 @@ public final class SessionQueues: ObservableObject {
     public func refresh() {
         reload()
         guard let state else { return }
+        // Whoever has a queue may have to move while the panel is closed.
+        if !queues.isEmpty { rehearse() }
         // Where a session needs another account now; the other folders are looked at when somebody asks.
         for folder in Set(state.liveRefs.filter { isFull($0.accountName, for: state.models(of: $0.sessionId)) }.map(\.cwd)) { readObstacles(in: folder, skipsPermissions: state.effectiveSkipPermissions(cwd: folder)) }
     }
+
+    /// Asks the engine about the installed Claude Code. It tries out one it has not seen, and
+    /// answers at once for any other, so whoever opens the panel may ask each time.
+    @discardableResult
+    public func rehearse() -> Task<Void, Never>? {
+        guard let mover, let state, state.config.accounts.count > 1 else { return nil }
+        if let asking { return asking }
+        let task = Task {
+            let found = await Task.detached(priority: .utility) { await mover.alarm() }.value
+            asking = nil
+            if alarm != found { alarm = found }
+        }
+        asking = task
+        return task
+    }
+    private var asking: Task<Void, Never>?
 
     /// Takes the host's limits as they are now.
     public func refreshLimits() {
@@ -129,8 +150,17 @@ public final class SessionQueues: ObservableObject {
     }
     /// Places that are being looked at.
     private var looking: Set<Place> = []
-    /// The folder with the permissions its project has.
-    public func place(_ folder: String) -> Place { Place(folder: folder, skipsPermissions: state?.effectiveSkipPermissions(cwd: folder) ?? false) }
+    /// The folder with the permissions its project has. Which project that is has to be looked up
+    /// on the disk, and a list asks for each account of each card: kept until the projects change.
+    public func place(_ folder: String) -> Place {
+        let projects = state?.config.projects ?? []
+        if keptPlaces.projects != projects { keptPlaces = (projects, [:]) }
+        if let place = keptPlaces.found[folder] { return place }
+        let place = Place(folder: folder, skipsPermissions: state?.effectiveSkipPermissions(cwd: folder) ?? false)
+        keptPlaces.found[folder] = place
+        return place
+    }
+    private var keptPlaces: (projects: [ProjectConfig], found: [String: Place]) = ([], [:])
 
     // MARK: - A session's queue
 
@@ -338,7 +368,7 @@ public final class SessionQueues: ObservableObject {
         let full = onCredits ? nil : reason(against: account, for: ref).flatMap { $0.isFull ? "\(name) is \($0.words)" : nil }
         func question(_ work: StoppedWork, _ losses: [String] = []) -> String? {
             SessionMove.question(state: sessionState, preview: row?.preview, work: work, losses: losses,
-                                 hasBackgroundCommand: process?.status == "shell", full: full, to: name)
+                                 hasBackgroundCommand: process?.status == "shell", full: full, alarm: alarm, to: name)
         }
         // Asked and answered already.
         if newTab { return begin(move, newTab: true) }
@@ -351,11 +381,12 @@ public final class SessionQueues: ObservableObject {
         }
         // What runs behind its turn stands in its files, what would be lost also in its terminal.
         let dirs = accounts.sorted { ($0.name == ref.accountName ? 0 : 1) < ($1.name == ref.accountName ? 0 : 1) }.flatMap(\.allConfigDirs)
-        let read = work
+        let read = work, trial = rehearse()
         looks[card] = Task { [weak self] in
             async let losses = mover.losses(ref.sessionId, to: target, accounts: accounts)
             async let work = Task.detached(priority: .userInitiated) { read(ref.sessionId, ref.cwd, dirs, process.pid) }.value
             let found = await (work, losses)
+            await trial?.value
             guard let self, !Task.isCancelled, var asked = moves[card] else { return }
             looks[card] = nil
             if let question = question(found.0, found.1) {

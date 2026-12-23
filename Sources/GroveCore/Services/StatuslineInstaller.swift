@@ -153,8 +153,8 @@ public struct StatuslineInstaller: Sendable {
     /// script path in `settings.json` needs no env). `GROVE_ORIG` is shell-quoted so a
     /// re-install can parse the real original back out via `bakedOriginal(inScriptAt:)`.
     static func scriptSource(usageDir: String, original: String?) -> String {
-        // Plain (top-level) shell assignments: single-quote quoting IS honored here,
-        // so `bakedOriginal(inScriptAt:)` can parse the original back out on re-install.
+        // Plain (top-level) shell assignments: quoting IS honored here, so
+        // `bakedOriginal(inScriptAt:)` can parse the original back out on re-install.
         let bake = ""
             + "GROVE_USAGE_DIR=\(shellQuote(usageDir))\n"
             + "GROVE_ORIG=\(shellQuote(original ?? ""))\n"
@@ -168,46 +168,13 @@ public struct StatuslineInstaller: Sendable {
         return String(first) + "\n" + bake + rest
     }
 
-    /// Recovers the `GROVE_ORIG` baked into a previously-shipped script (the `: "${...}"`
-    /// default-assignment line). Returns nil when the file is missing, has no marker, or
-    /// the baked original is empty (meaning "no original to restore").
+    /// Recovers the `GROVE_ORIG` baked into a previously-shipped script (its assignment line).
+    /// Returns nil when the file is missing, has no such line, or the baked original is empty
+    /// (meaning "no original to restore").
     static func bakedOriginal(inScriptAt path: String) -> String? {
-        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
-        for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            guard let value = extractGroveOrigDefault(from: String(line)) else { continue }
-            return value.isEmpty ? nil : value
-        }
-        return nil
-    }
-
-    /// Parses the `original` from a baked assignment line of the form
-    /// `GROVE_ORIG='…'` where `…` is POSIX single-quoted (with `'\''` escapes).
-    static func extractGroveOrigDefault(from line: String) -> String? {
-        let marker = "GROVE_ORIG="
-        let trimmed = line.drop(while: { $0 == " " || $0 == "\t" })
-        guard trimmed.hasPrefix(marker) else { return nil }
-        var rest = trimmed[trimmed.index(trimmed.startIndex, offsetBy: marker.count)...]
-        // The baked value is a shell-quoted token starting with a single quote.
-        guard let firstQuote = rest.firstIndex(of: "'") else { return nil }
-        rest = rest[rest.index(after: firstQuote)...]
-        var out = ""
-        while let q = rest.firstIndex(of: "'") {
-            out += rest[rest.startIndex..<q]
-            // `'\''` is an escaped single quote inside the single-quoted token.
-            let after = rest.index(after: q)
-            if after < rest.endIndex, rest[after] == "\\",
-               rest.index(after: after) < rest.endIndex,
-               rest[rest.index(after: after)] == "'" {
-                let close = rest.index(after: rest.index(after: after))
-                if close < rest.endIndex, rest[close] == "'" {
-                    out += "'"
-                    rest = rest[rest.index(after: close)...]
-                    continue
-                }
-            }
-            return out
-        }
-        return out
+        guard let text = try? String(contentsOfFile: path, encoding: .utf8),
+              let marker = text.range(of: "(?m)^[ \\t]*GROVE_ORIG=", options: .regularExpression) else { return nil }
+        return shellUnquote(text[marker.upperBound...]).flatMap { $0.isEmpty ? nil : $0 }
     }
 
     /// The wrapper script source. It must: read stdin once into a var; extract

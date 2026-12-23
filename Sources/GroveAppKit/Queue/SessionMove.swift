@@ -83,13 +83,14 @@ public struct SessionMove: Equatable, Sendable {
     /// Whether a session has to be asked about before it is ended, and in what words. nil: it
     /// waits for its user, and nothing of it is lost. `work`: what runs behind its turn, and is
     /// taken up again. `losses`: what only its user can bring back, each in a sentence. `full`:
-    /// "Team is full until Thu 07:00", when the account it is to go to has no room.
+    /// "Team is full until Thu 07:00", when the account it is to go to has no room. `alarm`: what
+    /// Claude Code would leave out of any copy.
     static func question(state: SessionState, preview: SessionPreview?, work: StoppedWork = StoppedWork(), losses: [String] = [],
-                         hasBackgroundCommand: Bool, full: String? = nil, to account: String) -> String? {
+                         hasBackgroundCommand: Bool, full: String? = nil, alarm: String? = nil, to account: String) -> String? {
         let all = [stops(state: state, preview: preview, work: work, hasBackgroundCommand: hasBackgroundCommand, to: account)].compactMap { $0 } + losses
         let stops = all.isEmpty ? nil : all.joined(separator: " ")
-        guard let full else { return stops }
-        return "\(full): the session would soon stand still there. " + (stops ?? "Move it all the same?")
+        let reasons = [alarm, full.map { "\($0): the session would soon stand still there." }].compactMap { $0 }
+        return reasons.isEmpty ? stops : (reasons + [stops ?? "Move it all the same?"]).joined(separator: " ")
     }
 
     private static func stops(state: SessionState, preview: SessionPreview?, work: StoppedWork, hasBackgroundCommand: Bool,
@@ -172,8 +173,12 @@ public protocol SessionMoving: Sendable {
     func isReady() async -> Bool
     /// Settles what a quit in the middle of a move left behind: the session it was, and the end.
     func recover() async -> [(session: String, from: String, to: String, cwd: String, end: MoveEnd)]
+    /// What the user has to know of the installed Claude Code before a session is moved
+    /// (`CopyRehearsal`). At once, but for a version nobody has tried yet.
+    func alarm() async -> String?
 }
 
-extension SessionMoving {
-    public func losses(_ session: String, to account: AccountConfig, accounts: [AccountConfig]) async -> [String] { [] }
+public extension SessionMoving {
+    func losses(_ session: String, to account: AccountConfig, accounts: [AccountConfig]) async -> [String] { [] }
+    func alarm() async -> String? { nil }
 }

@@ -39,6 +39,13 @@ final class PathsTests: XCTestCase {
         XCTAssertEqual(out, tricky)
     }
 
+    func testWhatWasQuotedIsReadBack() {
+        for text in ["", "plain", "it's", "'", "\\", "\\'", "a\\012b", "two\nlines\tand 'quotes'\n", "\u{03}\\", "\u{7F}7", "ü 日本 🙂\u{1B}"] {
+            XCTAssertEqual(shellUnquote(shellQuote(text) + "\nexport IT"), text)
+        }
+        for open in ["", "plain", "$HOME", "'open", "$'open", "$'open\\'", "$'\\"] { XCTAssertNil(shellUnquote(open), open) }
+    }
+
     /// A name with ^C and Return in it, typed into a shell as every line of Brow's is: quotes do not
     /// hold those two, and what follows them would run.
     func testAFolderNameCannotRunACommandInTheTerminal() throws {

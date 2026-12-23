@@ -12,6 +12,8 @@ struct SessionPageHead: Equatable {
     /// The project it belongs to, else its folder.
     var project: String
     var transcript: String?
+    /// The folder its process runs in, for an account Brow does not know.
+    var configDir: String?
 
     /// What it does or waits on, as its card says it.
     func content(preview newer: SessionPreview?, showsPreviews: Bool) -> SessionCardContent {
@@ -33,13 +35,14 @@ extension AppState {
         for project in config.projects {
             if let row = recentSessionsByProject[project.id]?.first(where: { $0.sessionId == id }) {
                 return SessionPageHead(ref: SessionRef(row: row), state: row.state, preview: row.preview, project: project.name,
-                                       transcript: row.transcriptPath)
+                                       transcript: row.transcriptPath, configDir: live?.configDir)
             }
         }
         func head(_ session: ClaudeSession, project: String?) -> SessionPageHead {
             let state = state(of: session)
             return SessionPageHead(ref: SessionRef(session: session, isLive: state.isLive), state: state, preview: session.preview,
-                                   project: project ?? (session.cwd as NSString).lastPathComponent, transcript: session.transcriptPath)
+                                   project: project ?? (session.cwd as NSString).lastPathComponent, transcript: session.transcriptPath,
+                                   configDir: live?.configDir)
         }
         for project in config.projects {
             if let session = externalSessionsByProject[project.id]?.first(where: { $0.id == id }) { return head(session, project: project.name) }
@@ -49,7 +52,8 @@ extension AppState {
             let ref = SessionRef(sessionId: id, cwd: live.cwd, accountName: live.accountName,
                                  title: live.name ?? (live.cwd as NSString).lastPathComponent, isLive: true,
                                  lastActivity: live.startedAt ?? Date())
-            return SessionPageHead(ref: ref, state: SessionState.of(live), project: (live.cwd as NSString).lastPathComponent)
+            return SessionPageHead(ref: ref, state: SessionState.of(live), project: (live.cwd as NSString).lastPathComponent,
+                                   configDir: live.configDir)
         }
         guard let opened = openedSession, opened.sessionId == id else { return nil }
         // Its card may have seen it run; nothing does any more.
@@ -58,8 +62,20 @@ extension AppState {
 
     /// The reader of a session's page.
     func pageReader(of head: SessionPageHead) -> any SessionPageReading {
-        SessionPageReader(id: head.ref.sessionId, cwd: head.ref.cwd, transcript: head.transcript, accounts: config.accounts, claude: claude,
-                          folder: harness)
+        pageReaderOverride?(head)
+            ?? SessionPageReader(id: head.ref.sessionId, cwd: head.ref.cwd, transcript: head.transcript, configDir: head.configDir,
+                                 accounts: config.accounts, claude: claude, folder: harness)
+    }
+
+    /// Looks on the disk for a session no list has, whose page was opened by its id alone: from a
+    /// question it left, or from the Agents tab. False when there is none.
+    func findSession(_ id: String) async -> Bool {
+        let current = queues.current(of: id)
+        let reader = SessionPageReader(id: current, cwd: nil, transcript: nil, accounts: config.accounts, claude: claude, folder: harness)
+        guard let session = await reader.session() else { return false }
+        objectWillChange.send()
+        openedSession = SessionRef(session: session, isLive: false)
+        return true
     }
 
     /// Where the questions of the sessions are.
@@ -68,7 +84,7 @@ extension AppState {
     // MARK: - The keyboard on the page
 
     /// The lines ↑ and ↓ go through.
-    private var pageRows: [SessionPageRow] {
+    var pageRows: [SessionPageRow] {
         guard let page = sessionPage.page, let head = pageHead(of: page.id) else { return [] }
         return sessionPage.rows(showsMessages: showsMessagePreviews, terminal: head.state.needsYou)
     }
@@ -76,11 +92,14 @@ extension AppState {
     public func movePageFocus(by step: Int) { sessionPage.moveFocus(by: step, in: pageRows) }
 
     /// ↩ on the page: opens the line with the focus; without one it is Go or Resume, as on the
-    /// session's card.
+    /// session's card. Never in place of a line that has just gone: that would start a session, or
+    /// take the user to it, on a key meant for a message or a question.
     public func openFocusedPageRow() {
         guard let page = sessionPage.page, let head = pageHead(of: page.id) else { return }
-        guard let row = sessionPage.focus, pageRows.contains(row) else { return goOrResume(head.ref) }
-        open(row, of: head.ref)
+        guard let row = sessionPage.focus else { return goOrResume(head.ref) }
+        let rows = pageRows
+        sessionPage.keepFocus(in: rows)
+        if rows.contains(row) { open(row, of: head.ref) }
     }
 
     /// Go, Resume, or Resume and send: answers that wait for a closed session go with it.

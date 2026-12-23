@@ -219,6 +219,8 @@ public final class AppState: ObservableObject {
     /// The session whose page was asked for last, as its card knew it: the page of a session no
     /// list has any more.
     var openedSession: SessionRef?
+    /// Test seam: what reads for a session's page.
+    var pageReaderOverride: ((SessionPageHead) -> any SessionPageReading)?
     /// What the session page shows (`SessionScreen`).
     public let sessionPage = SessionPageModel()
     /// When the sessions and the projects were last read again (`refresh`, `refreshTick`);
@@ -783,12 +785,14 @@ extension AppState {
 
 extension AppState {
     /// Launches Claude (optionally resuming a session) in a NEW cmux workspace
-    /// at `cwd`, focused. cmux is started first when not running.
+    /// at `cwd`, focused. cmux is started first when not running. False when it did not start;
+    /// `actionError` says why.
+    @discardableResult
     public func launchClaude(cwd: String, title: String, account: AccountConfig,
                              resume sessionId: String?,
                              model: String? = nil, effort: String? = nil,
-                             skipPermissions: Bool? = nil, arguments: [String] = []) async {
-        guard mayLaunch(in: cwd, resuming: sessionId, accountName: account.name) else { return }
+                             skipPermissions: Bool? = nil, arguments: [String] = []) async -> Bool {
+        guard mayLaunch(in: cwd, resuming: sessionId, accountName: account.name) else { return false }
         handOff()
         let service = cmux()
         // --dangerously-skip-permissions: an explicit per-launch choice (from the
@@ -804,8 +808,10 @@ extension AppState {
         do {
             try await service.ensureRunning()
             try await service.newWorkspace(name: title, cwd: cwd, command: command, focus: true)
+            return true
         } catch {
             actionError = String(describing: error)
+            return false
         }
     }
 
@@ -1454,9 +1460,9 @@ extension AppState {
     /// account to root the share, the owning account is gone from config, linking
     /// fails, or the same session is live under a DIFFERENT account (concurrency
     /// guard, added in Task 4).
-    /// `saying`: the prompt it goes on with, asked for once it is sure to start.
+    /// `saying`: the prompt it goes on with, asked for once nothing is known to be in the way.
     public func resumeSession(_ session: ClaudeSession, as account: AccountConfig,
-                              saying: (@Sendable () async -> String?)? = nil) async {
+                              saying: (@Sendable () async -> StartWords?)? = nil) async {
         if await goesTo(session.id, cwd: session.cwd, of: session.accountName, askedAs: account.name) {
             return await focus(sessionId: session.id, cwd: session.cwd, place: (session.cwd as NSString).lastPathComponent)
         }
@@ -1464,11 +1470,12 @@ extension AppState {
               prepareResumeAccount(sessionId: session.id, cwd: session.cwd,
                                    fromAccount: session.accountName, to: account) else { return }
         let title = session.title ?? (session.cwd as NSString).lastPathComponent
-        let prompt = await saying?()
-        await launchClaude(cwd: session.cwd, title: title, account: account, resume: session.id,
-                           model: effectiveModel(cwd: session.cwd, account: account),
-                           effort: effectiveEffort(cwd: session.cwd, account: account),
-                           arguments: prompt.map { [$0] } ?? [])
+        let words = await saying?()
+        let hasStarted = await launchClaude(cwd: session.cwd, title: title, account: account, resume: session.id,
+                                            model: effectiveModel(cwd: session.cwd, account: account),
+                                            effort: effectiveEffort(cwd: session.cwd, account: account),
+                                            arguments: words.map { [$0.text] } ?? [])
+        if hasStarted { await words?.started() }
     }
 
     /// Prepares a resume that may target a DIFFERENT account than the session

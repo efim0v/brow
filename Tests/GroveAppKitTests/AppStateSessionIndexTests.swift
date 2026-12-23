@@ -232,7 +232,7 @@ final class AppStateSessionIndexTests: XCTestCase {
         let state = try makeState()
         func shown() -> SessionPreview? { state.snapshots[shop.id]?.workspaces.first?.sessions.first?.preview }
 
-        state.snapshots[shop.id] = await state.workspaceService.scan(project: shop)
+        state.snapshots[shop.id] = try await state.workspaceService.scan(project: shop)
         XCTAssertEqual(shown()?.prompt, "And retry it")
         XCTAssertEqual(shown()?.reply, "Started.")
 

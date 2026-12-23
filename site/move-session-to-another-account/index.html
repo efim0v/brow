@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Continue a Claude Code session on another account – Brow</title>
-<meta name="description" content="Each Claude Code account has its own CLAUDE_CONFIG_DIR folder. Continue a session under another account with Resume as, Copy to account or Share with all accounts in Brow.">
+<title>Move a Claude Code session to another account – Brow</title>
+<meta name="description" content="How to move a Claude Code session to another of your own accounts, by hand or in one click, and a table of what goes along: history, subagents, tasks.">
 <link rel="canonical" href="https://efimov.page/brow/move-session-to-another-account/">
 <meta name="robots" content="max-image-preview:large">
 <meta name="author" content="Artem Efimov">
@@ -19,18 +19,18 @@
 <meta property="og:site_name" content="Brow">
 <meta property="og:locale" content="en_US">
 <meta property="og:url" content="https://efimov.page/brow/move-session-to-another-account/">
-<meta property="og:title" content="Continue a Claude Code session on another account – Brow">
-<meta property="og:description" content="Each Claude Code account has its own CLAUDE_CONFIG_DIR folder. Continue a session under another account with Resume as, Copy to account or Share with all accounts in Brow.">
+<meta property="og:title" content="Move a Claude Code session to another account – Brow">
+<meta property="og:description" content="How to move a Claude Code session to another of your own accounts, by hand or in one click, and a table of what goes along: history, subagents, tasks.">
 <meta property="og:image" content="https://efimov.page/brow/og.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta property="og:image:alt" content="Brow: “Claude Code usage limits in the MacBook notch”, next to Brow’s panel with the 5-hour and weekly limits of three Claude Code accounts, one with an Opus limit, and when each resets.">
 <meta property="article:published_time" content="2026-10-13">
-<meta property="article:modified_time" content="2026-10-21">
+<meta property="article:modified_time" content="2026-12-23">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="Continue a Claude Code session on another account – Brow">
-<meta name="twitter:description" content="Each Claude Code account has its own CLAUDE_CONFIG_DIR folder. Continue a session under another account with Resume as, Copy to account or Share with all accounts in Brow.">
+<meta name="twitter:title" content="Move a Claude Code session to another account – Brow">
+<meta name="twitter:description" content="How to move a Claude Code session to another of your own accounts, by hand or in one click, and a table of what goes along: history, subagents, tasks.">
 <meta name="twitter:image" content="https://efimov.page/brow/og.png">
 <meta name="twitter:image:alt" content="Brow: “Claude Code usage limits in the MacBook notch”, next to Brow’s panel with the 5-hour and weekly limits of three Claude Code accounts, one with an Opus limit, and when each resets.">
 
@@ -41,14 +41,14 @@
     {
       "@type": "TechArticle",
       "@id": "https://efimov.page/brow/move-session-to-another-account/#article",
-      "headline": "Continue a Claude Code session on another account",
-      "description": "Each Claude Code account has its own CLAUDE_CONFIG_DIR folder. Continue a session under another account with Resume as, Copy to account or Share with all accounts in Brow.",
+      "headline": "Move a Claude Code session to another account",
+      "description": "How to move a Claude Code session to another of your own accounts, by hand or in one click, and a table of what goes along: history, subagents, tasks.",
       "url": "https://efimov.page/brow/move-session-to-another-account/",
       "mainEntityOfPage": "https://efimov.page/brow/move-session-to-another-account/",
       "inLanguage": "en",
       "datePublished": "2026-10-13",
-      "dateModified": "2026-10-21",
-      "image": ["https://efimov.page/brow/media/panel-projects-050.webp", "https://efimov.page/brow/media/settings-shared-050.webp"],
+      "dateModified": "2026-12-23",
+      "image": "https://efimov.page/brow/og.png",
       "author": { "@type": "Person", "name": "Artem Efimov", "url": "https://github.com/efim0v" },
       "about": { "@id": "https://efimov.page/brow/#app" }
     },
@@ -56,7 +56,7 @@
       "@type": "BreadcrumbList",
       "itemListElement": [
         { "@type": "ListItem", "position": 1, "name": "Brow", "item": "https://efimov.page/brow/" },
-        { "@type": "ListItem", "position": 2, "name": "Continue a Claude Code session on another account", "item": "https://efimov.page/brow/move-session-to-another-account/" }
+        { "@type": "ListItem", "position": 2, "name": "Move a Claude Code session to another account", "item": "https://efimov.page/brow/move-session-to-another-account/" }
       ]
     }
   ]
@@ -186,16 +186,6 @@ pre code { padding: 0; background: none; font-size: 1em; }
 .guide li::marker { color: var(--muted); }
 figcaption { margin-top: 12px; color: var(--muted); font-size: .875rem; }
 .guide section > figure { margin-top: 32px; }
-/* A window brings its own rounded corners, so its hairline follows them */
-.window-shot { max-width: 480px; }
-.window-shot.tall { max-width: 400px; }
-.window-shot img { filter: drop-shadow(0 0 1px var(--window-edge)); }
-
-/* The three ways: a plain list, a hairline between items */
-.terms > div { padding: 12px 0 14px; border-top: 1px solid var(--rule); }
-.terms > div:last-child { border-bottom: 1px solid var(--rule); }
-.terms dt { font-weight: 600; }
-.terms dd { margin-top: 4px; }
 
 /* A plain table with hairlines */
 .plain { width: 100%; border-collapse: separate; border-spacing: 0; font-size: .9375rem; line-height: 1.5; }
@@ -217,6 +207,71 @@ figcaption { margin-top: 12px; color: var(--muted); font-size: .875rem; }
 .site-footer p + p { margin-top: 6px; }
 .site-footer a { color: inherit; }
 .site-footer a:hover { color: var(--ink); }
+
+.guide .screen li + li { margin-top: 0; }
+.guide .screen ul { padding: 0; }
+/* The table of what goes along: a heading row above each part */
+.along tbody th { width: 36%; }
+.along .part th { padding-top: 22px; font-weight: 600; }
+@media (max-width: 640px) {
+  .along thead { display: none; }
+  .along th, .along td { display: block; width: auto !important; padding-right: 0; }
+  .along td { border-top: 0; padding-top: 0; color: var(--muted); }
+  .along th { padding-bottom: 2px; font-weight: 600 !important; }
+  .along .part th { padding-top: 26px; font-size: 1.0625rem; }
+  .plain.along tbody tr:last-child > th { border-bottom: 0; }
+}
+
+/* The drawings: one screen, one black panel under its notch, in the colours of the app.
+   They are the same in light and dark, as the pictures are. Nothing in them moves. */
+.screen {
+  --p: rgba(255, 255, 255, .94); --s: rgba(255, 255, 255, .66); --t: rgba(255, 255, 255, .56);
+  --hair: rgba(255, 255, 255, .12); --card: rgba(255, 255, 255, .065); --line: rgba(255, 255, 255, .28);
+  --cream: #ffedc8; --need: #ffd05c;
+  padding: 0 20px 36px; border-radius: 12px; overflow: hidden;
+  background: linear-gradient(#000 0 10px, #fcf3e5 10px 44px, #f2e8d3 44px);
+}
+.panel {
+  position: relative; max-width: 27.5rem; margin: 0 auto; padding: 13px 16px 16px; border-radius: 0 0 30px 30px;
+  background: #000; color: var(--p); font-size: .875rem; line-height: 1.4;
+}
+.panel::before, .panel::after {
+  content: ""; position: absolute; top: 10px; width: 10px; height: 10px;
+  background: radial-gradient(circle at 0 100%, transparent 9.5px, #000 10px);
+}
+.panel::before { right: 100%; }
+.panel::after { left: 100%; transform: scaleX(-1); }
+.panel p { text-wrap: wrap; }
+.panel ul { margin: 0; padding: 0; list-style: none; }
+.panel li + li { margin: 0; }
+.d { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; }
+.d.work { background: #ff9230; } .d.pers { background: #3cd3fe; } .d.team { background: #30d158; }
+.ears { display: flex; justify-content: space-between; max-width: 25.5rem; margin: 0 auto; padding: 0 22px 12px; font-size: .8125rem; font-weight: 700; }
+.ears .d { margin: 0 6px 1px; background: #30d158; } .ears .d.warm { background: #ff9230; }
+.tabs { display: flex; width: max-content; max-width: 100%; padding: 2px; border-radius: 14px; background: rgba(255, 255, 255, .09); color: var(--s); font-size: .8125rem; font-weight: 600; }
+.tabs span { padding: 4px 10px; border-radius: 12px; white-space: nowrap; }
+.tabs .on { background: rgba(255, 237, 200, .2); color: var(--p); }
+.tabs b { display: inline-block; min-width: 16px; margin-left: 3px; padding: 0 4px; border-radius: 8px; background: var(--need); color: #000; font-size: .6875rem; line-height: 16px; text-align: center; }
+@media (max-width: 420px) { .screen { padding-inline: 14px; } .tabs span { padding-inline: 8px; } }
+.cap { display: flex; flex-wrap: wrap; justify-content: space-between; margin: 16px 2px 6px; color: var(--t); font-size: .75rem; font-weight: 600; letter-spacing: .06em; }
+.cap span { letter-spacing: 0; }
+.pcard { margin-top: 12px; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, .08); border-radius: 11px; background: var(--card); }
+.pbtn { display: inline-block; padding: 4px 13px; border-radius: 14px; background: var(--cream); color: #2a2218; font-size: .8125rem; font-weight: 600; white-space: nowrap; }
+.ring { display: inline-block; flex: none; width: 13px; height: 13px; border: 2px solid rgba(255, 237, 200, .3); border-top-color: var(--cream); border-radius: 50%; }
+.lines { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; margin-top: 6px; color: var(--s); }
+.lines dt { color: var(--t); } .lines dd { margin: 0; overflow-wrap: anywhere; } .lines .c { color: var(--p); }
+.cardtop { display: flex; align-items: center; gap: 8px; }
+.cardtop > span:nth-child(2) { flex: 1; min-width: 0; }
+.cardtop b { display: block; font-weight: 600; } .cardtop small { display: block; color: var(--s); font-size: .75rem; }
+/* A session that moves, and the accounts it may move to */
+.strip { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; margin-top: 9px; color: var(--s); font-size: .8125rem; }
+.strip span { display: inline-flex; align-items: center; gap: 5px; } .strip .now { color: var(--p); font-weight: 600; } .strip span + span::before { content: "›"; color: var(--s); font-weight: 400; }
+.queue { border: 1px solid rgba(255, 255, 255, .08); border-radius: 12px; background: var(--card); }
+.queue li { display: grid; grid-template-columns: 24px 9px minmax(0, 1fr) auto; gap: 9px; align-items: center; min-height: 40px; padding: 6px 11px; }
+.queue li + li { border-top: 1px solid var(--hair) !important; }
+.queue i { font-style: normal; }
+.queue .n { width: 22px; height: 22px; border-radius: 50%; background: var(--cream); color: #2a2218; font-size: .75rem; font-weight: 700; line-height: 22px; text-align: center; }
+.queue small { color: var(--s); font-size: .75rem; }
 </style>
 </head>
 <body>
@@ -252,138 +307,127 @@ figcaption { margin-top: 12px; color: var(--muted); font-size: .875rem; }
     <div class="wrap">
       <div class="prose">
         <header>
-          <h1>Continue a Claude Code session on another account</h1>
-          <p class="byline">By <a href="https://github.com/efim0v">Artem Efimov</a>&nbsp;· Published <time datetime="2026-10-13">13 October 2026</time>&nbsp;· Updated <time datetime="2026-10-21">21 October 2026</time></p>
-          <p class="lead">When one of your Claude accounts has used up its limit, a Claude Code session can carry on under another account, with its history. <a href="/brow/#workspaces">Workspaces</a>, the part of <a href="/brow/">Brow</a> in its notch panel, has three ways to do it: <strong>Resume as</strong>, <strong>Copy to account</strong> and <strong>Share with all accounts</strong>. Brow’s notch tells you which account still has room.</p>
-          <p>Switching models doesn’t help with a session or weekly limit: it covers every model, and Claude Code’s message says when it resets (<a href="https://code.claude.com/docs/en/costs#when-a-developer-asks-about-a-limit">Anthropic on usage limits</a>).</p>
+          <h1>Move a Claude Code session to another account</h1>
+          <p class="byline">By <a href="https://github.com/efim0v">Artem Efimov</a>&nbsp;· Published <time datetime="2026-10-13">13 October 2026</time>&nbsp;· Updated <time datetime="2026-12-23">23 December 2026</time></p>
+          <p class="lead">Claude Code keeps a session in the folder of the account that ran it. To go on under another account, you copy it over. One button does that in Brow, and a few lines in the terminal do it by hand.</p>
+          <p>This is for accounts that are all yours. It does not raise any limit: each account keeps its own. And a sign-in is never part of the move. The other account needs one of its own.</p>
         </header>
 
-        <section id="where-sessions-live" aria-labelledby="where-title">
-          <h2 id="where-title">Where Claude Code keeps an account’s sessions</h2>
-          <p>Claude Code keeps an account’s settings, session history and plugins in one folder: <code>~/.claude</code> by default, or the folder that <a href="https://code.claude.com/docs/en/env-vars#variables"><code>CLAUDE_CONFIG_DIR</code></a> names. Each folder also has its own sign-in: on a Mac, Claude Code keys the Keychain entry to the folder. Anthropic describes this under <a href="https://code.claude.com/docs/en/authentication#log-in-with-multiple-accounts">Log in with multiple accounts</a> and <a href="https://code.claude.com/docs/en/authentication#credential-management">Credential management</a>.</p>
-          <p>Brow keeps each extra account in <code>~/.claude-accounts/&lt;name&gt;</code>. To start Claude Code as the default account:</p>
-          <pre><code>claude</code></pre>
-          <p>To start it as the account in <code>~/.claude-accounts/work</code>:</p>
-          <pre><code>CLAUDE_CONFIG_DIR=~/.claude-accounts/work claude</code></pre>
-          <p>A session’s transcript is a file in its account’s folder: <code>projects/&lt;project&gt;/&lt;session-id&gt;.jsonl</code>, where <code>&lt;project&gt;</code> is the session’s working directory with every character other than a letter or a digit turned into a hyphen (<a href="https://code.claude.com/docs/en/sessions#where-transcripts-are-stored">where transcripts are stored</a>). So the work account’s sessions in <code>/Users/you/Workspaces/acme-shop/loyalty-points</code> are in its folder <code>projects/<wbr>-Users-you-Workspaces-acme-shop-loyalty-points</code>. To list the work account’s project folders:</p>
-          <pre><code>ls ~/.claude-accounts/work/projects</code></pre>
-          <p>Each folder has its own session history, so another account doesn’t see a session until its files are shared with that account’s folder or copied into it. Brow does one or the other.</p>
-        </section>
-
-        <section id="three-ways" aria-labelledby="three-ways-title">
-          <h2 id="three-ways-title">Three ways to move a session in Brow</h2>
-          <p>Hover the notch and pick <strong>Projects</strong> on the switch at the top of the panel. Each session there, and on a project’s screen, is a card. Under the pointer it shows <strong>Go</strong> while the session runs, or <strong>Resume</strong>, which continues it under its own account, and the session’s menu, the <strong>•••</strong>; a right-click opens the menu too. In the menu, <strong>Resume as</strong> and <strong>Copy to account</strong> each have a line for every other account with that account’s 5-hour and weekly use, such as Work with <q>5h 78% · week 61%</q>. <strong>Resume as</strong> is there while the session is not running. <strong>Share with all accounts</strong> is there for a session of an account other than <code>~/.claude</code>.</p>
-          <figure class="window-shot">
-            <img src="../media/panel-projects-050.webp" width="1040" height="1416" loading="lazy" decoding="async" alt="Projects in Brow’s notch panel: sessions as cards, each with its state, workspace and account, your newest prompt and Claude’s newest line; the working session under the pointer shows Go and its ••• menu button.">
-            <figcaption>Projects in the notch panel. Screenshots show made-up demo data.</figcaption>
+        <section id="in-brow" aria-labelledby="in-brow-title">
+          <h2 id="in-brow-title">With one button, in Brow</h2>
+          <p>Open <strong>Projects</strong> in the notch. The button on a session’s card names the next account in the list you made for that session. Press it, and the session goes on over there, in the same place, with the same settings. It’s away for a few seconds.</p>
+          <figure>
+            <div class="screen" role="img" aria-label="A session in Brow with the button Move to Team, and under it the accounts for this session in order: Work, Personal, Team, each with its weekly use.">
+          <div class="panel" aria-hidden="true">
+            <div class="ears"><span><i class="d"></i>58%</span><span>72%<i class="d warm"></i></span></div>
+            <div class="tabs"><span>Limits</span><span class="on">Projects</span><span>Questions <b>4</b></span><span>Agents</span></div>
+            <div class="pcard">
+              <div class="cardtop"><i class="ring"></i><span><b>field-notes</b><small>Working · Personal</small></span><span class="pbtn">Move to Team</span></div>
+              <dl class="lines"><dt>you</dt><dd>now add a search over the old notes</dd><dt>claude</dt><dd class="c">Search works. Writing the tests for it.</dd></dl>
+              <div class="strip"><span><i class="d work"></i>Work</span><span class="now"><i class="d pers"></i>Personal</span><span><i class="d team"></i>Team</span></div>
+            </div>
+            <p class="cap">ACCOUNTS FOR THIS SESSION <span>in your order</span></p>
+            <ul class="queue">
+              <li><i class="n">1</i><i class="d work"></i><span>Work</span><small>week 41%</small></li>
+              <li><i class="n">2</i><i class="d pers"></i><span>Personal</span><small>week 12%</small></li>
+              <li><i class="n">3</i><i class="d team"></i><span>Team</span><small>week 30%</small></li>
+            </ul>
+          </div>
+        </div>
+            <figcaption>The session field-notes and the accounts it may move to.</figcaption>
           </figure>
-          <dl class="terms">
-            <div>
-              <dt>Resume as</dt>
-              <dd>Continues the session under another account without copying it. Brow links the accounts involved to the shared store, which is the default account’s own <code>~/.claude</code>, and starts Claude Code under the account you picked, in the session’s own directory.</dd>
-            </div>
-            <div>
-              <dt>Copy to account</dt>
-              <dd>Copies the session into another account, without linking the two. It works while that account is in use, and the source stays as it was.</dd>
-            </div>
-            <div>
-              <dt>Share with all accounts</dt>
-              <dd>Moves a session of an account other than the default into the shared store, <code>~/.claude</code>. It starts nothing.</dd>
-            </div>
-          </dl>
-
-          <h3 id="resume-as">Resume as</h3>
-          <ol>
-            <li>Exit Claude Code in the session, for example with <code>/exit</code>, so that only one process writes it (<a href="#one-writer">one writer per session</a>).</li>
-            <li>Open the session’s menu, the <strong>•••</strong> on its card or a right-click, choose <strong>Resume as</strong> and pick the account.</li>
-            <li>Brow links the accounts if they aren’t linked yet, then opens the session in a new cmux workspace, in the session’s directory.</li>
-          </ol>
-          <p>What Brow runs there is equivalent to this, in the session’s directory, for the account in <code>~/.claude-accounts/work</code>:</p>
-          <pre><code>CLAUDE_CONFIG_DIR=~/.claude-accounts/work claude --resume &lt;session-id&gt;</code></pre>
-          <p>For the default account it leaves <code>CLAUDE_CONFIG_DIR</code> out. It adds <code>--model</code> and <code>--effort</code> when the project or the account has a default, <code>--dangerously-skip-permissions</code> when the project has <strong>Skip permissions</strong> on, and <code>BROWSER=…</code> pointing at Brow’s browser router, so that a sign-in opens in that account’s own browser profile. It runs the <code>claude</code> set in <span class="nowrap">Settings → General</span> → <strong>Path to claude</strong>. Before it starts Claude Code in a folder other than <code>~/.claude</code>, it sets <code>hasCompletedOnboarding</code> in that folder’s <code>.claude.json</code>, so the session doesn’t open Claude Code’s first-run setup.</p>
-          <p><strong>Resume as</strong> opens the session in cmux. For Terminal.app, choose <strong>Resume with options…</strong> in the same menu instead: the form has the account, <strong>Open in</strong>, the model and the effort, and another account chosen there goes through the same linking.</p>
-          <p><strong>Resume as</strong> needs an account signed in at the default folder, <code>~/.claude</code>, because that folder is the shared store.</p>
-
-          <h3 id="copy-to-account">Copy to account</h3>
-          <p><strong>Copy to account</strong> copies into the target account’s folder:</p>
           <ul>
-            <li>the transcript, <code>&lt;session-id&gt;.jsonl</code>, and the folder of the same name beside it, if there is one;</li>
-            <li>the project’s auto memory, file by file, skipping files the target already has;</li>
-            <li>the session’s entries in <code>file-history</code>, <code>tasks</code> and <code>session-env</code>.</li>
+            <li>Before it stops anything, <a href="/brow/">Brow</a> checks that the other account is signed in and already knows the folder. If not, it tells you what is missing and leaves the session alone.</li>
+            <li>If the copy doesn’t open, Brow starts the old session again.</li>
+            <li>It tells Claude which subagents and commands were cut off, so that Claude can pick them up.</li>
+            <li>Nothing moves by itself. No click, no move.</li>
           </ul>
-          <p>If the transcript is gone from the source account but the transcript safety net still holds a copy that Claude Code’s own retention would keep, it copies that one.</p>
-          <p>It also merges into the target the project’s entry in <code>.claude.json</code> (for the default account, <code>~/.claude.json</code>), a few <code>settings.json</code> keys such as enabled plugins, model and theme, and the source account’s plugins. Where the target already has a value or a file, the target’s stays. Brow writes those files under Claude Code’s own lock, and merges again if a file changes while it works. That is what lets it copy into an account that is in use.</p>
-          <p><strong>Copy to account</strong> starts nothing and doesn’t link the accounts. To carry on in the copy and keep them apart, resume it as that account yourself, in the session’s directory; <strong>Copy session ID</strong> in the session’s menu copies the ID:</p>
-          <pre><code>CLAUDE_CONFIG_DIR=~/.claude-accounts/work claude --resume &lt;session-id&gt;</code></pre>
-          <p><strong>Resume as</strong> from Brow links the two accounts.</p>
-
-          <h3 id="share">Share with all accounts</h3>
-          <p><strong>Share with all accounts</strong> is for a session that belongs to an account other than <code>~/.claude</code>. It links that account to the shared store (<a href="#linking">what linking changes on disk</a>): the session’s project folder moves into <code>~/.claude</code> with the account’s other sessions from the same directory, and a link takes its place. From then on the default account sees those sessions too, and <strong>Resume as</strong> opens this one under any other account without a copy. <strong>Share with all accounts</strong> refuses a session that is running, and it starts nothing.</p>
+          <p>From a terminal it’s <code>brow move &lt;session&gt; --to personal</code>. Add <code>--dry-run</code> to only see what would happen.</p>
         </section>
 
-        <section id="linking" aria-labelledby="linking-title">
-          <h2 id="linking-title">What linking changes on disk</h2>
-          <p>An account is linked the first time you use <strong>Resume as</strong> or <strong>Share with all accounts</strong> with it, or when you press <strong>Share sessions</strong> on its card in <span class="nowrap">Settings → Accounts</span>. Linking works per account, not per session:</p>
-          <table class="plain">
+        <section id="by-hand" aria-labelledby="by-hand-title">
+          <h2 id="by-hand-title">By hand</h2>
+          <ol>
+            <li>The other account needs its own folder and its own sign-in. That’s in <a href="/brow/multiple-claude-accounts/">Use multiple Claude Code accounts on one Mac</a>. Start <code>claude</code> there once in the project’s folder, because it asks each account whether to trust it.</li>
+            <li>Leave the session with <code>/exit</code>. Claude Code prints <code>claude --resume</code> and the session’s id.</li>
+            <li>In the same folder, run the lines below. The first three are yours to fill in, and so is the name after <code>/rename</code>.</li>
+          </ol>
+          <pre><code>id=PASTE-THE-SESSION-ID
+from=~/.claude
+to=~/.claude-accounts/personal
+
+new=$(uuidgen | tr A-Z a-z)
+file=$(ls "$from"/projects/*/"$id.jsonl")
+here=$(dirname "$file")
+there="$to/projects/$(basename "$here")"
+
+mkdir -p "$there" "$to/tasks"
+cp -n "$file" "$there/"
+CLAUDE_CONFIG_DIR="$to" claude -p --resume "$id" \
+  --fork-session --session-id "$new" "/rename checkout-redesign"
+
+[ -d "$here/$id" ] &amp;&amp; cp -R "$here/$id/" "$there/$new"
+[ -d "$from/tasks/$id" ] &amp;&amp; cp -R "$from/tasks/$id/" "$to/tasks/$new"
+
+CLAUDE_CONFIG_DIR="$to" claude --resume "$new"</code></pre>
+          <p>What it does:</p>
+          <ul>
+            <li>It puts the conversation into the other account’s folder. Goals and scheduled jobs only survive if the file is there when the copy is made.</li>
+            <li><code>--fork-session</code> makes a copy with a new id, and that copy belongs to the other account. <code>/rename</code> gives it a name and asks the model nothing, so this step takes a second or two.</li>
+            <li>The two <code>cp -R</code> lines bring the subagents, the workflows, long outputs and the task list. Claude Code doesn’t copy those by itself.</li>
+          </ul>
+          <p>If you started the session with flags, such as a permission mode or <code>--model</code>, add them to the last line. If the other account is the default one in <code>~/.claude</code>, leave <code>CLAUDE_CONFIG_DIR</code> out of both <code>claude</code> lines.</p>
+          <p>Then tell Claude: “You were moved to another account. Look at which subagents and background commands were cut off, and pick them up.” Without a word from you, it just sits there.</p>
+          <p>Write the new id down. A session copied this way isn’t in the list of <code>claude --resume</code>, and <code>--continue</code> may open a different one.</p>
+        </section>
+
+        <section id="what-goes-along" aria-labelledby="along-title">
+          <h2 id="along-title">What goes along, and what doesn’t</h2>
+          <p>We moved test sessions back and forth with Claude Code 2.1.355 and 2.1.356 and looked at what was still there.</p>
+          <table class="plain along">
             <thead>
-              <tr><th scope="col">In the account’s folder</th><th scope="col">After linking</th></tr>
+              <tr><th scope="col">In the session</th><th scope="col">After the move</th></tr>
             </thead>
             <tbody>
-              <tr><th scope="row"><code>file-history</code>, <code>tasks</code>, <code>session-env</code></th><td>Symbolic links to the same folders in <code>~/.claude</code></td></tr>
-              <tr><th scope="row"><code>projects/&lt;project&gt;</code></th><td>A symbolic link to <code>~/.claude/<wbr>projects/<wbr>&lt;project&gt;</code></td></tr>
-              <tr><th scope="row"><code>settings.json</code>, <code>plugins</code></th><td>Unchanged: Brow never shares them</td></tr>
+              <tr class="part"><th scope="colgroup" colspan="2">Goes along</th></tr>
+              <tr><th scope="row">The conversation</th><td>All of it since the last <code>/compact</code>. What came before stays in the original, and Claude can look it up there.</td></tr>
+              <tr><th scope="row">Goal and scheduled jobs</th><td>Yes, if the file was in the other account’s folder first, as above. Brow does that too.</td></tr>
+              <tr><th scope="row">Task list</th><td>Yes, once its folder is copied.</td></tr>
+              <tr><th scope="row">Flags you started it with</th><td>Brow passes them on. By hand, add them to the last line.</td></tr>
+              <tr><th scope="row">A question that was on screen</th><td>Claude asks it again. Nothing runs without your answer.</td></tr>
+              <tr><th scope="row">What you typed while a command was running</th><td>Yes, pictures too.</td></tr>
+              <tr class="part"><th scope="colgroup" colspan="2">Stops, and Claude can pick it up</th></tr>
+              <tr><th scope="row">Subagents</th><td>They go on from the step they were at, if Claude is told to.</td></tr>
+              <tr><th scope="row">Workflows</th><td>Started again. Agents that were done don’t run twice.</td></tr>
+              <tr><th scope="row">Background commands and monitors</th><td>They end. Claude has to start them again. A server started with <code>nohup</code> keeps running.</td></tr>
+              <tr><th scope="row">A command in the middle of its work</th><td>It’s cut off, and Claude may run all of it again.</td></tr>
+              <tr class="part"><th scope="colgroup" colspan="2">Stays behind</th></tr>
+              <tr><th scope="row">The answer being written</th><td>The half that was there is gone. Claude writes it again.</td></tr>
+              <tr><th scope="row">What you typed while Claude was writing</th><td>Not sent, and not copied. The same goes for a draft in the input box.</td></tr>
+              <tr><th scope="row"><code>/rewind</code> for files</th><td>The save points stay with the original session.</td></tr>
+              <tr><th scope="row">Folders from <code>/add-dir</code></th><td>Add them again. Claude Code forgets them on any resume.</td></tr>
+              <tr><th scope="row">MCP servers and plugins</th><td>The other account uses its own.</td></tr>
+              <tr><th scope="row">Earlier thinking</th><td>Not passed on to another account. Claude also reads the whole conversation once more, which costs a bit of the new account’s limit.</td></tr>
+              <tr><th scope="row">The sign-in</th><td>Never. Each account has its own.</td></tr>
             </tbody>
           </table>
-          <p><strong>Share sessions</strong> links <code>file-history</code>, <code>tasks</code> and <code>session-env</code>. A <code>projects/&lt;project&gt;</code> folder becomes a link only when a session in it is resumed under another account or shared. The sign-in stays with each account: linking never moves or shares Claude Code’s credentials.</p>
-          <p>Before a real folder becomes a link, Brow moves into <code>~/.claude</code> whatever <code>~/.claude</code> doesn’t have yet. Where both sides have an entry, <code>~/.claude</code> keeps its own, and the account’s copy goes to <code>grove-backup/</code> in the account’s folder.</p>
-          <p><code>~/.claude</code> itself is never a link: it is the store. In <span class="nowrap">Settings → Accounts</span>, the card of each linked account says <strong>Shared with the default account</strong>, and the default account’s says <strong>The default account: the others share into it</strong>.</p>
-          <figure class="window-shot">
-            <img src="../media/settings-shared-050.webp" width="1228" height="1089" loading="lazy" decoding="async" alt="Work’s card in Settings → Accounts: its email, plan, folder ~/.claude-accounts/work, token and launch command, and under Workspaces, Share sessions: Shared with the default account.">
-            <figcaption>Work is linked to the default account, whose folder is <code>~/.claude</code>.</figcaption>
-          </figure>
-          <p>To see the links in an account’s folder:</p>
-          <pre><code>ls -l ~/.claude-accounts/work ~/.claude-accounts/work/projects</code></pre>
         </section>
 
         <section id="one-writer" aria-labelledby="one-writer-title">
-          <h2 id="one-writer-title">One writer per session</h2>
-          <p>A session is one transcript. Claude Code’s documentation warns that if you resume the same session in two terminals without forking, messages from both interleave into one transcript (<a href="https://code.claude.com/docs/en/sessions#branch-a-session">Branch a session</a>). Brow refuses the moves that could do that across accounts:</p>
-          <ul>
-            <li><strong>Resume as</strong> checks whether the session is running under another account. If it finds it running, Brow starts nothing and asks you to close it first.</li>
-            <li><strong>Share with all accounts</strong> refuses a session that is running, because linking moves its files.</li>
-          </ul>
-          <p>Both checks look among the running Claude Code processes for the session’s ID and for its directory, so a session that was started as a new one, rather than resumed, is caught too, and so is any other Claude Code running in that directory. Exit Claude Code in the session before you move it.</p>
-        </section>
-
-        <section id="limits" aria-labelledby="limits-title">
-          <h2 id="limits-title">Which account has room</h2>
-          <p>Brow’s notch shows, for each account, the 5-hour limit, the weekly limit and any model-specific weekly limit, with the time until each resets. Every account picker in Workspaces shows the same 5-hour and weekly use, as the notch last read it, so the account you move a session to is one that can take it.</p>
-          <p>Every session Workspaces starts gets Brow’s browser router as <code>BROWSER=…</code>. If a session asks you to sign in again, the page opens in that account’s own browser profile. Separate profiles need Chrome, Chromium, Brave or Edge.</p>
+          <h2 id="one-writer-title">One session, one writer</h2>
+          <p>Don’t run the same session in two terminals. If you do, both write into one conversation and it gets mixed up; Claude Code’s docs <a href="https://code.claude.com/docs/en/sessions#branch-a-session">warn about it</a>. So end the old one first, then open the copy. The copy has its own id, and the two don’t meet again.</p>
+          <p>The original stays where it was. To go back, run <code>claude --resume</code> with the old id under the old account. What happened after the move isn’t in it.</p>
         </section>
 
         <section id="questions" aria-labelledby="questions-title">
           <h2 id="questions-title">Questions</h2>
-
-          <h3 id="set-up-accounts">How do I set up the accounts?</h3>
-          <p>In Brow, open <span class="nowrap">Settings → Accounts</span> and press <strong>Sign in…</strong>. Brow creates the next free folder, <code>~/.claude-accounts/account-1</code> and so on, and opens Anthropic’s own sign-in in Terminal. When Workspaces starts, it adds every signed-in folder it finds in <code>~/.claude-accounts</code>, alongside the default account in <code>~/.claude</code>, and calls each account by the name you gave it in Settings, or else its email. To set accounts up by hand, see <a href="/brow/multiple-claude-accounts/">Use multiple Claude Code accounts on one Mac</a>.</p>
-
-          <h3 id="history">Does the session keep its history?</h3>
-          <p>Yes. <strong>Resume as</strong> continues the same transcript through the shared store. <strong>Copy to account</strong> copies it and leaves the original as it was. <strong>Share with all accounts</strong> moves it into <code>~/.claude</code>, and the account reaches it through a link.</p>
-
-          <h3 id="which-one">Which one should I use?</h3>
-          <p><strong>Resume as</strong> to carry on now under another account, if you don’t mind the two accounts sharing session folders. <strong>Copy to account</strong> to give an account its own copy and keep the accounts apart. <strong>Share with all accounts</strong> to put a session of another account into the shared store without starting it yet.</p>
-
-          <h3 id="undo-linking">How do I undo linking?</h3>
-          <p>Linked accounts keep working without Brow, and Brow has no unlink button: the next <strong>Resume as</strong> or <strong>Share with all accounts</strong> with that account links it again. To give an account its own copies back, run this in the account’s folder while no Claude Code session uses the account. It replaces each link with a copy of the folder it points to.</p>
-          <pre><code>cd ~/.claude-accounts/work
-find file-history tasks session-env projects -maxdepth 1 -type l |
-  while read -r link; do
-    target=$(readlink "$link")
-    rm "$link" &amp;&amp; cp -R "$target" "$link"
-  done</code></pre>
-          <p><code>grove-backup/</code> in the account’s folder holds what linking set aside. Look through it before you delete it. Brow still counts the account as shared, and its card in <span class="nowrap">Settings → Accounts</span> still says <strong>Shared with the default account</strong>, until the next <strong>Resume as</strong> or <strong>Share with all accounts</strong> with that account links its folders again.</p>
-
-          <p class="small">Brow is free and open source, for macOS 26 or later on Apple silicon: <a href="/brow/#install">install Brow</a>. Everything Workspaces changes in Claude Code’s folders is listed under <a href="https://github.com/efim0v/brow#what-brow-does-on-your-machine">What Brow does on your machine</a>. For the workspaces themselves, see <a href="/brow/multiple-repositories/">Run Claude Code across multiple repositories</a>. Claude Code behavior on this page was checked on 13 October 2026; Brow’s is that of version 0.5.0.</p>
+          <h3>Why does Claude Code say “This session belongs to another account”?</h3>
+          <p>You opened a session that last ran under a different sign-in. You can leave, change the sign-in or make a copy for the account you’re on. The commands above make that copy without the question, and the session keeps its name.</p>
+          <h3>Can the other account still get messages for the old session?</h3>
+          <p>Claude Code’s own messages between sessions stay inside one account, so sessions there no longer reach it by name. More on that: <a href="/brow/claude-code-sessions-different-accounts/">Can Claude Code sessions on two accounts talk to each other?</a></p>
+          <h3>I used “Resume as” in an older Brow. What now?</h3>
+          <p>Resume as, Copy to account and Share with all accounts are gone. One button does their work. Accounts you linked back then stay linked and keep working; <a href="https://github.com/efim0v/brow/blob/main/docs/workspaces.md#how-accounts-share-sessions">how accounts share sessions</a> has the details.</p>
+          <p class="small">Brow is free and open source, for macOS 26 or later on Apple silicon: <a href="/brow/#install">install Brow</a>, or read <a href="/brow/0.6/">what’s new in Brow 0.6</a>. Checked in December 2026 with Claude Code 2.1.356 and Brow 0.6.</p>
         </section>
       </div>
     </div>
@@ -394,7 +438,7 @@ find file-history tasks session-env projects -maxdepth 1 -type l |
   <div class="wrap">
     <div>
       <p><a href="/brow/">Brow</a>&nbsp;· <a href="https://github.com/efim0v/brow/blob/main/LICENSE">GNU GPL v3</a>&nbsp;· <a href="https://github.com/efim0v/brow/releases">Releases</a>&nbsp;· <a href="https://github.com/efim0v/brow/issues">Issues</a>&nbsp;· <a href="https://github.com/efim0v/brow">GitHub</a>&nbsp;· <a href="/brow/#workspaces">Workspaces</a></p>
-      <p>Brow is made by <a href="https://github.com/efim0v">Artem Efimov</a>. It is an independent tool, not affiliated with or endorsed by Anthropic. Screenshots show made-up demo data.</p>
+      <p>Brow is made by <a href="https://github.com/efim0v">Artem Efimov</a>. It is an independent tool, not affiliated with or endorsed by Anthropic. The names in the pictures are made up.</p>
     </div>
   </div>
 </footer>

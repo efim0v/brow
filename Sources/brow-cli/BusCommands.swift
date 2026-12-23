@@ -27,7 +27,7 @@ func cmdBus(_ rest: [String]) -> Int32 {
     if rest.starts(with: ForegroundCommand.become.dropFirst()) { ForegroundCommand.become(Array(rest.dropFirst())) }
     guard let parsed = parseArgs(rest, flagNames: ["--json", "--help"], optionNames: []), parsed.positionals.isEmpty else {
         eprint(busUsage())
-        return 2
+        return 1                            // a hook's 2 would wake the session, see `main.swift`
     }
     if parsed.flags.contains("--help") {
         print(busUsage())

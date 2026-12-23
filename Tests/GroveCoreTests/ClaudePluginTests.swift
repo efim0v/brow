@@ -280,6 +280,34 @@ final class ClaudePluginTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: links.folder + "/bin"), ["brow"])
     }
 
+    /// `brew upgrade` puts the new app there and marks it, and macOS stops what is in it until the
+    /// user has opened it once. Open sessions go on calling the tool meanwhile.
+    func testAnAppJustReplacedDoesNotReachTheToolUntilItIsOpened() throws {
+        let links = ClaudePluginLinks(folder: root + "/Brow")
+        let app = try app("Brow.app"), shipped = app.appendingPathComponent("Contents/Helpers/brow")
+        let mark = Array("0081;0;Homebrew;".utf8)
+        XCTAssertEqual(setxattr(shipped.path, "com.apple.quarantine", mark, mark.count, 0, 0), 0)
+        try links.point(to: app)
+        XCTAssertEqual(getxattr(links.tool, "com.apple.quarantine", nil, 0, 0, 0), -1)
+        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: links.tool))
+
+        try Data("the next one".utf8).write(to: shipped)
+        XCTAssertEqual(FileManager.default.contents(atPath: links.tool), Data("Brow.app".utf8))
+        try links.point(to: app)
+        XCTAssertEqual(FileManager.default.contents(atPath: links.tool), Data("the next one".utf8))
+    }
+
+    /// Another version's command-line tool clears old copies away, and knows only its own.
+    func testTheToolOfTheHooksIsNeverClearedAway() throws {
+        let links = ClaudePluginLinks(folder: root + "/Brow")
+        try links.point(to: try app("Brow.app"))
+        let other = URL(fileURLWithPath: root + "/other")
+        try Data("other".utf8).write(to: other)
+        _ = try SupervisorTool.install(other, in: SessionFolders(root: URL(fileURLWithPath: links.folder + "/sessions")),
+                                       now: Date().addingTimeInterval(SupervisorTool.keep * 2))
+        XCTAssertEqual(FileManager.default.contents(atPath: links.tool), Data("Brow.app".utf8))
+    }
+
     func testAFileThatIsNoLinkOfBrowsIsLeftAlone() throws {
         let links = ClaudePluginLinks(folder: root + "/Brow")
         try FileManager.default.createDirectory(atPath: links.plugin, withIntermediateDirectories: true)

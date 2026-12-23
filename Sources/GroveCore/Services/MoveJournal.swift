@@ -48,7 +48,7 @@ public struct MoveJournal: Codable, Sendable, Equatable, Identifiable {
     public let root: String
     public let oldSession: String
     public let newSession: String
-    /// `.none`: the session was closed.
+    /// `.nobody`: the session was closed.
     public let old: ProcessIdentity
     /// Config folders.
     public let from: String
@@ -69,6 +69,18 @@ public struct MoveJournal: Codable, Sendable, Equatable, Identifiable {
     public var notes: [String]?
     /// Where the original has a second name while it is copied; to be taken away again.
     var lent: String?
+    /// What the target account was given besides the copy itself, in the order it was made: the
+    /// conversation's tasks, the project's notes. Gone when the move is over.
+    var added: [Added]?
+
+    /// `source` nil: a folder made to put things in.
+    struct Added: Codable, Sendable, Equatable {
+        var source: String?
+        let path: String
+    }
+
+    /// The session was not running when this began: nothing was ended.
+    public var wasClosed: Bool { old == .nobody }
 
     /// Settled by a later start of Brow, so the time of the last step says nothing.
     public var isRecovered: Bool?

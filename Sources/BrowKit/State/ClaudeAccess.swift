@@ -57,17 +57,23 @@ public final class ClaudeAccess: ObservableObject {
             return
         }
         guard set({ try switches.letClaudeIn(on) }) else { return }
-        for folder in folders where switches.account(folder) != false {
-            if on { install(folder) } else { uninstall(folder) }
+        if on {
+            for folder in folders where wants(folder) { install(folder) }
+        } else {
+            let here = folders.filter { switches.account($0) != .out }
+            // One that is signed out now has it as well.
+            for folder in here + owed.filter({ !here.contains($0) }) { uninstall(folder) }
         }
     }
 
+    private func wants(_ folder: String) -> Bool { switches.account(folder).map { $0 == .joined } ?? true }
+
     /// Whether the user wants it in all folders of an account.
-    public func isTicked(_ folders: [String]) -> Bool { !folders.contains { switches.account($0) == false } }
+    public func isTicked(_ folders: [String]) -> Bool { folders.allSatisfy(wants) }
 
     public func tick(_ folders: [String], _ isIn: Bool) {
         for folder in folders {
-            guard set({ try switches.set(account: folder, isIn ? nil : false) }) else { return }
+            guard set({ try switches.set(account: folder, isIn ? nil : .leaving) }) else { return }
             if isIn { install(folder) } else { uninstall(folder) }
         }
     }
@@ -103,29 +109,46 @@ public final class ClaudeAccess: ObservableObject {
 
     static func folders(of account: DiscoveredAccount) -> [String] { [account.configDir] + account.aliasDirs }
 
+    /// The accounts, signed in or not, that Brow still has to take the plugin out of.
+    private var owed: [String] {
+        let isOn = isOn
+        return switches.accounts.filter { $0.value == .leaving || $0.value == .joined && !isOn }.keys.sorted()
+    }
+
+    /// With the switch off: the accounts the plugin could not be taken out of, and why.
+    public var leftIn: [(folder: String, why: String)] {
+        guard !isOn else { return [] }
+        return statuses.sorted { $0.key < $1.key }.compactMap { folder, status in
+            if case .failed(let why) = status { return (folder, why) }
+            return nil
+        }
+    }
+
     /// Looks at the accounts it has not looked at since the launch.
     func keep(_ found: [String]) {
-        let new = found.filter { !folders.contains($0) }
+        let new = (found + owed).reduce(into: [String]()) { if !folders.contains($1), !$0.contains($1) { $0.append($1) } }
         guard !new.isEmpty else { return }
         folders += new
-        for folder in new {
-            switch (isOn, switches.account(folder)) {
-            case (true, nil): install(folder)
-            case (true, true?): check(folder)
-            // It could not be taken out when the switch was turned.
-            case (false, true?): uninstall(folder)
-            case (_, false?), (false, nil): break
-            }
+        for folder in new { follow(folder) }
+    }
+
+    /// Does for one account what the switches say.
+    private func follow(_ folder: String) {
+        switch (isOn, switches.account(folder)) {
+        case (true, nil): install(folder)
+        case (true, .joined?): check(folder)
+        // It could not be taken out when the user said so.
+        case (_, .leaving?), (false, .joined?): uninstall(folder)
+        case (_, .out?), (false, nil): break
         }
     }
 
     /// Looks again: the user may have changed something in Claude Code since.
     public func refresh() {
-        guard isOn else { return }
-        for folder in folders where switches.account(folder) == true && statuses[folder] != .working { check(folder) }
+        for folder in folders where statuses[folder] != .working { follow(folder) }
     }
 
-    public func tryAgain(_ folders: [String]) { folders.forEach(install) }
+    public func tryAgain(_ folders: [String]) { folders.forEach(follow) }
 
     /// Until everything asked for so far is done.
     func settle() async { await work?.value }
@@ -135,8 +158,13 @@ public final class ClaudeAccess: ObservableObject {
             let state = try await plugin.state(configDir: folder)
             switch state {
             // Taken out in Claude Code: the same as the tick here, and not put in again.
-            case .missing: try switches.set(account: folder, false)
-            case .broken, .otherVersion: return try await plugin.install(configDir: folder)
+            case .missing: try switches.set(account: folder, .out)
+            case .broken, .otherVersion:
+                // It may be taken out for it. Should the rest fail, that was not the user.
+                try switches.set(account: folder, nil)
+                let state = try await plugin.install(configDir: folder)
+                try switches.set(account: folder, .joined)
+                return state
             case .inStep, .switchedOff: break
             }
             return state
@@ -146,18 +174,19 @@ public final class ClaudeAccess: ObservableObject {
     private func install(_ folder: String) {
         run(folder) { [switches] plugin in
             // The user may have thought better of it while other accounts were at work.
-            guard switches.letsClaudeIn, switches.account(folder) != false else { return .missing }
+            guard switches.letsClaudeIn, switches.account(folder).map({ $0 == .joined }) ?? true else { return .missing }
             let state = try await plugin.install(configDir: folder)
-            try switches.set(account: folder, true)
+            try switches.set(account: folder, .joined)
             return state
         }
     }
 
     private func uninstall(_ folder: String) {
         run(folder) { [switches] plugin in
-            guard !switches.letsClaudeIn || switches.account(folder) == false else { return try await plugin.state(configDir: folder) }
+            let wish = switches.account(folder)
+            guard !switches.letsClaudeIn || wish == .leaving || wish == .out else { return try await plugin.state(configDir: folder) }
             try await plugin.uninstall(configDir: folder)
-            if switches.account(folder) == true { try switches.set(account: folder, nil) }
+            if let wish { try switches.set(account: folder, wish == .joined ? nil : .out) }
             return .missing
         }
     }

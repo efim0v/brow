@@ -226,14 +226,15 @@ macOS 26 或更高版本；预编译版本仅支持 Apple 芯片。Brow 位于�
    ```
 
    对列出的每个文件，打开其 `statusLine.command` 指向的脚本：其中的 `GROVE_ORIG` 一行保存着你原来的命令。把这条命令填回去；如果 `GROVE_ORIG` 为空，就删除 `statusLine` 键。
-2. 如果开启过 **Let Claude use Brow**，请先在 Settings → Claude 中关闭它，并等到所有账号都不再显示进度指示。如果开启过 **Launch at login**，先在 Settings → General 中关闭它。然后用刘海面板底部 ⚙ 菜单中的 **Quit Brow** 退出 Brow，或者在 Brow 的设置窗口位于最前面时按 ⌘Q。
+2. 如果开启过 **Let Claude use Brow**，请先在 Settings → Claude 中关闭它，并等到所有账号都不再显示进度指示。Claude Code 会在每个账号的 `settings.json` 中留下两个空条目，并在其 `plugins/cache/brow-app` 中留下插件少量文件的副本，可以删除。如果开启过 **Launch at login**，先在 Settings → General 中关闭它。然后用刘海面板底部 ⚙ 菜单中的 **Quit Brow** 退出 Brow，或者在 Brow 的设置窗口位于最前面时按 ⌘Q。
 3. 删除应用：运行 `brew uninstall --cask efim0v/tap/brow` 和 `brew uninstall efim0v/tap/brow-cli`，或者把 `Brow.app` 和 `brow` 工具移到废纸篓。
-4. 关闭 Brow 为各账号打开的浏览器窗口，然后删除 Brow 的文件：它的设置、缓存的读数、宠物的状态、各账号的浏览器配置文件（包括其中的 Cookie 和已保存的密码）、Workspaces 的文件夹（其配置、包装脚本、代码统计和请求节奏文件），以及 macOS 为 Brow 的网络请求保存的数据：
+4. 关闭 Brow 为各账号打开的浏览器窗口，然后删除 Brow 的文件：它的设置、缓存的读数、上次的项目列表、各会话的提问、回答和消息、会话的账号队列、宠物的状态、各账号的浏览器配置文件（包括其中的 Cookie 和已保存的密码）、Workspaces 的文件夹（其配置、包装脚本、代码统计和请求节奏文件），以及 macOS 为 Brow 保存的数据。仍然打开的会话会继续运行：
 
    ```sh
    rm -rf ~/Library/Application\ Support/Brow
    rm -rf ~/Library/Application\ Support/Grove
    rm -rf ~/Library/Caches/dev.artemefimov.brow ~/Library/HTTPStorages/dev.artemefimov.brow
+   defaults delete dev.artemefimov.brow
    ```
 
    如果用过 Grove，运行 `defaults delete dev.artemefimov.grove3` 还会删除它的偏好设置。
@@ -241,7 +242,14 @@ macOS 26 或更高版本；预编译版本仅支持 Apple 芯片。Brow 位于�
 5. 如果用过 Workspaces，删除它在各账号文件夹中保存的内容：`~/.claude/grove/`（转录安全网和默认账号的状态栏捕获数据；各账号 `projects/` 中的转录本身会保留），以及其他每个账号文件夹中的 `grove/`。删除 `grove-backup/` 文件夹（共享会话时预留的内容）之前，请先检查一遍。已共享账号的 `file-history`、`tasks` 和 `session-env`，以及每个共享工作区的 `projects/<工作区>`，都是指向 `~/.claude` 的符号链接，可以继续正常使用；详见 [`docs/workspaces.md`](docs/workspaces.md#how-accounts-share-sessions)（英文）。
 6. 如果你把 Brow 的 `export BROWSER=…` 这一行加进了 `~/.zshrc`，请删除它。
 
-如果你先删除了应用，而 Brow 仍然出现在“系统设置 → 通用 → 登录项与扩展”中，请在那里将它移除。`~/.claude-accounts` 下的账号文件夹属于 Claude Code，没有 Brow 也能照常使用。工作区就是你仓库中普通的 git worktree 和分支，所以会保留：要删除某个工作区，对它的每个 worktree 运行 `git worktree remove`，然后删除其文件夹。
+如果你先删除了应用，而 Brow 仍然出现在“系统设置 → 通用 → 登录项与扩展”中，请在那里将它移除。仍留在账号中的插件没有应用就不起任何作用，可以这样删除：
+
+```sh
+claude plugin marketplace remove brow-app
+for account in ~/.claude-accounts/*/; do CLAUDE_CONFIG_DIR="${account%/}" claude plugin marketplace remove brow-app; done
+```
+
+`~/.claude-accounts` 下的账号文件夹属于 Claude Code，没有 Brow 也能照常使用。工作区就是你仓库中普通的 git worktree 和分支，所以会保留：要删除某个工作区，对它的每个 worktree 运行 `git worktree remove`，然后删除其文件夹。
 
 ## 构建
 

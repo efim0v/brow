@@ -84,6 +84,7 @@ Nothing moved in 0.4.0. Brow keeps its own folder; Workspaces keeps Grove's.
 | How the question tree was left: what is folded, the place and the zoom, the side panel's width | `…/Brow/tree-view.json` | Brow |
 | Per-account browser profiles | `…/Brow/browser-profiles/<accountKey>/` | the browser router |
 | Whether Claude may use Brow, in which accounts and for what | `…/Brow/mcp.json` | Brow |
+| What sessions and you leave for each other: questions and answers, progress, whose turn it is, and which session a moved one goes on as | `…/Brow/harness.db` with its `-wal` and `-shm` (600); `harness.changed`, empty, is touched after every change | Brow, `brow`, and the tool server of each session (`HarnessStore`) |
 | The two paths accounts know: the tool and the plugin, links into Brow.app (`ClaudePluginLinks`) | `…/Brow/bin/brow`, `…/Brow/claude-plugin` | Brow, at every launch |
 | Account queues, by the session each conversation goes on as | `…/Brow/sessions/queues.json` (600) | `brow queue` |
 | Moves between accounts: one journal each, kept a week, and a lock per conversation | `…/Brow/sessions/moves/` (600) | `SessionMover` |

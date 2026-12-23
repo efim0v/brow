@@ -45,13 +45,12 @@ public struct Bus: Sendable {
         try change(by: asker) { board, id, facts in board.takeNews(for: id, facts) }
     }
 
-    /// The same for whoever sits by the session. nil: nothing is worth a turn now. A session that
-    /// works gets everything, one that rests only what is worth it; the rest is left for its next call.
-    func takeNews(for asker: Asker, isWorking: Bool, seen board: BusBoard, _ facts: BusFacts) throws -> [BusNews] {
-        // On a copy: a look that finds nothing writes nothing, or it would wake all the others.
+    /// Whether it is time to say so, for whoever sits by the session. One that works is told
+    /// everything, one that rests only what is worth a turn; the rest is left for its next call.
+    /// Writes nothing: a look that did would wake all the others.
+    static func hasNews(for asker: Asker, isWorking: Bool, on board: BusBoard, _ facts: BusFacts) -> Bool {
         var board = board
-        let news = board.takeNews(for: board.current(asker.id), facts)
-        return news.contains { isWorking || $0.wakes } ? try takeNews(for: asker) : []
+        return board.takeNews(for: board.current(asker.id), facts).contains { isWorking || $0.wakes }
     }
 
     /// Writes to another session. With what became of it, and the board it is on now.

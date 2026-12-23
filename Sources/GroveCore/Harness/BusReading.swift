@@ -85,7 +85,7 @@ extension Bus {
         let unreachable = records.filter { record in
             // Only where Brow is in, and in a terminal: nobody else could ever hear.
             guard record.kind == nil || record.kind == "interactive", record.entrypoint == "cli", switches.isOn(.messages),
-                  switches.account(record.configDir) != false, ClaudePlugin.isOn(configDir: record.configDir) else { return false }
+                  switches.letsIn(record.configDir), ClaudePlugin.isOn(configDir: record.configDir) else { return false }
             return ProcessIdentity(pid: record.pid).map { !hearing.contains($0) } ?? false
         }
         return BusReading(board: board, past: try board.things.keys.reduce(into: [:]) { $0[$1] = try past(of: $1, most: most) },

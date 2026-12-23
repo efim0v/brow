@@ -172,6 +172,9 @@ public struct McpSwitches: Sendable {
     /// it out in Claude Code. nil: a new account.
     public func account(_ configDir: String) -> Bool? { value("accounts", [String: Any].self)?[configDir] as? Bool }
 
+    /// The user has not left the account out.
+    func letsIn(_ configDir: String) -> Bool { account(configDir) != false }
+
     public func letClaudeIn(_ on: Bool) throws { try update { $0["on"] = on } }
     public func set(_ group: McpGroup, on: Bool) throws { try update("groups", group.rawValue, on) }
     public func setCrossesModes(_ on: Bool) throws { try update { $0["crosses_modes"] = on } }

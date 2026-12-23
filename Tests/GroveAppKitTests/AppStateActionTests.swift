@@ -173,6 +173,8 @@ final class AppStateActionTests: XCTestCase {
     /// The user's answers count as read once the session is on its way with them, and not when it
     /// did not start: then the next Resume has them still.
     func testTheAnswersAreTakenOnlyByAStart() async throws {
+        try ConfigStore(url: configURL).save(GroveConfig(
+            version: 1, workspacesRootTemplate: "~/Workspaces/{project}", projects: [], accounts: [account]))
         for starts in [false, true] {
             let runner = ScriptedRunner(responses: ["ping": .ok("PONG"), "new-workspace": starts ? .ok() : .fail("no window")])
             let state = makeState(runner: runner)

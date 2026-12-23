@@ -30,16 +30,17 @@ final class SessionPageMeasureTests: XCTestCase {
             // A claude service of its own: nothing is in its cache, as after Brow has started.
             let reader = SessionPageReader(id: id, cwd: nil, transcript: path, accounts: [], claude: ClaudeService(), folder: folder)
             let following = Task { await model.follow(id, reader: reader) { live } }
-            var messages: Double?, saysCounting: Double?, numbers: Double?
+            var messages: Double?, saysCounting: Double?, known: Double?, numbers: Double?
             while numbers == nil, Date().timeIntervalSince(began) < 240 {
                 try await Task.sleep(for: .milliseconds(2))
                 let passed = Date().timeIntervalSince(began) * 1_000
                 if messages == nil, model.page?.hasTranscript == true { messages = passed }
                 if saysCounting == nil, case .counting? = model.page?.count { saysCounting = passed }
+                if known == nil, model.page?.known != nil { known = passed }
                 if model.page?.usage != nil { numbers = passed }
             }
-            print(String(format: "%@: messages %.0f ms, counting said %.0f ms, numbers %.0f ms, processor %.2f s", round,
-                         messages ?? -1, saysCounting ?? -1, numbers ?? -1, Self.processor() - before))
+            print(String(format: "%@: messages %.0f ms, counting said %.0f ms, all but the tokens %.0f ms, numbers %.0f ms, processor %.2f s", round,
+                         messages ?? -1, saysCounting ?? -1, known ?? -1, numbers ?? -1, Self.processor() - before))
             print("exchanges \(model.exchanges.count), trusted \(model.page?.usage != nil), subagents \(model.page?.usage?.subagents.started ?? 0), working \(model.page?.usage?.subagents.working.count ?? 0)")
 
             var changes = 0

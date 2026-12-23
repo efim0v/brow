@@ -28,6 +28,12 @@
 
 十个会话，十个终端，其中有一个在等你。有了 Brow，Claude 会把问题留在刘海里，说明自己打算怎么做，然后先去做别的。所有提问都在一个地方：可以看列表，停下来等你的会话排在最前；也可以看树，你的各个项目几乎铺满整个屏幕，每个分支上都标着是哪个会话在做。
 
+<p align="center"><picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-question-v1.png">
+  <source type="image/webp" srcset="docs/media/brow-question-v1.webp">
+  <img src="docs/media/brow-question-v1.png" width="840" alt="一个会话留下问题，Glim 在刘海旁挥手；提问树铺开在屏幕上，在树旁用 Claude 建议的答案作答，会话随即继续工作">
+</picture></p>
+
 你就在那里回答，答案会自己找到提问的会话，换了账号也找得到。会话已经关了，答案就先留着。权限确认还是在终端里问，Brow 会告诉你是哪个终端。
 
 <p align="center">
@@ -68,17 +74,17 @@ Brow 只适合管理你本人名下的账号。它不会提高任何额度，每
 把指针移到刘海上，所有账号的 5 小时额度和每周额度就从那里展开，还有距离重置的时间。复制某个账号的启动命令，Claude Code 就以那个账号启动。
 
 <p align="center"><picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-hero-v3.png">
-  <source type="image/webp" srcset="docs/media/brow-hero-v3.webp">
-  <img src="docs/media/brow-hero-v3.png" width="840" alt="5 小时额度数字上涨时 Glim 咬了一口；把指针移到刘海上，所有账号的额度展开，Glim 跳进面板；复制有余量账号的启动命令，Claude Code 以该账号启动">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-hero-v4.png">
+  <source type="image/webp" srcset="docs/media/brow-hero-v4.webp">
+  <img src="docs/media/brow-hero-v4.png" width="840" alt="5 小时额度数字上涨时 Glim 咬了一口；把指针移到刘海上，所有账号的额度展开，Glim 跳进面板；复制有余量账号的启动命令，Claude Code 以该账号启动">
 </picture></p>
 
 日历上有所有账号的每周重置日，还有预计的续费日。把指针移到某一天，就能看到那天恢复什么。
 
 <p align="center"><picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-calendar-v3.png">
-  <source type="image/webp" srcset="docs/media/brow-calendar-v3.webp">
-  <img src="docs/media/brow-calendar-v3.png" width="840" alt="重置日历：指向某一天，可以看到哪个账号的每周额度在那天重置，或哪个订阅在那天续费">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-calendar-v4.png">
+  <source type="image/webp" srcset="docs/media/brow-calendar-v4.webp">
+  <img src="docs/media/brow-calendar-v4.png" width="840" alt="重置日历：指向某一天，可以看到哪个账号的每周额度在那天重置，或哪个订阅在那天续费">
 </picture></p>
 
 ### 一键重新登录
@@ -86,9 +92,9 @@ Brow 只适合管理你本人名下的账号。它不会提高任何额度，每
 登录过期时，点一下账号旁边的钥匙，就会运行 `claude auth login`，并打开只属于这个账号的浏览器配置文件。其他账号不受影响。
 
 <p align="center"><picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-signin-v3.png">
-  <source type="image/webp" srcset="docs/media/brow-signin-v3.webp">
-  <img src="docs/media/brow-signin-v3.png" width="840" alt="登录过期：点一下钥匙，就会打开该账号专属且已登录的浏览器配置文件，Claude Code 随即重新登录">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-signin-v4.png">
+  <source type="image/webp" srcset="docs/media/brow-signin-v4.webp">
+  <img src="docs/media/brow-signin-v4.png" width="840" alt="登录过期：点一下钥匙，就会打开该账号专属且已登录的浏览器配置文件，Claude Code 随即重新登录">
 </picture></p>
 
 ### 所有仓库同一个分支
@@ -107,9 +113,9 @@ Brow 只适合管理你本人名下的账号。它不会提高任何额度，每
 Glim 住在 5 小时数字旁边，数字一涨，它就咬一口。额度用完了，它就睡到重置。蹭它太久，它会生气；额度重置时，它会庆祝一番。不想要的话，关掉 Settings → General → **Show the pet** 就行。
 
 <p align="center"><picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-glim-v2.png">
-  <source type="image/webp" srcset="docs/media/brow-glim-v2.webp">
-  <img src="docs/media/brow-glim-v2.png" width="840" alt="刘海旁的 Glim：5 小时额度数字上涨时吃了两次，5 小时额度到 100 % 时睡着，重置后醒来，每周额度到 100 % 时躲到摄像头后面，每周重置后又出来">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-glim-v3.png">
+  <source type="image/webp" srcset="docs/media/brow-glim-v3.webp">
+  <img src="docs/media/brow-glim-v3.png" width="840" alt="刘海旁的 Glim：5 小时额度数字上涨时吃了两次，5 小时额度到 100 % 时睡着，重置后醒来，每周额度到 100 % 时躲到摄像头后面，每周重置后又出来">
 </picture></p>
 
 ### 还有这些

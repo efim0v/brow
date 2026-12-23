@@ -355,6 +355,8 @@ public enum PetTuning {
     /// The strip's zones. Offsets are from the notch (`frames.notch`) and from the bottom of the room
     /// the pet stands in, so they hold on any notched Mac.
     public enum Zone {
+        /// The body's height at rest at scale 1, standing on its anchor: what a zone has to have room for.
+        public static let restHeight: Double = 22
         /// Extremes every pose is clamped to; squash keeps the area (`sx = 1 / sy`).
         public static let minimumSquash: Double = 0.80
         public static let maxLeanDegrees: Double = 14

@@ -125,13 +125,13 @@ extension SessionMover {
         // Under its own account any question that is left is the user's to answer there.
         if !isOwn, let obstacle = readiness.obstacles.first { throw MoveProblem.notReady(target.name, obstacle) }
         let record = RegisteredSession(pid: 0, sessionId: session.id, cwd: session.cwd, status: nil, configDir: session.configDir)
-        var carried: [String: String] = [:]
-        carried[Self.taskListVariable] = Self.taskList(of: session.id, in: session.configDir, moved: moved)
-        let plan = Plan(session: record, from: isOwn ? target : from, to: target, root: moved.root(of: session.id), process: .none,
-                        transcript: session.transcript, cwd: cwd, flags: flags,
-                        title: state.title ?? (cwd as NSString).lastPathComponent, place: nil, run: nil, carried: carried,
-                        hasCmuxHooks: false, asksAboutChrome: readiness.asksAboutChrome,
-                        isQueued: queues.queue(for: session.id) != nil, app: nil)
+        var draft = Plan(session: record, from: isOwn ? target : from, to: target, root: moved.root(of: session.id), process: .none,
+                         transcript: session.transcript, cwd: cwd, flags: flags,
+                         title: state.title ?? (cwd as NSString).lastPathComponent, place: nil, run: nil, carried: [:],
+                         hasCmuxHooks: false, asksAboutChrome: readiness.asksAboutChrome,
+                         isQueued: queues.queue(for: session.id) != nil, app: nil)
+        draft.notes = isOwn ? [] : foldersLeft(draft, as: target, now: now)
+        let plan = draft
         async let login = signedIn(target)
         async let rehearsal = isOwn ? nil : copy(plan, as: nil)
         guard try await login else { throw MoveProblem.signedOut(target.name) }
@@ -180,7 +180,8 @@ extension SessionMover {
         }
         do {
             try enter(.copied, &journal, progress)
-            journal.notes = takeAlong(journal)
+            let notes = plan.notes + takeAlong(journal)
+            journal.notes = notes.isEmpty ? nil : notes
             try record(journal)
             try enter(.starting, &journal, progress)
         } catch {
@@ -247,25 +248,5 @@ extension SessionMover {
         Set(accounts.flatMap(\.allConfigDirs).map(AccountQueue.key)).contains { dir in
             SessionRegistry.sessions(configDir: dir).contains { $0.sessionId == session }
         }
-    }
-
-    // MARK: - The task list
-
-    static let taskListVariable = "CLAUDE_CODE_TASK_LIST_ID"
-
-    /// The id a conversation's task list is kept under: the session's that made it, which a copy
-    /// goes on with only while it is told to. Opened by hand without that, a copy begins a list
-    /// of its own, and the one written to last is the conversation's.
-    static func taskList(of session: String, in configDir: String, moved: Conversations) -> String {
-        let root = moved.root(of: session)
-        func changed(_ id: String) -> Date { FileStat("\(AccountQueue.key(configDir))/tasks/\(id)")?.mtime ?? .distantPast }
-        return changed(session) > changed(root) ? session : root
-    }
-
-    /// The assignment a session that is a copy needs in front of its command to find its tasks;
-    /// nil: it finds them by itself.
-    public static func taskListAssignment(of session: String, in configDir: String, moved: Conversations) -> String? {
-        let list = taskList(of: session, in: configDir, moved: moved)
-        return list == session ? nil : "\(taskListVariable)=\(shellQuote(list))"
     }
 }

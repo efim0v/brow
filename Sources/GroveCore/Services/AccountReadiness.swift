@@ -21,17 +21,39 @@ public struct AccountReadiness: Sendable, Equatable {
         case unansweredServers([String])
     }
 
+    /// What Claude Code asks before a session without anything an account's files say for
+    /// certain. No reason to refuse; somebody should be there to answer.
+    public enum Question: Sendable, Equatable {
+        /// "Turn on Code Mode?", at each start until it is answered with yes.
+        case codeMode
+        /// Whether `CLAUDE.md` may import files from outside the project.
+        case imports
+
+        /// The mover waits for an answer as long as it waits for any session to open.
+        func words(as account: String) -> String {
+            let subject = self == .codeMode ? "asks as \(account) whether to turn on Code Mode"
+                : "may ask as \(account) about the files CLAUDE.md imports from outside this project"
+            return "Claude Code \(subject). Answer in the terminal within half a minute, or the session comes back."
+        }
+    }
+
     public let obstacles: [Obstacle]
     /// Claude Code asks once whether to turn on Claude in Chrome; the account has not answered.
     public let asksAboutChrome: Bool
+    public private(set) var questions: [Question] = []
+
+    /// The variable that asks for Code Mode. A "0" for it in any one place keeps it off.
+    static let codeMode = "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE"
 
     /// `addedFolders`: those of `--add-dir`, which Claude Code asks about as well.
     /// `readsServers`: false for a session told to pass over the project's own MCP servers.
+    /// `codeMode`: what the session has in the variable of that name. `previous`: the folder of
+    /// the account it runs under now.
     public static func of(configDir: String, folder: String, skipsPermissions: Bool, addedFolders: [String] = [],
-                          readsServers: Bool = true, home: String = NSHomeDirectory()) -> AccountReadiness {
-        let dir = AccountQueue.key(configDir)
-        let own = object(isDefaultClaudeDir(dir, home: home) ? home + "/.claude.json" : dir + "/.claude.json")
-        let settings = object(dir + "/settings.json")
+                          readsServers: Bool = true, codeMode: String? = nil, previous: String? = nil,
+                          home: String = NSHomeDirectory()) -> AccountReadiness {
+        let own = state(of: configDir, home: home)
+        let settings = object(AccountQueue.key(configDir) + "/settings.json")
         guard own["hasCompletedOnboarding"] as? Bool == true else {
             return AccountReadiness(obstacles: [.neverOpened], asksAboutChrome: true)
         }
@@ -48,7 +70,37 @@ public struct AccountReadiness: Sendable, Equatable {
         }
         if skipsPermissions, settings["skipDangerousModePermissionPrompt"] as? Bool != true,
            own["bypassPermissionsModeAccepted"] as? Bool != true { obstacles.append(.bypassNotAccepted) }
-        return AccountReadiness(obstacles: obstacles, asksAboutChrome: own["claudeInChromeDefaultEnabled"] as? Bool == nil)
+        var readiness = AccountReadiness(obstacles: obstacles, asksAboutChrome: own["claudeInChromeDefaultEnabled"] as? Bool == nil)
+        // Neither key is documented: both are names in the program (2.1.356). Without them there
+        // would be a warning too many or too few, and the move would go as it goes today.
+        let values = [codeMode, (settings["env"] as? [String: Any])?[Self.codeMode].map { "\($0)" }]
+        if values.contains("1"), !values.contains("0"), own["codeModeCaveatsAcceptedV1"] as? Bool != true { readiness.questions.append(.codeMode) }
+        if let previous, importsAnswer(for: folder, in: state(of: previous, home: home)) == true, importsAnswer(for: folder, in: own) == nil {
+            readiness.questions.append(.imports)
+        }
+        return readiness
+    }
+
+    /// The folders among `folders` that the account trusts already.
+    static func trusted(_ folders: [String], configDir: String, home: String = NSHomeDirectory()) -> [String] {
+        guard !folders.isEmpty else { return [] }
+        let projects = state(of: configDir, home: home)["projects"] as? [String: Any] ?? [:]
+        return folders.filter { isTrusted(trustFolder(for: $0), projects: projects) }
+    }
+
+    /// Whether the account lets the project's `CLAUDE.md` import files from outside of it. nil:
+    /// it has not been asked.
+    private static func importsAnswer(for folder: String, in own: [String: Any]) -> Bool? {
+        let projects = own["projects"] as? [String: Any] ?? [:]
+        let answers = [realPath(folder), trustFolder(for: folder).path].compactMap { projects[$0] as? [String: Any] }
+        if answers.contains(where: { $0["hasClaudeMdExternalIncludesApproved"] as? Bool == true }) { return true }
+        return answers.contains { $0["hasClaudeMdExternalIncludesWarningShown"] as? Bool == true } ? false : nil
+    }
+
+    /// What Claude Code keeps about the account and its projects, beside the settings.
+    private static func state(of configDir: String, home: String) -> [String: Any] {
+        let dir = AccountQueue.key(configDir)
+        return object(isDefaultClaudeDir(dir, home: home) ? home + "/.claude.json" : dir + "/.claude.json")
     }
 
     /// Claude Code keeps the answer in the project (`.claude/settings.local.json`), where it
@@ -114,6 +166,12 @@ public struct AccountReadiness: Sendable, Equatable {
             if accepted(directory) { return true }
         }
         return false
+    }
+
+    /// The same for a path that may be written as seen from `folder`.
+    static func realPath(_ path: String, in folder: String) -> String {
+        let path = expandTilde(path)
+        return realPath(path.hasPrefix("/") ? path : folder + "/" + path)
     }
 
     /// `/tmp/x` → `/private/tmp/x`: the spelling Claude Code keeps folders under.

@@ -83,6 +83,27 @@ final class GitRunnerTests: XCTestCase {
         XCTAssertNotEqual(calls[0].executable, "/usr/bin/git", "Apple's stand-in starts xcrun each time")
     }
 
+    /// A command that takes input and answers in bytes is git like any other: counted by the
+    /// limiter, and with its input passed on.
+    func testInputAndBytesGoTheSameWay() async throws {
+        let runner = GitRunner(limiter: ProcessLimiter(limit: 1))
+        let content = Data([0x61, 0xFF, 0x0A])
+        let named = try await runner.runData("git", ["hash-object", "--stdin"], stdin: content, cwd: nil, env: nil, timeout: 10)
+        XCTAssertEqual(String(decoding: named.stdout, as: UTF8.self), "93fbb4d0f7ae295f67bfdb8f110400065fc36190\n")
+
+        let limiter = ProcessLimiter(limit: 1)
+        let held = Task { try await limiter.withSlot { try await Task.sleep(nanoseconds: 5_000_000_000) } }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        let waiting = Task { try await GitRunner(limiter: limiter).runData("git", ["version"], stdin: nil, cwd: nil, env: nil, timeout: 10) }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        waiting.cancel()
+        switch await waiting.result {
+        case .success: XCTFail("it ran while the only slot was taken")
+        case .failure(let error): XCTAssertTrue(error is CancellationError)
+        }
+        held.cancel()
+    }
+
     /// The first git of the PATH, with Apple's stand-in resolved to the one it would start.
     func testTheRealGitIsFound() async throws {
         let bin = try Fixture.tempDir("git-binary").appendingPathComponent("bin")

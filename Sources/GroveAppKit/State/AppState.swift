@@ -94,29 +94,29 @@ public final class AppState: ObservableObject {
     /// Local branch names per repo (key = repo.path), filled by loadBranches.
     /// Branch pickers fall back to the resolved default while a repo is absent.
     @Published public var branchesByRepo: [String: [String]] = [:]
-    /// Stats-tab per-repo branch override (key = repo.path → chosen branch). Repo paths
-    /// are unique across projects, so a flat dict is fine. Empty ⇒ each repo uses its
-    /// auto-detected default. Fed into GitStatsService.scan as `branchOverrides`; an
-    /// override that no longer names a real branch is silently ignored by the engine.
+    /// The branch picked on the Stats tab, by repository path; without one a repository is
+    /// counted on the branch it has checked out. Saved with the numbers.
     @Published public var selectedStatsBranchByRepo: [String: String] = [:]
-
-    /// Per-project code-stats snapshot (Stage 4), filled lazily by refreshCodeStats
-    /// from the stats screen's .task (NOT the global refresh). Empty until scanned.
-    @Published public var codeStats: [UUID: CodeStats] = [:]
-    /// Per-project code-stats history (the "lines over time" series). Now GIT-derived:
-    /// `refreshCodeStats` OVERWRITES it each scan with the per-day cumulative net-lines
-    /// series summed across the project's repos (no longer an append-only snapshot log).
-    @Published public var codeStatsHistory: [UUID: [CodeStatsPoint]] = [:]
-    /// Per-project per-repo breakdown (current LOC + history + delta per repo), produced
-    /// alongside the aggregate by GitStatsService. Published for a LATER per-repo UI pass;
-    /// the current screen reads only `codeStats`/`codeStatsHistory`.
+    /// Each repository's branches for the Stats tab's pickers, the newest commit first.
+    @Published public var statsBranchesByRepo: [String: [BranchTip]] = [:]
+    /// Per project, every repository's numbers: `refreshCodeStats` fills them in one by one,
+    /// and nothing but the Stats tab asks it to.
     @Published public var repoStats: [UUID: [RepoStats]] = [:]
-    /// Per-project per-file list (project-root-relative path + classified line total +
-    /// language), produced by the same scan that fills `codeStats`. Feeds the stats
-    /// settings page's directory+file tree; honors the folder/.ignorestats exclusions.
+    /// The repositories' lines summed. Empty until the first of them is counted.
+    @Published public var codeStats: [UUID: CodeStats] = [:]
+    /// The repositories' histories summed by day.
+    @Published public var codeStatsHistory: [UUID: [CodeStatsPoint]] = [:]
+    /// Every counted file, by project-relative path, for Stats Settings' tree; nil until it
+    /// asks for them (`refreshCodeStats(listingFiles:)`).
     @Published public var statsFiles: [UUID: [StatFileEntry]] = [:]
-    /// True only while a code-stats scan is in flight (drives the screen's spinner).
+    /// True while something the Stats tab waits for is being counted.
     @Published public var isStatsScanning: Bool = false
+    /// Histories being downloaded, or that could not be, by repository path.
+    @Published public var statsDownloads: [String: StatsDownload] = [:]
+    /// Whether git here can download a partial clone's history in one go; nil until a clone
+    /// needs it.
+    @Published public var canDownloadStatsHistory: Bool?
+    let statsWork = StatsWork()
 
     /// How long Claude Code keeps each account's transcripts (`ClaudeRetention`), by
     /// account name — the strictest of the account's folders. The safety net never keeps
@@ -135,35 +135,6 @@ public final class AppState: ObservableObject {
     /// scans/refreshes — a fresh `ClaudeService()` per tick re-parsed every transcript
     /// from scratch on the 15s loop (item 2 perf bug).
     let claude = ClaudeService()
-
-    /// Git-as-source-of-truth code-stats service (per-repo, honors .gitignore via git's
-    /// own engine, excludes worktrees). Stateless value type; the per-project/per-repo
-    /// file cache below survives across refreshes so steady-state scans only re-read
-    /// changed files. Replaces the old filesystem-walk scanner for the stats numbers.
-    private let gitStats = GitStatsService()
-    /// Retained ONLY for `statsDirectoryTree` (the folder-exclusion picker still walks
-    /// the directory skeleton via this; its `scan` is no longer used for the numbers).
-    private let statsScanner = CodeStatsScanner()
-    /// Per-project git-stats file cache, keyed by project UUID then repo path. Mutated
-    /// only on the main actor (the detached scan takes a COPY of the relevant project's
-    /// cache and returns the updated one — same pattern as refreshUsage's off-main work).
-    private var gitStatsCacheByProject: [UUID: [String: RepoFileCache]] = [:]
-    /// Per-project scan serialization. Two scans of the SAME project must never run
-    /// concurrently: both would start from the same cache snapshot and the slower one
-    /// would overwrite the faster's cache on completion, silently dropping mtime
-    /// entries (so the next scan needlessly re-reads those files). A project in
-    /// `statsScanInFlight` has a scan running; a refresh requested meanwhile records
-    /// `statsRescanPending` and is honored once the in-flight scan settles.
-    private var statsScanInFlight: Set<UUID> = []
-    private var statsRescanPending: Set<UUID> = []
-    /// In-flight debounce task for `setStatsBranch` — cancelled and rescheduled on each
-    /// rapid branch pick so N quick switches coalesce to one rescan.
-    private var statsBranchDebounce: Task<Void, Never>?
-
-    /// Debounce interval (seconds) for branch-switch rescans. Default 0.25s in production;
-    /// tests set this to 0 so the debounce fires synchronously and the coalesce assertion
-    /// is deterministic without artificial sleeps.
-    internal var statsBranchDebounceInterval: TimeInterval = 0.25
 
     /// What the scans ask git through; tests count and refuse its calls.
     internal var git = GitService()
@@ -354,11 +325,6 @@ public final class AppState: ObservableObject {
         return "\(base) — \(label)"
     }
 
-    /// Test observability: incremented each time `runCodeStatsScan` begins a scan. nil
-    /// in production (never read); tests set it to 0 before calling `setStatsBranch`
-    /// and assert it equals 1 after the debounce fires to verify coalescing.
-    internal var statsRescanStartedCount: Int?
-
     /// `folders` defaults to folders beside the config file — see `folders`.
     public init(configStore: ConfigStore, folders: WorkspacesFolders? = nil) {
         self.configStore = configStore
@@ -516,18 +482,7 @@ public final class AppState: ObservableObject {
         missingProjects.remove(id)
         recentSessionsByProject.removeValue(forKey: id)
         sessionCountByProject.removeValue(forKey: id)
-        // Drop all per-project code-stats state and delete its history file so a
-        // re-added project at the same path starts clean (the UUID differs anyway).
-        // Clear any stats-branch overrides for this project's repos before dropping
-        // repoStats (the only place that maps the project → its repo paths).
-        for repo in repoStats[id] ?? [] {
-            selectedStatsBranchByRepo.removeValue(forKey: repo.repoPath)
-        }
-        codeStats.removeValue(forKey: id)
-        codeStatsHistory.removeValue(forKey: id)
-        repoStats.removeValue(forKey: id)
-        gitStatsCacheByProject.removeValue(forKey: id)
-        statsStore.delete(projectID: id)
+        forgetStats(projectID: id)
         if selectedProjectID == id {
             selectedProjectID = config.projects.first?.id
             resetGraph()
@@ -1721,154 +1676,6 @@ extension AppState {
                 if !finished.isEmpty { self.persist() }
             }
         }
-    }
-}
-
-// MARK: - Code stats
-
-extension AppState {
-    /// The directory holding per-project code-stats history files: `folders.stats`
-    /// (~/Library/Application Support/Grove/stats in the app).
-    private var statsStoreDir: URL { URL(fileURLWithPath: folders.stats) }
-
-    /// Built fresh from the resolved dir (a value type that just holds the URL). The
-    /// scanner + cache that must persist across ticks live on `self`, not here.
-    private var statsStore: CodeStatsStore { CodeStatsStore(dir: statsStoreDir) }
-
-    /// Scans the project's code per-GIT-REPO (GitStatsService), updates the aggregate
-    /// `codeStats`, the per-repo `repoStats` breakdown, and overwrites
-    /// `codeStatsHistory` with the git-derived per-day series. Built like refreshUsage:
-    /// the project's path, scan depth, excluded repos, and that project's git-stats
-    /// cache are captured OFF the main actor in a `.utility` Task.detached; the git
-    /// subprocesses + file reads happen there so they never freeze the panel. Results
-    /// (and the updated cache) are assigned back on the main actor.
-    /// No-op for an unknown id. `isStatsScanning` brackets the whole operation.
-    public func refreshCodeStats(projectID: UUID, now: Date = Date()) async {
-        // Serialize per project: if a scan for this project is already running, record
-        // that another is wanted and return — the in-flight scan re-runs once when it
-        // finishes (see the tail below). This prevents two scans racing on the shared
-        // mtime cache, while still honoring a refresh requested mid-scan (e.g. after a
-        // folder-exclusion toggle clears the cache).
-        guard !statsScanInFlight.contains(projectID) else {
-            statsRescanPending.insert(projectID)
-            return
-        }
-        await runCodeStatsScan(projectID: projectID, now: now)
-    }
-
-    private func runCodeStatsScan(projectID: UUID, now: Date) async {
-        guard let project = config.projects.first(where: { $0.id == projectID }) else { return }
-        let path = project.path
-        let depth = project.scanDepth
-        let excluded = Set(project.excludedRepos)
-        let excludedFolders = Set(project.statsIgnoredFolders)
-        let cache = gitStatsCacheByProject[projectID] ?? [:]
-        let service = gitStats
-        let branchOverrides = selectedStatsBranchByRepo
-
-        if statsRescanStartedCount != nil { statsRescanStartedCount! += 1 }
-        statsScanInFlight.insert(projectID)
-        statsRescanPending.remove(projectID)
-        isStatsScanning = true
-        let result = await Task.detached(priority: .utility) {
-            () -> (stats: ProjectGitStats, cache: [String: RepoFileCache]) in
-            var local = cache
-            let stats = await service.scan(projectPath: path, scanDepth: depth,
-                                           excludedRepos: excluded, excludedFolders: excludedFolders,
-                                           branchOverrides: branchOverrides,
-                                           now: now, cache: &local)
-            return (stats, local)
-        }.value
-        statsScanInFlight.remove(projectID)
-        isStatsScanning = !statsScanInFlight.isEmpty
-        // A concurrent removeProject (or another refresh) may have run while detached;
-        // only commit if the project still exists.
-        guard config.projects.contains(where: { $0.id == projectID }) else {
-            statsRescanPending.remove(projectID)
-            return
-        }
-        // Aggregate feeds the existing screen; the per-repo breakdown is new.
-        codeStats[projectID] = result.stats.aggregate
-        repoStats[projectID] = result.stats.repos
-        statsFiles[projectID] = result.stats.files
-        gitStatsCacheByProject[projectID] = result.cache
-
-        // History now comes from GIT and is authoritative — OVERWRITE the stored series
-        // each scan (not append/coalesce). The store stays as the cross-launch cache;
-        // the screen reads `codeStatsHistory[id]` unchanged.
-        let history = CodeStatsHistory(points: result.stats.aggregateHistory)
-        try? statsStore.save(projectID: projectID, history: history)
-        codeStatsHistory[projectID] = result.stats.aggregateHistory
-
-        // Populate the branch-switcher menus: the scan already discovered every repo,
-        // so reuse its [RepoStats] to load each repo's local branches into
-        // branchesByRepo (the same source the Graph's branch pickers use).
-        let reposForBranches = result.stats.repos.map {
-            RepoInfo(path: $0.repoPath, dirName: $0.repoName)
-        }
-        await loadBranches(for: reposForBranches)
-
-        // Honor a refresh that arrived while this scan was running (its cache may now
-        // be stale — e.g. a repo-exclusion toggle), serialized strictly after us.
-        if statsRescanPending.remove(projectID) != nil {
-            await runCodeStatsScan(projectID: projectID, now: Date())
-        }
-    }
-
-    /// Stats-tab branch switcher: record the chosen branch for `repoPath` and rescan
-    /// the project so its history/delta reflect the new branch (current LOC is taken
-    /// from the working tree and is branch-independent, so it stays put). The dict
-    /// write is OPTIMISTIC (immediate) so the chip label updates at once; the rescan
-    /// is DEBOUNCED — rapid picks cancel the pending task and schedule a new one so
-    /// N consecutive switches coalesce to one scan. Honors the per-project scan
-    /// serialization via refreshCodeStats.
-    public func setStatsBranch(projectID: UUID, repoPath: String, branch: String) {
-        // Optimistic: the chip shows the new label immediately (no wait for rescan).
-        selectedStatsBranchByRepo[repoPath] = branch
-        // Debounce: cancel any pending rescan and schedule a fresh one after the interval.
-        statsBranchDebounce?.cancel()
-        let interval = statsBranchDebounceInterval
-        statsBranchDebounce = Task {
-            if interval > 0 {
-                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
-            }
-            guard !Task.isCancelled else { return }
-            await refreshCodeStats(projectID: projectID)
-        }
-    }
-
-    /// Excludes (or re-includes) a project-root-relative folder from code-stats
-    /// scans: mutates `ProjectConfig.statsIgnoredFolders`, persists, and clears that
-    /// project's stats cache so the next refresh re-tallies without the stale
-    /// contributions of a folder whose exclusion just changed. No-op for an unknown
-    /// id, or when the requested state already holds.
-    public func setStatsFolderExcluded(projectID: UUID, relativePath: String, excluded: Bool) {
-        guard let i = config.projects.firstIndex(where: { $0.id == projectID }) else { return }
-        var folders = config.projects[i].statsIgnoredFolders
-        let alreadyExcluded = folders.contains(relativePath)
-        if excluded {
-            guard !alreadyExcluded else { return }
-            folders.append(relativePath)
-        } else {
-            guard alreadyExcluded else { return }
-            folders.removeAll { $0 == relativePath }
-        }
-        config.projects[i].statsIgnoredFolders = folders
-        gitStatsCacheByProject[projectID] = [:]
-        persist()
-        // Trigger an immediate rescan so the toggle actually changes the numbers + the
-        // file tree. `refreshCodeStats` serializes per project (queues a clean rescan if
-        // one is already in flight), so rapid toggling never races on the shared cache.
-        Task { await refreshCodeStats(projectID: projectID) }
-    }
-
-    /// I/O-light directory skeleton for the exclusion picker (off the main actor —
-    /// it walks dirs but reads no files).
-    public func statsDirectoryTree(projectID: UUID) async -> DirNode? {
-        guard let project = config.projects.first(where: { $0.id == projectID }) else { return nil }
-        let path = project.path
-        let scanner = statsScanner
-        return await Task.detached(priority: .utility) { scanner.directoryTree(projectPath: path) }.value
     }
 }
 

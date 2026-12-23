@@ -90,13 +90,30 @@ public struct GitRunner: CommandRunning {
         guard executable == "git" else {
             return try await base.run(executable, args, cwd: cwd, env: env, timeout: timeout)
         }
+        return try await asGit(env) { git, environment in
+            try await base.run(git, args, cwd: cwd, env: environment, timeout: timeout)
+        }
+    }
+
+    public func runData(
+        _ executable: String, _ args: [String], stdin: Data?,
+        cwd: String?, env: [String: String]?, timeout: TimeInterval
+    ) async throws -> ProcessOutput {
+        guard executable == "git" else {
+            return try await base.runData(executable, args, stdin: stdin, cwd: cwd, env: env, timeout: timeout)
+        }
+        return try await asGit(env) { git, environment in
+            try await base.runData(git, args, stdin: stdin, cwd: cwd, env: environment, timeout: timeout)
+        }
+    }
+
+    private func asGit<T: Sendable>(_ env: [String: String]?,
+                                    _ command: (String, [String: String]) async throws -> T) async throws -> T {
         // `git status` writes the index back when it can, and a lock it holds for that makes
         // the user's own git fail. A caller that is there to write says so in `env`.
         let environment = ["GIT_OPTIONAL_LOCKS": "0"].merging(env ?? [:]) { $1 }
         let git = await GitBinary.shared.path()
-        return try await limiter.withSlot {
-            try await base.run(git, args, cwd: cwd, env: environment, timeout: timeout)
-        }
+        return try await limiter.withSlot { try await command(git, environment) }
     }
 }
 

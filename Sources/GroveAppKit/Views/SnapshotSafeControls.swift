@@ -142,3 +142,19 @@ struct SnapshotSafeStepper: View {
         }
     }
 }
+
+/// A spinner, and a still one offscreen, where ProgressView draws as an error placeholder.
+struct SnapshotSafeSpinner: View {
+    @Environment(\.isSnapshotRender) private var isSnapshotRender
+    var size: ControlSize = .small
+
+    var body: some View {
+        if isSnapshotRender {
+            Image(systemName: "progress.indicator")
+                .font(size == .large ? .title : size == .mini ? .caption2 : .callout)
+                .foregroundStyle(.secondary)
+        } else {
+            ProgressView().controlSize(size)
+        }
+    }
+}

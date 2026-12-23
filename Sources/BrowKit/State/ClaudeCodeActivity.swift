@@ -3,6 +3,7 @@
 
 import Darwin
 import Foundation
+import GroveCore
 
 /// Why Brow thinks Claude Code is using an account right now.
 public enum ClaudeCodeUse: Sendable, Equatable {

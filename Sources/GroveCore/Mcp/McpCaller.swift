@@ -47,6 +47,14 @@ public struct McpContext {
         environment["CLAUDE_CONFIG_DIR"].flatMap { $0.hasPrefix("/") ? $0 : nil }.map { $0.count > 1 && $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
     }
 
+    /// Claude Code can go on with this session after its turn has ended, when something it waits
+    /// for has come. Not so under `claude -p` and in a program that uses Claude Code: such a run
+    /// ends with its turn, and one that waits stands still.
+    var canBeWoken: Bool {
+        guard let entry = environment["CLAUDE_CODE_ENTRYPOINT"] ?? caller()?.session?.entrypoint else { return true }
+        return ["cli", "claude-vscode", "claude-desktop"].contains(entry)
+    }
+
     /// The session that is calling. Looked up on every call: `/clear` and `/resume` change
     /// the session inside one process, `/login` the account inside one folder.
     public func caller() -> McpCaller? { McpCaller.find(self) }

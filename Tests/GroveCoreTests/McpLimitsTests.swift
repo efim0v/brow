@@ -205,6 +205,8 @@ final class McpLimitsTests: XCTestCase {
         }
         XCTAssertEqual(try status(five: (10, 2), week: (40, 54)), "Until 2026-12-22T21:00+03:00, the 5-hour limit", "none is full: the next one")
         XCTAssertEqual(try status(five: (10, 2), week: (96, 54)), "Until 2026-12-25T01:00+03:00, the week limit", "the full one")
+        XCTAssertEqual(try status(five: (10, 2), week: (91, 54)), "Until 2026-12-25T01:00+03:00, the week limit", "the one a session is warned of")
+        XCTAssertEqual(try status(five: (94, 2), week: (91, 54)), "Until 2026-12-22T21:00+03:00, the 5-hour limit", "of two the fuller")
         XCTAssertEqual(try status(five: (100, 2), week: (96, 54)), "Until 2026-12-25T01:00+03:00, the week limit", "both full: room comes with the later")
         XCTAssertEqual(try status(["limit": "fable week"], five: (10, 2), week: (40, 54)), "Until 2026-12-24T01:00+03:00, the Fable week limit", "one model's, only by name")
         let wrong = try waiting(["until": "reset", "limit": "month"], week: (40, 54)).task
@@ -276,6 +278,24 @@ final class McpLimitsTests: XCTestCase {
         for wrong in ["soon", "25:00", "2026-12-22T18:00"] {
             XCTAssertEqual(try waiting(["until": wrong]).task["isError"] as? Bool, true, wrong)
         }
+    }
+
+    /// `claude -p` would stand still, for days if need be, and its script with it.
+    func testARunThatNobodyWakesDoesNotWaitLong() throws {
+        let home = try McpHome()
+        try home.session(in: try home.account("work", org: "org-work"))
+        try home.reading(org: "org-work", week: (92, 89))
+        home.environment["CLAUDE_CODE_ENTRYPOINT"] = "sdk-cli"
+        let server = McpServer(context: home.context)
+        for arguments in [["until": "reset"], ["until": "21:30"]] {
+            let answer = server.call("wait", arguments)
+            XCTAssertEqual(answer["isError"] as? Bool, true, "\(arguments)")
+            XCTAssertTrue(answer.text.contains("nobody can wake it"), answer.text)
+        }
+        XCTAssertNil(server.nextTick, "nothing is held")
+        XCTAssertEqual(server.call("wait", ["until": "19:08"], meta: McpServer.modern)["status"] as? String, "working", "a few minutes are no harm")
+        home.environment["CLAUDE_CODE_ENTRYPOINT"] = "cli"
+        XCTAssertEqual(McpServer(context: home.context).call("wait", ["until": "reset"], meta: McpServer.modern)["status"] as? String, "working")
     }
 
     func testACancelledWaitStaysCancelled() throws {

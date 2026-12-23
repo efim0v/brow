@@ -3,8 +3,8 @@
 
 import CoreGraphics
 
-/// Where the open panel's rows sit, top to bottom, in window coordinates (points from the
-/// top-left corner of `frames.expanded`, y down). Pure, so the panel, the pet and the
+/// Where the open panel's rows sit, top to bottom, in points from the top-left corner of
+/// the outline (`frames.expanded`), y down. Pure, so the panel, the pet and the
 /// height model agree on one set of numbers.
 ///
 /// - The band: the strip's own rect at the top. On every section but Limits it keeps the
@@ -66,7 +66,7 @@ public struct NotchShellLayout: Equatable, Sendable {
     /// Content's left (and right) inset from the window's edge: the flare, then `side`.
     public var contentInsetX: CGFloat { frames.flare + Self.side }
 
-    /// 432 pt on a 460 pt panel.
+    /// What the page in front asked for, or what the screen has: 432 pt on a 460 pt panel.
     public var contentWidth: CGFloat { frames.expanded.width - 2 * contentInsetX }
 
     /// Everything that is not the content: what a section's own height is added to.

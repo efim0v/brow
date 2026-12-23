@@ -33,16 +33,20 @@ public struct PetStatus: Sendable, Equatable {
     public var feeling: PetFeeling?
     /// How long Brow was closed before this launch, for the tears' words.
     public var closedFor: TimeInterval?
+    /// The window the food comes from, which the words name; nil when some accounts feed from
+    /// their 5-hour window and others from their week, and no one figure is true of both.
+    public var foodWindow: PetWindowKind?
     /// The header's third line, newest first; the header shows the first.
     public var moments: [PetMomentLine]
 
     public init(situation: Situation, meter: Double, lastMeal: Date? = nil, lastMealPoints: Double? = nil,
-                pace: Double = 1, moments: [PetMomentLine] = []) {
+                pace: Double = 1, foodWindow: PetWindowKind? = .fiveHour, moments: [PetMomentLine] = []) {
         self.situation = situation
         self.meter = meter
         self.lastMeal = lastMeal
         self.lastMealPoints = lastMealPoints
         self.pace = pace
+        self.foodWindow = foodWindow
         self.moments = moments
     }
 }
@@ -117,13 +121,14 @@ public enum PetText {
             let age = duration(now.timeIntervalSince(newest))
             return (word(mood), [Part("No fresh numbers for \(age.shown)", spoken: "No fresh numbers for \(age.spoken)")])
         case .eating(let points):
-            let amount = percent(points)
-            return ("Eating", [Part("\(amount.shown) of the 5-hour limit", spoken: "\(amount.spoken) of the 5-hour limit")])
+            guard let amount = percent(points, of: status.foodWindow) else { return ("Eating", [Part("Fresh usage")]) }
+            let limit = status.foodWindow == .fiveHour ? "of the 5-hour limit" : "of the weekly limit"
+            return ("Eating", [Part("\(amount.shown) \(limit)", spoken: "\(amount.spoken) \(limit)")])
         case .eager:
             return ("Waiting for food", [Part("Claude Code is working")])
         case .awake(let mood):
-            if let meal = status.lastMeal, now.timeIntervalSince(meal) < PetTuning.Words.recentMeal {
-                let amount = percent(status.lastMealPoints ?? 0)
+            if let meal = status.lastMeal, now.timeIntervalSince(meal) < PetTuning.Words.recentMeal,
+               let amount = percent(status.lastMealPoints ?? 0, of: status.foodWindow) {
                 let ago = age(meal, now: now)
                 return (word(mood), [Part("Ate \(amount.shown)", spoken: "Ate \(amount.spoken)"), ago])
             }
@@ -148,6 +153,12 @@ public enum PetText {
         case .hungry: return "Hungry"
         case .famished: return "Famished"
         }
+    }
+
+    /// Food from the week is worth `PetTuning.Food.perWeeklyPoint` for each point of it, which is
+    /// taken off again here: the words say what the readout did. nil: no one window to say it of.
+    static func percent(_ points: Double, of window: PetWindowKind?) -> Part? {
+        window.map { percent($0 == .sevenDay ? points / PetTuning.Food.perWeeklyPoint : points) }
     }
 
     /// Aggregate points as the readout's percent, rounded: `3 %`, `<1 %` below half a point.
@@ -267,9 +278,12 @@ extension PetBrain {
                 situation = playing == .eager || playing == .perk(.prompt) ? .eager : .awake(mood: mood)
             }
         }
+        let windows = Set((now.accounts ?? []).compactMap { $0.reading?.foodWindow })
+        let foodWindow = windows.count > 1 ? nil : windows.first ?? .fiveHour
         var status = PetStatus(situation: situation, meter: min(max(now.meterValue, 0), 100), lastMeal: now.lastMealWall,
                                lastMealPoints: now.lastMealPoints,
                                pace: now.accounts.map { PetLimits.pace($0, now: time.wall, food: now.food) } ?? 1,
+                               foodWindow: foodWindow,
                                moments: now.renewedLines + now.moments.lines(at: time.wall, timeZone: now.timeZone))
         if case .feeling(let feeling)? = playing { status.feeling = feeling }
         status.closedFor = now.closedFor

@@ -19,8 +19,23 @@ public enum ToolName {
         (argv0 as NSString).lastPathComponent == legacy ? legacy : primary
     }
 
-    /// The tool's help text, for the name it was run as.
+    /// The tool's help text, for the name it was run as. Grove's scripts and their readers
+    /// know Grove's subcommands: what `brow` has learned since is told under its own name.
     public static func usage(_ name: String) -> String {
+        name == primary ? groveUsage(name) + "\n\n" + mcpUsage(name) : groveUsage(name)
+    }
+
+    private static func mcpUsage(_ name: String) -> String {
+        """
+        tools for Claude Code sessions:
+          \(name) mcp                                     The server itself. Claude Code starts it.
+          \(name) mcp install <account folder>...         Add it to these accounts.
+          \(name) mcp remove <account folder>...
+          \(name) mcp status <account folder>... [--json]
+        """
+    }
+
+    private static func groveUsage(_ name: String) -> String {
         """
         \(name) — git-worktree / Claude Code orchestration
 

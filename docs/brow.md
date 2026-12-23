@@ -1,7 +1,7 @@
 # The notch: behaviour in detail
 
 How the notch half of Brow works: the limits, and the panel they open into.
-Workspaces, which is the panel's Projects and Agents sides, is in
+Workspaces, which is the panel's Projects side, is in
 [`workspaces.md`](workspaces.md); how the two fit together, in
 [`architecture.md`](architecture.md).
 
@@ -57,10 +57,9 @@ Workspaces, which is the panel's Projects and Agents sides, is in
   this, and starts no process.
   With Workspaces on, Projects also reads each Claude Code process's working
   folder (where the session runs, and the folders it suggests as projects) and
-  the end of each session's transcript (the last 64 KB, for its preview), and
-  the Agents tab reads the transcripts, team mailboxes and session records it
-  draws — never a session's socket or the inbox keys beside the records.
-  [Workspaces](workspaces.md#what-runs-and-who-talks-to-whom) has the details.
+  each session's transcript from its end, back to your newest prompt and
+  Claude's newest reply, for its preview.
+  [Workspaces](workspaces.md#what-runs) has the details.
 - A token past its expiry is not sent to Anthropic: the panel says *Token expired
   12 min ago*, and adds *— Claude Code hasn't refreshed it* while a session holds
   the account. A token Anthropic rejected reads *Anthropic rejected the token*.
@@ -80,14 +79,17 @@ Workspaces, which is the panel's Projects and Agents sides, is in
   open that account's browser profile. The launch command also sits in each
   account's Settings card.
 - The open panel is one window for everything: while Workspaces is on, a switch at
-  its top goes between **Limits**, **Projects** and **Agents** (⌘1, ⌘2, ⌘3), and the
-  outline never moves between them. It is as tall as the limits laid out — the pet's row, the
-  Overall line, every account and the month — at least 480 pt with Projects, and
-  never taller than the screen above the Dock: past that the accounts and the month
-  scroll under the Overall line, which stays. The month always takes six weeks, and
-  the day beside it shows three accounts at most, then "+N more on this day", so
-  nothing hovered can make it taller. The bottom corners are Apple's continuous
-  corners, 24 pt on the panel and 14 pt on the strip.
+  its top goes between **Limits** and **Projects** (⌘1, ⌘2). It is as wide as the page
+  in front needs — narrow for Limits and the lists, wider for a project and its forms,
+  widest for the commit graph and the statistics, never wider than the screen has room
+  for — and stays centred on the notch. Its height is one for every page: as tall
+  as the limits laid out — the pet's row, the Overall line, every account and the
+  month — at least 480 pt with Projects, and never taller than the screen above
+  the Dock: past that the accounts and the month scroll under the Overall line,
+  which stays. The month always takes six weeks, and the day beside it shows three
+  accounts at most, then "+N more on this day", so nothing hovered can make it
+  taller. The bottom corners are Apple's continuous corners, 24 pt on the panel
+  and 14 pt on the strip.
 - Hovered, the panel opens and closes with the pointer, on the section it was last
   closed on if that was less than 15 minutes ago. Any click inside pins it: it then
   takes the keyboard without making Brow the active app, ignores the pointer
@@ -109,6 +111,22 @@ Workspaces, which is the panel's Projects and Agents sides, is in
   panel is open or shut, plus on wake, on the network returning, and on hover when
   the data on screen is more than 30 s old. The footer always leads with the age
   (`Updated 3 h ago`), so a number you can see is a number you can date.
+- A session's status line gives a reading too, where **Capture the status line** is on
+  (Settings → Accounts; an account added later than the others is offered it there).
+  Claude Code runs that line for many reasons besides an answer, so a capture has the
+  time of the response its limits came with, not the time it was drawn, and an older
+  window never replaces a newer one.
+- **An account without a 5-hour limit** has no 5-hour bar and is left out of the
+  readout's average. Brow takes an account for one only when Anthropic's usage
+  endpoint names its weekly limit and no 5-hour one; a status line that merely
+  leaves the number out proves nothing. When no account you show has a 5-hour limit,
+  the readout beside the pet is the weekly one, with a small *week* under it.
+- Every weekly limit of a model is kept with that model's name. The readouts weigh
+  accounts by the size of their plan, with a separate size for the 5-hour and the
+  weekly limit, because plans differ in both.
+- `limits-history.jsonl`, beside Brow's settings, keeps two weeks of each account's
+  numbers: a line when a value or a reset time changes, with the organisation's id
+  and no email or name. It never leaves the Mac.
 - **Settings → General → Notifications** (off by default) posts a macOS
   notification when an account passes a level (80 % and 95 % by default) of its
   5-hour, weekly or model weekly limit: once per level, account and reset period.
@@ -127,7 +145,9 @@ Workspaces, which is the panel's Projects and Agents sides, is in
   in the pill (0.82), and never covers a number. It eats what the visible accounts
   use: food is the growth of each account's 5-hour window within one reset period,
   weighted as the readout weights the accounts, so one point of the left readout is
-  one point of food. The weekly and model weekly windows, a reset, an account
+  one point of food. An account without a 5-hour limit feeds it by its weekly one, at
+  five times the points, since a week's limit moves about a fifth as fast. Never both:
+  the weekly window of any other account, the model weekly ones, a reset, an account
   appearing or shown again, its first reading and any decrease are not food. Its
   hunger runs from −50 to 100 (a new pet starts at 30): +20 an hour while you are at
   the Mac, it is awake and a reading is under 10 min old, slower when the week is

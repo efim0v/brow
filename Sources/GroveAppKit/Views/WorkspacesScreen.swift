@@ -76,10 +76,12 @@ struct WorkspacesScreen: View {
     }
 
     var body: some View {
-        if let snapshot = state.selectedSnapshot {
+        if let id = state.selectedProjectID, state.missingProjects.contains(id) {
+            missingFolder(id)
+        } else if let snapshot = state.selectedSnapshot {
             content(snapshot: snapshot)
         } else {
-            emptyState
+            unscanned
         }
     }
 
@@ -110,7 +112,7 @@ struct WorkspacesScreen: View {
         // Plain VStack, NOT LazyVStack: ImageRenderer renders lazy
         // containers blank, and workspace counts are small anyway.
         VStack(alignment: .leading, spacing: 0) {
-            projectFolderSection(snapshot: snapshot)
+            sessionsSection("PROJECT FOLDER", rows: projectFolderRows(snapshot: snapshot))
             workspacesCaption
             if visible.isEmpty {
                 noWorkspacesHint(snapshot: snapshot)
@@ -127,15 +129,13 @@ struct WorkspacesScreen: View {
 
     // MARK: - The project's own folder
 
-    /// The sessions that ran in the project's own folder, or anywhere under it outside a
-    /// workspace — what the project's Claude tab listed as "External". Their state comes
-    /// from the Projects list's index where it knows it; the rest are closed.
+    private typealias SessionLine = (ref: SessionRef, status: SessionState, preview: SessionPreview?, place: String)
+
     @ViewBuilder
-    private func projectFolderSection(snapshot: ProjectSnapshot) -> some View {
-        let rows = projectFolderRows(snapshot: snapshot)
+    private func sessionsSection(_ title: String, rows: [SessionLine]) -> some View {
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                SectionCaption(title: "PROJECT FOLDER")
+                SectionCaption(title: title)
                 ForEach(rows, id: \.ref.sessionId) { row in
                     SessionPreviewCard(state: state, ref: row.ref, sessionState: row.status, preview: row.preview,
                                        place: row.place, density: .full, highlight: state.searchNeedle)
@@ -145,8 +145,10 @@ struct WorkspacesScreen: View {
         }
     }
 
-    private func projectFolderRows(snapshot: ProjectSnapshot)
-        -> [(ref: SessionRef, status: SessionState, preview: SessionPreview?, place: String)] {
+    /// The sessions that ran in the project's own folder, or anywhere under it outside a
+    /// workspace — what the project's Claude tab listed as "External". Their state comes
+    /// from the Projects list's index where it knows it; the rest are closed.
+    private func projectFolderRows(snapshot: ProjectSnapshot) -> [SessionLine] {
         guard let id = state.selectedProjectID else { return [] }
         let inSnapshot = Set((snapshot.workspaces.flatMap(\.sessions) + snapshot.loose.flatMap(\.sessions))
             .map { $0.cwd + "\u{0}" + $0.id })
@@ -274,18 +276,13 @@ struct WorkspacesScreen: View {
 
     // MARK: - Loose worktrees, grouped by leaf directory name
 
-    /// A loose worktree with nothing of anyone's in it: no session, nothing running, no cmux
-    /// workspace. What an agent or a script made and left; one line, not a row each.
-    static func isQuiet(_ loose: LooseWorktree) -> Bool {
-        loose.sessions.isEmpty && loose.liveProcesses.isEmpty && loose.cmuxWorkspaces.isEmpty
-    }
-
     @ViewBuilder
     private func looseSection(snapshot: ProjectSnapshot) -> some View {
         let all = looseFiltered(snapshot: snapshot)
         if !all.isEmpty {
-            let worked = all.filter { !Self.isQuiet($0) }
-            let quiet = all.filter(Self.isQuiet)
+            let worked = all.filter { !$0.isQuiet }
+            // One line together, not a row each.
+            let quiet = all.filter(\.isQuiet)
             // A search lists what it finds, quiet or not.
             let showsQuiet = quietExpanded || !state.searchQuery.isEmpty
             // The accounts and their limits, once for every row's "New session" menu: per row
@@ -374,8 +371,7 @@ struct WorkspacesScreen: View {
                 if let meta = loose.meta {
                     Text("+\(meta.ahead)").foregroundStyle(accent)
                     Text("−\(meta.behind)").foregroundStyle(Palette.negative)
-                    Text(meta.dirtyCount > 0 ? "✎\(meta.dirtyCount)" : "✓")
-                        .foregroundStyle(meta.dirtyCount > 0 ? Palette.mid : .secondary)
+                    ChangesMark(count: meta.dirtyCount)
                 }
                 Spacer()
                 if isSnapshotRender {
@@ -440,7 +436,31 @@ struct WorkspacesScreen: View {
 
     // MARK: - Empty states (spec §7)
 
-    private var emptyState: some View {
+    /// Before the project's first scan: its sessions, which the index knows without git, and
+    /// that its workspaces are on their way.
+    @ViewBuilder private var unscanned: some View {
+        let rows = indexedRows
+        if rows.isEmpty {
+            scanStatus.frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            FadingScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    sessionsSection("SESSIONS", rows: rows)
+                    scanStatus.frame(maxWidth: .infinity).padding(.vertical, 12)
+                }
+                .padding(.bottom, 12)
+            }
+        }
+    }
+
+    private var indexedRows: [SessionLine] {
+        let needle = state.searchNeedle
+        return ProjectsListModel.sorted(state.selectedProjectID.flatMap { state.recentSessionsByProject[$0] } ?? [])
+            .filter { ProjectsListModel.matches($0, needle: needle) }
+            .map { (SessionRef(row: $0), $0.state, $0.preview, $0.location) }
+    }
+
+    private var scanStatus: some View {
         VStack(spacing: 8) {
             if state.isScanning {
                 ProgressView()
@@ -456,6 +476,23 @@ struct WorkspacesScreen: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+        }
+    }
+
+    private func missingFolder(_ id: UUID) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: "folder.badge.questionmark")
+                .font(.largeTitle)
+                .foregroundStyle(.secondary)
+            Text("Folder is missing")
+                .font(.headline)
+            Text(state.displayPath(expandTilde(state.selectedProject?.path ?? "")))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1).truncationMode(.middle)
+            Button("Remove from the list") { Task { await state.removeMissingProject(id: id) } }
+                .controlSize(.small)
+                .help(MissingFolderMark.help)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

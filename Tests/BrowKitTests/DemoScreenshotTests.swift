@@ -26,10 +26,10 @@ import GroveCore
 /// The notch and the panel are the real `EarsView` and `NotchPanelController`'s own outline
 /// (`NotchRender`) through ImageRenderer; the strip of "desktop" behind them is a stand-in. The pet is the real layer posed from a
 /// scripted state at a fixed instant (`demoPet`), so the images are reproducible. The panel's
-/// Projects and Agents sides draw `SessionsWorld`, the made-up projects, sessions and agents the
-/// one window's review renders draw. Settings is the real `SettingsView` in an offscreen window
-/// (its `TabView`/`Form` are AppKit-backed and do not survive ImageRenderer), one image per tab,
-/// with Workspaces hosted on a fixture state.
+/// Projects side draws `SessionsWorld`, the made-up projects and sessions the one window's review
+/// renders draw. Settings is the real `SettingsView` in an offscreen window (its `TabView`/`Form`
+/// are AppKit-backed and do not survive ImageRenderer), one image per tab, with Workspaces hosted
+/// on a fixture state.
 ///
 /// A picture that changes gets a new file name: GitHub and browsers cache an image by its name.
 final class DemoScreenshotTests: XCTestCase {
@@ -44,7 +44,7 @@ final class DemoScreenshotTests: XCTestCase {
     /// The plans in Settings are the ones Workspaces' screenshots print.
     func testTheDemoPlansAreThePanelsOwn() {
         for account in DemoAccounts.all {
-            XCTAssertEqual(PanelText.tierLabel(account.tier), account.plan)
+            XCTAssertEqual(PanelText.planLabel(nil, tier: account.tier), account.plan)
         }
     }
 
@@ -242,7 +242,7 @@ final class DemoScreenshotTests: XCTestCase {
         try renderOnDesktop(limits.view(), canvas: CGSize(width: 640, height: 0),
                             to: out.appendingPathComponent("brow-panel-050.png"))
 
-        // (3) The panel with Workspaces on: Projects, Agents and the screens Workspaces pushes.
+        // (3) The panel with Workspaces on: Projects and the screens Workspaces pushes.
         try await renderTheOneWindow(into: out, now: now)
 
         // (4) Settings: Accounts, where each card carries its Workspaces section, and
@@ -284,7 +284,7 @@ final class DemoScreenshotTests: XCTestCase {
     }
 
     /// The notch panel with Workspaces on, from the made-up world the one window's review renders
-    /// draw (`SessionsWorld`): the Projects list and the Agents tab, a project with a workspace
+    /// draw (`SessionsWorld`): the Projects list, a project with a workspace
     /// open, the screens pushed over it, and what Projects says while Grove.app runs.
     ///
     /// The panel is as tall as the Limits side laid out. Lists hang in the default panel, the
@@ -319,14 +319,6 @@ final class DemoScreenshotTests: XCTestCase {
             let world = try world()
             try draw(try notch(world, on: .projects).view().environment(\.renderHoveredSession, "s-checkout"),
                       "brow-panel-projects-050.png")
-        }
-
-        // Agents: sessions joined by arcs, their subagents and a teammate under them, a message
-        // on its way, and the last ten minutes listed.
-        do {
-            let world = try world()
-            world.showAgents(now: now) { AgentsSnapshot.live($0, now: now) }
-            try draw(try notch(world, on: .agents).view(), "brow-panel-agents-050.png")
         }
 
         // A project: its workspaces as a tree, one open with a worktree of each repository on

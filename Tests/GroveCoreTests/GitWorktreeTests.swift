@@ -18,6 +18,11 @@ final class GitWorktreeTests: XCTestCase {
         RepoInfo(path: url.path, dirName: url.lastPathComponent)
     }
 
+    private func meta(_ repo: URL, _ entry: WorktreeEntry, _ base: String) async throws -> WorktreeMeta {
+        let metas = await git.metas(repoPath: repo.path, worktrees: [(entry, base)])
+        return try XCTUnwrap(metas[entry.path])
+    }
+
     // MARK: - worktree list --porcelain
 
     func testWorktreeListPorcelainParsing() async throws {
@@ -113,13 +118,13 @@ final class GitWorktreeTests: XCTestCase {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let entry = WorktreeEntry(path: wt.path, branch: "feat/x", head: head, isMain: false)
 
-        let honest = await git.meta(repoPath: clone.path, worktree: entry, relativeTo: base)
+        let honest = try await meta(clone, entry, base)
         XCTAssertEqual(honest.ahead, 0, "fresh fork off origin/trunk has no own commits")
         XCTAssertEqual(honest.behind, 0)
 
         // Contrast: comparing against the STALE local trunk would wrongly count the
         // inherited commit as the fork's own ahead — the old behavior.
-        let stale = await git.meta(repoPath: clone.path, worktree: entry, relativeTo: "trunk")
+        let stale = try await meta(clone, entry, "trunk")
         XCTAssertEqual(stale.ahead, 1, "stale local base mis-attributes the inherited commit")
     }
 

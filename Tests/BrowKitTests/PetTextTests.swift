@@ -12,9 +12,10 @@ final class PetTextTests: XCTestCase {
     private let calendar = Calendar(identifier: .gregorian)
 
     private func header(_ situation: PetStatus.Situation, lastMeal: TimeInterval? = nil, points: Double? = nil,
-                        pace: Double = 1, moments: [PetMomentLine] = [], names: [String: String] = [:]) -> PetText.Header {
+                        pace: Double = 1, food: PetWindowKind? = .fiveHour,
+                        moments: [PetMomentLine] = [], names: [String: String] = [:]) -> PetText.Header {
         let status = PetStatus(situation: situation, meter: 20, lastMeal: lastMeal.map { now.addingTimeInterval(-$0) },
-                               lastMealPoints: points, pace: pace, moments: moments)
+                               lastMealPoints: points, pace: pace, foodWindow: food, moments: moments)
         return PetText.header(status, now: now, timeZone: utc, calendar: calendar, names: names)
     }
 
@@ -24,6 +25,17 @@ final class PetTextTests: XCTestCase {
         XCTAssertEqual(words(header(.awake(mood: .content), lastMeal: 120, points: 3.2)), "Content | Ate 3 % · 2 min ago")
         XCTAssertEqual(words(header(.awake(mood: .full), lastMeal: 30, points: 0.4)), "Full | Ate <1 % · just now")
         XCTAssertEqual(words(header(.awake(mood: .content), lastMeal: 599, points: 2.5)), "Content | Ate 3 % · 9 min ago")
+    }
+
+    /// Fed by the week, the words name the week and its own points, not what they weigh as
+    /// food; fed by both, no figure is true of both.
+    func testTheWordsNameTheWindowThatFeeds() {
+        XCTAssertEqual(words(header(.eating(points: 10), food: .sevenDay)), "Eating | 2 % of the weekly limit")
+        XCTAssertEqual(words(header(.awake(mood: .content), lastMeal: 120, points: 10, food: .sevenDay)),
+                       "Content | Ate 2 % · 2 min ago")
+        XCTAssertEqual(words(header(.eating(points: 10), food: nil)), "Eating | Fresh usage")
+        XCTAssertEqual(words(header(.awake(mood: .content), lastMeal: 120, points: 10, food: nil)),
+                       "Content | Last meal 2 min ago")
     }
 
     func testOtherwiseAwake() {

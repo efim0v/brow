@@ -18,7 +18,6 @@ struct CreateWorkspaceScreen: View {
     /// is a route of the single panel window, so @Environment(\.dismiss)
     /// would be a no-op.
     let onClose: () -> Void
-    @Environment(\.isSnapshotRender) private var isSnapshotRender
     @Environment(\.groveHost) private var host
 
     private enum Phase: Equatable {
@@ -105,8 +104,9 @@ struct CreateWorkspaceScreen: View {
             progressAndLog
             footer(branch: branch, snapshot: snapshot, forkFrom: forkFrom)
         }
-        // In the notch the panel's own inset is the form's.
-        .padding(host.isNotch ? EdgeInsets(top: 2, leading: 0, bottom: 10, trailing: 0)
+        // In the notch the panel's own inset is the form's, but for what a field's border needs
+        // inside the scroll view's edge.
+        .padding(host.isNotch ? EdgeInsets(top: 2, leading: 2, bottom: 10, trailing: 2)
                               : EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
     }
 
@@ -151,24 +151,16 @@ struct CreateWorkspaceScreen: View {
     // MARK: - Fork from: base (default) or an existing workspace
 
     private func forkFromPicker(snapshot: ProjectSnapshot) -> some View {
-        // Picker(.menu) is AppKit-backed and renders as an error placeholder
-        // under ImageRenderer — snapshot mode shows a static lookalike instead.
         HStack(spacing: 6) {
             Text("Fork from")
-            if isSnapshotRender {
-                SnapshotPickerLookalike(text: forkFromName.map { "workspace \($0)" }
-                                            ?? prefill.base.map { "branch \($0)" } ?? "base branches",
-                                        monospaced: false)
-            } else {
-                Picker("", selection: $forkFromName) {
-                    Text(prefill.base.map { "branch \($0)" } ?? "base branches")
-                        .tag(String?.none)
-                    ForEach(snapshot.workspaces, id: \.name) { workspace in
-                        Text("workspace \(workspace.name)").tag(String?.some(workspace.name))
-                    }
+            CappedPicker(text: forkFromName.map { "workspace \($0)" }
+                            ?? prefill.base.map { "branch \($0)" } ?? "base branches",
+                         selection: $forkFromName) {
+                Text(prefill.base.map { "branch \($0)" } ?? "base branches")
+                    .tag(String?.none)
+                ForEach(snapshot.workspaces, id: \.name) { workspace in
+                    Text("workspace \(workspace.name)").tag(String?.some(workspace.name))
                 }
-                .pickerStyle(.menu)
-                .labelsHidden()
             }
         }
     }
@@ -194,7 +186,9 @@ struct CreateWorkspaceScreen: View {
                             Image(systemName: isOn.wrappedValue ? "checkmark.square.fill" : "square")
                                 .foregroundStyle(isOn.wrappedValue ? accent : Color.secondary)
                             Text(repo.dirName)
-                            Spacer()
+                                .lineLimit(1).truncationMode(.middle)
+                                .help(repo.dirName)
+                            Spacer(minLength: 0)
                         }
                         .contentShape(Rectangle())
                     }
@@ -216,29 +210,21 @@ struct CreateWorkspaceScreen: View {
     /// Per-repo start-point control replacing the old static caption: a menu
     /// Picker over the repo's local branches (resolved default preselected and
     /// prepended when unlisted; not-yet-loaded lists degrade to just the
-    /// default). Picker(.menu) is AppKit-backed and renders as a yellow error
-    /// placeholder under ImageRenderer, so snapshot mode shows a static
-    /// lookalike with the same resolved value.
-    @ViewBuilder
+    /// default). The repo's name takes what the row has left.
     private func startPointSelector(repo: RepoInfo, forkFrom: FeatureWorkspace?,
                                     snapshot: ProjectSnapshot) -> some View {
         let resolved = startPointCaption(repo: repo, forkFrom: forkFrom,
                                          base: prefill.base, snapshot: snapshot)
-        if isSnapshotRender {
-            SnapshotPickerLookalike(text: startPointSelections[repo.path] ?? resolved)
-        } else {
-            Picker("", selection: startPointBinding(repo: repo, resolved: resolved)) {
-                ForEach(startPointOptions(default: resolved,
-                                          branches: state.branchesByRepo[repo.path] ?? []),
-                        id: \.self) { branch in
-                    Text(branch).tag(branch)
-                }
+        return CappedPicker(text: startPointSelections[repo.path] ?? resolved,
+                            selection: startPointBinding(repo: repo, resolved: resolved),
+                            monospaced: true) {
+            ForEach(startPointOptions(default: resolved,
+                                      branches: state.branchesByRepo[repo.path] ?? []),
+                    id: \.self) { branch in
+                Text(branch).tag(branch)
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
-            .controlSize(.small)
-            .fixedSize()
         }
+        .controlSize(.small)
     }
 
     private func startPointBinding(repo: RepoInfo, resolved: String) -> Binding<String> {
@@ -365,7 +351,7 @@ struct CreateWorkspaceScreen: View {
                 } else {
                     logLines.append("done: \(result.artifacts.count) worktree(s) created")
                     phase = .succeeded
-                    await state.refresh()
+                    if let id = state.selectedProjectID { await state.scanProject(id, fresh: true) }
                 }
             } else {
                 phase = .failed(state.actionError ?? "Creation failed.")
@@ -382,7 +368,7 @@ struct CreateWorkspaceScreen: View {
             let lines = await state.rollback(artifacts)
             logLines += lines
             phase = .rolledBack
-            await state.refresh()
+            if let id = state.selectedProjectID { await state.scanProject(id, fresh: true) }
         }
     }
 }

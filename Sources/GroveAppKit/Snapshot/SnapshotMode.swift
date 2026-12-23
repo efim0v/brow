@@ -149,6 +149,13 @@ public enum SnapshotMode {
         state.codeStats = [project.id: fixtureCodeStats(now: now)]
         state.codeStatsHistory = [project.id: fixtureCodeStatsHistory(now: now)]
         state.repoStats = [project.id: fixtureRepoStats(now: now)]
+        state.statsBranchesByRepo = Dictionary(uniqueKeysWithValues: fixtureRepoStats(now: now).map { repo in
+            (repo.repoPath, [
+                BranchTip(name: "feature/upload-retries", date: now.addingTimeInterval(-2 * 3600), isCurrent: false),
+                BranchTip(name: repo.defaultBranch, date: now.addingTimeInterval(-26 * 3600), isCurrent: true),
+                BranchTip(name: "fix/caption-overflow", date: now.addingTimeInterval(-9 * 86_400), isCurrent: false),
+            ])
+        })
         // Per-file list (Stage 5 final): the stats-settings page builds its
         // directory+file tree purely from this, so the tree renders offscreen.
         // One folder (Snapshot) is pre-excluded so the disabled/dimmed state shows.
@@ -575,8 +582,7 @@ public enum SnapshotMode {
                         lang("Markdown", files: 20, code: 0, comment: 0, blank: 100),
                       ]),
                       history: history([(0, 0, 0), (640, 700, 60), (1_180, 1_300, 120),
-                                        (1_540, 1_720, 180), (820, 990, 170)], dataFraction: 0),
-                      delta: RepoDelta(added: 4_010, removed: 530, filesChanged: 22)),
+                                        (1_540, 1_720, 180), (820, 990, 170)], dataFraction: 0)),
             RepoStats(repoPath: "/Users/demo/Workspaces/acme.shop/media-upload",
                       repoName: "media-upload",
                       defaultBranch: "develop",
@@ -586,8 +592,7 @@ public enum SnapshotMode {
                         lang("CSS", files: 18, code: 1_900, comment: 100, blank: 290),
                       ]),
                       history: history([(0, 0, 0), (310, 360, 50), (-120, 40, 160),
-                                        (540, 620, 80), (290, 330, 40)], dataFraction: 0.25),
-                      delta: RepoDelta(added: 1_350, removed: 330, filesChanged: 11)),
+                                        (540, 620, 80), (290, 330, 40)], dataFraction: 0.25)),
         ]
     }
 

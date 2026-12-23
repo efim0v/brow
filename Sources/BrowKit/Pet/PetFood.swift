@@ -5,7 +5,7 @@ import Foundation
 import GroveCore
 
 // What the pet eats: the growth of each visible account's 5-hour window inside one period, weighted
-// into the units of the left readout. Not the delta of the aggregate: that drops at every reset, jumps
+// into the units of the left readout; of its week, for an account that has no 5-hour limit. Not the delta of the aggregate: that drops at every reset, jumps
 // when an account gets its first reading or is shown again, and moves when the set of weights changes,
 // and every one of those would be fake food or fake fasting.
 
@@ -18,7 +18,7 @@ public enum PetWindowKind: String, Codable, Sendable, CaseIterable {
 /// One (account, window) period as the pet last saw it. Kept in `pet.json`, so what was used while Brow
 /// was not running is still food when it comes back.
 public struct PetPeriod: Codable, Sendable, Equatable {
-    /// The period's reset instant, as `Formatting.resetInstant` rounds it.
+    /// The period's reset instant, as `RateLimitModel.resetInstant` rounds it.
     public var resetAt: Date
     /// The highest reading seen in the period. A lower one is jitter (a statusline 97 beside the
     /// endpoint's 98) and changes nothing: nothing is ever un-eaten.
@@ -93,7 +93,8 @@ extension PetAccount {
     /// snapshot, with the reset instants rounded as the panel rounds them. The model weekly window is
     /// left out: other models still work when it is used up.
     public init(row: AccountRow) {
-        self.init(id: row.id, weight: RateLimitModel.weight(forTier: row.account.tier).value,
+        self.init(id: row.id, weight: RateLimitModel.weight(forTier: row.account.tier, window: .fiveHour).value,
+                  weeklyWeight: RateLimitModel.weight(forTier: row.account.tier, window: .weekly).value,
                   reading: row.snapshot.map(PetReading.init(snapshot:)))
     }
 }
@@ -101,10 +102,10 @@ extension PetAccount {
 extension PetReading {
     public init(snapshot: LimitSnapshot) {
         func window(_ captured: CapturedWindow?) -> PetWindow? {
-            captured.map { PetWindow(used: $0.usedPercentage, resetAt: Formatting.resetInstant($0.resetsAt)) }
+            captured.map { PetWindow(used: $0.usedPercentage, resetAt: RateLimitModel.resetInstant($0.resetsAt)) }
         }
         self.init(fetchedAt: snapshot.fetchedAt, fiveHour: window(snapshot.fiveHour),
-                  sevenDay: window(snapshot.sevenDay))
+                  sevenDay: window(snapshot.sevenDay), noFiveHourLimit: snapshot.noFiveHourLimit)
     }
 }
 
@@ -120,14 +121,14 @@ public struct PetFood: Sendable, Equatable {
 
     /// What one set of readings brought.
     public struct Intake: Sendable, Equatable {
-        /// Food points: one point is one point of the left readout.
+        /// Food points: one point is one point of the account's 5-hour window, by its share.
         public var points: Double
         /// Periods a reading of a newer period ended, in the accounts' order.
         public var closes: [PetPeriodClose]
     }
 
-    /// Each visible account's share of the aggregate, `w / W`, where `W` sums the weights of the
-    /// visible accounts that have a reading: the same set `LimitsAggregate.compute` averages over.
+    /// Each visible account's share of the food, `w / W`, where `W` sums the weights of the
+    /// visible accounts that have a reading, whichever window feeds from them.
     public static func shares(_ accounts: [PetAccount]) -> [String: Double] {
         let total = accounts.filter { $0.reading != nil }.reduce(0) { $0 + $1.weight }
         guard total > 0 else { return [:] }
@@ -136,9 +137,8 @@ public struct PetFood: Sendable, Equatable {
         return shares
     }
 
-    /// Takes in the visible accounts' readings. Only the 5-hour window feeds: one prompt moves both
-    /// numbers, and counting both would count it twice. The weekly trackers are kept for the good
-    /// week.
+    /// Takes in the visible accounts' readings. One window of each account feeds
+    /// (`PetReading.foodWindow`); the weekly trackers are kept for the good week either way.
     public mutating func take(_ accounts: [PetAccount]) -> Intake {
         let visible = Set(accounts.map(\.id))
         trackers = trackers.filter { visible.contains($0.key) }
@@ -147,6 +147,7 @@ public struct PetFood: Sendable, Equatable {
         var closes: [PetPeriodClose] = []
         for account in accounts {
             guard let reading = account.reading, let share = shares[account.id] else { continue }
+            let perPoint = reading.foodWindow == .fiveHour ? share : share * PetTuning.Food.perWeeklyPoint
             var periods = trackers[account.id] ?? PetPeriods()
             for kind in PetWindowKind.allCases {
                 // Not started, or a window that carries no date: it counts toward the aggregate,
@@ -164,7 +165,7 @@ public struct PetFood: Sendable, Equatable {
                 if abs(reset.timeIntervalSince(period.resetAt)) <= PetTuning.Food.samePeriod {
                     // The same period (this absorbs the endpoint's `…:59.64` beside `:00`).
                     guard !period.closed, used > period.high else { continue }
-                    if kind == .fiveHour { points += (used - period.high) * share }
+                    if kind == reading.foodWindow { points += (used - period.high) * perPoint }
                     periods[kind]?.high = used
                 } else if reset > period.resetAt {
                     // A newer period: everything used since its reset is new.
@@ -172,7 +173,7 @@ public struct PetFood: Sendable, Equatable {
                         closes.append(PetPeriodClose(account: account.id, window: kind,
                                                      resetAt: period.resetAt, high: period.high))
                     }
-                    if kind == .fiveHour { points += used * share }
+                    if kind == reading.foodWindow { points += used * perPoint }
                     periods[kind] = PetPeriod(resetAt: reset, high: used)
                 }
                 // An older period than the one already seen says nothing new, and is not a reason

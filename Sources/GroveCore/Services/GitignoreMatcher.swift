@@ -345,16 +345,13 @@ public struct GitignoreRules: Equatable {
     }
 }
 
-// MARK: - Scope stack (per-directory rules during a walk)
+// MARK: - Scope (the rules of several directories)
 
-/// A stack of `(directoryPath, rules)` frames, deepest LAST. During a directory
-/// walk you `push` a frame when entering a directory that has a `.gitignore`
-/// (recording its absolute/relative dir) and `pop` it on the way out. Matching a
-/// candidate path evaluates DEEPEST-FIRST then up: the first scope that reaches a
+/// The `(directoryPath, rules)` frames of a tree, deepest LAST. Matching a candidate path evaluates DEEPEST-FIRST then up: the first scope that reaches a
 /// non-`unmatched` decision wins (a deeper file's `!keep` overrides a shallower
 /// ignore), exactly like git's precedence.
 public struct GitignoreScope: Equatable {
-    /// One frame: the directory (relative to the walk root, "" for the root) whose
+    /// One frame: the directory (relative to the tree's root, "" for the root) whose
     /// ignore file produced `rules`.
     public struct Frame: Equatable {
         public let directory: String   // e.g. "" , "src", "src/gen"
@@ -365,16 +362,11 @@ public struct GitignoreScope: Equatable {
         }
     }
 
-    public private(set) var frames: [Frame]
+    public let frames: [Frame]
 
     public init(frames: [Frame] = []) { self.frames = frames }
 
-    public mutating func push(_ frame: Frame) { frames.append(frame) }
-
-    @discardableResult
-    public mutating func pop() -> Frame? { frames.popLast() }
-
-    /// Should `path` (relative to the WALK ROOT) be ignored? Evaluated deepest-first:
+    /// Should `path` (relative to the tree's root) be ignored? Evaluated deepest-first:
     /// the rules of the nearest enclosing directory get the first say; if they don't
     /// touch the path (`.unmatched`), we fall back to the parent scope, and so on.
     /// Each frame sees the path made relative to ITS directory.

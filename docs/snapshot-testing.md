@@ -15,8 +15,8 @@ The state comes from `SnapshotMode.fixtureState()` — fully synthetic
 temp dir beside its config file); see the coverage matrix in that file.
 Ages are relative to render-time `Date()`, so badge buckets stay truthful.
 
-The pictures in the README, the docs and on the website — the notch, the panel on Limits,
-Projects and Agents with the screens Workspaces pushes in it, and the Settings window — are
+The pictures in the README, the docs and on the website — the notch, the panel on Limits
+and Projects with the screens Workspaces pushes in it, and the Settings window — are
 rendered by `DemoScreenshotTests` instead, from one set of made-up accounts
 (`Tests/DemoFixture`) and the made-up world of the review renders (`SessionsWorld`), so the
 pictures agree:
@@ -30,10 +30,8 @@ adds a 0.4.0 render of the clipped panel to the before/after picture):
 
     ONE_WINDOW_RENDERS_DIR=/tmp/one-window Scripts/test-in-empty-home.sh --filter OneWindowRenderTests
 
-The sessions as previews, the suggestions, the account chips and the Agents tab — live,
-in flight, busy, quiet, empty, a session picked, Reduce Motion and Increase Contrast —
-are rendered the same way by `OneWindowSessionsRenderTests`, from made-up projects and
-sessions and `AgentsSnapshot`'s made-up agents; the host's reader reads nothing:
+The sessions as previews, the suggestions and the account chips, Increase Contrast too, are
+rendered the same way by `OneWindowSessionsRenderTests`, from made-up projects and sessions:
 
     ONE_WINDOW_RENDERS_DIR=/tmp/one-window Scripts/test-in-empty-home.sh --filter OneWindowSessionsRenderTests
 
@@ -44,6 +42,12 @@ options, the keyboard, the strip opening into each section, and Limits at every 
 13", a 14" and a 16" MacBook:
 
     ONE_WINDOW_REVIEW_DIR=/tmp/one-window-review Scripts/test-in-empty-home.sh --filter OneWindowSessionsRenderTests
+
+Every page of the panel at the width it asks for, with the real menus and fields, is rendered by
+`PanelPagesTests`, from made-up projects with long names and a graph of 46 lanes. Its other test
+needs no folder and always runs: no page needs more width than it is given.
+
+    PANEL_PAGES_DIR=/tmp/panel-pages Scripts/test-in-empty-home.sh --filter PanelPagesTests
 
 Offscreen, `FadingScrollView` draws its content clipped to the room it is given, scrolled
 by `renderScrollOffset` (never past the end), with its fades, and its indicator only when

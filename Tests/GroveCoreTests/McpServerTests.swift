@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Artem Efimov
+
+import XCTest
+@testable import GroveCore
+
+/// The protocol of `brow mcp`, in the shapes Claude Code 2.1.355 was seen to send.
+final class McpServerTests: XCTestCase {
+    private func echo(_ group: McpGroup = .limits, name: String = "echo") -> McpTool {
+        McpTool(name: name, group: group, title: "Echo", summary: "Says it back.", readOnly: true,
+                call: { arguments, _ in .answer(["said": arguments["say"] as? String ?? "line\nbreak"]) })
+    }
+
+    func testTheNewProtocolHasNoHandshake() throws {
+        let server = McpServer(context: try McpHome().context)
+        let discovered = server.result("server/discover", meta: McpServer.modern)
+        XCTAssertEqual(discovered["supportedVersions"] as? [String], ["2026-07-28"])
+        XCTAssertEqual(discovered["resultType"] as? String, "complete")
+        XCTAssertEqual(discovered["cacheScope"] as? String, "private")
+        let extensions = (discovered["capabilities"] as? [String: Any])?["extensions"] as? [String: Any]
+        XCTAssertNotNil(extensions?["io.modelcontextprotocol/tasks"], "without it Claude Code makes no task of a wait")
+
+        let list = server.result("tools/list", meta: McpServer.modern)
+        XCTAssertEqual((list["tools"] as? [[String: Any]])?.compactMap { $0["name"] as? String }, ["limits", "wait"])
+        XCTAssertEqual(list["resultType"] as? String, "complete")
+        XCTAssertNotNil(list["ttlMs"])
+    }
+
+    func testTheOldHandshakeEchoesAKnownVersionAndNothingOfTheNewOne() throws {
+        let server = McpServer(context: try McpHome().context)
+        for version in ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] {
+            XCTAssertEqual(server.result("initialize", ["protocolVersion": version])["protocolVersion"] as? String, version)
+        }
+        let other = server.result("initialize", ["protocolVersion": "1999-01-01"])
+        XCTAssertEqual(other["protocolVersion"] as? String, "2025-11-25")
+        XCTAssertEqual((other["serverInfo"] as? [String: Any])?["version"] as? String, BrowVersion.current)
+        XCTAssertNil(other["resultType"])
+        XCTAssertNil(server.result("tools/list")["ttlMs"])
+    }
+
+    func testAVersionItDoesNotKnowIsRefusedWithTheOnesItDoes() throws {
+        let answer = McpServer(context: try McpHome().context)
+            .ask("tools/list", meta: ["io.modelcontextprotocol/protocolVersion": "2099-01-01"])
+        let error = try XCTUnwrap(answer["error"] as? [String: Any])
+        XCTAssertEqual(error["code"] as? Int, -32022)
+        let data = try XCTUnwrap(error["data"] as? [String: Any])
+        XCTAssertEqual(data["requested"] as? String, "2099-01-01")
+        XCTAssertEqual((data["supported"] as? [String])?.first, "2026-07-28")
+    }
+
+    func testErrorsAndSilence() throws {
+        let server = McpServer(context: try McpHome().context)
+        func code(_ text: String) -> Int? {
+            (server.receive(Data(text.utf8)).first.map(McpServer.object)?["error"] as? [String: Any])?["code"] as? Int
+        }
+        XCTAssertEqual(code("not json"), -32700)
+        XCTAssertEqual(code("[1]"), -32600)
+        XCTAssertEqual(code(#"{"jsonrpc":"2.0","id":1,"method":"resources/list"}"#), -32601)
+        XCTAssertEqual(code(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"nope"}}"#), -32602)
+        XCTAssertEqual(code(#"{"jsonrpc":"2.0","id":1,"method":"tasks/get","params":{"taskId":"nope"}}"#), -32602)
+        for quiet in ["", "  \r", #"{"jsonrpc":"2.0","method":"notifications/initialized"}"#, #"{"jsonrpc":"2.0","id":9,"result":{}}"#] {
+            XCTAssertEqual(server.receive(Data(quiet.utf8)), [], quiet)
+        }
+        XCTAssertEqual(server.ask("ping", id: "a-7")["id"] as? String, "a-7", "an id comes back as it came")
+    }
+
+    func testAnAnswerIsOneLineWithTheSameInBothParts() throws {
+        let server = McpServer(context: try McpHome().context, tools: [echo()])
+        let line = try XCTUnwrap(server.receive(Data(#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"echo"}}"#.utf8)).first)
+        XCTAssertFalse(line.contains(0x0A))
+        let result = try XCTUnwrap(McpServer.object(line)["result"] as? [String: Any])
+        XCTAssertEqual(result.structured["said"] as? String, "line\nbreak")
+        XCTAssertEqual(McpServer.object(Data(result.text.utf8))["said"] as? String, "line\nbreak")
+    }
+
+    func testAGroupSwitchedOffIsNotListedAndNotCalled() throws {
+        let home = try McpHome()
+        let switches = McpSwitches(folder: home.brow)
+        let server = McpServer(context: home.context, tools: [echo(), echo(.moving, name: "move")])
+        func listed() -> [String] { (server.result("tools/list")["tools"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String } }
+
+        XCTAssertEqual(listed(), ["echo"], "a session moves itself only when the user has said so")
+        try switches.set(.moving, on: true)
+        XCTAssertEqual(listed(), ["echo", "move"], "a running server follows the switch")
+
+        try switches.set(.limits, on: false)
+        XCTAssertEqual(listed(), ["move"])
+        let refused = server.call("echo")
+        XCTAssertEqual(refused["isError"] as? Bool, true, "the session may still have the old list")
+        XCTAssertTrue(refused.text.contains("switched `echo` off"))
+        XCTAssertFalse(server.instructions.contains("limits"), "nor is the model told of tools that are off")
+        XCTAssertTrue(switches.isOn(.moving), "one switch leaves the others as they are")
+    }
+
+    /// Every session pays for these before it has done anything.
+    func testWhatEverySessionPaysStaysSmall() throws {
+        let server = McpServer(context: try McpHome().context)
+        let list = try JSONSerialization.data(withJSONObject: try XCTUnwrap(server.result("tools/list")["tools"]))
+        XCTAssertLessThan(list.count, 1100)
+        XCTAssertLessThan(server.instructions.utf8.count, 400)
+    }
+}

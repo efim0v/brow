@@ -122,7 +122,8 @@ func cmdWorkspaces(_ rest: [String]) async -> Int32 {
         return 2
     }
     let project = adhocProject(path: parsed.positionals[0])
-    let snapshot = await makeWorkspaceService().scan(project: project)
+    // Throws only when cancelled, and nothing here cancels it.
+    guard let snapshot = try? await makeWorkspaceService().scan(project: project) else { return 1 }
     if parsed.flags.contains("--json") {
         printJSON(snapshotJSON(snapshot))
     } else {
@@ -192,7 +193,7 @@ func cmdCreate(_ rest: [String]) async -> Int32 {
     let project = adhocProject(path: parsed.positionals[0])
     let name = parsed.positionals[1]
     let service = makeWorkspaceService()
-    let snapshot = await service.scan(project: project)
+    guard let snapshot = try? await service.list(project: project) else { return 1 }
 
     var repos = snapshot.repos
     if let filter = parsed.options["--repos"] {
@@ -336,6 +337,9 @@ case "sessions":   status = await cmdSessions(rest)
 case "create":     status = await cmdCreate(rest)
 case "graph":      status = await cmdGraph(rest)
 case "doctor":     status = await cmdDoctor(rest)
+case "mcp":        status = await cmdMcp(rest)
+case "ask":        status = cmdAsk(rest)
+case "questions":  status = cmdQuestions(rest)
 case "version", "--version":
     print(BrowVersion.current)
     status = 0

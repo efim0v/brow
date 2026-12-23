@@ -3,7 +3,7 @@
 
 import Foundation
 
-/// Every folder Workspaces reads or writes outside a project, as ONE value.
+/// Every folder and file Workspaces reads or writes outside a project, as ONE value.
 ///
 /// `AppState` takes it at construction instead of asking `NSHomeDirectory()` and
 /// `FileManager` in a dozen places, so a test — or the app hosting the engine — decides
@@ -29,10 +29,13 @@ public struct WorkspacesFolders: Sendable, Equatable {
     public var home: String
     /// Where Claude Code's managed settings live (`ClaudeRetention`), read only.
     public var claudeManagedDir: String
+    /// `…/Brow/workspaces-cache.json`: what the Projects list showed last, for the next
+    /// launch to start with. Brow's own folder, not Grove's: nothing else reads it.
+    public var cacheFile: URL
 
     public init(configFile: URL, bin: String, stats: String, accountsRoot: String,
                 canonicalDir: String, home: String,
-                claudeManagedDir: String = ClaudeRetention.managedDirectory) {
+                claudeManagedDir: String = ClaudeRetention.managedDirectory, cacheFile: URL) {
         self.configFile = configFile
         self.bin = bin
         self.stats = stats
@@ -40,6 +43,7 @@ public struct WorkspacesFolders: Sendable, Equatable {
         self.canonicalDir = canonicalDir
         self.home = home
         self.claudeManagedDir = claudeManagedDir
+        self.cacheFile = cacheFile
     }
 
     /// The real folders: Grove's under `~/Library/Application Support/Grove`, Claude
@@ -52,7 +56,9 @@ public struct WorkspacesFolders: Sendable, Equatable {
                                  stats: appFolder.appendingPathComponent("stats").path,
                                  accountsRoot: home + "/.claude-accounts",
                                  canonicalDir: home + "/.claude",
-                                 home: home)
+                                 home: home,
+                                 cacheFile: URL(fileURLWithPath: home)
+                                     .appendingPathComponent("Library/Application Support/Brow/workspaces-cache.json"))
     }
 
     /// Everything next to `configFile`: `bin/` and `stats/` beside it, and a stand-in
@@ -68,7 +74,8 @@ public struct WorkspacesFolders: Sendable, Equatable {
                                  accountsRoot: home + "/.claude-accounts",
                                  canonicalDir: home + "/.claude",
                                  home: home,
-                                 claudeManagedDir: folder.appendingPathComponent("managed").path)
+                                 claudeManagedDir: folder.appendingPathComponent("managed").path,
+                                 cacheFile: folder.appendingPathComponent("workspaces-cache.json"))
     }
 
     /// Claude Code's retention as these folders see it: the managed settings in

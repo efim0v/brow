@@ -57,7 +57,7 @@ public struct WeekCardModel: Sendable, Equatable {
             func stat(_ title: String, _ value: Double) -> Line {
                 Line(title: title, used: aggregate.hasData ? value : nil, resets: "", stale: aggregate.stale)
             }
-            overall = [stat("5h", aggregate.fiveHour), stat("Weekly", aggregate.weekly)]
+            overall = [aggregate.fiveHour.map { stat("5h", $0) }, stat("Weekly", aggregate.weekly)].compactMap { $0 }
             if let scoped = aggregate.weeklyScoped { overall?.append(stat(scoped.model, scoped.percentage)) }
         }
         let f = DateFormatter()
@@ -76,7 +76,7 @@ public struct WeekCardModel: Sendable, Equatable {
         return BrowSettings.numberedName(index: index)
     }
 
-    /// The same three windows `AccountBlockView` draws, greyed by the same rules: the
+    /// The same windows `AccountBlockView` draws, greyed by the same rules: the
     /// snapshot's age for 5h and Weekly, the scoped window's own age for the model.
     /// Without any reading it is "no data", not "not started": the panel's tag says
     /// "no data" beside its bars, and the card has no tag to say it.
@@ -89,8 +89,8 @@ public struct WeekCardModel: Sendable, Equatable {
                  stale: stale)
         }
         let stale = snapshot?.isStale(now: now) ?? true
-        var lines = [line("5h", snapshot?.fiveHour, stale: stale),
-                     line("Weekly", snapshot?.sevenDay, stale: stale)]
+        var lines = [line("Weekly", snapshot?.sevenDay, stale: stale)]
+        if snapshot?.noFiveHourLimit != true { lines.insert(line("5h", snapshot?.fiveHour, stale: stale), at: 0) }
         if let scoped = snapshot?.weeklyScoped {
             lines.append(line(snapshot?.weeklyScopedModel ?? "Model", scoped,
                               stale: snapshot?.isScopedStale(now: now) ?? true))

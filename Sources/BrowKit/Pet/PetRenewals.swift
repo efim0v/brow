@@ -24,7 +24,7 @@ extension PetLimitWindow {
         rows.enumerated().flatMap { index, row -> [PetLimitWindow] in
             guard let snapshot = row.snapshot else { return [] }
             func window(_ kind: PetLimitKind, _ captured: CapturedWindow?, model: String? = nil) -> PetLimitWindow? {
-                guard let captured, let reset = Formatting.resetInstant(captured.resetsAt) else { return nil }
+                guard let captured, let reset = RateLimitModel.resetInstant(captured.resetsAt) else { return nil }
                 return PetLimitWindow(account: row.id, color: index, kind: kind, model: model,
                                       used: captured.usedPercentage, resetAt: reset)
             }

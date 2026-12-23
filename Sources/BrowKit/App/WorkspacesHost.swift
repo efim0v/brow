@@ -62,12 +62,6 @@ public final class WorkspacesHost: ObservableObject {
     private let engineLock: WorkspacesEngineLock
     private var engine: WorkspacesEngine?
     private lazy var section = ProjectsSection(host: self)
-    /// Who talks to whom among the agents of Brow's accounts: the Agents section's reader,
-    /// watching only while the panel is open (and half a minute after).
-    public let agents: AgentsObserver
-    private lazy var agentsSection = AgentsSection(host: self)
-    /// Keeps the Agents switch's dot on what the reader saw, and its accounts on the notch's.
-    private var agentsWatch: Set<AnyCancellable> = []
     /// Keeps the running-apps watch alive while started.
     private var runningAppsWatch: AnyObject?
     /// Grove.app instances `quitGrove()` asked to quit, watched until they have.
@@ -79,6 +73,8 @@ public final class WorkspacesHost: ObservableObject {
     private var storeWatch: AnyCancellable?
     /// Keeps the switch's "needs you" count and the "N live" chips on what runs.
     private var liveWatch: AnyCancellable?
+    /// Keeps the panel as wide as the page in front asks.
+    private var pageWatch: AnyCancellable?
     /// Keeps the rows' previews on or off as Settings has them.
     private var previewsWatch: AnyCancellable?
     /// Brings the panel back for an error that follows a hand-off.
@@ -111,11 +107,8 @@ public final class WorkspacesHost: ObservableObject {
                 }),
                 groveConfigExists: (() -> Bool)? = nil,
                 watchRunningApps: RunningAppsWatch? = nil,
-                runningClaude: (@Sendable () -> [RunningClaude])? = nil,
-                readsAgents: Bool = false) {
+                runningClaude: (@Sendable () -> [RunningClaude])? = nil) {
         self.store = store
-        // Tests and renders read no agents: the app asks for it.
-        self.agents = AgentsObserver(reads: readsAgents)
         self.folders = folders
         self.groveGuard = groveGuard
         self.runningClaude = runningClaude
@@ -152,11 +145,10 @@ public final class WorkspacesHost: ObservableObject {
         storeWatch = nil
         errorWatch = nil
         liveWatch = nil
+        pageWatch = nil
         previewsWatch = nil
         clearBadges()
         notch?.sections.unregister(.projects)
-        notch?.sections.unregister(.agents)
-        stopAgents()
         engineLock.release()
         started = false
     }
@@ -208,6 +200,7 @@ public final class WorkspacesHost: ObservableObject {
             storeWatch = nil
             errorWatch = nil
             liveWatch = nil
+            pageWatch = nil
             previewsWatch = nil
             clearBadges()
             store.runtimeExtraDirs = []
@@ -227,6 +220,7 @@ public final class WorkspacesHost: ObservableObject {
                 storeWatch = nil
                 errorWatch = nil
                 liveWatch = nil
+                pageWatch = nil
                 previewsWatch = nil
             }
             let engine = ensureEngine()
@@ -247,81 +241,21 @@ public final class WorkspacesHost: ObservableObject {
             }
         }
         syncSection()
+        // A notice in place of the page, or the page in place of the notice.
+        if next != previous { notch?.sections.pageChanged() }
         reloadDormantAccounts()
     }
 
-    /// The notch has Projects and Agents sections exactly while Workspaces is wanted.
+    /// The notch has a Projects section exactly while Workspaces is wanted.
     private func syncSection() {
         guard let notch else { return }
         if activation.isWanted {
             notch.sections.register(.projects, section)
-            notch.sections.register(.agents, agentsSection)
             notch.badges.openAccount = { [weak self] dir in self?.openAccount(configDir: dir) }
-            watchAgents()
         } else {
             notch.sections.unregister(.projects)
-            notch.sections.unregister(.agents)
             notch.badges.openAccount = nil
-            stopAgents()
         }
-    }
-
-    // MARK: - Agents
-
-    /// The notch's visible accounts as the Agents tab watches them: each with its alias
-    /// folders, named and coloured as Limits shows it.
-    func agentsAccounts() -> [AgentsAccount] {
-        store.rows.enumerated().map { index, row in
-            AgentsAccount(name: row.name, dot: NotchTheme.account(index),
-                          configDirs: [row.account.configDir] + row.account.aliasDirs)
-        }
-    }
-
-    /// Feeds the reader the notch's accounts, keeps them in step, and puts what it saw
-    /// on the switch.
-    private func watchAgents() {
-        agents.setAccounts(agentsAccounts())
-        agents.place = { [weak self] cwd in self?.state?.placeDescription(ofCwd: cwd) }
-        guard agentsWatch.isEmpty else { return }
-        // `@Published` fires in willSet: the new value is the argument.
-        agents.$isLive
-            .removeDuplicates()
-            .sink { [weak self] live in
-                MainActor.assumeIsolated {
-                    guard let badges = self?.notch?.badges, badges.agentsActive != live else { return }
-                    badges.agentsActive = live
-                }
-            }
-            .store(in: &agentsWatch)
-        store.objectWillChange
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.agents.setAccounts(self.agentsAccounts())
-                }
-            }
-            .store(in: &agentsWatch)
-    }
-
-    private func stopAgents() {
-        agentsWatch.removeAll()
-        agents.stop()
-        if let badges = notch?.badges, badges.agentsActive { badges.agentsActive = false }
-    }
-
-    /// "Go to session" on the Agents tab: as Go on a session row — its cmux workspace, else
-    /// a resume — as the Workspaces account whose folders it runs in.
-    func goToSession(_ node: AgentNode) {
-        guard let state, activation == .on, let sessionId = node.sessionId,
-              let cwd = node.cwd ?? node.live?.cwd else { return }
-        let dirs = Set((agents.account(key: node.account)?.configDirs ?? []).map(NotchBadges.key))
-        let account = state.config.accounts.first { !dirs.isDisjoint(with: $0.allConfigDirs.map(NotchBadges.key)) }
-            ?? state.defaultLaunchAccount
-        guard let account else { return }
-        SessionMenu.primary(SessionRef(sessionId: sessionId, cwd: cwd, accountName: account.name, title: node.name,
-                                       isLive: node.live != nil, lastActivity: Date()),
-                            state: state)
     }
 
     // MARK: - Status lines captured while Workspaces is not on
@@ -510,7 +444,7 @@ public final class WorkspacesHost: ObservableObject {
     /// The notch's visible accounts, in its order, with its names, plans and colours.
     func hostAccounts() -> [HostAccount] {
         store.rows.enumerated().map { index, row in
-            HostAccount(name: row.name, plan: row.account.tier.map(PanelText.tierLabel), email: row.account.email,
+            HostAccount(name: row.name, plan: row.account.knownPlan, email: row.account.email,
                         configDirs: [row.account.configDir] + row.account.aliasDirs,
                         dot: NotchTheme.account(index))
         }
@@ -535,7 +469,7 @@ public final class WorkspacesHost: ObservableObject {
     // MARK: - The switch's marks and the chips
 
     /// Keeps the switch's "needs you" count and each account's "N live" chip on what runs,
-    /// and the rows' previews on what Settings says.
+    /// the panel's width on the page in front, and the rows' previews on what Settings says.
     private func watchLive(_ state: AppState) {
         liveWatch = state.$liveSessions
             .receive(on: RunLoop.main)
@@ -544,6 +478,16 @@ public final class WorkspacesHost: ObservableObject {
                     guard let self, let state else { return }
                     self.syncBadges(live: live, state: state)
                 }
+            }
+        // The value each publisher sends is the one about to be set, so the width is compared
+        // on what it sends, and the section asked for it a turn later.
+        pageWatch = Publishers.CombineLatest3(state.$route, state.$selectedTab, state.$graphNodes)
+            .map { route, tab, graph in route.preferredContentWidth(tab: tab, graph: graph) }
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.notch?.sections.pageChanged() }
             }
         previewsWatch = store.$settings
             .map(\.workspaces.showMessagePreviews)

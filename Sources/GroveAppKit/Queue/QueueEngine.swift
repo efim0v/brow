@@ -32,6 +32,7 @@ public struct SessionEngine: SessionMoving {
     }
 
     public func alarm() async -> String? { await CopyRehearsal(folders: folders, claude: claude()).alarm() }
+    public func isReady() async -> Bool { (try? await make()) != nil }
 
     public func move(_ session: String, to account: AccountConfig, accounts: [AccountConfig], newTab: Bool,
                      news: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd {
@@ -54,20 +55,19 @@ public struct SessionEngine: SessionMoving {
         }
     }
 
-    public func resume(_ session: String, cwd: String, on account: AccountConfig, accounts: [AccountConfig], options: ResumeOptions,
+    public func resume(_ session: String, cwd: String, on account: AccountConfig, accounts: [AccountConfig], options: ResumeOptions, saying: SessionMover.Saying?,
                        opening: @escaping SessionMover.Opening, news: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd {
         do {
             let mover = try await make()
             news(.step(.checking))
             guard let closed = try mover.closedSession(session, cwd: cwd, accounts: accounts) else { throw MoveProblem.nothingToOpen }
             let plan = try await mover.plan(resuming: closed, as: account, accounts: accounts, options: options)
-            // A copy was there already, not opened yet.
             if plan.isOwn {
                 news(.step(.starting))
-                return await mover.reopen(plan, opening: opening).map { .kept($0) } ?? .moved(session: closed.id, pause: nil, note: nil)
+                return await mover.reopen(plan, saying: saying, opening: opening).map { .kept($0) } ?? .moved(session: closed.id, pause: nil, note: nil)
             }
             let journals = MoveJournals(folders: folders)
-            let journal = try await mover.resume(plan, opening: opening) { step in
+            let journal = try await mover.resume(plan, saying: saying, opening: opening) { step in
                 if step == .planned {
                     Self.tellCopy(of: closed.id, journals, news)
                     news(.step(.starting))

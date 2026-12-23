@@ -45,6 +45,8 @@ struct AccountStanding: Equatable {
     /// When the limit in `meter` begins anew.
     var resetsAt: Date?
     var others = Others()
+    /// Claude Code has this question there first, in the terminal the session opens in.
+    var asks: AccountReadiness.Obstacle?
 
     var isFull: Bool { if case .full = place { true } else { false } }
     /// Whether the session could go on there now.
@@ -56,7 +58,7 @@ struct AccountStanding: Equatable {
     }
 
     /// `models`: the families the session uses; another family's week does not count for it.
-    static func of(limits: AccountLimits?, isSignedOut: Bool, obstacle: AccountReadiness.Obstacle?,
+    static func of(limits: AccountLimits?, isSignedOut: Bool, obstacle: AccountReadiness.Obstacle?, opensTerminal: Bool = false,
                    models: Set<ModelFamily>, others: Others = Others(), now: Date) -> AccountStanding {
         let windows = limits?.windows(for: models) ?? []
         // One that has begun anew since it was read holds nothing any more.
@@ -71,8 +73,9 @@ struct AccountStanding: Equatable {
         standing.meter = widest.map { Meter(label: $0.label, used: min(max($0.used, 0), 100), stale: limits?.stale ?? false) }
         standing.resetsAt = widest?.resetsAt
         let full = current.filter { $0.used >= AccountQueue.threshold }
+        if opensTerminal, let obstacle, obstacle.isAsked { standing.asks = obstacle }
         if isSignedOut { standing.place = .signedOut }
-        else if let obstacle { standing.place = .blocked(obstacle) }
+        else if let obstacle, !(opensTerminal && obstacle.isAsked) { standing.place = .blocked(obstacle) }
         else if windows.isEmpty { standing.place = .unread }
         else if !full.isEmpty {
             // Room only once the last of them has begun anew.
@@ -118,6 +121,17 @@ struct AccountStanding: Equatable {
         case .neverOpened: return "open Claude Code once as \(name)"
         case .bypassNotAccepted: return "allow skipping permissions once as \(name)"
         case .unansweredServers: return "answer the question about MCP servers once as \(name)"
+        case .brokenLink: return "a link of \(name) leads nowhere, repair it in Settings"
+        }
+    }
+
+    /// What Claude Code asks there before it opens the session; nil: nothing.
+    static func question(_ obstacle: AccountReadiness.Obstacle?) -> String? {
+        switch obstacle {
+        case .untrusted: return "asks first if you trust this folder"
+        case .bypassNotAccepted: return "asks first about skipping permissions"
+        case .unansweredServers: return "asks first about its MCP servers"
+        case .neverOpened, .brokenLink, nil: return nil
         }
     }
 
@@ -139,7 +153,7 @@ struct AccountStanding: Equatable {
         let reset = resetsAt.map { "resets \(QueueClock.time($0, now: now, timeZone: timeZone))" }
         // When it has room again is all that matters of a full one, and all that fits.
         if isFull, let reason { return reason }
-        return [reason ?? plan, othersText ?? (reason == nil ? reset : nil)].compactMap { $0 }.joined(separator: " · ")
+        return [reason ?? Self.question(asks) ?? plan, othersText ?? (reason == nil ? reset : nil)].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

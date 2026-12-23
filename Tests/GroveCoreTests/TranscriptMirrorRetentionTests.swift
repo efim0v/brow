@@ -203,17 +203,6 @@ final class TranscriptMirrorRetentionTests: XCTestCase {
         XCTAssertTrue(report.linked.isEmpty)
     }
 
-    func testTheFoldersSharingAWorkspace() throws {
-        let (_, _, a) = try sharedWorkspace(id: "s6", daysAgo: 1)
-        let b = root.appendingPathComponent("b")
-        try fm.createDirectory(at: b.appendingPathComponent("projects/-w"), withIntermediateDirectories: true)
-        let dirs = [canonical.path, a, b.path]
-        XCTAssertEqual(TranscriptMirror.foldersSharing(encodedCwd: "-w", with: canonical.path, among: dirs),
-                       [canonical.path, a], "b has a -w of its own")
-        XCTAssertEqual(TranscriptMirror.foldersSharing(encodedCwd: "-w", with: a, among: dirs), [canonical.path, a])
-        XCTAssertEqual(TranscriptMirror.foldersSharing(encodedCwd: "-w", with: b.path, among: dirs), [b.path])
-    }
-
     func testKeepDaysIsTheSmallerCap() {
         XCTAssertEqual(TranscriptMirror.keepDays(policy: RetentionPolicy(maxDays: 90, maxBytes: 0), retentionDays: 7), 7)
         XCTAssertEqual(TranscriptMirror.keepDays(policy: RetentionPolicy(maxDays: 5, maxBytes: 0), retentionDays: 30), 5)

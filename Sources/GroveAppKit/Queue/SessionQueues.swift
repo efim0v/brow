@@ -16,12 +16,19 @@ public final class SessionQueues: ObservableObject {
     @Published public private(set) var moves: [String: SessionMove] = [:]
     /// Each account's limits as the host last read them, by its name in Grove's config.
     @Published public private(set) var limits: [String: AccountLimits] = [:]
-    /// What stands in an account's way in a folder, by the folder, then the account's name.
-    /// A folder that is not here has not been looked at.
-    @Published public internal(set) var obstacles: [String: [String: AccountReadiness.Obstacle]] = [:]
+    /// What stands in an account's way in a folder, by the place, then the account's name.
+    /// A place that is not here has not been looked at.
+    @Published public internal(set) var obstacles: [Place: [String: AccountReadiness.Obstacle]] = [:]
+    /// Without permission prompts Claude Code asks other questions.
+    public struct Place: Hashable {
+        let folder: String
+        let skipsPermissions: Bool
+    }
     /// What the user has to know of the installed Claude Code before a session is moved; nil when
     /// it takes everything along.
     @Published public private(set) var alarm: String?
+    /// Sessions that are being opened again as themselves.
+    var reopening: Set<String> = []
 
     /// nil — a render, a test, an engine without one — keeps the queues in memory only.
     public var store: (any QueueStoring)? { didSet { reload() } }
@@ -37,7 +44,8 @@ public final class SessionQueues: ObservableObject {
     var now: () -> Date = { Date() }
     /// What would stop a start of Claude Code in a folder first.
     var readiness: @Sendable (_ configDir: String, _ folder: String, _ skipsPermissions: Bool, _ home: String) -> AccountReadiness.Obstacle? = {
-        AccountReadiness.of(configDir: $0, folder: $1, skipsPermissions: $2, home: $3).obstacles.first
+        let obstacles = AccountReadiness.of(configDir: $0, folder: $1, skipsPermissions: $2, home: $3).obstacles
+        return obstacles.first { !$0.isAsked } ?? obstacles.first
     }
     /// What a session has under way that would end with it.
     var work: @Sendable (_ session: String, _ cwd: String, _ configDirs: [String], _ pid: Int32) -> StoppedWork = StoppedWork.read
@@ -125,22 +133,25 @@ public final class SessionQueues: ObservableObject {
         guard let state else { return }
         let accounts = state.config.accounts
         let home = state.folders.home, readiness = readiness
-        looking.insert(folder)
+        let place = Place(folder: folder, skipsPermissions: skipsPermissions)
+        looking.insert(place)
         let read = await Task.detached(priority: .userInitiated) {
             accounts.reduce(into: [String: AccountReadiness.Obstacle]()) { found, account in
                 found[account.name] = readiness(account.configDir, folder, skipsPermissions, home)
             }
         }.value
-        looking.remove(folder)
-        if obstacles[folder] != read { obstacles[folder] = read }
+        looking.remove(place)
+        if obstacles[place] != read { obstacles[place] = read }
     }
     /// Reads what stands in the accounts' way in a folder nobody has looked at yet.
     public func lookOnce(in folder: String) {
-        guard let state, mover != nil, obstacles[folder] == nil, !looking.contains(folder) else { return }
-        readObstacles(in: folder, skipsPermissions: state.effectiveSkipPermissions(cwd: folder))
+        guard mover != nil, obstacles[place(folder)] == nil, !looking.contains(place(folder)) else { return }
+        readObstacles(in: folder, skipsPermissions: place(folder).skipsPermissions)
     }
-    /// Folders that are being looked at.
-    private var looking: Set<String> = []
+    /// Places that are being looked at.
+    private var looking: Set<Place> = []
+    /// The folder with the permissions its project has.
+    public func place(_ folder: String) -> Place { Place(folder: folder, skipsPermissions: state?.effectiveSkipPermissions(cwd: folder) ?? false) }
 
     // MARK: - A session's queue
 
@@ -217,14 +228,17 @@ public final class SessionQueues: ObservableObject {
 
     // MARK: - How the accounts stand
 
-    /// `session` nil: one that is not started yet.
+    /// `session` nil: one that is not started yet. `skipsPermissions` nil: as its project has it.
+    /// `opensTerminal`: it is about to open in a terminal of its own, where a question of Claude
+    /// Code's can be answered.
     func standing(of account: WorkspacesAccount, for session: String?, runningAs current: String?, folder: String,
-                  models: Set<ModelFamily>) -> AccountStanding {
+                  models: Set<ModelFamily>, skipsPermissions: Bool? = nil, opensTerminal: Bool = false) -> AccountStanding {
         let isCurrent = account.config.name == current
+        let place = skipsPermissions.map { Place(folder: folder, skipsPermissions: $0) } ?? place(folder)
         return AccountStanding.of(limits: limits[account.config.name] ?? state?.limits(for: account.config),
                                   isSignedOut: state?.isSignedOut(account.config) ?? false,
                                   // It runs there: whatever was asked has been answered.
-                                  obstacle: isCurrent ? nil : obstacles[folder]?[account.config.name],
+                                  obstacle: isCurrent ? nil : obstacles[place]?[account.config.name], opensTerminal: opensTerminal,
                                   models: models, others: others(on: account.config, besides: session), now: now())
     }
 
@@ -246,7 +260,7 @@ public final class SessionQueues: ObservableObject {
     /// would stop at a question first.
     func readings(in folder: String? = nil, besides current: String? = nil) -> [String: AccountQueue.Reading] {
         guard let state else { return [:] }
-        let blocked = folder.flatMap { obstacles[$0] } ?? [:]
+        let blocked = folder.flatMap { obstacles[place($0)] } ?? [:]
         return state.accounts.reduce(into: [:]) { readings, account in
             let name = account.config.name, isSignedOut = state.isSignedOut(account.config)
             guard name == current || blocked[name] == nil else { return }
@@ -275,7 +289,7 @@ public final class SessionQueues: ObservableObject {
               isFull(ref.accountName, for: models) else { return .none }
         let readings = readings(in: ref.cwd, besides: ref.accountName)
         // Nothing is offered before it is known whether Claude Code would start there.
-        guard obstacles[ref.cwd] != nil else {
+        guard obstacles[place(ref.cwd)] != nil else {
             lookOnce(in: ref.cwd)
             return .none
         }

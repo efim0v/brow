@@ -164,7 +164,7 @@ public struct CopyRehearsal: Sendable {
         let failure = await mover.copy(plan, from: isLent ? mover.lend(journal) : nil, as: journal.newSession)
         mover.takeBack(&journal)
         guard failure == nil else { return [.conversation] }
-        _ = mover.takeAlong(journal)
+        mover.takeAlong(&journal)
         return CopiedConversation.compare(original: made.transcript, copy: mover.copyPath(journal)).lost
     }
 }

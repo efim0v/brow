@@ -81,3 +81,16 @@ Brow reads `~/Library/Application Support/Brow/config.json` field by field: a va
 it cannot read falls back to its default and costs nothing else. When that happens,
 the file as it was is kept as `config.json.bak` next to it, before the next settings
 change saves over it, so you can copy a hand-edited value back.
+
+## Going back to an older version
+
+Turn **Let Claude use Brow** off in Settings › Claude first, and wait until no account
+shows a spinner. A Brow before 0.6 has no such switch. Forgotten, the plugin does no harm:
+the older app has no tools for it, so sessions start as if it were not there, and
+[Uninstall](../README.md#uninstall) names the command that takes it out.
+
+Your settings, accounts, projects, the pet and the readings stay as they are. An older Brow
+passes over what it does not know, and drops a new setting when it writes `config.json`
+again: that one is back at its default after the next update. Sessions that run under Brow
+go on, and can still be left and closed; moves, queues and questions wait for the next
+update.

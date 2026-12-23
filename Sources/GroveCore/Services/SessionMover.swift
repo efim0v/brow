@@ -65,6 +65,8 @@ public struct SessionMover: Sendable {
         var prompt: TimeInterval = 10
         var seat: TimeInterval = 4
         var start: TimeInterval = 30
+        /// The same where Claude Code puts a question to the user first.
+        var answer: TimeInterval = 600
     }
 
     /// A move left behind longer ago than this is not taken up again: the user has seen the
@@ -162,7 +164,6 @@ public struct SessionMover: Sendable {
         // The shell's folder as the process found it: relative paths among its flags start there.
         let gone = flags.resolveFiles(in: [arguments.environment["PWD"], cwd, session.cwd].compactMap { $0 })
         if let gone = gone.first { throw MoveProblem.fileGone(gone) }
-        if let link = brokenLink(for: cwd, in: target) { throw MoveProblem.brokenLink(target.name, link) }
 
         let run = runs.supervising(session.pid)
         var place: TerminalPlace?
@@ -242,13 +243,6 @@ public struct SessionMover: Sendable {
         return candidates.first { ClaudeService.mangle($0) == name && access($0, X_OK) == 0 } ?? session.cwd
     }
 
-    /// The target's folder for this project, when it is a link that leads nowhere. Claude Code
-    /// says nothing about it, and writes nothing there.
-    private func brokenLink(for cwd: String, in target: AccountConfig) -> String? {
-        let folder = "\(AccountQueue.key(target.configDir))/projects/\(ClaudeService.mangle(cwd))"
-        return FileStat(folder) != nil && access(folder, F_OK) != 0 ? folder : nil
-    }
-
     /// A session sent to the background goes on there under another id, and says from which.
     static func wentToBackground(_ session: String, configDir: String) -> Bool {
         let jobs = AccountQueue.key(configDir) + "/jobs"
@@ -314,7 +308,11 @@ public struct SessionMover: Sendable {
             // points `/rewind` goes back to.
             let result = try await claude(arguments + ["/rename " + plan.title], as: plan.to, cwd: plan.cwd,
                                           with: plan.carried.merging(["CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "1"]) { $1 }, timeout: patience.copy)
-            if result.exitCode == 0 { return nil }
+            if result.exitCode == 0 {
+                // It says so too when it had nowhere to write.
+                guard let id, access(copyPath(of: id, in: AccountQueue.key(plan.to.configDir), cwd: plan.cwd), R_OK) != 0 else { return nil }
+                return "it wrote nothing in \(plan.to.name)'s folder."
+            }
             let words = result.stderr.split(separator: "\n").last { !$0.hasPrefix("Warning:") }
             return words.map(String.init) ?? "claude ended with \(result.exitCode)"
         } catch {
@@ -553,7 +551,7 @@ public struct SessionMover: Sendable {
         }
         do {
             note(.copied, &journal, progress)
-            journal.notes = takeAlong(journal)
+            takeAlong(&journal)
             // Where the conversation goes on is written down, or it does not go: its questions and
             // its queue would stay with the original.
             try record(journal)
@@ -662,6 +660,11 @@ public struct SessionMover: Sendable {
         // The transcript itself, what lies beside it, and its second name in the mirror.
         try? TranscriptMirror().purge(sessionId: journal.newSession, accounts: [MirrorAccount(key: accountKey(journal.to), configDir: journal.to)],
                                       canonicalDir: setup.canonicalDir)
+        // Nor does what came with it stay; but what somebody has used there since does.
+        for added in (journal.added ?? []).reversed() {
+            guard let source = added.source else { rmdir(added.path); continue }
+            if FileManager.default.contentsEqual(atPath: source, andPath: added.path) { try? FileManager.default.removeItem(atPath: added.path) }
+        }
     }
 
     // MARK: - After a crash
@@ -735,7 +738,7 @@ public struct SessionMover: Sendable {
             }
         }
         // It was closed before, and is so again: nothing has been taken from it.
-        if journal.old == .none { return await giveUp(&journal, because: "Brow was closed before the session was open.", quiet) }
+        if journal.wasClosed { return await giveUp(&journal, because: "Brow was closed before the session was open.", quiet) }
         journal.problem = "Brow was closed in the middle of the move."
         finish(.lost, &journal, quiet)
     }
@@ -800,6 +803,7 @@ public struct SessionMover: Sendable {
         if step == .moved { recordEnd(journal) }
         journal.original = nil
         journal.copy = nil
+        journal.added = nil
         runs.clearHold(journal.run)
         // Whatever is still there to be started would start when this session ends.
         runs.clearNext(journal.run)
@@ -940,43 +944,58 @@ public struct SessionMover: Sendable {
     /// Everything Claude Code keeps beside a transcript and does not copy: without it the
     /// conversation cannot take up its subagents and workflows again, nor read the long outputs it
     /// was only given the path of. Also its task list. (The notes of the project's memory stay
-    /// where they are: `SessionSettings`.) Returns what could not be taken along, in words.
-    func takeAlong(_ journal: MoveJournal) -> [String]? {
-        guard access(copyPath(journal), F_OK) == 0 else { return nil }
+    /// where they are: `SessionSettings`.) What could not be taken along is in the journal's
+    /// notes, in words.
+    func takeAlong(_ journal: inout MoveJournal) {
+        guard access(copyPath(journal), F_OK) == 0 else { return }
         var notes: [String] = []
-        func add(_ source: String, to target: String, but left: Set<String> = [], _ what: String) {
-            let failed = Self.fill(target, from: source, but: left)
+        // The copy's own files go with it when it goes.
+        var ofTheCopy: [MoveJournal.Added] = [], added: [MoveJournal.Added] = []
+        func add(_ source: String, to target: String, but left: Set<String> = [], _ what: String, _ list: inout [MoveJournal.Added]) {
+            let failed = Self.fill(target, from: source, but: left, &list)
             if failed > 0 { notes.append("\(failed) of the \(what) could not be copied.") }
         }
         // Its name is in the copy, and the summary of a compaction was made for the original.
         add(String(journal.transcript.dropLast(".jsonl".count)), to: String(copyPath(journal).dropLast(".jsonl".count)),
-            but: ["custom-title.json", "precompact.json"], "files beside the conversation")
+            but: ["custom-title.json", "precompact.json"], "files beside the conversation", &ofTheCopy)
         // Kept under the session's id, unless its user has named one with the variable.
         let (mine, theirs) = (journal.original?.set[Self.taskList] ?? journal.oldSession, journal.copy?.set[Self.taskList] ?? journal.newSession)
-        if !mine.contains("/") { add("\(journal.from)/tasks/\(mine)", to: "\(journal.to)/tasks/\(theirs)", "tasks") }
-        return notes.isEmpty ? nil : notes
+        if !mine.contains("/") { add("\(journal.from)/tasks/\(mine)", to: "\(journal.to)/tasks/\(theirs)", "tasks", &added) }
+        journal.notes = notes.isEmpty ? nil : notes
+        journal.added = added.isEmpty ? nil : added
     }
 
     /// Copies into `target` whatever `source` has and it has not (clones, on APFS), and never
-    /// replaces anything. Returns how many files or folders could not be copied.
-    static func fill(_ target: String, from source: String, but left: Set<String> = []) -> Int {
+    /// replaces anything. Returns how many files or folders could not be copied; what was goes
+    /// into `added`.
+    static func fill(_ target: String, from source: String, but left: Set<String> = [], _ added: inout [MoveJournal.Added]) -> Int {
         let fm = FileManager.default
         guard let names = try? fm.contentsOfDirectory(atPath: source),
               AccountReadiness.realPath(source) != AccountReadiness.realPath(target) else { return 0 }   // one shared folder
         do {
+            var made: [String] = []
+            var missing = target
+            while !fm.fileExists(atPath: missing), missing.count > 1 {
+                made.append(missing)
+                missing = (missing as NSString).deletingLastPathComponent
+            }
             try fm.createDirectory(atPath: target, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            added += made.reversed().map { .init(path: $0) }
         } catch { return names.count }
         return names.filter { !left.contains($0) }.reduce(0) { failed, name in
             let (mine, theirs) = ("\(source)/\(name)", "\(target)/\(name)")
             var isFolder: ObjCBool = false
-            if fm.fileExists(atPath: theirs, isDirectory: &isFolder) { return failed + (isFolder.boolValue ? fill(theirs, from: mine) : 0) }
+            if fm.fileExists(atPath: theirs, isDirectory: &isFolder) { return failed + (isFolder.boolValue ? fill(theirs, from: mine, &added) : 0) }
             // A folder with all that is in it, at once: thousands of files in the time of one.
-            if clonefile(mine, theirs, UInt32(CLONE_NOFOLLOW)) == 0 { return failed }
-            // Another disk, or something in it that cannot be read: file by file, and only that is left out.
-            if fm.fileExists(atPath: mine, isDirectory: &isFolder), isFolder.boolValue, FileStat(mine)?.isLink == false {
-                return failed + fill(theirs, from: mine)
+            if clonefile(mine, theirs, UInt32(CLONE_NOFOLLOW)) != 0 {
+                // Another disk, or something in it that cannot be read: file by file, and only that is left out.
+                if fm.fileExists(atPath: mine, isDirectory: &isFolder), isFolder.boolValue, FileStat(mine)?.isLink == false {
+                    return failed + fill(theirs, from: mine, &added)
+                }
+                guard (try? fm.copyItem(atPath: mine, toPath: theirs)) != nil else { return failed + 1 }
             }
-            return failed + ((try? fm.copyItem(atPath: mine, toPath: theirs)) == nil ? 1 : 0)
+            added.append(.init(source: mine, path: theirs))
+            return failed
         }
     }
 
@@ -984,8 +1003,10 @@ public struct SessionMover: Sendable {
     private func filesFolder(_ journal: MoveJournal) -> String { String(copyPath(journal).dropLast(".jsonl".count)) }
 
     /// Where Claude Code puts the copy: in the folder named after the one it was made in.
-    func copyPath(_ journal: MoveJournal) -> String {
-        "\(journal.to)/projects/\(ClaudeService.mangle(journal.cwd))/\(journal.newSession).jsonl"
+    func copyPath(_ journal: MoveJournal) -> String { copyPath(of: journal.newSession, in: journal.to, cwd: journal.cwd) }
+
+    private func copyPath(of session: String, in configDir: String, cwd: String) -> String {
+        "\(configDir)/projects/\(ClaudeService.mangle(cwd))/\(session).jsonl"
     }
 
     /// The session has its conversation open. Its record alone does not say so: Claude Code
@@ -999,13 +1020,14 @@ public struct SessionMover: Sendable {
         }
     }
 
-    /// Has the supervisor of `run` start `command`, and waits until `session` is open. nil: it
-    /// is. Otherwise what went wrong.
-    func start(_ command: SupervisedCommand, session: String, in configDir: String, run: String) async -> String? {
+    /// Has the supervisor of `run` start `command`, and waits until `session` is open, for
+    /// `limit` at most. nil: it is. Otherwise what went wrong.
+    func start(_ command: SupervisedCommand, session: String, in configDir: String, run: String, within limit: TimeInterval? = nil) async -> String? {
+        let limit = limit ?? patience.start
         let starts = runs.run(run)?.starts ?? 0
         do { try runs.setNext(command, for: run) } catch { return String(describing: error) }
         var failure: String?
-        let isUp = await wait(patience.start, every: 20_000_000) {
+        let isUp = await wait(limit, every: 20_000_000) {
             if Self.isOpen(session, in: configDir) { return true }
             guard let state = runs.run(run), state.supervisor.isRunning else {
                 failure = "The terminal was closed."
@@ -1018,7 +1040,7 @@ public struct SessionMover: Sendable {
             return false
         }
         if let failure { return failure }
-        return isUp ? nil : "Claude Code did not open the conversation in \(Int(patience.start)) seconds."
+        return isUp ? nil : "Claude Code did not open the conversation in \(Int(limit)) seconds."
     }
 }
 
@@ -1035,9 +1057,10 @@ public enum MoveProblem: Error, Sendable, Equatable, CustomStringConvertible {
     case suspended
     /// A file the session was started with, as it was given.
     case fileGone(String)
-    case brokenLink(String, String)
     case alreadyThere(String)
     case alreadyMoving
+    /// Closed, and somebody is opening it just now.
+    case alreadyOpening
     case nothingSaved
     /// A closed session without a transcript Claude Code could open it from.
     case nothingToOpen
@@ -1069,12 +1092,12 @@ public enum MoveProblem: Error, Sendable, Equatable, CustomStringConvertible {
         case .fileGone(let file):
             return "\((file as NSString).lastPathComponent), which this session was started with, is gone. Without it the session cannot"
                 + " start again."
-        case .brokenLink(let account, let folder):
-            return "\(account) keeps this project behind a link that leads nowhere: \(folder). Claude Code would save nothing there."
         case .alreadyThere(let account):
             return "This session already runs as \(account)."
         case .alreadyMoving:
             return "This session is being moved already."
+        case .alreadyOpening:
+            return "This session is being opened already."
         case .nothingSaved:
             return "There is no saved conversation to move. Either nothing has been said in this session yet, or its transcript"
                 + " was deleted: then it is only in the terminal, and closing the session loses it."
@@ -1097,6 +1120,9 @@ public enum MoveProblem: Error, Sendable, Equatable, CustomStringConvertible {
         case .notReady(let account, .unansweredServers(let names)):
             return "Open this project once as \(account): Claude Code asks there whether to use its MCP "
                 + (names.count == 1 ? "server" : "servers") + " \(names.joined(separator: ", "))."
+        case .notReady(let account, .brokenLink):
+            return "The folder \(account) keeps this project's sessions in is a link that leads nowhere."
+                + " Repair it on the card of \(account) in Brow's Settings, and try again."
         case .cannotStay(let obstacle):
             return "This session cannot be started again in place. \(obstacle.sentence) It can open in a new tab."
         case .cannotCopy(let words):

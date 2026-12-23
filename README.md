@@ -166,6 +166,8 @@ The build is signed ad hoc and is not notarized by Apple, so macOS blocks the fi
 xattr -dr com.apple.quarantine /Applications/Brow.app
 ```
 
+To update, quit Brow, run `brew upgrade --cask brow` (or put the new `Brow.app` in place of the old one) and open it: macOS asks for the same permission again. A Brow that ran meanwhile stays the old version until you quit it.
+
 The `brow` tool from `brow-cli.zip` carries the same flag when you download it in a browser: `xattr -d com.apple.quarantine brow`.
 
 If macOS withholds an account's Keychain item from Brow, that account shows an orange key and Settings → Accounts lists its token as *Keychain access needed*: press the key, or **Grant Keychain access** there, and choose **Always Allow**. Because the build is signed ad hoc, the key can come back after you update to a newer build.
@@ -226,14 +228,15 @@ Hover the notch and pick **Projects** on the switch at the top of the panel; it 
    ```
 
    For each file it lists, open the script that file's `statusLine.command` names: its `GROVE_ORIG` line holds the command you had before. Put that command back, or delete the `statusLine` key if `GROVE_ORIG` is empty.
-2. If you turned on **Let Claude use Brow**, turn it off in Settings → Claude and wait until no account shows a spinner. If you turned on **Launch at login**, turn it off in Settings → General. Then quit Brow with **Quit Brow** in the ⚙ menu at the bottom of the notch panel, or with ⌘Q while its Settings window is in front.
+2. If you turned on **Let Claude use Brow**, turn it off in Settings → Claude and wait until no account shows a spinner. Claude Code leaves two empty entries in each account's `settings.json` and a copy of the plugin's few files in its `plugins/cache/brow-app`, which you can delete. If you turned on **Launch at login**, turn it off in Settings → General. Then quit Brow with **Quit Brow** in the ⚙ menu at the bottom of the notch panel, or with ⌘Q while its Settings window is in front.
 3. Delete the app: `brew uninstall --cask efim0v/tap/brow` and `brew uninstall efim0v/tap/brow-cli`, or move `Brow.app` and the `brow` tool to the Trash.
-4. Close any browser window Brow opened for an account, then delete Brow's files: its settings, cached readings, the last list of projects, the pet's state and per-account browser profiles (cookies and saved passwords included), Workspaces' folder (its config, the wrapper scripts, code statistics and the request-pacing file), and what macOS stored for Brow's network requests:
+4. Close any browser window Brow opened for an account, then delete Brow's files: its settings, cached readings, the last list of projects, the questions, answers and messages of your sessions, their account queues, the pet's state and per-account browser profiles (cookies and saved passwords included), Workspaces' folder (its config, the wrapper scripts, code statistics and the request-pacing file), and what macOS stored for Brow. Close your sessions first: an open one goes on without these files, but may make some of them again.
 
    ```sh
    rm -rf ~/Library/Application\ Support/Brow
    rm -rf ~/Library/Application\ Support/Grove
    rm -rf ~/Library/Caches/dev.artemefimov.brow ~/Library/HTTPStorages/dev.artemefimov.brow
+   defaults delete dev.artemefimov.brow
    ```
 
    If you used Grove, `defaults delete dev.artemefimov.grove3` removes its preferences too.
@@ -241,7 +244,14 @@ Hover the notch and pick **Projects** on the switch at the top of the panel; it 
 5. If you used Workspaces, delete what it kept in your account folders: `~/.claude/grove/` (the transcript safety net and the default account's status-line captures; the transcripts in each account's `projects/` stay) and `grove/` in every other account folder. Look through any `grove-backup/` folder — what sharing set aside — before you delete it. A shared account's `file-history`, `tasks` and `session-env`, and `projects/<workspace>` for each shared workspace, are symbolic links into `~/.claude` and keep working; [`docs/workspaces.md`](docs/workspaces.md#how-accounts-share-sessions) explains them.
 6. If you added Brow's `export BROWSER=…` line to `~/.zshrc`, remove it.
 
-If you deleted the app first and Brow is still listed in System Settings → General → Login Items & Extensions, remove it there. Account folders under `~/.claude-accounts` belong to Claude Code and keep working without Brow. Workspaces are ordinary git worktrees and branches in your repositories, so they stay: remove one with `git worktree remove` on each of its worktrees, then delete its folder.
+If you deleted the app first and Brow is still listed in System Settings → General → Login Items & Extensions, remove it there. A plugin that is still in your accounts does nothing without the app; this takes it out:
+
+```sh
+claude plugin marketplace remove brow-app
+for account in ~/.claude-accounts/*/; do CLAUDE_CONFIG_DIR="${account%/}" claude plugin marketplace remove brow-app; done
+```
+
+Account folders under `~/.claude-accounts` belong to Claude Code and keep working without Brow. Workspaces are ordinary git worktrees and branches in your repositories, so they stay: remove one with `git worktree remove` on each of its worktrees, then delete its folder.
 
 ## Build
 

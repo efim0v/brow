@@ -158,15 +158,22 @@ final class AppStateActionTests: XCTestCase {
     }
 
     func testASessionIsResumedWithWhatItIsToldAndWithoutAWordOtherwise() async throws {
-        try ConfigStore(url: configURL).save(GroveConfig(
-            version: 1, workspacesRootTemplate: "~/Workspaces/{project}", projects: [], accounts: [account]))
-        for (words, end) in [("The user's answers.", "--resume 's1' 'The user'\\''s answers.'"), (nil, "--resume 's1'")] as [(String?, String)] {
+        for isAnswered in [true, false] {
             let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
             let state = makeState(runner: runner)
-            await state.resume(ref("s1", "work"), saying: { _ in words.map { StartWords(text: $0, started: {}) } })
+            state.config.accounts = [account]
+            state.folders.home = root.appendingPathComponent("home-\(isAnswered)").path
+            if isAnswered {
+                let store = try HarnessStore(folder: state.harness), long = Date().addingTimeInterval(-600)
+                let asked = try store.ask([NewQuestion(title: "Which font?", why: "Two fit.", parts: [.init(options: [.init(key: "1", text: "Serif"), .init(key: "2", text: "Sans")])])],
+                                          from: Asker(id: "s1"), now: long)
+                try store.answer(asked[0].id, with: Reply(.picks([.option("2")])), now: long)
+            }
+            await state.resume(ref("s1", "work"), sending: true)
             let call = try XCTUnwrap(runner.calls(startingWith: "new-workspace").first)
             let commandIndex = try XCTUnwrap(call.args.firstIndex(of: "--command"))
-            XCTAssertTrue(call.args[commandIndex + 1].hasSuffix(end), call.args[commandIndex + 1])
+            let command = call.args[commandIndex + 1]
+            XCTAssertTrue(isAnswered ? command.contains("--resume 's1' 'The user has answered") && command.contains("Sans") : command.hasSuffix("--resume 's1'"), command)
         }
     }
 

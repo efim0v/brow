@@ -209,7 +209,7 @@ final class SessionQueuesTests: XCTestCase {
         _ = state.queueKey(.down)
         _ = state.queueKey(.toggle)
         _ = state.queueKey(.raise)
-        XCTAssertEqual(state.launchRequest?.order.accounts, [state.queues.focus, "team"])
+        XCTAssertEqual(state.launchRequest?.order.accounts, ["work", "team"])
         XCTAssertEqual(state.launchRequest?.hasNewOrder, true)
         state.cancelLaunch()
         XCTAssertFalse(state.queueKey(.down))

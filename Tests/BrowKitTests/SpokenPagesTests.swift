@@ -104,7 +104,7 @@ final class SpokenPagesTests: XCTestCase {
 
     static func elements<V: View>(of view: V, size: CGSize, settle: () -> Void = {}) -> [Element] {
         // SwiftUI makes these elements only for somebody who listens, and after the first question.
-        NSApplication.shared.perform(Selector(("accessibilitySetValue:forAttribute:")), with: true as NSNumber, with: "AXEnhancedUserInterface")
+        NSApplication.shared.perform(NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true as NSNumber, with: "AXEnhancedUserInterface")
         let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height, alignment: .top)
             .environment(\.colorScheme, .dark).environment(\.accessibilityEnabled, true))
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)

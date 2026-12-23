@@ -98,6 +98,17 @@ final class BusAgentsTests: XCTestCase {
         XCTAssertNil(try agents.read().thing("test-box"))
     }
 
+    /// The store was deleted under the running app, and the sessions have made a new one.
+    func testItReadsTheStoreThatIsThereNow() throws {
+        let checkout = mac.session("s-1", folder: "checkout-redesign")
+        _ = try bus.reserve(wish(48, "full test run"), by: checkout)
+        XCTAssertNotNil(try agents.read().thing("test-box")?.hold)
+        try FileManager.default.removeItem(at: folder.root)
+        bus = try Bus.open(folder: folder, context: mac.context)
+        _ = try bus.reserve(Wish("staging", minutes: 5, for: "deploy", about: "the server"), by: checkout)
+        XCTAssertEqual(try agents.read().things.map(\.name), ["staging"])
+    }
+
     func testTheUsersActionsGoThroughTheBus() throws {
         let checkout = mac.session("s-1", folder: "checkout-redesign"), media = mac.session("s-2", folder: "media-upload")
         _ = try bus.reserve(wish(48, "full test run"), by: checkout)

@@ -367,6 +367,23 @@ final class QuestionsModelTests: XCTestCase {
         XCTAssertEqual(world.model.decided.map(\.question.id), [due])
     }
 
+    /// Deleted under the running app, the store is not read and written on as if somebody heard it.
+    func testADeletedStoreIsLeft() async throws {
+        let world = try QuestionsWorld()
+        try world.ask("Raise the limit?", from: "media")
+        await world.read()
+        XCTAssertEqual(world.model.open.count, 1)
+        let folder = world.agent.db.folder, files = FileManager.default
+        for name in try files.contentsOfDirectory(atPath: folder.root.path).sorted(by: >) { try files.removeItem(at: folder.root.appendingPathComponent(name)) }
+        try await world.eventually("it is seen") { world.model.open.isEmpty }
+        XCTAssertFalse(files.fileExists(atPath: folder.database.path), "looking makes no new one")
+        // The next session that asks makes it anew.
+        let agent = try HarnessStore(folder: folder)
+        let id = try agent.ask([NewQuestion(title: "Tab order?", why: "It decides what comes next.", kind: .check, steps: ["Open it"], expect: "It opens.", build: "1")],
+                               from: Asker(id: "sync"), now: world.clock.now)[0].id
+        try await world.eventually("the new question is there") { world.model.open.map(\.id) == [id] }
+    }
+
     /// A check that keeps its session waiting stands with the session's questions, and the number on
     /// the page is the number of cards.
     func testACheckThatHoldsItsSessionUpIsCounted() async throws {

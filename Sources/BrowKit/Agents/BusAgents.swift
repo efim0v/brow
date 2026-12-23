@@ -41,7 +41,10 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
 
     /// The bus, opened once. After an error it is opened anew: the file may have been put right.
     private func ask<T>(_ body: (Bus) throws -> T) throws -> T {
-        let (kept, dirs) = lock.withLock { (opened, accounts.keys.sorted()) }
+        let (kept, dirs) = lock.withLock {
+            if opened?.store.isGone == true { opened = nil }
+            return (opened, accounts.keys.sorted())
+        }
         let bus = try kept ?? Bus.open(folder: folder, context: context ?? .live(configDirs: dirs))
         do {
             let answer = try body(bus)

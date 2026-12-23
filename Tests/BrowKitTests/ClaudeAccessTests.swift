@@ -105,6 +105,22 @@ final class ClaudeAccessTests: XCTestCase {
         XCTAssertEqual([switches.account("/gone"), switches.account("/a")], [.joined, .out])
     }
 
+    /// The accounts say something new all day. Only when there are others is a file read for it.
+    func testANewReadingOfTheSameAccountsIsNoReasonToLook() async throws {
+        let (store, root) = try await PetAppFixture.store([.init()], now: Date())
+        defer { try? FileManager.default.removeItem(at: root) }
+        let plugin = MadeUpPlugin(), access = access(plugin)
+        access.follow(store)
+        try switches.set(account: "/signed-out", .leaving)
+        store.objectWillChange.send()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        await access.settle()
+        XCTAssertEqual(plugin.calls, [], "the file was read again")
+        access.keep([])
+        await access.settle()
+        XCTAssertEqual(plugin.calls, ["uninstall /signed-out"])
+    }
+
     func testALaunchRepairsWhatNoLongerWorks() async throws {
         try switches.letClaudeIn(true)
         for dir in ["/broken", "/old", "/off"] { try switches.set(account: dir, .joined) }

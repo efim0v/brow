@@ -86,6 +86,7 @@ public struct Conversations: Sendable, Equatable {
 
         func read() -> Conversations {
             lock.withLock {
+                if store?.isGone == true { store = nil }
                 if store == nil, access(folder.database.path, F_OK) == 0 { store = try? HarnessStore(folder: folder) }
                 return (try? store?.conversations()) ?? Conversations()
             }

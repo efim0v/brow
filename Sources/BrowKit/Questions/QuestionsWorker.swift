@@ -118,14 +118,19 @@ final class QuestionsWorker: @unchecked Sendable {
     }
 
     private func open() throws -> QuestionDesk {
+        leaveWhatIsGone()
         if let desk { return desk }
         let desk = try QuestionDesk(folder: folder)
         self.desk = desk
         return desk
     }
 
+    /// The user may have deleted the store under the running app.
+    private func leaveWhatIsGone() { if desk?.store.isGone == true { desk = nil } }
+
     private func read(failed: String? = nil, refused: [String: String] = [:]) {
         guard !isStopped else { return }
+        leaveWhatIsGone()
         reads += 1
         readAt = .now()
         let now = clock()

@@ -440,6 +440,21 @@ final class SessionUsageCounterTests: XCTestCase {
                 XCTAssertEqual(usage.startedAt, noon.addingTimeInterval(-hour))
             }
         }
+        let read = counter.bytesRead
+        _ = try await count(counter: counter)
+        XCTAssertEqual(counter.bytesRead, read, "each place is known by itself")
+    }
+
+    /// The copy written last does not have the beginning.
+    func testACopyThatBeginsLater() async throws {
+        try world.write([UsageWorld.reply("msg_1", written: 10, input: 1, at: noon.addingTimeInterval(-hour)),
+                         UsageWorld.reply("msg_2", written: 20, input: 2, at: noon.addingTimeInterval(-60))],
+                        to: world.transcript(session), written: noon.addingTimeInterval(-60))
+        try world.write([UsageWorld.reply("msg_3", written: 40, input: 3)], to: world.transcript(session, account: 1), written: noon)
+        let usage = try await count()
+        XCTAssertEqual(usage.all.total, TokenCount(written: 70, newInput: 6))
+        XCTAssertEqual(usage.startedAt, noon.addingTimeInterval(-hour))
+        XCTAssertEqual(usage.contextTokens, 3)
     }
 
     /// Several moves, the first session's file long deleted; then a copy so new that only its
@@ -590,7 +605,7 @@ final class SessionUsageCounterTests: XCTestCase {
                        // in any order.
                        try await trusts(good(0..<1_000) + strange(1_000..<1_006)),
                        try await trusts(good(0..<1_000), subagent: strange(1_000..<1_006)),
-                       try await trusts(strange(2_000..<2_006), subagent: good(0..<1_000)),
+                       try await trusts(good(0..<1) + strange(2_000..<2_006), subagent: good(1..<1_000)),
                        // It changed and changed back.
                        try await trusts(good(0..<100) + strange(100..<150) + good(150..<250))]
         XCTAssertEqual(answers, Array(repeating: false, count: 6))
@@ -616,6 +631,19 @@ final class SessionUsageCounterTests: XCTestCase {
                 .replacingOccurrences(of: "cache_read_input_tokens", with: "cached_input_tokens") + "\n", to: path)
         }
         XCTAssertEqual(trusted, 6)
+    }
+
+    func testTheNewestRepliesAreTheNewestByTime() {
+        let replies = (0..<200).map { (time: $0 * 7 % 200, isRead: $0 * 7 % 200 % 3 != 0) }
+        var newest = UsageLedger.Newest(), halves = [UsageLedger.Newest(), UsageLedger.Newest()]
+        for (index, reply) in replies.enumerated() {
+            newest.add(at: reply.time, isRead: reply.isRead)
+            halves[index % 2].add(at: reply.time, isRead: reply.isRead)
+        }
+        XCTAssertEqual(newest.times, Array(150..<200))
+        XCTAssertEqual(newest.isRead, (150..<200).map { $0 % 3 != 0 })
+        halves[0].add(halves[1])
+        XCTAssertEqual(halves[0], newest, "file by file it comes to the same")
     }
 
     func testARecordWithoutATimeCountsInAllOnly() async throws {

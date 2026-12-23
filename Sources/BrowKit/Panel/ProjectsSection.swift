@@ -366,7 +366,7 @@ private struct ProjectsFooterLine: View {
     @Environment(\.groveIsShowing) private var isShowing
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 5, paused: !isShowing)) { context in
+        TimelineView(WhileShowing(every: 5, isShowing)) { context in
             ProjectsFooterStatus.label(ProjectsFooterStatus.line(host: host, state: state, now: context.date))
         }
     }

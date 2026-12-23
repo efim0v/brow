@@ -126,8 +126,7 @@ public final class SessionUsageCounter: @unchecked Sendable {
         let born: Double
         let until: Double?
         let isSubagent: Bool
-        /// The session's own transcript: not that of one it was copied from, nor one it has
-        /// left behind in another folder.
+        /// The session's own transcript, not that of one it was copied from.
         let isOwn: Bool
 
         init(_ copy: SessionTranscripts.Copy, number: Int, of id: String, member: Member, isSubagent: Bool) {
@@ -137,7 +136,7 @@ public final class SessionUsageCounter: @unchecked Sendable {
             born = member.files.born.timeIntervalSince1970
             until = member.until
             self.isSubagent = isSubagent
-            isOwn = member.isOwn && !isSubagent && number == 0
+            isOwn = member.isOwn && !isSubagent
         }
     }
 

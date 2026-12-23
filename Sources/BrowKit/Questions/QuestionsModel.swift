@@ -69,8 +69,8 @@ public final class QuestionsModel: ObservableObject {
     private var closing: [String: Int] = [:]
     /// The session whose cards are in front: its answers wait for each other.
     private var inFront: String?
-    /// An answer that had left when the user wanted it back: its question can be answered once more.
-    private var tooLate: [String: LeavingAnswer] = [:]
+    /// Answers that are out and are to be others: the question of each can be answered once more.
+    private var given: [String: (question: Question, taken: AnswerFormModel.Taken, reply: Reply?)] = [:]
     private var failed: String?
     private var isStarted = false
 
@@ -181,7 +181,7 @@ public final class QuestionsModel: ObservableObject {
     // MARK: - Cards
 
     func question(_ id: String) -> Question? {
-        questions[id] ?? open.first { $0.id == id } ?? decided.first { $0.question.id == id }?.question ?? tooLate[id]?.question
+        questions[id] ?? open.first { $0.id == id } ?? decided.first { $0.question.id == id }?.question ?? given[id]?.question
     }
 
     /// What it is shown under: a session's name, or a tree's title.
@@ -243,9 +243,9 @@ public final class QuestionsModel: ObservableObject {
             AnswerFormModel.Taken(at: $0.answer.givenAt, words: $0.answer.words.map(\.answer).joined(separator: "; "))
         }
         var draft = drafts[id]
-        if let out = tooLate[id], questions[id] == nil {
-            taken = AnswerFormModel.Taken(at: out.releaseAt, words: out.words, isYours: true)
-            draft = draft ?? ReplyDraft(out.reply)
+        if let out = given[id], questions[id] == nil {
+            taken = out.taken
+            draft = draft ?? out.reply.map(ReplyDraft.init)
         }
         let form = AnswerFormModel(question: question, draft: draft, taken: taken, onDraft: { [weak self] in self?.keep($0, for: id) }) { [weak self] reply in
             // Once: a second ↩ comes while the answered card is still there.
@@ -319,7 +319,7 @@ public final class QuestionsModel: ObservableObject {
         let draft = drafts[question.id]
         unsaved[question.id] = nil
         drafts[question.id] = nil
-        tooLate[question.id] = nil
+        given[question.id] = nil
         let pause = inFront == question.groupID && deck.contains { $0 != question.id && isOpen($0) && self.question($0)?.groupID == inFront }
             ? QuestionDesk.inHand : HarnessStore.pause
         act(closing: [question.id], answering: true) { desk, now in
@@ -378,10 +378,23 @@ public final class QuestionsModel: ObservableObject {
             let id = answer.question.id
             forms[id] = nil
             guard !back.ids.contains(id) else { continue }
-            tooLate[id] = answer
+            given[id] = (answer.question, .init(at: answer.releaseAt, words: answer.words, isYours: true), answer.reply)
             say(QuestionTrouble(id: id, text: "Too late: \(name(of: answer.question)) has your answer to “\(Self.short(answer.question.title))”.", action: "Correct it"))
         }
         return own.map(\.question.id).first(where: isOpen)
+    }
+
+    /// The answer to a question of the tree is to be another one, whether it was given here or on the
+    /// tree's own page: its form opens once more, with the answer in it.
+    func change(_ question: Question, _ answer: LeafAnswer) {
+        let id = question.id
+        guard questions[id] == nil, closing[id] == nil else { return }
+        // Only Brow's own can be answered by nobody: then there is no reply.
+        let isYours = answer.reply != nil || question.origin != .brow
+        given[id] = (question, .init(at: nil, words: answer.words.map(\.answer).joined(separator: "; "), isYours: isYours), answer.reply)
+        forms[id] = nil
+        // What is gone through keeps its form while the store is read.
+        if !deck.contains(id) { deck = [id] }
     }
 
     /// Written on the store's queue, read after it has caught up.

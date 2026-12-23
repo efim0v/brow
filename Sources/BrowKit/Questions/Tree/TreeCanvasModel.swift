@@ -72,6 +72,8 @@ final class TreeCanvasModel: ObservableObject {
     @Published private(set) var filter: Filter?
     /// The node the side panel is about.
     @Published private(set) var selected: String?
+    /// The answered question in the side panel whose answer is to be another one.
+    @Published private(set) var changing: String?
     /// When it was chosen, in seconds of uptime: ↩ answers nothing that was not read yet.
     private(set) var chosenAt: TimeInterval = 0
     /// The filters with how many leaves each means, as the row above the canvas shows them.
@@ -165,7 +167,8 @@ final class TreeCanvasModel: ObservableObject {
     func answered(_ id: String, closing: Set<String>) {
         answered.insert(id)
         load(parts, closing: closing.union([id]))
-        leave(id)
+        // A correction leads nowhere: he came to this one.
+        if changing == id { changing = nil } else { leave(id) }
     }
 
     /// The user is done with a question: the next open one, or the whole tree when there is none.
@@ -179,8 +182,18 @@ final class TreeCanvasModel: ObservableObject {
         }
     }
 
-    /// The question in the side panel, while it waits for an answer.
-    var question: Question? { selected.flatMap(tree.node)?.leaf.flatMap { $0.state == .ask ? $0.question : nil } }
+    /// The question in the side panel, while it waits for an answer, or for another one.
+    var question: Question? { selected.flatMap(tree.node)?.leaf.flatMap(question(of:)) }
+
+    /// The question of a leaf, when its form is what there is to show.
+    func question(of leaf: QuestionTree.Leaf) -> Question? { leaf.state == .ask || leaf.question.map { $0.id == changing } == true ? leaf.question : nil }
+
+    /// Opens the form of an answered question once more.
+    func change(_ id: String) {
+        guard selected == id else { return }
+        changing = id
+        chosenAt = ProcessInfo.processInfo.systemUptime
+    }
 
     /// How long an answered question stays in front.
     private static let moment = Duration.milliseconds(550)
@@ -257,6 +270,7 @@ final class TreeCanvasModel: ObservableObject {
         let id = index.map { tree.nodes[$0].id }
         guard id != selected else { return }
         selected = id
+        changing = nil
         chosenAt = ProcessInfo.processInfo.systemUptime
         canvas?.perform(.select)
         if let index { canvas?.perform(.show(index)) }
@@ -450,6 +464,7 @@ final class TreeCanvasModel: ObservableObject {
     func escape() -> Bool {
         if showsProblems { showsProblems = false; return true }
         if isSearching { endSearch(); return true }
+        if changing != nil { changing = nil; return true }
         guard selected != nil else { return false }
         choose(nil)
         return true

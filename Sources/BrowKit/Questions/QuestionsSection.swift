@@ -158,6 +158,12 @@ final class QuestionsSection: ObservableObject, NotchSection {
         if wantsStage { canvas.answered(question.id, closing: model.onTheirWay) } else { leave(question.id) }
     }
 
+    /// The answer to a leaf beside the tree is to be another one.
+    func change(_ question: Question, _ answer: LeafAnswer) {
+        model.change(question, answer)
+        canvas.change(question.id)
+    }
+
     func putOff(_ question: Question, until date: Date) { putOff([question.id], on: question, until: date) }
 
     private func putOff(_ ids: [String], on question: Question, until date: Date) {
@@ -214,7 +220,7 @@ final class QuestionsSection: ObservableObject, NotchSection {
         case .down: return form.press(.down)
         case .digit(let number): return form.press(.digit(number))
         case .open, .openWithOptions: return form.press(.answer)
-        case .later: QuestionTime.later().first.map { putOff(question, until: $0.date) }
+        case .later where question.state == .open: QuestionTime.later().first.map { putOff(question, until: $0.date) }
         case .drop where form.taken == nil: form.drop()
         case .text(let text): return form.press(.text(text))
         default: return false

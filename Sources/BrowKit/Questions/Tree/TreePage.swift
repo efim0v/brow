@@ -15,6 +15,7 @@ struct TreePage<Answer: View, Strip: View>: View {
     var problem: String?
     /// Goes back to where the page was opened from.
     let close: () -> Void
+    var change: (Question, LeafAnswer) -> Void = { _, _ in }
     @ViewBuilder let answer: (Question) -> Answer
     @ViewBuilder let strip: () -> Strip
 
@@ -53,7 +54,7 @@ struct TreePage<Answer: View, Strip: View>: View {
                         }
                     }
                     if let selected {
-                        TreeSidePanel(model: model, tree: model.tree, index: selected, answer: answer)
+                        TreeSidePanel(model: model, tree: model.tree, index: selected, answer: answer, change: change)
                             // One node's words go as the next one's come; the panel itself stays.
                             .id(model.selected)
                             .transition(.opacity)

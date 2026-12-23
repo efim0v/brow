@@ -186,7 +186,7 @@ final class QueueWatch {
             return
         }
         // Whether Claude Code would start there is read first.
-        guard state.queues.obstacles[ref.cwd] != nil else {
+        guard state.queues.obstacles[state.queues.place(ref.cwd)] != nil else {
             keep(notice)
             return state.queues.lookOnce(in: ref.cwd)
         }

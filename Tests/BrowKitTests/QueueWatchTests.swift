@@ -135,13 +135,14 @@ final class QueueWatchTests: XCTestCase {
     /// Every account is full, and only the credits of the last one are left.
     func testCreditsAreCalledMoneyAndNotRoom() async {
         accounts.accounts[1].week = 97
+        accounts.accounts[2].credits = .on
         start()
         state.queues.save(QueueOrder(["default", "work", "team"], endsOnCredits: true), for: MadeUpQueue.session)
         await look()
         XCTAssertEqual(poster.posted.last?.body, "Work is at 96% of its week. No other account has room. On Team it would go on with usage credits, for money.")
         XCTAssertEqual(poster.posted.last?.action, "Move to Team, on credits")
         XCTAssertEqual(state.queues.advice(for: accounts.ref(state)),
-                       .credits(CreditsStep(account: "team", areOn: false, firstFree: "team", freeAt: MadeUpQueue.now.addingTimeInterval((7 + 1 / 3) * 3600))))
+                       .credits(CreditsStep(account: "team", areOn: true, firstFree: "team", freeAt: MadeUpQueue.now.addingTimeInterval((7 + 1 / 3) * 3600))))
         accounts.accounts[2].credits = .off
         await look()
         guard case .waits = state.queues.advice(for: accounts.ref(state)) else { return XCTFail("credits are off there") }

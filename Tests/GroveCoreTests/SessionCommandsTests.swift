@@ -85,6 +85,14 @@ final class SessionCommandsTests: XCTestCase {
         XCTAssertEqual(try brow(["queue", first, "--clear"], [:]).code, 0)
     }
 
+    /// The plugin of a newer Brow, until that has been opened once: a hook that ends with 2 wakes
+    /// the session and hands it what the tool printed.
+    func testAHookOfANewerPluginWakesNobody() throws {
+        for call in [["bus", "wait-longer"], ["tomorrow", "wait"], ["hook", "tomorrow"]] {
+            XCTAssertEqual(try brow(call[0], call[1]).code, 1, "\(call)")
+        }
+    }
+
     func testWhatItDoesNotKnowIsSaid() throws {
         let unknown = try brow("queue", first, "--set", "fig")
         XCTAssertEqual(unknown.code, 2)
@@ -98,5 +106,28 @@ final class SessionCommandsTests: XCTestCase {
         XCTAssertEqual(none.error, "no session cccccccc, or more than one that starts so\n")
         XCTAssertEqual(try brow("move").code, 2)
         XCTAssertEqual(try brow("run").code, 2)
+    }
+
+    /// A session that was closed does not "still run" when it could not be opened.
+    func testAClosedSessionThatCannotBeOpenedIsSaidToBeClosed() throws {
+        let fm = FileManager.default
+        let work = home.appendingPathComponent("harbor").path, bin = home.appendingPathComponent(".local/bin")
+        for folder in [work, bin.path] { try fm.createDirectory(atPath: folder, withIntermediateDirectories: true) }
+        try Data(SessionMoverTests.standIn.utf8).write(to: bin.appendingPathComponent("claude"))
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.appendingPathComponent("claude").path)
+        let boat = "dddddddd-0000-4000-8000-000000000004"
+        for account in ["pear", "plum"] {
+            let dir = home.appendingPathComponent(".claude-accounts/\(account)")
+            try JSONSerialization.data(withJSONObject: ["hasCompletedOnboarding": true, "projects": [work: ["hasTrustDialogAccepted": true]]])
+                .write(to: dir.appendingPathComponent(".claude.json"))
+            try fm.createDirectory(at: dir.appendingPathComponent("projects/\(ClaudeService.mangle(work))"), withIntermediateDirectories: true)
+        }
+        try Data((#"{"type":"user","entrypoint":"cli","cwd":"\#(work)","message":{"role":"user","content":"Paint"},"timestamp":"2026-10-15T00:00:00.000Z"}"# + "\n").utf8)
+            .write(to: home.appendingPathComponent(".claude-accounts/pear/projects/\(ClaudeService.mangle(work))/\(boat).jsonl"))
+        try Data().write(to: home.appendingPathComponent(".claude-accounts/plum/no-copy"))
+        let failed = try brow("move", boat, "--to", "plum")
+        XCTAssertEqual(failed.code, 1)
+        XCTAssertTrue(failed.output.hasPrefix("not moved: \(boat) is closed, as before\n"), failed.output + failed.error)
+        XCTAssertTrue(failed.output.contains("Disk is full"), failed.output)
     }
 }

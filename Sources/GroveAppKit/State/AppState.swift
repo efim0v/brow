@@ -208,8 +208,6 @@ public final class AppState: ObservableObject {
     public var launchEnvironment: ((String) -> String)?
     /// The sessions' queues of accounts, and their moves from one to the next.
     public private(set) lazy var queues = SessionQueues(state: self)
-    /// When each session was last asked to open under its own account.
-    var lastLaunches: [String: Date] = [:]
     /// Told when an action hands the user to something else — a terminal, cmux, Finder — so
     /// a host that shows these screens in a panel can close it.
     public var onHandOff: (() -> Void)?
@@ -615,12 +613,9 @@ public final class AppState: ObservableObject {
         let fm = FileManager.default
         let known = Set(config.accounts.flatMap(\.allConfigDirs).map(expandTilde))
         // A folder signed in to a login Grove already lists joins that account as an alias.
-        var emailOfAccount: [String: String] = [:]
-        for account in config.accounts {
-            if let email = ClaudeService.identity(claudeJSONPath: claudeJSONPath(for: account))?.email {
-                emailOfAccount[account.name] = email
-            }
-        }
+        // Looked up only once there is such a folder: a launch hardly ever has a new one, its
+        // list waits for this, and these files are large.
+        var emails: [String: String]?
         var added = false
         for folder in ((try? fm.contentsOfDirectory(atPath: root)) ?? []).sorted() where !folder.hasPrefix(".") {
             let path = root + "/" + folder
@@ -629,6 +624,9 @@ public final class AppState: ObservableObject {
                   let email = ClaudeService.identity(claudeJSONPath: path + "/.claude.json")?.email
             else { continue }
             let stored = folders.storedAccountDir(folder)
+            var emailOfAccount = emails ?? config.accounts.reduce(into: [:]) {
+                $0[$1.name] = ClaudeService.identity(claudeJSONPath: claudeJSONPath(for: $1))?.email
+            }
             if let i = config.accounts.firstIndex(where: { emailOfAccount[$0.name] == email }) {
                 config.accounts[i].aliasDirs.append(stored)
             } else {
@@ -636,6 +634,7 @@ public final class AppState: ObservableObject {
                 config.accounts.append(AccountConfig(name: name, configDir: stored))
                 emailOfAccount[name] = email
             }
+            emails = emailOfAccount
             added = true
         }
         if added { persist() }
@@ -1211,14 +1210,20 @@ extension AppState {
         return retention.resolve(configDir: dir, projectCwds: TranscriptCwds.all(configDir: dir, extraFolders: [mirrored]))
     }
 
-    /// Permanent delete of a session's transcript (mirror + live sides) and all that is the
-    /// session's alone, then
-    /// refreshes the session index. Failures land in actionError.
+    /// Permanent delete of a conversation: the session's transcript (mirror + live sides) and all
+    /// that is the session's alone, and the same of the sessions it was before it changed accounts,
+    /// one of which would take its place in the list otherwise. Then refreshes the session
+    /// index. Failures land in actionError.
     public func purgeTranscript(id: String) {
+        let moved = claude.conversations?() ?? Conversations()
+        func session(_ id: String) -> ClaudeSession? { claude.session(id: id, cwd: nil, accounts: config.accounts) }
+        // One that was opened again after it was moved: the copy is another conversation by now.
+        let isContinued = moved.current(of: id) != id && session(moved.current(of: id)) != nil
+        let ids = [id] + (isContinued ? [] : moved.earlier(of: id) { session($0)?.lastActivity })
         // Asked in the row, answered maybe minutes later: a session that started running since
         // would go on writing a file no longer there.
         let live = allLiveProcessesOverride ?? liveService.allLiveProcesses(accounts: config.accounts)
-        if ClaudeService.isSessionLive(among: live, sessionId: id) {
+        if ids.contains(where: { ClaudeService.isSessionLive(among: live, sessionId: $0) }) {
             actionError = "This session is running — close it, then delete its transcript."
             return
         }
@@ -1228,10 +1233,11 @@ extension AppState {
             MirrorAccount(key: accountKey($0), configDir: expandTilde($0))
         }
         do {
-            // A copy of it on another account goes on with the same task list.
-            let isContinued = claude.conversations?().moves[id] != nil
-            try TranscriptMirror().purge(sessionId: id, accounts: accts, canonicalDir: canonicalDir, keepsTasks: isContinued)
-            queues.save(QueueOrder([]), for: id)
+            // The oldest first: if one cannot be deleted, those that are left are still one conversation.
+            for id in ids.reversed() {
+                try TranscriptMirror().purge(sessionId: id, accounts: accts, canonicalDir: canonicalDir)
+                queues.save(QueueOrder([]), for: id)
+            }
         } catch {
             actionError = "Couldn't purge transcript: \(error.localizedDescription)"
         }

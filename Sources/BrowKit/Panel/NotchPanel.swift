@@ -102,6 +102,8 @@ final class NotchPanelModel: ObservableObject {
     let badges = NotchBadges()
     /// The session card under the pointer, from the controller's mouse monitors.
     let cardHover = NotchCardHover()
+    /// Where the pages' lists were left.
+    let scrolls = PageScrolls()
 
     init(frames: NotchFrames, pet: PetLayer? = nil) {
         self.frames = frames
@@ -525,6 +527,8 @@ public final class NotchPanelController: NotchPresenting {
     /// Limits section is laid out again for the new screen.
     public func relayout() {
         measured = nil
+        // An open panel only grows (`appliedHeight`), but a lower display has less room for it.
+        appliedHeight = 0
         narrowWork?.cancel(); narrowWork = nil
         formerOutline = nil
         render()
@@ -604,9 +608,14 @@ public final class NotchPanelController: NotchPresenting {
     /// The section a hover opens on: the one the panel closed on, if that was less than
     /// `tabMemory` ago and it is still there; Limits otherwise.
     var remembered: NotchTab {
-        guard let lastClosed, now().timeIntervalSince(lastClosed.at) < Self.tabMemory,
+        guard let lastClosed, !isForgotten,
               sections.section(lastClosed.tab) != nil else { return .limits }
         return lastClosed.tab
+    }
+
+    /// Closed so long ago that the panel starts anew.
+    private var isForgotten: Bool {
+        lastClosed.map { now().timeIntervalSince($0.at) >= Self.tabMemory } ?? false
     }
 
     /// A screen point in the host's space (`SessionCardFrames.hostSpace`), where the cards and the
@@ -632,6 +641,7 @@ public final class NotchPanelController: NotchPresenting {
     private func open(on tab: NotchTab) {
         let target = sections.section(tab) == nil ? NotchTab.limits : tab
         settleOwed(target)
+        if !expanded, isForgotten { model.scrolls.clear() }
         if model.tab != target { model.tab = target }
         setExpanded(true)
     }
@@ -733,6 +743,8 @@ public final class NotchPanelController: NotchPresenting {
         let tab = place.tab
         guard let section = sections.section(tab) else { return false }
         settleOwed(tab)
+        // Asked for again while it is in front: one way back, not two.
+        let isInFront = model.tab == tab && section.place?.page == place.page
         let restore = section.wayBack()
         guard section.show(place) else { return false }
         guard expanded else {
@@ -740,10 +752,7 @@ public final class NotchPanelController: NotchPresenting {
             openPinned(on: tab)
             return true
         }
-        // Asked for again while it is in front: one way back, not two.
-        if model.tab != tab || trail.steps.last?.place != place {
-            trail.add(NotchTrail.Step(tab: model.tab, place: place, restore: restore))
-        }
+        if !isInFront { trail.add(NotchTrail.Step(tab: model.tab, place: place, restore: restore)) }
         turn(to: tab)
         pin()
         return true

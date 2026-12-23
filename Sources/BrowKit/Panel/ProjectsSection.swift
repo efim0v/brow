@@ -29,6 +29,8 @@ final class ProjectsSection: NotchSection {
         return state.route.preferredContentWidth(tab: state.selectedTab, graph: state.graphNodes)
     }
 
+    var place: PanelPlace? { host.state?.route.place }
+
     func show(_ place: PanelPlace) -> Bool {
         guard let route = Route(place: place), let state = host.state, host.activation == .on else { return false }
         state.open(route)
@@ -71,7 +73,7 @@ final class ProjectsSection: NotchSection {
 
     func escape() -> Bool {
         guard let state = host.state else { return false }
-        if search.isOpen || !state.searchQuery.isEmpty {
+        if state.route.isSearched, search.isOpen || !state.searchQuery.isEmpty {
             search.close()
             state.searchQuery = ""
             return true
@@ -84,6 +86,7 @@ final class ProjectsSection: NotchSection {
         if case .queue = state.route, let queueKey = Self.queueKey(key) { return state.queueKey(queueKey) }
         switch key {
         case .find:
+            guard state.route.isSearched else { return false }
             search.open()
             return true
         case .up, .down:
@@ -178,6 +181,12 @@ final class ProjectsSearch: ObservableObject {
     func close() { isOpen = false }
 }
 
+private extension Route {
+    /// A page opened from anywhere has nothing to look through. The search it was opened from
+    /// waits for the way back, and leaves it the keys and Esc.
+    var isSearched: Bool { place == nil }
+}
+
 /// What the section shows: Workspaces' screens, or why they wait.
 struct ProjectsSectionView: View {
     @ObservedObject var host: WorkspacesHost
@@ -227,7 +236,9 @@ private struct ProjectsAccessoryControls: View {
     @Environment(\.switchIsCrowded) private var isCrowded
 
     var body: some View {
-        if let name = state.accountFilter {
+        if !state.route.isSearched {
+            EmptyView()
+        } else if let name = state.accountFilter {
             AccountFilterChip(state: state, accountName: name)
         } else {
             SearchControl(state: state, search: search, focused: focused, isSnapshotRender: isSnapshotRender)

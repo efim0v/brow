@@ -10,7 +10,7 @@ import SwiftUI
 struct QuestionTreeView: View {
     let section: QuestionsSection
     @ObservedObject var model: QuestionsModel
-    /// The question or the branch to show; nil: all of it.
+    /// The question or the branch to move to; nil: it stays where it was left.
     let at: String?
 
     var body: some View {
@@ -20,6 +20,7 @@ struct QuestionTreeView: View {
                 Text(model.trees.isEmpty ? "No tree yet." : "\(model.trees.flatMap(\.items).count) pieces of work")
                     .font(.system(size: 13)).foregroundStyle(NotchTheme.secondary())
             }
+            .onChange(of: at, initial: true) { section.arrived() }
     }
 }
 

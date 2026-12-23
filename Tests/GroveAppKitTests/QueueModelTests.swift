@@ -187,7 +187,7 @@ final class QueueModelTests: XCTestCase {
         XCTAssertEqual(SessionMove.question(state: .yourTurn, preview: nil, hasBackgroundCommand: false, alarm: alarm, to: "Personal"),
                        alarm + " Move it all the same?", "also when nothing else is in the way")
         XCTAssertEqual(SessionMove.question(state: .working, preview: nil, hasBackgroundCommand: false, alarm: alarm, to: "Personal"),
-                       alarm + " Claude is working: this stops its turn, and it goes on as Personal.")
+                       alarm + " Claude is working: this stops its turn, and it continues on Personal.")
     }
 
     func testAMoveThatIsDoneSaysWhenAndHowLongItTook() {

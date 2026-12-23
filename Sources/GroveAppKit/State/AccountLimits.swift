@@ -89,10 +89,16 @@ public protocol AccountLimitsProviding: AnyObject {
     /// What the host calls the account that owns any of `dirs`; nil when it does not know
     /// the account. A provider without names leaves Grove's own.
     func label(forConfigDirs dirs: [String]) -> AccountLabel?
+    /// Whether the account's login is dead, so that no session can start as it.
+    func isSignedOut(forConfigDirs dirs: [String]) -> Bool
+    /// Whether the account goes on for money once it is full; nil when nothing says.
+    func credits(forConfigDirs dirs: [String]) -> AccountQueue.Reading.Credits?
 }
 
 public extension AccountLimitsProviding {
     func label(forConfigDirs dirs: [String]) -> AccountLabel? { nil }
+    func isSignedOut(forConfigDirs dirs: [String]) -> Bool { false }
+    func credits(forConfigDirs dirs: [String]) -> AccountQueue.Reading.Credits? { nil }
 
     /// What `account`, one of Grove's `accounts`, is called: the host's name for it, else
     /// Grove's own. Two of Grove's accounts can get one name from the host — two folders of

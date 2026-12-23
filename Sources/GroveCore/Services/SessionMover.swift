@@ -1114,7 +1114,7 @@ public enum MoveProblem: Error, Sendable, Equatable, CustomStringConvertible {
             return "\((file as NSString).lastPathComponent), which this session was started with, is gone. Without it the session cannot"
                 + " start again."
         case .alreadyThere(let account):
-            return "This session already runs as \(account)."
+            return "This session already runs on \(account)."
         case .alreadyMoving:
             return "This session is being moved already."
         case .alreadyOpening:

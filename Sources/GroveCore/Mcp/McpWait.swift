@@ -124,7 +124,7 @@ extension McpTool {
             // task of the original there: its wait has to be asked for again.
             if let caller = context.caller(), let reading = McpReading.of(configDir: caller.configDir, context: context) {
                 if McpWait.account(reading.org) != account {
-                    return .done(["done": "This session now runs as \(reading.account). Call `limits`, then go on."])
+                    return .done(["done": "This session now runs on \(reading.account). Call `limits`, then go on."])
                 }
                 if let latest = reading.limits.first(where: { $0.name.prefix(40) == limit.prefix(40) }),
                    // The date in the payload is cut to the second.

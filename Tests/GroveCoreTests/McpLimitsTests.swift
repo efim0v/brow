@@ -264,7 +264,7 @@ final class McpLimitsTests: XCTestCase {
         XCTAssertNil(try end { try $0.reading(org: "org-work", week: (100, nil), age: 5) }, "full is full")
         XCTAssertNil(try end { try $0.reading(org: "org-work", week: (60, 54), age: 900) }, "a reading from before the wait says nothing")
         XCTAssertEqual(try end { try $0.account("work", org: "org-new"); try $0.reading(org: "org-new", week: (5, 90), order: 1) },
-                       "This session now runs as Account 2. Call `limits`, then go on.")
+                       "This session now runs on Account 2. Call `limits`, then go on.")
     }
 
     func testWaitingForATime() throws {

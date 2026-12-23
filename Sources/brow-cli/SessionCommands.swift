@@ -104,8 +104,8 @@ func cmdMove(_ rest: [String]) async -> Int32 {
         let gap = journal.gap.map { String(format: " in %.1f s", $0) } ?? ""
         switch journal.step {
         case .moved: print("moved to \(line.to)\(gap): \(journal.newSession)")
-        case .returned: print("back under \(line.from)\(gap): \(journal.oldSession)")
-        case .kept: print("not moved: \(journal.oldSession) \(journal.wasClosed ? "is closed, as before" : "still runs as \(line.from)")")
+        case .returned: print("back on \(line.from)\(gap): \(journal.oldSession)")
+        case .kept: print("not moved: \(journal.oldSession) \(journal.wasClosed ? "is closed, as before" : "still runs on \(line.from)")")
         default: print("not running: \(journal.oldSession)")
         }
         for line in [journal.problem].compactMap({ $0 }) + (journal.notes ?? []) { print("  \(line)") }
@@ -188,7 +188,7 @@ private func resumeClosed(_ id: String, as target: AccountConfig?, accounts: [Ac
     let target = target ?? accountToResume(session, accounts: accounts, folders: folders)
     let plan = try await mover.plan(resuming: session, as: target, accounts: accounts)
     if flags.contains("--dry-run") {
-        print("opens as \(target.name)\(plan.isOwn ? "" : ", in a copy of the conversation")")
+        print("opens on \(target.name)\(plan.isOwn ? "" : ", in a copy of the conversation")")
         return 0
     }
     let isHere = !flags.contains("--new-tab") && !flags.contains("--json") && isatty(STDIN_FILENO) == 1 && isatty(STDOUT_FILENO) == 1

@@ -6,6 +6,8 @@ description: How to work well with the user's limits, questions and other Claude
 
 Brow is the user's Mac app for Claude accounts and sessions, and the user has set it up for you. A tool that is named here and that you do not have is switched off by the user: go on without it.
 
+Where it says here that you are woken, that is so in a terminal. In an editor or the desktop app only `wait` wakes you, and a run under `claude -p` is over with its turn. The answers of the tools say so: do the rest first, look once with the tool they name before you end your turn, and tell the user what still waits.
+
 ## A question for the user
 
 `ask` leaves it in Brow. The user sees it from any session and answers when they have a minute; you go on.

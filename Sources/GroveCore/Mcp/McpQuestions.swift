@@ -10,7 +10,7 @@ import Foundation
 extension McpTool {
     static let ask = McpTool(
         name: "ask", group: .questions, title: "Ask the user",
-        summary: "Leave questions for the user in Brow and go on working; the answer comes back by itself.",
+        summary: "Leave questions for the user in Brow and go on working; they answer when they have a minute.",
         arguments: ["questions": [
             "type": "array",
             "items": [
@@ -70,15 +70,11 @@ extension McpTool {
             let store = try HarnessStore(folder: .live(home: context.home, environment: context.environment))
             var tools = AgentTools(store: store, asker: Asker(session),
                                    timeZone: context.timeZone, now: context.now)
+            tools.afterTurn = context.afterTurn
             var taken: [DeliveredAnswer] = []
             tools.onTaken = { taken = $0 }
             let output = try JSONSerialization.jsonObject(with: tools.call(tool, JSONSerialization.data(withJSONObject: arguments)))
-            var answer = output as? [String: Any] ?? [:]
-            if tool == .ask, !context.canBeWoken {
-                answer["next"] = "This run ends with its turn, so the answer will not reach it. Where it can be taken back, go on with your advice; "
-                    + "leave the rest undone. Name the question in your report."
-            }
-            let given = taken
+            let answer = output as? [String: Any] ?? [:], given = taken
             return given.isEmpty ? .answer(answer) : .delivery(answer) { try? store.giveBack(given) }
         } catch {
             return .problem(error.localizedDescription)

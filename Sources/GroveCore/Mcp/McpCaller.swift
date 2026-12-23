@@ -47,17 +47,41 @@ public struct McpContext {
         environment["CLAUDE_CONFIG_DIR"].flatMap { $0.hasPrefix("/") ? $0 : nil }.map { $0.count > 1 && $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
     }
 
-    /// Claude Code can go on with this session after its turn has ended, when something it waits
-    /// for has come. Not so under `claude -p` and in a program that uses Claude Code: such a run
-    /// ends with its turn, and one that waits stands still.
-    var canBeWoken: Bool {
-        guard let entry = environment["CLAUDE_CODE_ENTRYPOINT"] ?? caller()?.session?.entrypoint else { return true }
-        return ["cli", "claude-vscode", "claude-desktop"].contains(entry)
+    /// By what the session was started in, which is all that is known at its start. `wait` is
+    /// followed by Claude Code itself and wakes an open session too.
+    public var afterTurn: AfterTurn {
+        switch environment["CLAUDE_CODE_ENTRYPOINT"] ?? caller()?.session?.entrypoint {
+        case nil, "cli"?: return .woken
+        case "claude-vscode"?, "claude-desktop"?: return .open
+        default: return .over
+        }
     }
 
     /// The session that is calling. Looked up on every call: `/clear` and `/resume` change
     /// the session inside one process, `/login` the account inside one folder.
     public func caller() -> McpCaller? { McpCaller.find(self) }
+}
+
+/// What becomes of a session when its turn is over and something comes that it waits for. It is
+/// told no more than what is true for it: one that ends its turn to be woken, and never is, has
+/// left its work lying.
+public enum AfterTurn: Sendable {
+    /// Brow wakes it: a waiter sits there (`BusWaiter`).
+    case woken
+    /// It stays open, and nobody wakes it: in an editor and in the desktop app.
+    case open
+    /// `claude -p`, and a program that uses Claude Code: such a run ends with its turn, and one
+    /// that waits stands still.
+    case over
+}
+
+extension HarnessStore {
+    /// The same at this moment, for a session that began as `started`. In a terminal the waiter can
+    /// be missing: the session's hooks are off, or the plugin came while it was open.
+    func afterTurn(of asker: Asker, _ started: AfterTurn) throws -> AfterTurn {
+        guard started == .woken else { return started }
+        return try asker.process.map(hearing().contains) == true ? .woken : .open
+    }
 }
 
 /// The session on the other end of the pipe. Never taken from what the model says: a tool

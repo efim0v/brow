@@ -132,7 +132,9 @@ func cmdAsk(_ rest: [String]) -> Int32 {
         }
         let store = try HarnessStore()
         let asker = try currentAsker(parsed, store)
-        try printObject(AgentTools(store: store, asker: asker).call(.ask, input))
+        var tools = AgentTools(store: store, asker: asker)
+        tools.afterTurn = McpContext().afterTurn
+        try printObject(tools.call(.ask, input))
         if let seconds = parsed.options["--wait"].flatMap(Double.init) { return try waitAndPrint(store, asker, seconds) }
         return 0
     }

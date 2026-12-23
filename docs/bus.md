@@ -28,6 +28,10 @@ $ brow bus
 
 `brow bus --json` prints the same for scripts. A session is called by the name you gave it with `/rename`, otherwise by its folder. A command outside a session is "a terminal".
 
+## What the user can do
+
+The **Agents** section of the panel shows the same, and there the user can free a thing, give it to another session, or keep it. Whatever was started there goes on: Brow stops no command. Whose turn has come and has not begun loses nothing by it: it stands first in line again, and with **Skip it** right behind the next one.
+
 ## What it is not
 
 It is an agreement between those who use it, not a lock on the server. Someone who deploys without asking is not stopped, and a lock the server has of its own is still needed for people on other Macs.

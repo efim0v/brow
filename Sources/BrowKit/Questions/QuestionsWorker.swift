@@ -141,7 +141,7 @@ final class QuestionsWorker: @unchecked Sendable {
             } catch {
                 failures += 1
                 next.state = last.state
-                next.problem = "Your questions can’t be read now. " + Self.words(for: error)
+                next.problem = "Your questions can't be read now. " + Self.words(for: error)
             }
         }
         let state = next.state

@@ -287,7 +287,9 @@ public final class WorkTrees: @unchecked Sendable {
             for index in progress.indices { progress[index].session = try progress[index].session.map(store.currentSession(of:)) }
             var known = Dictionary(sessions.map { ($0.id, $0) }) { first, _ in first }
             let named = Set(questions.compactMap(\.session) + progress.compactMap(\.session) + trees.flatMap { $0.sources.compactMap(\.session) })
-            for (id, folder) in try store.folders() where named.contains(id) {
+            for (seen, folder) in try store.folders() {
+                let id = try store.currentSession(of: seen)
+                guard named.contains(id) else { continue }
                 var session = known[id] ?? QuestionTree.Session(id: id, name: (folder as NSString).lastPathComponent)
                 if session.folder == nil { session.folder = folder }
                 known[id] = session

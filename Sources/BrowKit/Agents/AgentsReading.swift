@@ -151,15 +151,18 @@ public struct SharedThing: Sendable, Equatable, Identifiable {
         public let how: How
         /// What it started may still be going on there.
         public let mayStillRun: Bool
+        /// What its session left for the next one. Between some it is not handed on, but the user sees it.
+        public let note: String?
         var block: String
 
-        public init(who: AgentParty, purpose: String, from: Date, to: Date, how: How, mayStillRun: Bool = false) {
+        public init(who: AgentParty, purpose: String, from: Date, to: Date, how: How, mayStillRun: Bool = false, note: String? = nil) {
             self.who = who
             self.purpose = purpose
             self.from = from
             self.to = to
             self.how = how
             self.mayStillRun = mayStillRun
+            self.note = note
             block = SharedThing.block(who, from)
         }
 
@@ -190,6 +193,9 @@ public struct SharedThing: Sendable, Equatable, Identifiable {
     var isInUse: Bool { hold != nil }
     /// Whose turn it is can be skipped: somebody waits who could go first.
     var canSkip: Bool { hold?.state == .offered && !line.isEmpty }
+
+    /// Nobody would miss it.
+    var canForget: Bool { hold == nil && line.isEmpty }
 
     /// When each place in line gets its turn, if everyone takes as long as they said; nil while
     /// the user keeps it, who said nothing.

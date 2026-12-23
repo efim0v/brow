@@ -84,7 +84,8 @@ final class ResumeAccountTests: XCTestCase {
         XCTAssertEqual(pick(["/a/pear": half, "/a/plum": free], asking: ["/a/plum"]), "/a/pear")
         let queue = AccountQueue(["/a/pear", "/a/plum", "/a/fig"], endsOnCredits: true)
         XCTAssertEqual(pick(["/a/pear": full, "/a/plum": free, "/a/fig": half], queue: queue, asking: ["/a/plum"]), "/a/fig")
-        XCTAssertEqual(pick(["/a/pear": full, "/a/plum": free, "/a/fig": full], queue: queue, asking: ["/a/plum"]), "/a/plum", "before money is spent")
-        XCTAssertEqual(pick(["/a/pear": full, "/a/plum": full, "/a/fig": full], queue: queue, asking: ["/a/plum"]), "/a/fig")
+        let paid = reading(week(99), credits: .on)
+        XCTAssertEqual(pick(["/a/pear": full, "/a/plum": free, "/a/fig": paid], queue: queue, asking: ["/a/plum"]), "/a/plum", "before money is spent")
+        XCTAssertEqual(pick(["/a/pear": full, "/a/plum": full, "/a/fig": paid], queue: queue, asking: ["/a/plum"]), "/a/fig")
     }
 }

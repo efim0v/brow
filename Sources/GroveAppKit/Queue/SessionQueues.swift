@@ -130,7 +130,7 @@ public final class SessionQueues: ObservableObject {
     /// Places that are being looked at.
     private var looking: Set<Place> = []
     /// The folder with the permissions its project has.
-    func place(_ folder: String) -> Place { Place(folder: folder, skipsPermissions: state?.effectiveSkipPermissions(cwd: folder) ?? false) }
+    public func place(_ folder: String) -> Place { Place(folder: folder, skipsPermissions: state?.effectiveSkipPermissions(cwd: folder) ?? false) }
 
     // MARK: - A session's queue
 

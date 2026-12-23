@@ -83,7 +83,7 @@ final class HeldNotices {
         let now = clock()
         var waiting: [String: HeldMessage] = [:], next: Date?
         for message in model.isOn ? model.reading.held : [] {
-            let pair = AgentTalk.id(message.from, message.to), due = message.why == .modeUnknown ? message.at + Self.after : message.at
+            let pair = AgentTalk.id(message.from, message.to), due = message.why == .modeUnknown ? message.at + Self.after : .distantPast
             if due > now { next = min(next ?? .distantFuture, due) } else if waiting[pair] == nil { waiting[pair] = message }
         }
         let settled = told.keys.filter { waiting[$0]?.id != told[$0] }

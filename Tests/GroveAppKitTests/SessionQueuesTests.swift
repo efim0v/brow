@@ -48,9 +48,13 @@ final class SessionQueuesTests: XCTestCase {
         private(set) var looks = 0
         init(_ news: [MoveNews] = [], end: MoveEnd) { (self.news, self.end) = (news, end) }
 
-        private(set) var named: Set<String> = []
+        /// Every name it was given for an account. Two cards may ask at once.
+        var named: Set<String> { lock.withLock { heard } }
+        private var heard: Set<String> = []
+        private let lock = NSLock()
+        private func hear(_ accounts: [AccountConfig]) { lock.withLock { heard.formUnion(accounts.map(\.name)) } }
         func losses(_ session: String, to account: AccountConfig, accounts: [AccountConfig]) async -> [String] {
-            named.formUnion([account.name] + accounts.map(\.name))
+            hear([account] + accounts)
             return losses
         }
 
@@ -62,7 +66,7 @@ final class SessionQueuesTests: XCTestCase {
         func move(_ session: String, to account: AccountConfig, accounts: [AccountConfig], newTab: Bool,
                   news tell: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd {
             asked.append((session, account.name, newTab))
-            named.formUnion([account.name] + accounts.map(\.name))
+            hear([account] + accounts)
             for item in news { tell(item) }
             await withCheckedContinuation { done in DispatchQueue.global().async { self.gate.wait(); done.resume() } }
             return end

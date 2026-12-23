@@ -31,6 +31,22 @@ final class QuestionPagesTests: XCTestCase {
         return (host, notch, host.section, world)
     }
 
+    /// Nothing is read then, and there is no tab yet.
+    func testAClickOnANoticeThatStartedBrowOpensItsQuestion() throws {
+        let world = try PanelPages.world(.questions, now: now)
+        let notch = try NotchRender.open(store: world.store, clock: PanelClock(now: { [now] in now }), tab: .limits,
+                                         screen: MadeUpLimits.screen14, host: world.host, pinned: false)
+        defer { notch.controller.hide() }
+        let host = QuestionsHost(model: QuestionsModel(clock: { [now] in now }))
+        host.notch = notch.controller
+        host.clicked("q-breaks")
+        XCTAssertEqual(host.section.page, .home)
+        host.model.show(MadeUpQuestions.reading(now: now))
+        settle()
+        XCTAssertEqual(host.section.page, .question("q-breaks"))
+        XCTAssertEqual(notch.controller.model.tab, .questions)
+    }
+
     private func settle(_ seconds: TimeInterval = 0.3) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
 
     // MARK: - Keys

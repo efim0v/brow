@@ -168,7 +168,7 @@ final class AppStateActionTests: XCTestCase {
             let call = try XCTUnwrap(runner.calls(startingWith: "new-workspace").first)
             let commandIndex = try XCTUnwrap(call.args.firstIndex(of: "--command"))
             let command = call.args[commandIndex + 1]
-            XCTAssertTrue(isAnswered ? command.contains("--resume 's1' 'The user has answered") && command.contains("Sans") : command.hasSuffix("--resume 's1'"), command)
+            XCTAssertTrue(isAnswered ? command.contains("--resume 's1' $'The user has answered") && command.contains("Sans") : command.hasSuffix("--resume 's1'"), command)
         }
     }
 

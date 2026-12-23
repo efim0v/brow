@@ -41,9 +41,17 @@ final class SessionQueuesTests: XCTestCase {
         private(set) var asked: [(session: String, account: String, newTab: Bool)] = []
         private(set) var prompts: [String?] = []
         var losses: [String] = []
+        /// What it has to say about Claude Code, and how often it was asked.
+        var warning: String?
+        private(set) var looks = 0
         init(_ news: [MoveNews] = [], end: MoveEnd) { (self.news, self.end) = (news, end) }
 
         func losses(_ session: String, to account: AccountConfig, accounts: [AccountConfig]) async -> [String] { losses }
+
+        func alarm() async -> String? {
+            looks += 1
+            return warning
+        }
 
         func move(_ session: String, to account: AccountConfig, accounts: [AccountConfig], newTab: Bool,
                   news tell: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd {
@@ -339,6 +347,38 @@ final class SessionQueuesTests: XCTestCase {
     }
 
     /// Its turn is over, and its agents would stop without a word.
+    /// A Claude Code that loses something is not found out by the session that is moved.
+    func testAClaudeCodeThatLosesThingsIsAskedAboutFirst() async {
+        let state = state(), engine = Engine(end: .moved(session: "new", pause: nil, note: nil))
+        engine.warning = "Claude Code 2.1.360 is new. Brow's test copy lost: the goal."
+        state.queues.mover = engine
+        // Nobody has opened the panel or asked before: the click itself waits for the answer.
+        state.queues.move(ref(state), to: "personal")
+        await wait("asked") { state.queues.moves["old"]?.phase == .asking("Claude Code 2.1.360 is new. Brow's test copy lost: the goal. Move it all the same?") }
+        XCTAssertEqual(engine.asked.count, 0)
+        state.queues.confirm("old")
+        await wait("moved by hand all the same") { engine.asked.count == 1 }
+        engine.gate.signal()
+        await wait("done") { state.queues.moves["old"]?.isMoved == true }
+    }
+
+    func testClaudeCodeIsLookedAtWhereAMoveIsNear() async {
+        let state = state(), engine = Engine(end: .kept("")), files = Files()
+        state.queues.mover = engine
+        state.queues.store = files
+        await wait("read") { state.queues.isRead }
+        state.queues.refresh()
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(engine.looks, 0, "the panel is closed, and nobody has a queue")
+        files.set(AccountQueue(["/made-up/work", "/made-up/personal"]), for: "old")
+        state.queues.reload()
+        await wait("the queue") { !state.queues.queues.isEmpty }
+        state.queues.refresh()
+        await wait("looked") { engine.looks == 1 }
+        state.config.accounts = [state.config.accounts[0]]
+        XCTAssertNil(state.queues.rehearse(), "with one account nothing is moved")
+    }
+
     func testWhatRunsBehindATurnIsAskedAbout() async {
         let state = state()
         let engine = Engine(end: .moved(session: "new", pause: nil, note: nil))

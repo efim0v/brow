@@ -92,6 +92,8 @@ extension SessionMover {
         let asks: Bool
         /// As far as its transcript says it is on a login of the account, not on a key of the shell's.
         let isOnALogin: Bool
+        /// What its user has to know before, in words.
+        public var losses: [String] { move.losses }
         /// It opens under its own account, as itself.
         public var isOwn: Bool { AccountQueue.key(move.from.configDir) == AccountQueue.key(move.to.configDir) }
     }
@@ -164,16 +166,19 @@ extension SessionMover {
         // Under its own account whatever stands in the way is the user's to see there.
         if !isOwn, let obstacle = readiness.obstacles.first(where: { !$0.isAsked }) { throw MoveProblem.notReady(target.name, obstacle) }
         let record = RegisteredSession(pid: 0, sessionId: session.id, cwd: session.cwd, status: nil, configDir: session.configDir)
-        let plan = Plan(session: record, from: isOwn ? target : from, to: target, root: moved.root(of: session.id), process: .nobody,
+        var plan = Plan(session: record, from: isOwn ? target : from, to: target, root: moved.root(of: session.id), process: .nobody,
                         transcript: session.transcript, cwd: cwd, flags: flags,
                         title: state.title ?? (cwd as NSString).lastPathComponent, place: nil, run: nil, carried: [:],
                         hasCmuxHooks: false, asksAboutChrome: readiness.asksAboutChrome,
                         isQueued: queues.queue(for: session.id) != nil, app: nil)
         if !isOwn {
+            let checked = plan
             async let login = signedIn(target)
-            async let rehearsal = copy(plan, as: nil)
+            async let rehearsal = copy(checked, as: nil)
+            async let alarm = trial.alarm()
             guard try await login else { throw MoveProblem.signedOut(target.name) }
             if let failure = await rehearsal { throw MoveProblem.cannotCopy(failure) }
+            if let alarm = await alarm { plan.losses.insert(alarm, at: 0) }
         }
         return ResumePlan(move: plan, now: now, accounts: accounts,
                           asks: !readiness.obstacles.isEmpty || !readiness.questions.isEmpty, isOnALogin: state.credential == "login")
@@ -236,6 +241,7 @@ extension SessionMover {
         // nobody knows any more.
         var stopped = ContinuePrompt(moved: true, work: OpenWork.read(transcript: plan.transcript, since: lastWord(plan).addingTimeInterval(-24 * 3600)))
         look(at: &journal, telling: &stopped)
+        if goesOn, stopped.work.hasWait { forgetWaits(journal) }
         if let failure = await open(journal.copy!, session: newSession, in: journal.to, resumed, run: run, prompt: goesOn ? stopped.text : nil, saying, opening) {
             await giveUp(&journal, because: failure, progress)
         } else {

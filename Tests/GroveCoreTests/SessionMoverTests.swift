@@ -65,6 +65,7 @@ final class SessionMoverTests: XCTestCase {
         $from .= "{\"type\":\"mode\",\"remoteSourced\":true}\n" if -e "$dir/from-outside";
         spill("$dir/projects/$name/$id.jsonl", "$from$text");
         spill("$dir/copied-with", ($ENV{CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING} // "") . (slurp("$dir/file-history/$old/v1") // ""));
+        if (opendir(my $h, "$dir/file-history/$old")) { mkdir "$dir/file-history/$id"; for (grep { !/^\./ } readdir $h) { spill("$dir/file-history/$id/$_", slurp("$dir/file-history/$old/$_")) } }
         note(after("--resume") =~ /^\Q$dir\E\/projects\/\Q$name\E\// ? "copy" : "copy-from-outside", $id); exit 0;
     }
     my $id = after("--resume"); my $record = "$dir/sessions/$$.json"; my $at = int(time * 1000);
@@ -294,6 +295,25 @@ final class SessionMoverTests: XCTestCase {
         XCTAssertNil(journal.notes)
     }
 
+    /// Seen with real sessions: told to call `wait` again by us and not to call it by Claude Code, which
+    /// had found the note of the old one, a copy did nothing, and its limit began anew without it.
+    func testTheNoteOfAWaitThatIsGoneStaysBehind() async throws {
+        let terminal = try start()
+        _ = try current()
+        try add([#"{"type":"assistant","timestamp":"\#(now)","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"mcp__plugin_brow_brow__wait","input":{"until":"reset"}}]}}"#,
+                 #"{"type":"user","timestamp":"\#(now)","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"Started server-side task w1. It keeps running on the server."}]}}"#],
+                to: session, first)
+        let notes = "\(project(first))/\(session)/mcp-tasks"
+        try FileManager.default.createDirectory(atPath: notes, withIntermediateDirectories: true)
+        try write(["taskId": "w1", "serverName": "plugin:brow:brow"], to: notes + "/mcp-task-w1.meta.json")
+        try write(["taskId": "d1", "serverName": "deployer"], to: notes + "/mcp-task-d1.meta.json")
+        let journal = try await move(mover(terminal))
+        terminal.wait(for: "call `limits` first, and `wait` again")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: "\(project(second))/\(journal.newSession)/mcp-tasks"), ["mcp-task-d1.meta.json"],
+                       "another server's task may go on")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: notes).count, 2, "the original loses nothing")
+    }
+
     // MARK: - What the session works with
 
     private func add(_ lines: String...) throws {
@@ -514,6 +534,31 @@ final class SessionMoverTests: XCTestCase {
         terminal.wait(for: "The session was moved to another account by Brow.")
         XCTAssertFalse(terminal.output.contains("still stands"))
         XCTAssertFalse(terminal.output.contains("still set"))
+    }
+
+    /// Before the session is ended, and after it runs again: what an update of Claude Code has changed.
+    func testAClaudeCodeThatLosesTheGoalIsNamedBeforeAndInTheJournal() async throws {
+        let version = root.appendingPathComponent("versions/2.1.360")
+        let forgetful = Self.standIn.replacingOccurrences(of: #""$from$text""#, with: #"$from . join("", grep { !/goal_status/ } split(/^/, $text))"#)
+        XCTAssertNotEqual(forgetful, Self.standIn)
+        try PrivateFile.write(Data(forgetful.utf8), to: version, mode: 0o755)
+        try FileManager.default.removeItem(at: claude)
+        try FileManager.default.createSymbolicLink(at: claude, withDestinationURL: version)
+        let terminal = try start()
+        let mover = try mover(terminal)
+        let alarm = "Claude Code 2.1.360 is new. Brow's test copy lost: the goal."
+        let plan = try await mover.plan(try current(), to: second, accounts: [first, second])
+        XCTAssertEqual(plan.losses.first, alarm)
+
+        // This one has no goal to lose: it says nothing of that.
+        try add([#"{"type":"tide-table","timestamp":"\#(now)"}"#], to: session, first)
+        let journal = try await mover.move(plan)
+        XCTAssertEqual(journal.claude, "2.1.360")
+        XCTAssertEqual(journal.unknown, ["record tide-table": 1])
+        XCTAssertEqual(journal.news, "Brow has no word yet for: record tide-table.")
+        XCTAssertEqual(mover.journals.all().first, journal, "on file as well")
+        XCTAssertEqual(mover.trial.known()?.lost, [.goal])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: folders.rehearsal.path))
     }
 
     // MARK: - The queue

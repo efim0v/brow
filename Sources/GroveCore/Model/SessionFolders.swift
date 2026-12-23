@@ -30,4 +30,7 @@ public struct SessionFolders: Sendable, Equatable {
     /// Copies of the `brow` tool that sessions run under.
     public var bin: URL { root.appendingPathComponent("bin", isDirectory: true) }
     public var queues: URL { root.appendingPathComponent("queues.json") }
+    /// What came of trying each Claude Code (`CopyRehearsal`), and the folder it is tried in.
+    public var rehearsals: URL { root.appendingPathComponent("rehearsals.json") }
+    public var rehearsal: URL { root.appendingPathComponent("rehearsal", isDirectory: true) }
 }

@@ -33,7 +33,7 @@ if [[ ! -f "$PROF" || ${#OBJECTS[@]} -eq 0 ]]; then
 fi
 
 # Excluded from the logic gate (validated by other means, not unit coverage).
-GATE_IGNORE='Tests|\.build|GroveAppKit/Views/|WorkspacesMenuBarController|DesignSystem|GroveLog|Snapshot/SnapshotMode|Services/Cmux|Diagnostics/CmuxProbe|BrowKit/|BrowApp/|brow-cli/'
+GATE_IGNORE='Tests|\.build|GroveAppKit/Views/|DesignSystem|GroveLog|Snapshot/SnapshotMode|Services/Cmux|Diagnostics/CmuxProbe|BrowKit/|BrowApp/|brow-cli/'
 # BrowKit's line: Model/, State/ and all of Pet/, the pet's views (PetCanvas, PetLayerView),
 # its senses (PetSenses) and its perf log (PetPerfLog) included. Left out: BrowKit's other
 # views, the notch window, the app delegate and its log (render tests and the app cover those).

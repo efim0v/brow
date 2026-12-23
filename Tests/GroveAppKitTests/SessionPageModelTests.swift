@@ -162,7 +162,8 @@ final class SessionPageModelTests: XCTestCase {
         script.steps = [0, 0.2, 0.1, 0.6]
         script.countTakes = .milliseconds(400)
         var seen: [Double] = []
-        let watch = model.$page.sink { if case .counting(let part)? = $0?.count { seen.append(part) } }
+        // The page is published for other reasons too, with the same count as before.
+        let watch = model.$page.sink { if case .counting(let part)? = $0?.count, part != seen.last { seen.append(part) } }
         defer { watch.cancel() }
         var following = Task { await model.follow(id, reader: script) { nil } }
         await until("it is counted") { model.page?.usage != nil }

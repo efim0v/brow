@@ -41,6 +41,32 @@ public func shellQuote(_ s: String) -> String {
 
 private func isControl(_ byte: UInt8) -> Bool { byte < 0x20 || byte == 0x7F }
 
+/// The way back from `shellQuote`: the text that is quoted at the start of `line`, in either form.
+/// nil when none is, or its quote is never closed.
+public func shellUnquote(_ line: some StringProtocol) -> String? {
+    let quote = UInt8(ascii: "'"), backslash = UInt8(ascii: "\\"), digits = UInt8(ascii: "0")...UInt8(ascii: "7")
+    let escapes = line.utf8.starts(with: "$'".utf8)
+    guard escapes || line.utf8.first == quote else { return nil }
+    var rest = Array(line.utf8.dropFirst(escapes ? 2 : 1))[...], text: [UInt8] = []
+    while let byte = rest.popFirst() {
+        switch byte {
+        case quote where !escapes && rest.starts(with: "\\''".utf8):
+            text.append(quote)
+            rest = rest.dropFirst(3)
+        case quote:
+            return String(decoding: text, as: UTF8.self)
+        case backslash where escapes && rest.count >= 3 && rest.prefix(3).allSatisfy(digits.contains):
+            text.append(rest.prefix(3).reduce(0) { $0 &* 8 &+ ($1 - digits.lowerBound) })
+            rest = rest.dropFirst(3)
+        case backslash where escapes:
+            if let escaped = rest.popFirst() { text.append(escaped) }
+        default:
+            text.append(byte)
+        }
+    }
+    return nil
+}
+
 extension String {
     /// Without what nobody sees: the characters a terminal obeys, the ones that turn the direction
     /// of writing round, and the ones that only hide something between the letters. For words that

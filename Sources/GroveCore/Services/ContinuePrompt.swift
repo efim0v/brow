@@ -51,9 +51,11 @@ struct ContinuePrompt: Sendable, Equatable {
         }
         if work.hasWorkflows { parts.append("Relaunch a workflow that was running with resumeFromRunId.") }
         if !stoppedCommands.isEmpty {
+            // Asked for "the ones that are still needed", sessions started none and did not say so.
             parts.append("Background commands and monitors that were stopped: "
                          + Self.list(stoppedCommands.suffix(Self.most).map { "`\(Self.line($0))`" }, of: stoppedCommands.count)
-                         + ". Start again the ones that are still needed.")
+                         + ". Nothing starts them again by itself: start each of them again now, as you had started it,"
+                         + " unless what it was for is done.")
         }
         if !leftRunning.isEmpty {
             parts.append("Processes you had started that run still: "

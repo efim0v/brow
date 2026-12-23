@@ -17,6 +17,11 @@ enum QueueWords {
         "All accounts are full. On \(account) it goes on with usage credits, for money" + (step.areOn ? "." : ", if they are on.")
     }
 
+    /// "Spare: sign in again by Thursday. After that a session there stops."
+    static func signIn(_ signIn: AccountLimits.SignIn, of account: String, now: Date) -> String? {
+        signIn.words(now: now).map { "\(account): \($0)." + (signIn.endsAt > now ? " After that a session there stops." : "") }
+    }
+
     /// Under "Usage credits", the step after the accounts. `account`: the last one, whose credits
     /// they are; `isNamed`: the list on the screen ends with another.
     static func creditsLine(_ credits: UsageCredits?, on account: String, isNamed: Bool = false) -> String {

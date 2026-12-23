@@ -151,13 +151,13 @@ final class QueueRenderTests: XCTestCase {
         XCTAssertGreaterThan(try brightest(increased: true), usual + 40)
     }
 
-    /// What an account's credits put on the screen, in the panel as it
+    /// What an account's credits and the end of its sign-in put on the screen, in the panel as it
     /// is and as wide as a session's page.
-    func testCredits() throws {
-        func scene(_ name: String, credits: UsageCredits?) throws {
+    func testCreditsAndSignIns() throws {
+        func scene(_ name: String, credits: UsageCredits?, signInEnds: Double? = nil) throws {
             // Every account full: the card speaks of the credits.
             accounts.accounts[1].week = credits == nil ? 34 : 98
-            accounts.accounts[1].credits = credits
+            (accounts.accounts[1].credits, accounts.accounts[1].signInEnds) = (credits, signInEnds)
             let state = try world(work: 96, queue: []).state
             state.queues.save(QueueOrder(["default", "team", "work"], endsOnCredits: true), for: MadeUpQueue.session)
             for width in [432, 572] as [CGFloat] {
@@ -172,6 +172,9 @@ final class QueueRenderTests: XCTestCase {
         try scene("on", credits: UsageCredits(isOn: true, spent: 12, limit: 50, currency: "USD"))
         try scene("off", credits: UsageCredits(isOn: false))
         try scene("used-up", credits: UsageCredits(isOn: true, isUsedUp: true, spent: 50, limit: 50, currency: "USD"))
+        // Thursday evening; and in the coming hours, when another account goes first.
+        try scene("sign-in-day", credits: nil, signInEnds: 43)
+        try scene("sign-in-hours", credits: nil, signInEnds: 5)
     }
 
     // MARK: - In motion

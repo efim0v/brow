@@ -41,6 +41,7 @@ struct AccountStanding: Equatable {
     }
 
     var place: Place
+    var signIn: AccountLimits.SignIn?
     var credits: UsageCredits?
     var meter: Meter?
     /// When the limit in `meter` begins anew.
@@ -55,6 +56,9 @@ struct AccountStanding: Equatable {
         case .full, .unread, .signedOut, .blocked: return false
         }
     }
+
+    /// Whether it comes after the others: its sign-in ends in the next hours.
+    func comesLast(_ now: Date) -> Bool { signIn.map { $0.endsAt < now.addingTimeInterval(AccountQueue.signInMargin) } ?? false }
 
     /// `models`: the families the session uses; another family's week does not count for it.
     static func of(limits: AccountLimits?, isSignedOut: Bool, obstacle: AccountReadiness.Obstacle?,
@@ -71,7 +75,7 @@ struct AccountStanding: Equatable {
         var standing = AccountStanding(place: .ready, others: others)
         standing.meter = widest.map { Meter(label: $0.label, used: min(max($0.used, 0), 100), stale: limits?.stale ?? false) }
         standing.resetsAt = widest?.resetsAt
-        standing.credits = limits?.credits
+        (standing.signIn, standing.credits) = (limits?.signIn, limits?.credits)
         let full = current.filter { $0.used >= AccountQueue.threshold }
         if isSignedOut { standing.place = .signedOut }
         else if let obstacle { standing.place = .blocked(obstacle) }
@@ -134,11 +138,18 @@ struct AccountStanding: Equatable {
         }
     }
 
-    /// The line under the account's name: what stops it, or its plan; who else uses it, or when
-    /// its limit begins anew.
+    /// "sign in again by Thursday", of an account that has room: another has other worries first.
+    func signInText(now: Date, timeZone: TimeZone = .current) -> String? {
+        canTake ? signIn?.words(now: now, timeZone: timeZone) : nil
+    }
+
+    /// The line under the account's name: what stops it, or its plan; how long its sign-in lasts,
+    /// who else uses it, or when its limit begins anew.
     func line(name: String, plan: String?, now: Date, timeZone: TimeZone = .current) -> String {
         let reason = reason(name: name, now: now, timeZone: timeZone)
         let reset = resetsAt.map { "resets \(QueueClock.time($0, now: now, timeZone: timeZone))" }
+        // There is something to do about it, which is more than who else is on it.
+        if let ends = signInText(now: now, timeZone: timeZone) { return [reason ?? plan, ends].compactMap { $0 }.joined(separator: " · ") }
         // When it has room again is all that matters of a full one, and all that fits.
         if isFull, let reason { return reason }
         return [reason ?? plan, othersText ?? (reason == nil ? reset : nil)].compactMap { $0 }.joined(separator: " · ")
@@ -167,7 +178,7 @@ extension AccountLimits {
             guard let family = scoped.model.flatMap(ModelFamily.init) else { continue }
             windows.append(.init(.model(family), used: scoped.used, resetsAt: scoped.resetsAt))
         }
-        return AccountQueue.Reading(isSignedIn: !isSignedOut, windows: windows, credits: credits)
+        return AccountQueue.Reading(isSignedIn: !isSignedOut, windows: windows, credits: credits, signInEndsAt: signIn?.endsAt)
     }
 }
 

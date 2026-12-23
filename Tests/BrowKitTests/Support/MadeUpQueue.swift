@@ -27,6 +27,8 @@ final class MadeUpQueue: AccountLimitsProviding {
         var resets: Double
         var isSignedOut = false
         var credits: UsageCredits?
+        /// Hours from `now` to the end of its sign-in.
+        var signInEnds: Double?
         /// A model's own week.
         var scoped: [AccountLimits.Scoped] = []
     }
@@ -43,7 +45,10 @@ final class MadeUpQueue: AccountLimitsProviding {
     func limits(forConfigDirs dirs: [String]) -> AccountLimits? {
         account(dirs).map { account in
             AccountLimits(fiveHour: 5, weekly: account.week, stale: false, fiveHourResetsAt: Self.now.addingTimeInterval(4 * 3600),
-                          weeklyResetsAt: Self.now.addingTimeInterval(account.resets * 3600), scoped: account.scoped, credits: account.credits)
+                          weeklyResetsAt: Self.now.addingTimeInterval(account.resets * 3600), scoped: account.scoped, credits: account.credits,
+                          signIn: account.signInEnds.map {
+                              .init(endsAt: Self.now.addingTimeInterval($0 * 3600), command: "CLAUDE_CONFIG_DIR=~/.claude-accounts/\(account.key) claude auth login")
+                          })
         }
     }
     func label(forConfigDirs dirs: [String]) -> AccountLabel? {

@@ -82,7 +82,10 @@ struct AccountQueueScreen: View {
     /// The first account after the current one that could take the session now.
     private func next(_ order: QueueOrder, _ ref: SessionRef) -> String? {
         guard queues.mover != nil, queues.moves[queues.card(of: ref.sessionId)]?.isUnderWay != true else { return nil }
-        return order.upcoming.first { standing($0, ref)?.canTake == true }
+        let now = queues.now()
+        let able = order.upcoming.compactMap { name in standing(name, ref).map { (name: name, comesLast: $0.comesLast(now), canTake: $0.canTake) } }
+            .filter(\.canTake)
+        return (able.first { !$0.comesLast } ?? able.first)?.name
     }
 
     private func standing(_ name: String, _ ref: SessionRef) -> AccountStanding? {
@@ -136,6 +139,12 @@ struct AccountQueueScreen: View {
                 }
                 .transition(.opacity)
             }
+            ForEach(order.accounts, id: \.self) { name in
+                if let signIn = standing(name, ref)?.signIn,
+                   let text = QueueWords.signIn(signIn, of: state.displayName(forAccountNamed: name), now: queues.now()) {
+                    SignInNote(text: text, command: signIn.command)
+                }
+            }
             let early = queues.spendsEarly(order)
             if !early.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -148,5 +157,31 @@ struct AccountQueueScreen: View {
         .font(.system(size: 11.5))
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 3).padding(.top, 9)
+    }
+}
+
+/// An account whose sign-in ends soon, and the command that signs in again.
+private struct SignInNote: View {
+    let text: String
+    let command: String
+    @State private var isCopied = false
+    @Environment(\.groveAccent) private var accent
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10)).foregroundStyle(.orange)
+            Text(text)
+            Spacer(minLength: 4)
+            Button {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(command, forType: .string)
+                isCopied = true
+            } label: {
+                Text(isCopied ? "Copied" : "Copy the command").fontWeight(.medium).foregroundStyle(accent).fixedSize()
+            }
+            .buttonStyle(.plain)
+            .help(command)
+        }
+        .transition(.opacity)
     }
 }

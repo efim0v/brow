@@ -179,7 +179,8 @@ struct AccountQueueStrip: View {
             let standing = standings[name]
             let meter = standing?.meter.map { ", \($0.label) \(Int($0.used.rounded()))%" } ?? ""
             let reason = standing?.reason(name: shown, now: now).map { ", \($0)" } ?? ""
-            return (index == 0 ? "Runs on " : "then ") + shown + meter + reason
+            let signIn = standing?.signInText(now: now).map { ", \($0)" } ?? ""
+            return (index == 0 ? "Runs on " : "then ") + shown + meter + reason + signIn
         }
         return (steps + more + (order.endsOnCredits ? ["then usage credits"] : [])).joined(separator: "; ")
     }

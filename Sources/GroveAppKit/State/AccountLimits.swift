@@ -24,6 +24,32 @@ public struct AccountLimits: Equatable, Sendable {
     public var readAt: Date?
     /// The account's usage credits; nil when nothing says.
     public var credits: UsageCredits?
+    /// nil: the host does not know when it ends.
+    public var signIn: SignIn?
+
+    /// The end of an account's sign-in: a session on it stops there, whatever room it has.
+    public struct SignIn: Equatable, Sendable {
+        public var endsAt: Date
+        /// What signs in again, for any terminal.
+        public var command: String
+
+        public init(endsAt: Date, command: String) {
+            self.endsAt = endsAt
+            self.command = command
+        }
+
+        /// From two days before: "sign in again by Thursday", with the time once a day has to do,
+        /// or when it is over before the day begins. nil: there is time.
+        public func words(now: Date, timeZone: TimeZone = .current) -> String? {
+            let left = endsAt.timeIntervalSince(now)
+            guard left < ClaudeToken.signInNotice else { return nil }
+            guard left > 0 else { return "sign in again" }
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = timeZone
+            let isDay = left > 86_400 && calendar.component(.hour, from: endsAt) >= 6
+            return "sign in again by " + (isDay ? DateFormats.text(endsAt, "EEEE", timeZone: timeZone) : QueueClock.time(endsAt, now: now, timeZone: timeZone))
+        }
+    }
 
     /// One model's week.
     public struct Scoped: Equatable, Sendable {
@@ -44,7 +70,7 @@ public struct AccountLimits: Equatable, Sendable {
 
     public init(fiveHour: Double?, weekly: Double?, stale: Bool, fiveHourResetsAt: Date? = nil,
                 weeklyResetsAt: Date? = nil, noFiveHourLimit: Bool = false, scoped: [Scoped] = [],
-                readAt: Date? = nil, credits: UsageCredits? = nil) {
+                readAt: Date? = nil, credits: UsageCredits? = nil, signIn: SignIn? = nil) {
         self.fiveHour = fiveHour
         self.weekly = weekly
         self.stale = stale
@@ -54,6 +80,7 @@ public struct AccountLimits: Equatable, Sendable {
         self.scoped = scoped
         self.readAt = readAt
         self.credits = credits
+        self.signIn = signIn
     }
 
     /// "5h 42% · week 61%", with "· old" when the reading is stale; nil when neither

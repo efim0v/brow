@@ -5,13 +5,57 @@ import GroveCore
 import XCTest
 @testable import GroveAppKit
 
-/// What the queue says of an account's usage credits.
+/// What the queue says of an account's usage credits, and of a sign-in that is about to end.
 @MainActor
 final class AccountNoticesTests: XCTestCase {
     private let utc = TimeZone(identifier: "UTC")!
     /// Wednesday, 23:40.
     private let now = ISO8601DateFormatter().date(from: "2026-12-23T23:40:00Z")!
     private func at(_ text: String) -> Date { ISO8601DateFormatter().date(from: text)! }
+
+    // MARK: - The end of a sign-in
+
+    private func words(_ end: String) -> String? {
+        AccountLimits.SignIn(endsAt: at(end), command: "claude auth login").words(now: now, timeZone: utc)
+    }
+
+    func testItIsSaidFromTwoDaysBefore() {
+        XCTAssertNil(words("2026-12-26T00:00:00Z"))
+        XCTAssertEqual(words("2026-12-25T20:00:00Z"), "sign in again by Friday")
+        XCTAssertEqual(words("2026-12-25T02:00:00Z"), "sign in again by Fri 02:00", "on Friday it would be too late")
+        XCTAssertEqual(words("2026-12-24T22:10:00Z"), "sign in again by Thu 22:10", "the last day has its time")
+        XCTAssertEqual(words("2026-12-23T23:55:00Z"), "sign in again by 23:55")
+        XCTAssertEqual(words("2026-12-23T23:00:00Z"), "sign in again")
+    }
+
+    private func standing(week: Double, signInEnds end: String, signedOut: Bool = false) -> AccountStanding {
+        .of(limits: AccountLimits(fiveHour: nil, weekly: week, stale: false, weeklyResetsAt: at("2026-12-27T17:00:00Z"),
+                                  signIn: .init(endsAt: at(end), command: "claude auth login")),
+            isSignedOut: signedOut, obstacle: nil, models: [], others: .init(running: 2), now: now)
+    }
+    private func line(_ standing: AccountStanding) -> String { standing.line(name: "Spare", plan: "Max", now: now, timeZone: utc) }
+
+    func testTheRowOfAnAccountWithRoomSaysIt() {
+        XCTAssertEqual(line(standing(week: 8, signInEnds: "2026-12-25T20:00:00Z")), "Max · sign in again by Friday")
+        XCTAssertEqual(line(standing(week: 8, signInEnds: "2027-01-20T20:00:00Z")), "Max · 2 sessions run on it now")
+        XCTAssertEqual(line(standing(week: 100, signInEnds: "2026-12-25T20:00:00Z")), "full until Sun 17:00", "one thing at a time")
+        XCTAssertEqual(line(standing(week: 8, signInEnds: "2026-12-23T20:00:00Z", signedOut: true)), "not signed in · 2 sessions run on it now")
+    }
+
+    func testOnlyTheNextHoursPutItBehindTheOthers() {
+        XCTAssertTrue(standing(week: 8, signInEnds: "2026-12-24T09:00:00Z").comesLast(now))
+        XCTAssertFalse(standing(week: 8, signInEnds: "2026-12-25T20:00:00Z").comesLast(now))
+        let limits = AccountLimits(fiveHour: nil, weekly: 8, stale: false, signIn: .init(endsAt: at("2026-12-24T09:00:00Z"), command: ""))
+        XCTAssertEqual(limits.reading(isSignedOut: false, credits: nil).signInEndsAt, at("2026-12-24T09:00:00Z"), "the engine's rule gets the day")
+    }
+
+    func testTheEditorHasTheCommandReady() {
+        let signIn = AccountLimits.SignIn(endsAt: at("2026-12-23T20:00:00Z"), command: "claude auth login")
+        XCTAssertEqual(QueueWords.signIn(signIn, of: "Spare", now: now), "Spare: sign in again.")
+        XCTAssertNil(QueueWords.signIn(.init(endsAt: at("2027-01-20T20:00:00Z"), command: ""), of: "Spare", now: now))
+        let soon = QueueWords.signIn(.init(endsAt: now.addingTimeInterval(3 * 3600), command: ""), of: "Spare", now: now)
+        XCTAssertTrue(soon?.hasSuffix(". After that a session there stops.") == true, soon ?? "")
+    }
 
     // MARK: - Usage credits
 

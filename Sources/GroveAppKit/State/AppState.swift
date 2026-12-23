@@ -1235,7 +1235,8 @@ extension AppState {
             MirrorAccount(key: accountKey($0), configDir: expandTilde($0))
         }
         do {
-            for id in ids {
+            // The oldest first: if one cannot be deleted, those that are left are still one conversation.
+            for id in ids.reversed() {
                 try TranscriptMirror().purge(sessionId: id, accounts: accts, canonicalDir: canonicalDir, keepsTasks: isContinued)
                 queues.save(QueueOrder([]), for: id)
             }

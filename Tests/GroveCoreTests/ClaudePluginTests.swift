@@ -9,11 +9,11 @@ import XCTest
 final class ClaudePluginTests: XCTestCase {
     private var root = ""
     private var claude: String { root + "/bin/claude" }
-    private let folder = "/Users/me/Library/Application Support/Brow/claude-plugin"
+    private var folder: String { root + "/Library/Application Support/Brow/claude-plugin" }
 
     override func setUpWithError() throws {
         root = try Fixture.tempDir("claude-plugin").path
-        try FileManager.default.createDirectory(atPath: root + "/bin", withIntermediateDirectories: true)
+        for dir in [root + "/bin", folder] { try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true) }
         let script = #"""
         #!/usr/bin/python3 -I
         import json, os, sys
@@ -203,6 +203,19 @@ final class ClaudePluginTests: XCTestCase {
         XCTAssertEqual(gone, .noClaude("no-such-claude-anywhere"))
         let folder = await failure { try await plugin.install(configDir: root + "/none") }
         XCTAssertEqual(folder, .noFolder(root + "/none"), "Claude Code would make it")
+    }
+
+    /// The tool from Homebrew runs before the app was ever opened. Nothing in the account is touched
+    /// for a plugin that is not there yet.
+    func testWithoutTheAppTheUserIsToldToOpenIt() async throws {
+        try FileManager.default.removeItem(atPath: folder)
+        let (fresh, before) = (try account("fresh", servers: ["brow": ["type": "stdio", "command": "/opt/old/brow", "args": ["mcp"]]]), try account("before"))
+        try entry(before) { $0["readFromFolder"] = "/old/claude-plugin" }
+        for dir in [fresh, before] {
+            let failure = await failure { try await plugin.install(configDir: dir) }
+            XCTAssertEqual(failure?.errorDescription, "Open Brow once first: the plugin comes with the app.")
+        }
+        XCTAssertEqual(calls("install") + calls("remove"), [])
     }
 
     /// With settings it cannot read, Claude Code lists no plugin. That is not "missing".

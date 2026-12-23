@@ -16,7 +16,8 @@ private func busUsage() -> String {
                Waits in line, runs the command when its turn has come, and gives the thing back
                when the command is over. Without a turn in 60 minutes, or when Brow's store
                cannot be reached, the command does not run and the exit code is \(BusCommand.notRun).
-               --about says what the thing is and how it is shared. Needed the first time.
+               --about says what the thing is and how it is shared, in at most 200 characters.
+               Needed the first time.
     """
 }
 

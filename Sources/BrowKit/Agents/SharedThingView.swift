@@ -69,6 +69,7 @@ struct SharedThingView: View {
             }
             Spacer(minLength: 0)
         }
+        .environment(\.unreachable, model.reading.unreachable)
     }
 
     private func page(_ rows: SharedThingRows) -> some View {
@@ -137,6 +138,7 @@ struct SharedThingView: View {
                         AccountDot(session)
                         SessionName(session: session, isFocused: section.focus == .holder(session)) { section.press(.holder(session)) }
                             .id(AgentsSpot.holder(session)).layoutPriority(1)
+                        ReachWord(session)
                     } else {
                         Text(hold.who == .you ? "You" : "A terminal").font(.system(size: 13.5, weight: .bold)).foregroundStyle(NotchTheme.primary())
                     }
@@ -200,6 +202,7 @@ struct SharedThingView: View {
                             HStack(spacing: 6) {
                                 AccountDot(session)
                                 Text(session.name)
+                                ReachWord(session)
                             }
                         }
                         .buttonStyle(AgentButtonStyle(isFocused: section.focus == .receiver(session)))
@@ -286,7 +289,10 @@ private struct TurnRow: View {
                     .frame(width: 20, height: 20).background(Circle().fill(NotchTheme.cream))
                 AccountDot(turn.who.session)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(turn.who.name).font(.system(size: 12.5, weight: .bold)).foregroundStyle(NotchTheme.primary())
+                    HStack(spacing: 6) {
+                        Text(turn.who.name).font(.system(size: 12.5, weight: .bold)).foregroundStyle(NotchTheme.primary())
+                        ReachWord(turn.who.session)
+                    }
                     let detail = ["\(turn.purpose.isEmpty ? "" : turn.purpose + ", ")\(AgentsWords.minutes(turn.minutes))",
                                   turn.who.session?.account?.title].compactMap { $0 }.joined(separator: " · ")
                     Text(detail).font(.system(size: 11)).foregroundStyle(NotchTheme.secondary()).help(detail)

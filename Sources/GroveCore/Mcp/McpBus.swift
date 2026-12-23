@@ -29,7 +29,7 @@ extension McpTool {
         summary: "Get your turn with something only one session can use at a time, before you use it.",
         arguments: ["thing": ["type": "string", "description": "Its name in the project, like staging or test-phone."],
                     "minutes": ["type": "integer"], "for": ["type": "string", "description": "What you do with it, in a few words."],
-                    "about": ["type": "string", "description": "What it is and how it is shared. The first time only."],
+                    "about": ["type": "string", "description": "What it is and how it is shared, in one line. The first time only."],
                     "keep": ["type": "boolean", "description": "Also when this session is closed."],
                     "extend": ["type": "boolean", "description": "`minutes` more for what you have."]],
         required: ["thing", "minutes", "for"], readOnly: false,
@@ -61,7 +61,7 @@ extension McpTool {
                         .flatMap { SessionRegistry.sessions(configDir: $0, isLive: context.isLive) }
                         .filter { $0.kind == nil || $0.kind == "interactive" }.map(BusTools.Neighbour.init)
                 },
-                isAgent: context.isAgent)
+                isAgent: context.isAgent, afterTurn: context.afterTurn)
             var taken = BusMail()
             tools.onTaken = { taken = $0 }
             let answer = try tools.call(tool, arguments)

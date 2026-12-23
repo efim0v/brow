@@ -84,13 +84,15 @@ public struct BrowSettings: Codable, Sendable, Equatable {
     /// A notice when a session has stood still for two minutes on a question it left in Brow. On:
     /// only somebody who lets Claude ask here ever gets one, and macOS asks him first.
     public var notifyStandstill: Bool = true
+    /// A notice when a message between two sessions waits for the user's word. On, for the same reason.
+    public var notifyHeldMessages: Bool = true
     /// Whether Workspaces runs (and older builds' menu-bar item and panel material). Older builds
     /// ignore the key and drop it on their next save, and nothing else changes.
     public var workspaces: WorkspacesSettings = WorkspacesSettings()
 
     public init() {}
 
-    enum CodingKeys: String, CodingKey { case accounts, extraDirs, allowPromptFallback, claudePath, earsPlacement, showNotch, showEars, showCalendar, showPet, cardShowNames, cardShape, notifyLimits, notifyThresholds, notifyResets, notifyStandstill, workspaces }
+    enum CodingKeys: String, CodingKey { case accounts, extraDirs, allowPromptFallback, claudePath, earsPlacement, showNotch, showEars, showCalendar, showPet, cardShowNames, cardShape, notifyLimits, notifyThresholds, notifyResets, notifyStandstill, notifyHeldMessages, workspaces }
 
     // `decodeIfPresent` answers nil only for a MISSING key: a key that is PRESENT with a
     // value of the wrong type or an unmatched raw value (a hand edit, or a value a later
@@ -123,6 +125,7 @@ public struct BrowSettings: Codable, Sendable, Equatable {
         notifyThresholds = LimitWarnings.sanitized(field(.notifyThresholds, [Int].self) ?? LimitWarnings.defaultLevels)
         notifyResets = field(.notifyResets, Bool.self) ?? false
         notifyStandstill = field(.notifyStandstill, Bool.self) ?? true
+        notifyHeldMessages = field(.notifyHeldMessages, Bool.self) ?? true
         // Through its raw value: an unknown placement (a later build's third case, a
         // typo from the `plutil` edit the docs suggest) costs this field only.
         earsPlacement = Self.rawValue(field(.earsPlacement, String.self), EarsPlacement.self,

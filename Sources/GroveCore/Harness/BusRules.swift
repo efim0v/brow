@@ -364,11 +364,17 @@ extension BusBoard {
             throw Refusal(why: wish.extend ? "Say what you need more time for." : "Say in a few words what you need \(name) for.")
         }
         if things[name] == nil {
-            guard let about = clean(wish.about, most: BusRules.mostAbout) else {
+            guard let about = clean(wish.about) else {
                 let known = things.keys.sorted()
                 throw Refusal(why: "Nobody has used “\(name)” so far. If it is new, say in `about` what it is and how it is shared, "
                     + "for example \"the test server, one deploy at a time\". "
                     + (known.isEmpty ? "No other things are known." : "Known: \(known.prefix(40).joined(separator: ", "))."))
+            }
+            // It is kept as long as the thing is known, and says to every session how it is shared:
+            // half a rule is none.
+            guard about.count <= BusRules.mostAbout else {
+                throw Refusal(why: "`about` has \(about.count) characters, and at most \(BusRules.mostAbout) are kept. "
+                    + "Say what it is and how it is shared, and name the file for the rest.")
             }
             things[name] = about
         }
@@ -378,10 +384,10 @@ extension BusBoard {
     }
 
     /// One line, without what nobody can see; nil when nothing is left.
-    private func clean(_ text: String?, most: Int) -> String? {
+    private func clean(_ text: String?, most: Int = .max) -> String? {
         guard let text else { return nil }
         let line = text.withoutHidden.split { $0.isNewline || $0 == "\t" }.joined(separator: " ").trimmingCharacters(in: .whitespaces)
-        return line.isEmpty ? nil : String(line.prefix(most))
+        return line.isEmpty ? nil : line.cut(to: most)
     }
 
     private mutating func lineUp(_ wish: Wish, session: String?, run: ProcessIdentity?, _ facts: BusFacts) -> Reservation {
@@ -520,5 +526,15 @@ public enum BusName {
             if !taken.contains(next) { return next }
         }
         return name
+    }
+}
+
+extension String {
+    /// Itself, or its first words with … for the rest. A word that is longer than most is cut where it is.
+    public func cut(to most: Int) -> String {
+        guard count > most else { return self }
+        let head = prefix(most - 1)
+        let end = self[head.endIndex].isWhitespace ? head.endIndex : head.suffix(40).lastIndex(where: \.isWhitespace) ?? head.endIndex
+        return head[..<end].trimmingCharacters(in: .whitespacesAndNewlines) + "…"
     }
 }

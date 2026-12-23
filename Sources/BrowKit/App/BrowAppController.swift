@@ -178,7 +178,7 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
         workspaces.liveChanged = { [weak pet] in pet?.sessions($0) }
         pet.lookAtSessions = { [weak workspaces] in workspaces?.lookAtSessions() }
         // One for the limits, the sessions' queues and the questions: macOS tells one object of a click.
-        let poster: any NotificationPosting & QuestionNoticePosting = SystemNotifications.isSupported ? SystemNotifications() : UnavailableNotifications()
+        let poster: any NotificationPosting & QuestionNoticePosting & HeldNoticePosting = SystemNotifications.isSupported ? SystemNotifications() : UnavailableNotifications()
         workspaces.poster = poster
         workspaces.start()
         questions.notch = panel
@@ -188,7 +188,7 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
             if !claude.isOn { claude.turn(on: true) }
             if !claude.isOn(.messages) { claude.set(.messages, on: true) }
             if let problem = claude.problem { throw BusAgents.Refused(problem) }
-        })
+        }, poster: poster)
         // Off until the user turns it on; even then it reads only what the store has.
         notifier = LimitNotifier(poster: poster)
         notifier.start(store: store)

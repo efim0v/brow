@@ -15,8 +15,18 @@ import GroveCore
 enum PanelPages {
     enum Page: String, CaseIterable {
         case limits, projects, otherFolders, launch, workspaces, graph, stats, statsSettings, settings, createWorkspace
+        case session, queue
+        case questions, question, review, tree
+        case agents, shared
 
-        var tab: NotchTab { self == .limits ? .limits : .projects }
+        var tab: NotchTab {
+            switch self {
+            case .limits: return .limits
+            case .questions, .question, .review, .tree: return .questions
+            case .agents, .shared: return .agents
+            default: return .projects
+            }
+        }
     }
 
     static let longBranch = "feature/PAY-2041-split-payments-with-partial-refunds-and-receipts"
@@ -46,7 +56,9 @@ enum PanelPages {
         state.graphRepoPath = state.snapshots[shop]?.repos.first?.path
         fillBranches(state)
         switch page {
-        case .limits: break
+        case .limits, .questions, .question, .review, .tree, .agents, .shared: break
+        case .session: state.route = .session("s-promo")
+        case .queue: state.route = .queue("s-promo")
         case .projects: state.missingProjects = Set(state.config.projects.map(\.id)).subtracting([shop])
         case .otherFolders: state.route = .otherSessions
         case .launch:
@@ -116,16 +128,57 @@ enum PanelPages {
         let world = try world(page, now: now)
         let notch = try NotchRender.open(store: world.store, clock: PanelClock(now: { now }), tab: page.tab,
                                          screen: screen, host: world.host, pinned: true)
+        addRooms(to: notch.controller)
+        switch page {
+        case .questions: notch.controller.openPinned(on: .questions)
+        case .question: notch.controller.open(.question(MadeUpQuestions.first))
+        case .review:
+            notch.controller.openPinned(on: .questions)
+            (notch.controller.sections.section(.questions) as? QuestionsSection)?.openReview()
+        case .tree: notch.controller.open(.tree(at: nil))
+        case .agents: notch.controller.openPinned(on: .agents)
+        case .shared: notch.controller.open(.shared(MadeUpAgents.first))
+        default: break
+        }
+        notch.pose(expanded: notch.controller.model.tab == .limits)
         return (world, notch)
     }
 
-    /// The width `state`'s screen takes when it is offered `granted`: more, if a row of it has no
+    /// Questions and Agents with something in them. The hosts are gone when this returns; the
+    /// sections stay registered with what they show.
+    static func addRooms(to controller: NotchPanelController) {
+        QuestionsHost(model: MadeUpQuestions.model()).notch = controller
+        AgentsHost(model: MadeUpAgents.model()).notch = controller
+    }
+
+    /// The page alone, as its section draws it, and at the width it is given.
+    static func screen(_ page: Page, world: SessionsWorld, notch: NotchPanelController) throws -> AnyView {
+        switch page {
+        case .questions, .question, .review, .tree:
+            let section = try XCTUnwrap(notch.sections.section(.questions) as? QuestionsSection)
+            switch section.page {
+            case .home: return AnyView(QuestionsHomeView(section: section, model: section.model))
+            case .question(let id): return AnyView(QuestionCardView(section: section, model: section.model, id: id))
+            case .review: return AnyView(QuestionsReviewView(section: section, model: section.model))
+            case .tree(let at): return AnyView(QuestionTreeView(section: section, model: section.model, at: at))
+            }
+        case .agents, .shared:
+            let section = try XCTUnwrap(notch.sections.section(.agents) as? AgentsSection)
+            switch section.page {
+            case .home: return AnyView(AgentsHomeView(section: section, model: section.model))
+            case .shared(let name): return AnyView(SharedThingView(section: section, model: section.model, name: name))
+            }
+        default: return AnyView(RootView(state: world.state).screen)
+        }
+    }
+
+    /// The width a page takes when it is offered `granted`: more, if a row of it has no
     /// way to be that narrow, inside a scroll view too. Its controls are the real ones, in an
     /// offscreen window, since a menu's width is AppKit's own.
-    static func neededWidth(_ state: AppState, granted: CGFloat, height: CGFloat = 600,
+    static func neededWidth(_ state: AppState, screen: AnyView? = nil, granted: CGFloat, height: CGFloat = 600,
                             file: StaticString = #filePath, line: UInt = #line) -> CGFloat {
         _ = NSApplication.shared
-        let view = RootView(state: state).screen
+        let view = (screen ?? AnyView(RootView(state: state).screen))
             .environment(\.groveHost, .notch(width: granted))
             .environment(\.colorScheme, .dark)
         let controller = NSHostingController(rootView: view)

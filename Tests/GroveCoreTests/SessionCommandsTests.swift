@@ -64,6 +64,14 @@ final class SessionCommandsTests: XCTestCase {
         XCTAssertEqual(try brow("queue").output, "")
     }
 
+    /// The plugin of a newer Brow, until that has been opened once: a hook that ends with 2 wakes
+    /// the session and hands it what the tool printed.
+    func testAHookOfANewerPluginWakesNobody() throws {
+        for call in [["bus", "wait-longer"], ["tomorrow", "wait"], ["hook", "tomorrow"]] {
+            XCTAssertEqual(try brow(call[0], call[1]).code, 1, "\(call)")
+        }
+    }
+
     func testWhatItDoesNotKnowIsSaid() throws {
         let unknown = try brow("queue", first, "--set", "fig")
         XCTAssertEqual(unknown.code, 2)

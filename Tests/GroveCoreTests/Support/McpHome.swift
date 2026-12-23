@@ -21,10 +21,10 @@ final class McpHome {
     }
 
     var context: McpContext {
-        McpContext(home: home, browFolder: brow, environment: environment, parent: { [unowned self] in parent },
+        McpContext(home: home, browFolder: brow, environment: environment, parent: { [self] in parent },
                    isLive: { $0.sessionId != "dead" }, now: { [clock] in clock.now },
                    timeZone: TimeZone(secondsFromGMT: 3 * 3600)!, captures: FileStatuslineCaptures(home: home),
-                   nextInQueue: { [unowned self] _ in next })
+                   nextInQueue: { [self] _ in next })
     }
 
     /// Signs a folder in; "default" is `~/.claude`.

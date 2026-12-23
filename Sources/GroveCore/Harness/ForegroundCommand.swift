@@ -20,10 +20,28 @@ public final class ForegroundCommand {
 
     public struct NotStarted: Error { public let code: Int32 }
 
-    /// Starts `words[0]`, a path or a name in `PATH`, and holds it before its first instruction
-    /// until `go`. So whatever has to be written down about it is written before it can do
-    /// anything. One process runs one of these at a time.
+    /// Its other end is the child's: it becomes the command when a byte comes through, and ends
+    /// when this process has gone without one.
+    private let gate: Int32
+    /// Where the child says why it could not become the command; closed when it has.
+    private let failure: Int32
+
+    /// Starts the process that will be `words[0]`, a path or a name in `PATH`, and holds it until
+    /// `go`. So whatever has to be written down about it is written before it can do anything.
+    /// One process runs one of these at a time.
+    ///
+    /// The process is this program first (`become`), and not the command itself, suspended: that
+    /// would stay behind for ever when this process is killed before `go`.
     public init(_ words: [String]) throws {
+        guard let program = ProcessTable.executablePath(of: getpid()) else { throw NotStarted(code: ENOENT) }
+        var (go, no): ([Int32], [Int32]) = ([-1, -1], [-1, -1])
+        guard pipe(&go) == 0, pipe(&no) == 0 else { throw NotStarted(code: errno) }
+        for end in go + no { _ = fcntl(end, F_SETFD, FD_CLOEXEC) }
+        // The child may have been killed: that is told by `wait`, not by a signal here.
+        _ = fcntl(go[1], F_SETNOSIGPIPE, 1)
+        (gate, failure) = (go[1], no[0])
+        defer { close(go[0]); close(no[1]) }
+
         var signals = sigset_t(), before = sigset_t()
         sigemptyset(&signals)
         for number in Self.passedOn { sigaddset(&signals, number) }
@@ -39,7 +57,11 @@ public final class ForegroundCommand {
         for number in Self.passedOn + Self.stops where Self.isDefault(number) { sigaddset(&defaults, number) }
         posix_spawnattr_setsigdefault(&attributes, &defaults)
         posix_spawnattr_setsigmask(&attributes, &before)
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_START_SUSPENDED))
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
+        var files: posix_spawn_file_actions_t?
+        posix_spawn_file_actions_init(&files)
+        defer { posix_spawn_file_actions_destroy(&files) }
+        for end in [go[0], no[1]] { posix_spawn_file_actions_addinherit_np(&files, end) }
 
         Self.terminal = open("/dev/tty", O_RDONLY | O_NOCTTY | O_CLOEXEC)
         for number in Self.passedOn where Self.isDefault(number) {
@@ -52,10 +74,10 @@ public final class ForegroundCommand {
                 if ForegroundCommand.child > 0 { kill(ForegroundCommand.child, number) }
             }
         }
-        let argv = words.map { strdup($0) } + [nil]
+        let argv = ([program] + Self.become + ["\(go[0])", "\(no[1])"] + words).map { strdup($0) } + [nil]
         defer { argv.forEach { free($0) } }
         var pid: pid_t = 0
-        let code = posix_spawnp(&pid, words[0], nil, &attributes, argv, environ)
+        let code = posix_spawn(&pid, program, &files, &attributes, argv, environ)
         guard code == 0 else { throw NotStarted(code: code) }
         self.pid = pid
         Self.child = pid
@@ -70,7 +92,35 @@ public final class ForegroundCommand {
         return unsafeBitCast(action.__sigaction_u.__sa_handler, to: Int.self) != unsafeBitCast(SIG_IGN, to: Int.self)
     }
 
-    public func go() { kill(pid, SIGCONT) }
+    /// How `brow` is called to be the child, before its two pipe ends and the command.
+    public static let become = ["bus", "become"]
+
+    /// The child: waits for `go`, and is the command from then on, the same process.
+    public static func become(_ arguments: [String]) -> Never {
+        guard arguments.count > 2, let gate = Int32(arguments[0]), let failure = Int32(arguments[1]) else { exit(2) }
+        var byte: UInt8 = 0, got = read(gate, &byte, 1)
+        while got < 0 && errno == EINTR { got = read(gate, &byte, 1) }
+        guard got == 1 else { exit(BusCommand.notRun) }
+        close(gate)
+        _ = fcntl(failure, F_SETFD, FD_CLOEXEC)
+        execvp(arguments[2], arguments.dropFirst(2).map { strdup($0) } + [nil])
+        var code = errno
+        _ = write(failure, &code, MemoryLayout<Int32>.size)
+        exit(127)
+    }
+
+    /// Lets it run.
+    public func go() throws {
+        var byte: UInt8 = 1, code: Int32 = 0
+        _ = write(gate, &byte, 1)
+        close(gate)
+        defer { close(failure) }
+        var got = read(failure, &code, MemoryLayout<Int32>.size)
+        while got < 0 && errno == EINTR { got = read(failure, &code, MemoryLayout<Int32>.size) }
+        guard got > 0 else { return }
+        _ = wait()
+        throw NotStarted(code: code)
+    }
 
     /// Never lets it run, for one that is still held.
     public func discard() {

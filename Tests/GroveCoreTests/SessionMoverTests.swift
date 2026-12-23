@@ -362,7 +362,7 @@ final class SessionMoverTests: XCTestCase {
         let terminal = try start()
         let journal = try await move(mover(terminal))
         XCTAssertEqual(journal.step, .returned)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: second.configDir + "/tasks"), [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: second.configDir + "/tasks"))
     }
 
     func testAFolderIsToppedUpAndNothingInItReplaced() throws {

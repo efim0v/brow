@@ -159,6 +159,8 @@ public struct QuestionTree: Sendable, Equatable {
         public let name: String
         /// When it was last published, in its own words.
         public let updated: String?
+        /// The build it asks to try things in.
+        public var build: String?
     }
 
     /// The root first. Every branch before what is under it.
@@ -167,6 +169,8 @@ public struct QuestionTree: Sendable, Equatable {
     public private(set) var threads: [WorkTree.Thread] = []
     /// What could not be read, in words for the user.
     public private(set) var problems: [String] = []
+    /// Some of it is from files that cannot be read now: it is what they said before (`WorkTree.stale`).
+    public private(set) var isPartlyOld = false
     private var places: [String: Int] = [:]
 
     public static let rootID = "root"
@@ -231,6 +235,7 @@ public struct QuestionTree: Sendable, Equatable {
         sources = growing.sources
         threads = parts.trees.flatMap(\.threads)
         problems = parts.trees.flatMap(\.problems)
+        isPartlyOld = parts.trees.contains { !$0.stale.isEmpty }
         settle()
     }
 
@@ -311,7 +316,7 @@ public struct QuestionTree: Sendable, Equatable {
         private mutating func grow(_ tree: WorkTree) {
             let keepers = Dictionary(tree.sources.compactMap { source in source.session.map { (source.name, $0) } }) { first, _ in first }
             let home = project(of: tree.folder, orOf: tree.sources.lazy.compactMap(\.session).first)
-            for source in tree.sources { sources.append(Source(id: id(of: source.name, in: tree), name: source.title, updated: source.updated)) }
+            for source in tree.sources { sources.append(Source(id: id(of: source.name, in: tree), name: source.title, updated: source.updated, build: source.build?.number)) }
             var own: [String: Int] = [:]
             var keeps: [Int: String] = [:]
             for branch in tree.branches {
@@ -471,7 +476,7 @@ extension QuestionTree {
             case .done: return leaf.state.isOver
             case .thread(let id): return !leaf.state.isOver && leaf.item.threads.contains(id)
             case .source(let id): return !leaf.state.isOver && leaf.source == id
-            case .artifacts: return !leaf.item.links.isEmpty
+            case .artifacts: return !leaf.state.isOver && !leaf.item.links.isEmpty
             }
         }
 
@@ -479,7 +484,11 @@ extension QuestionTree {
         public static func shows(_ leaf: Leaf, under filter: Filter?) -> Bool { filter == .done || !leaf.state.isOver }
     }
 
-    public func count(_ filter: Filter) -> Int { nodes.reduce(0) { $0 + ($1.leaf.map(filter.matches) == true ? 1 : 0) } }
+    /// How much there is to see under it: leaves, and for artifacts those of the branches too. 0: a filter
+    /// that shows nothing.
+    public func count(_ filter: Filter) -> Int {
+        nodes.reduce(0) { $0 + ($1.leaf.map(filter.matches) == true ? 1 : 0) + (filter == .artifacts ? $1.artifacts.count : 0) }
+    }
 
     /// The nodes in sight under `filter`, and those it means: a branch with all that leads to them.
     public func sight(under filter: Filter?) -> (shown: [Bool], lit: [Bool]) {
@@ -490,7 +499,7 @@ extension QuestionTree {
             if let leaf = node.leaf {
                 shown[index] = Filter.shows(leaf, under: filter)
                 if let filter { lit[index] = shown[index] && filter.matches(leaf) }
-            } else if filter == .artifacts, !node.artifacts.isEmpty { lit[index] = true }
+            } else if filter == .artifacts, !node.artifacts.isEmpty { (shown[index], lit[index]) = (true, true) }
             if let parent = node.parent {
                 if shown[index] { shown[parent] = true }
                 if lit[index] { lit[parent] = true }

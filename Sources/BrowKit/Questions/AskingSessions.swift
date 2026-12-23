@@ -54,9 +54,6 @@ public struct QuestionSurroundings: Sendable, Equatable {
     public var mayAsk = false
     /// The accounts' places in Brow's colours, by their config folders (`AccountQueue.key`).
     public var colors: [String: Int] = [:]
-    /// The names of the sessions that Projects already knows.
-    public var names: [String: String] = [:]
-
     /// The words of a session may be on the screen: the user's own setting for Projects.
     public var showsMessages = true
 
@@ -103,7 +100,7 @@ final class AskingSessions {
             let standing = AskingSession(id: id, state: state, worksInBackground: record?.status == .shell,
                                          closedSince: state == .closed ? ended : nil,
                                          fullUntil: configDir.flatMap { full[AccountQueue.key($0)] })
-            return SessionFacts(standing, name: around.names[id] ?? preview?.title ?? record?.name ?? cwd.map { ($0 as NSString).lastPathComponent } ?? "A session",
+            return SessionFacts(standing, name: preview?.title ?? record?.name ?? cwd.map { ($0 as NSString).lastPathComponent } ?? "A session",
                                 project: cwd.map { Self.project(of: $0, in: around.projects) }, cwd: cwd, configDir: configDir,
                                 since: state == .closed ? ended : record?.statusUpdatedAt ?? ended, waitingFor: record?.waitingFor,
                                 prompt: around.showsMessages ? preview?.prompt : nil, reply: around.showsMessages ? preview?.reply : nil,

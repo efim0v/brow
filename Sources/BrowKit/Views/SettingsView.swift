@@ -50,16 +50,19 @@ public struct SettingsView: View {
     let workspaces: WorkspacesHost?
     /// nil where nothing may be put into accounts (tests): the tab is left out.
     let claude: ClaudeAccess?
+    let questions: QuestionsModel?
 
     @MainActor
     public init(store: LimitsStore, addFlow: AddAccountFlow, drafts: SettingsDrafts, notifier: LimitNotifier? = nil,
-                workspaces: WorkspacesHost? = nil, claude: ClaudeAccess? = nil, navigation: SettingsNavigation? = nil) {
+                workspaces: WorkspacesHost? = nil, claude: ClaudeAccess? = nil, questions: QuestionsModel? = nil,
+                navigation: SettingsNavigation? = nil) {
         self.store = store
         self.addFlow = addFlow
         self.drafts = drafts
         self.notifier = notifier
         self.workspaces = workspaces
         self.claude = claude
+        self.questions = questions
         self.navigation = navigation ?? SettingsNavigation()
     }
 
@@ -81,7 +84,7 @@ public struct SettingsView: View {
             AccountsTab(store: store, addFlow: addFlow, drafts: drafts, workspaces: workspaces, claudePath: claudePath)
                 .tabItem { Text(SettingsPane.accounts.title) }.tag(SettingsPane.accounts)
             if let claude {
-                ClaudeSettingsTab(access: claude, store: store)
+                ClaudeSettingsTab(access: claude, store: store, questions: questions)
                     .tabItem { Text(SettingsPane.claude.title) }.tag(SettingsPane.claude)
             }
             workspacesTab.tabItem { Text(SettingsPane.workspaces.title) }.tag(SettingsPane.workspaces)
@@ -704,11 +707,7 @@ struct NotificationStatusRow: View {
                 Text("Notifications for Brow are off in System Settings.")
                     .font(.caption).foregroundStyle(.orange)
                 Spacer()
-                Button("Open Notification Settings") {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=dev.artemefimov.brow") {
-                        NSWorkspace.shared.open(url)
-                    }
-                }
+                Button("Open Notification Settings") { NSWorkspace.shared.open(.noticesInSystemSettings) }
             }
         case .unavailable:
             Text("This build runs without an app bundle, so it can't post notifications.")

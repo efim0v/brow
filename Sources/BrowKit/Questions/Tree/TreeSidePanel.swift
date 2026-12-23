@@ -16,6 +16,8 @@ struct TreeSidePanel<Answer: View>: View {
     let index: Int
     /// The form for a question that waits. It scrolls by itself and keeps its buttons in sight.
     @ViewBuilder let answer: (Question) -> Answer
+    /// Opens the form of an answered question once more, with the answer it has.
+    let change: (Question, LeafAnswer) -> Void
 
     var body: some View {
         let node = tree.nodes[index]
@@ -29,7 +31,7 @@ struct TreeSidePanel<Answer: View>: View {
             } else {
                 FadingScrollView {
                     Group {
-                        if let leaf = node.leaf { TreeLeafDetails(leaf: leaf, tags: tags(leaf)) } else { TreeBranchDetails(model: model, tree: tree, index: index, filter: model.filter) }
+                        if let leaf = node.leaf { TreeLeafDetails(leaf: leaf, tags: tags(leaf), change: change) } else { TreeBranchDetails(model: model, tree: tree, index: index, filter: model.filter) }
                     }
                     .padding(EdgeInsets(top: 2, leading: 20, bottom: 24, trailing: 20))
                 }
@@ -46,7 +48,7 @@ struct TreeSidePanel<Answer: View>: View {
     }
 
     /// The question of a leaf that waits for an answer: the form shows it, with its title and its build.
-    private func waiting(_ leaf: QuestionTree.Leaf?) -> Question? { leaf?.state == .ask ? leaf?.question : nil }
+    private func waiting(_ leaf: QuestionTree.Leaf?) -> Question? { leaf.flatMap(model.question(of:)) }
 
     private func head(_ node: QuestionTree.Node) -> some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -111,6 +113,7 @@ struct TreeSidePanel<Answer: View>: View {
 private struct TreeLeafDetails: View {
     let leaf: QuestionTree.Leaf
     let tags: [TreeTags.Tag]
+    let change: (Question, LeafAnswer) -> Void
 
     var body: some View {
         let item = leaf.item
@@ -120,6 +123,10 @@ private struct TreeLeafDetails: View {
             if let answer = leaf.answer {
                 TreeSection(name: "Answer", lines: answer.words.map { [$0.question, $0.answer].compactMap { $0 }.joined(separator: ": ") }, numbered: answer.words.count > 1)
                 TreeSection(name: "Your note", text: answer.note)
+                // Until its session has dealt with it, as on the tree's own page.
+                if leaf.state == .answered, let question = leaf.question {
+                    Button("Change") { change(question, answer) }.buttonStyle(QuestionButtonStyle()).help("Another answer goes out as a correction")
+                }
             }
             TreeSection(name: "What it is about", text: item.about)
             TreeSection(name: "Steps", lines: item.steps, numbered: true)

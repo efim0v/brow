@@ -172,12 +172,12 @@ public final class SessionPageModel: ObservableObject {
     }
 
     private func followQuestions(_ id: String, _ reader: any SessionPageReading, news: Signal) async {
-        var watched: (files: [String], watch: HarnessWatch)?
+        var watched: (marks: [String], watch: HarnessWatch)?
         while !Task.isCancelled {
             // Watched first, so that nothing falls between the look and the watch.
-            let files = await reader.questionFiles()
-            if watched?.files != files {
-                watched = (files, HarnessWatch(paths: files, queue: .global(qos: .utility)) { news.send.yield() })
+            let files = await reader.questionFiles(), marks = files.map(HarnessWatch.mark)
+            if watched?.marks != marks {
+                watched = (marks, HarnessWatch(paths: files, queue: .global(qos: .utility)) { news.send.yield() })
             }
             if let questions = await reader.questions(), !Task.isCancelled {
                 change(id) {

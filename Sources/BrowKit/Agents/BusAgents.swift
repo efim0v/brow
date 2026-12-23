@@ -18,6 +18,7 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
     private let lock = NSLock()
     private var accounts: [String: AgentSession.Account] = [:]
     private var opened: Bus?
+    private weak var listener: Listener?
 
     /// `context` nil: this Mac, with the accounts Brow knows.
     init(folder: HarnessFolder = .live(), context: HarnessContext? = nil,
@@ -48,7 +49,12 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
         let bus = try kept ?? Bus.open(folder: folder, context: context ?? .live(configDirs: dirs))
         do {
             let answer = try body(bus)
-            if kept == nil { lock.withLock { if accounts.keys.sorted() == dirs { opened = bus } } }
+            if kept == nil {
+                lock.withLock {
+                    if accounts.keys.sorted() == dirs { opened = bus }
+                    listener?.follow(folder.signal.path)
+                }
+            }
             return answer
         } catch {
             lock.withLock { opened = nil }
@@ -175,7 +181,28 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
     func watch(_ onChange: @escaping @Sendable () -> Void) -> AnyObject? {
         // The file is there once the store has been opened.
         _ = try? ask { _ in }
-        return HarnessWatch(paths: [folder.signal.path], queue: .global(qos: .userInitiated), onChange: onChange)
+        let new = Listener(onChange)
+        lock.withLock {
+            listener = new
+            new.follow(folder.signal.path)
+        }
+        return new
+    }
+
+    /// Listens to the store that is there now: one that was deleted took its file with it.
+    private final class Listener {
+        private let onChange: @Sendable () -> Void
+        private var mark: String?
+        private var watch: HarnessWatch?
+
+        init(_ onChange: @escaping @Sendable () -> Void) { self.onChange = onChange }
+
+        func follow(_ path: String) {
+            let now = HarnessWatch.mark(path)
+            guard now != mark else { return }
+            mark = now
+            watch = HarnessWatch(paths: [path], queue: .global(qos: .userInitiated), onChange: onChange)
+        }
     }
 
     // MARK: - Doing

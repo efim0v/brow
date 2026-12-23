@@ -55,7 +55,7 @@ Your Claude Code sessions ask you in one place and talk to each other, on every 
 
 ## [0.5.2] - 2026-12-22
 
-Brow follows how current Claude Code versions keep sessions.
+Brow follows how current Claude Code versions keep sessions. It was not published on its own: these repairs come with 0.6.0.
 
 ### Fixed
 

@@ -573,4 +573,30 @@ final class QuestionsModelTests: XCTestCase {
             guard Date() < end else { XCTFail("it goes on reading", file: file, line: line); return model.reads }
         }
     }
+
+    // MARK: - Folders connected in Settings
+
+    /// Nobody has to know a command for it, and what goes wrong is said where the folder was chosen.
+    func testAFolderIsConnectedAndDisconnected() async throws {
+        let world = try QuestionsWorld()
+        let model = world.model
+        await world.read()
+        XCTAssertFalse(model.isOn)
+
+        let nothingThere = await model.connect(world.tree)
+        XCTAssertTrue(nothingThere?.contains("no tree Brow can read") ?? false, nothingThere ?? "connected")
+        XCTAssertNil(model.problem, "that is not the tab's")
+
+        try world.publish()
+        // The folder the tree's folder lies in will do.
+        let connected = await model.connect(world.root.path + "/pages")
+        XCTAssertNil(connected)
+        XCTAssertEqual(model.trees.map(\.folder), [canonicalPath(world.tree)])
+        XCTAssertTrue(model.isOn, "the tab is there, though Claude may not use Brow")
+
+        let disconnected = await model.disconnect(model.trees[0].folder)
+        XCTAssertNil(disconnected)
+        XCTAssertEqual(model.trees.count, 0)
+        XCTAssertFalse(model.isOn)
+    }
 }

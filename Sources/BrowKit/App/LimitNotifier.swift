@@ -119,8 +119,9 @@ final class SystemNotifications: NSObject, NotificationPosting, NotificationAnsw
         didSet { deliverEarlyHeld() }
     }
     @MainActor private var earlyHeld: (message: String, answer: HeldAnswer)?
-    /// The messages that still wait: macOS may ask the user for permission in between.
+    /// The messages, and the sessions, that still wait: macOS may ask the user for permission in between.
     @MainActor private var heldNow: Set<String> = []
+    @MainActor private var standingNow: Set<String> = []
     private static let held = "held"
 
     /// A click on a question's notice opens its card. One on a session's notice opens its page,
@@ -168,13 +169,14 @@ final class SystemNotifications: NSObject, NotificationPosting, NotificationAnsw
 /// The questions' notices, through the same center: it has one delegate.
 extension SystemNotifications: QuestionNoticePosting {
     func post(_ notice: StandstillNotice) {
+        standingNow.insert(notice.session)
         let content = UNMutableNotificationContent()
         content.title = notice.title
         content.body = notice.body
         content.userInfo = ["question": notice.first]
         content.threadIdentifier = "questions"
         Task {
-            guard await mayPost() else { return }
+            guard await mayPost(), standingNow.contains(notice.session) else { return }
             do { try await center.add(UNNotificationRequest(identifier: notice.id, content: content, trigger: nil)) }
             catch { BrowLog.notify.error("a question's notice was not added: \(error.localizedDescription, privacy: .public)") }
         }
@@ -186,8 +188,12 @@ extension SystemNotifications: QuestionNoticePosting {
         return status == .notDetermined ? await requestAuthorization() == .allowed : status == .allowed
     }
 
-    func withdraw(_ sessions: [String]) {
-        center.removeDeliveredNotifications(withIdentifiers: sessions.map { StandstillNotice.prefix + $0 })
+    func keepStanding(_ sessions: Set<String>) {
+        standingNow.formIntersection(sessions)
+        center.getDeliveredNotifications { @Sendable [center] notices in
+            let gone = notices.map(\.request.identifier).filter { $0.hasPrefix(StandstillNotice.prefix) && !sessions.contains(String($0.dropFirst(StandstillNotice.prefix.count))) }
+            center.removeDeliveredNotifications(withIdentifiers: gone)
+        }
     }
 }
 
@@ -240,7 +246,7 @@ final class UnavailableNotifications: NotificationPosting {
 
 extension UnavailableNotifications: QuestionNoticePosting {
     func post(_ notice: StandstillNotice) { log() }
-    func withdraw(_ sessions: [String]) {}
+    func keepStanding(_ sessions: Set<String>) {}
 }
 
 extension UnavailableNotifications: HeldNoticePosting {

@@ -39,6 +39,31 @@ final class SessionSupervisorTests: XCTestCase {
         SupervisedCommand(executable: "/bin/sh", arguments: ["-c", script])
     }
 
+    /// Its mover has let go of it before there was anything to run, and says why where it was asked.
+    func testAnOpeningThatIsCalledOffGivesTheTerminalBack() throws {
+        try hold("ab12", fallback: "echo never")
+        let terminal = try PtySession("/bin/sh", ["-c", #""$0" run ab12; stty -a"#, browTool().path], environment: environment)
+        terminal.wait(for: "Moving…")
+        runs.clearHold("ab12")
+        _ = terminal.waitForEnd()
+        XCTAssertTrue(terminal.output.contains(" icanon"), terminal.output)
+        XCTAssertFalse(terminal.output.contains("-echo "), terminal.output)
+        XCTAssertFalse(terminal.output.contains("nothing to run"), terminal.output)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folders.runs.path), [])
+    }
+
+    /// Brow went away before the terminal it had asked for was there, and none came.
+    func testAHoldNobodyCameForGoes() throws {
+        let nobody = ProcessIdentity(pid: 99_999, startedAt: 1)
+        for (id, age, mover) in [("old1", 200.0, nobody), ("old2", 200, .current), ("new1", 5, nobody)] {
+            try runs.setHold(.init(mover: mover, at: Date(timeIntervalSinceNow: -age), message: "Opening…", fallback: shell("true")), for: id)
+            try Data("{}".utf8).write(to: runs.settingsFile(id, session: "made-up"))
+        }
+        XCTAssertEqual(runs.live(), [])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folders.runs.path).sorted(),
+                       ["new1.hold.json", "new1.made-up.settings.json", "old2.hold.json", "old2.made-up.settings.json"])
+    }
+
     // MARK: - Nothing in the way
 
     func testTheExitCodeIsTheChilds() throws {

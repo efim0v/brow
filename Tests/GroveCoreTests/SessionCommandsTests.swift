@@ -119,8 +119,8 @@ final class SessionCommandsTests: XCTestCase {
         XCTAssertEqual(try brow("run").code, 2)
     }
 
-    /// A session that was closed does not "still run" when it could not be opened.
-    func testAClosedSessionThatCannotBeOpenedIsSaidToBeClosed() throws {
+    /// Pear's session of a boat, closed, and a stand-in for `claude` in this home that opens it on Plum unless `mark` says otherwise.
+    private func closedBoat(_ mark: String) throws -> String {
         let fm = FileManager.default
         let work = home.appendingPathComponent("harbor").path, bin = home.appendingPathComponent(".local/bin")
         for folder in [work, bin.path] { try fm.createDirectory(atPath: folder, withIntermediateDirectories: true) }
@@ -135,10 +135,44 @@ final class SessionCommandsTests: XCTestCase {
         }
         try Data((#"{"type":"user","entrypoint":"cli","cwd":"\#(work)","message":{"role":"user","content":"Paint"},"timestamp":"2026-10-15T00:00:00.000Z"}"# + "\n").utf8)
             .write(to: home.appendingPathComponent(".claude-accounts/pear/projects/\(ClaudeService.mangle(work))/\(boat).jsonl"))
-        try Data().write(to: home.appendingPathComponent(".claude-accounts/plum/no-copy"))
+        try Data().write(to: home.appendingPathComponent(".claude-accounts/plum/" + mark))
+        return boat
+    }
+
+    /// A session that was closed does not "still run" when it could not be opened.
+    func testAClosedSessionThatCannotBeOpenedIsSaidToBeClosed() throws {
+        let boat = try closedBoat("no-copy")
         let failed = try brow("move", boat, "--to", "plum")
         XCTAssertEqual(failed.code, 1)
         XCTAssertTrue(failed.output.hasPrefix("not moved: \(boat) is closed, as before\n"), failed.output + failed.error)
         XCTAssertTrue(failed.output.contains("Disk is full"), failed.output)
+    }
+
+    /// In a terminal the session opens right there. When it does not, the shell gets its terminal
+    /// back as it was, and nothing of the start stays behind.
+    func testAnOpeningInThisTerminalThatFailsGivesItBack() throws {
+        let boat = try closedBoat("broken"), state = home.appendingPathComponent("state")
+        let terminal = try PtySession("/bin/sh", ["-c", #""$0" "$@"; echo "ended $?"; stty -a"#, browTool().path, "move", boat, "--to", "plum"],
+                                      environment: ["HOME": home.path, "CFFIXED_USER_HOME": home.path, "PATH": "/usr/bin:/bin", "TERM": "xterm",
+                                                    "BROW_STATE_DIR": state.path])
+        _ = terminal.waitForEnd(60)
+        XCTAssertTrue(terminal.output.contains("not moved: \(boat) is closed, as before"), terminal.output)
+        XCTAssertTrue(terminal.output.contains("ended 1"), terminal.output)
+        XCTAssertTrue(terminal.output.contains(" icanon"), terminal.output)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: SessionFolders(root: state).runs.path), [])
+    }
+
+    /// A look changes nothing, and an agent may take one.
+    func testALookSettlesNoMove() throws {
+        let boat = try closedBoat("no-copy"), journals = MoveJournals(folders: SessionFolders(root: home.appendingPathComponent("state")))
+        let nobody = ProcessIdentity(pid: 99_999, startedAt: 1)
+        let left = MoveJournal(id: "left", step: .ending, at: Date().timeIntervalSince1970, times: [:], mover: nobody, root: first, oldSession: first,
+                               newSession: copy, old: nobody, from: "/made-up/pear", to: "/made-up/plum", cwd: home.path, transcript: "/made-up/none",
+                               place: nil, run: "ab12", wasWorking: false, original: nil, copy: nil)
+        try journals.write(left)
+        XCTAssertEqual(try brow("move", boat, "--to", "plum", "--dry-run").code, 0)
+        XCTAssertEqual(journals.latest(left)?.step, .ending)
+        XCTAssertEqual(try brow("move", "--recover").code, 0)
+        XCTAssertEqual(journals.latest(left)?.step, .lost)
     }
 }

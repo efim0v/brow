@@ -3,6 +3,7 @@
 
 import Foundation
 import GroveCore
+import Synchronization
 
 // `brow move` and `brow queue`: the engine that moves sessions between
 // accounts, for scripts and for trying it out. The app uses the same types.
@@ -124,8 +125,9 @@ func cmdMove(_ rest: [String]) async -> Int32 {
         eprint((error as? LocalizedError)?.errorDescription ?? "\(error)")
         return 1
     }
-    // What an earlier move left unfinished comes first, whether it is asked for or not.
-    let settled = await mover.recover()
+    // What an earlier move left unfinished comes first, whether it is asked for or not. A look
+    // changes nothing.
+    let settled = parsed.flags.contains("--dry-run") ? [] : await mover.recover()
     if parsed.flags.contains("--recover") {
         for journal in settled { report(journal, resume: journal.step == .lost ? mover.resume(journal) : nil) }
         return 0
@@ -194,7 +196,7 @@ private func resumeClosed(_ id: String, as target: AccountConfig?, accounts: [Ac
         return 0
     }
     let isHere = !flags.contains("--new-tab") && !flags.contains("--json") && isatty(STDIN_FILENO) == 1 && isatty(STDOUT_FILENO) == 1
-    let ended = AsyncStream.makeStream(of: Int32.self)
+    let ended = AsyncStream.makeStream(of: Int32.self), hasOpened = Mutex(false)
     let opening: SessionMover.Opening = { line, title, cwd in
         guard isHere else {
             let app: TerminalPlace.App = ProcessInfo.processInfo.environment["CMUX_SURFACE_ID"] == nil ? .terminal : .cmux
@@ -202,24 +204,32 @@ private func resumeClosed(_ id: String, as target: AccountConfig?, accounts: [Ac
         }
         // This process stays between the shell and the session, as `brow run` does.
         let run = String(line.split(separator: " ").last ?? "")
+        hasOpened.withLock { $0 = true }
         Thread.detachNewThread { ended.continuation.yield(SessionSupervisor(runs: SupervisorRuns(folders: folders), id: run).run(nil)) }
     }
     func waitForTheEnd() async -> Int32 {
         for await code in ended.stream { return code }
         return 1
     }
+    /// It did not open. Said first, on a line of its own: the session's end may be this process's.
+    /// Then the supervisor puts the terminal back as it was.
+    func leave(_ say: () -> Void) async -> Int32 {
+        let isSeated = hasOpened.withLock { $0 }
+        if isSeated { FileHandle.standardError.write(Data("\r\u{1B}[2K".utf8)) }
+        say()
+        if isSeated { _ = await waitForTheEnd() }
+        return 1
+    }
     if plan.isOwn {
-        if let problem = await mover.reopen(plan, opening: opening) {
-            eprint(problem)
-            return 1
-        }
+        if let problem = await mover.reopen(plan, opening: opening) { return await leave { eprint(problem) } }
         return isHere ? await waitForTheEnd() : 0
     }
     let journal = try await mover.resume(plan, continuing: continuing, opening: opening) { step in
         // The screen is the session's once it starts.
         if !flags.contains("--json"), !step.isOver { eprint("  \(step.rawValue)") }
     }
-    let code = journal.step == .moved && isHere ? await waitForTheEnd() : journal.step == .moved ? 0 : 1
+    guard journal.step == .moved else { return await leave { report(journal) } }
+    let code = isHere ? await waitForTheEnd() : 0
     report(journal)
     return code
 }

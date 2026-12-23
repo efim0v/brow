@@ -82,12 +82,14 @@ final class SystemNotifications: NSObject, NotificationPosting, NotificationAnsw
     }
 
     @MainActor private func category(for action: String) async -> String {
-        let id = "queue." + action
+        await category("queue." + action, [UNNotificationAction(identifier: Self.button, title: action)])
+    }
+
+    @MainActor private func category(_ id: String, _ actions: [UNNotificationAction]) async -> String {
         if categories[id] == nil {
             // Those of an earlier launch as well: its notices are still in the list.
             for old in await center.notificationCategories() where categories[old.identifier] == nil { categories[old.identifier] = old }
-            categories[id] = UNNotificationCategory(identifier: id, actions: [UNNotificationAction(identifier: Self.button, title: action)],
-                                                    intentIdentifiers: [])
+            categories[id] = UNNotificationCategory(identifier: id, actions: actions, intentIdentifiers: [])
             center.setNotificationCategories(Set(categories.values))
         }
         return id
@@ -112,12 +114,29 @@ final class SystemNotifications: NSObject, NotificationPosting, NotificationAnsw
     /// Opens a question's card.
     var onOpen: ((String) -> Void)?
 
+    /// What the user did with the notice of a held message.
+    @MainActor var onHeldAnswer: ((_ message: String, _ answer: HeldAnswer) -> Void)? {
+        didSet { deliverEarlyHeld() }
+    }
+    @MainActor private var earlyHeld: (message: String, answer: HeldAnswer)?
+    /// The messages that still wait: macOS may ask the user for permission in between.
+    @MainActor private var heldNow: Set<String> = []
+    private static let held = "held"
+
     /// A click on a question's notice opens its card. One on a session's notice opens its page,
     /// and the notice's button moves the session. A click on a limit's does nothing special.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let request = response.notification.request, info = request.content.userInfo
-        if request.identifier.hasPrefix(StandstillNotice.prefix) {
+        if let message = info["message"] as? String {
+            let isClick = response.actionIdentifier == UNNotificationDefaultActionIdentifier
+            if let answer = isClick ? .open : HeldAnswer(rawValue: response.actionIdentifier) {
+                Task { @MainActor in
+                    earlyHeld = (message, answer)
+                    deliverEarlyHeld()
+                }
+            }
+        } else if request.identifier.hasPrefix(StandstillNotice.prefix) {
             if response.actionIdentifier == UNNotificationDefaultActionIdentifier, let question = info["question"] as? String {
                 DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.onOpen?(question) } }
             }
@@ -138,6 +157,12 @@ final class SystemNotifications: NSObject, NotificationPosting, NotificationAnsw
         self.early = nil
         onAnswer(early.notice, early.isAction)
     }
+
+    @MainActor private func deliverEarlyHeld() {
+        guard let onHeldAnswer, let earlyHeld else { return }
+        self.earlyHeld = nil
+        onHeldAnswer(earlyHeld.message, earlyHeld.answer)
+    }
 }
 
 /// The questions' notices, through the same center: it has one delegate.
@@ -149,17 +174,47 @@ extension SystemNotifications: QuestionNoticePosting {
         content.userInfo = ["question": notice.first]
         content.threadIdentifier = "questions"
         Task {
-            // Asked the first time there is something to say, not before.
-            var status = await authorization()
-            if status == .notDetermined { status = await requestAuthorization() }
-            guard status == .allowed else { return }
+            guard await mayPost() else { return }
             do { try await center.add(UNNotificationRequest(identifier: notice.id, content: content, trigger: nil)) }
             catch { BrowLog.notify.error("a question's notice was not added: \(error.localizedDescription, privacy: .public)") }
         }
     }
 
+    /// Asked the first time there is something to say, not before.
+    private func mayPost() async -> Bool {
+        let status = await authorization()
+        return status == .notDetermined ? await requestAuthorization() == .allowed : status == .allowed
+    }
+
     func withdraw(_ sessions: [String]) {
         center.removeDeliveredNotifications(withIdentifiers: sessions.map { StandstillNotice.prefix + $0 })
+    }
+}
+
+extension SystemNotifications: HeldNoticePosting {
+    func post(_ notice: HeldNotice) {
+        heldNow.insert(notice.message)
+        let content = UNMutableNotificationContent()
+        content.title = notice.title
+        content.body = notice.body
+        content.userInfo = ["message": notice.message]
+        content.threadIdentifier = "messages"
+        Task {
+            guard await mayPost() else { return }
+            content.categoryIdentifier = await category(Self.held, [.init(identifier: HeldAnswer.deliver.rawValue, title: "Deliver"),
+                                                                    .init(identifier: HeldAnswer.drop.rawValue, title: "Don’t deliver")])
+            guard heldNow.contains(notice.message) else { return }
+            do { try await center.add(UNNotificationRequest(identifier: notice.id, content: content, trigger: nil)) }
+            catch { BrowLog.notify.error("a held message's notice was not added: \(error.localizedDescription, privacy: .public)") }
+        }
+    }
+
+    func keepHeld(_ messages: Set<String>) {
+        heldNow.formIntersection(messages)
+        center.getDeliveredNotifications { @Sendable [center] notices in
+            let gone = notices.map(\.request).filter { ($0.content.userInfo["message"] as? String).map { !messages.contains($0) } ?? false }
+            center.removeDeliveredNotifications(withIdentifiers: gone.map(\.identifier))
+        }
     }
 }
 
@@ -179,11 +234,17 @@ final class UnavailableNotifications: NotificationPosting {
     func removeDelivered(ids: [String]) {}
 
     var onOpen: ((String) -> Void)?
+    var onHeldAnswer: ((_ message: String, _ answer: HeldAnswer) -> Void)?
 }
 
 extension UnavailableNotifications: QuestionNoticePosting {
     func post(_ notice: StandstillNotice) { log() }
     func withdraw(_ sessions: [String]) {}
+}
+
+extension UnavailableNotifications: HeldNoticePosting {
+    func post(_ notice: HeldNotice) { log() }
+    func keepHeld(_ messages: Set<String>) {}
 }
 
 /// Watches the store, runs `LimitWarnings` over every change and hands what it finds

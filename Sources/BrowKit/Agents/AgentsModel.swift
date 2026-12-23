@@ -9,8 +9,8 @@ import GroveAppKit
 ///
 /// It shows what was last read and does at once what the user asks; the reading that follows
 /// puts right whatever turned out otherwise. It looks when the panel opens, when the bus says so
-/// while it is open, and once a minute while the section is in front. A closed panel costs
-/// nothing.
+/// while it is open, and once a minute while the section is in front. A closed panel costs one
+/// look per change of the bus, and nothing at all when no notice is wanted.
 @MainActor
 public final class AgentsModel: ObservableObject {
     /// A light on its way along the thread between two sessions: their newest message.
@@ -21,10 +21,15 @@ public final class AgentsModel: ObservableObject {
 
     /// Whether the section is in the switch: sessions may write to each other, or this is where
     /// it is turned on.
-    @Published public var isShown = false
+    @Published public var isShown = false { didSet { watch() } }
     /// Whether sessions may write to each other and take turns. While they may not, the section
     /// says what it is for and has the switch.
-    @Published public var isOn = true
+    @Published public var isOn = true {
+        didSet {
+            watch()
+            onChange?()
+        }
+    }
     @Published private(set) var reading = AgentsReading()
     /// The bus has answered at least once.
     @Published private(set) var isRead = false
@@ -43,6 +48,10 @@ public final class AgentsModel: ObservableObject {
 
     /// Turns the bus on; the switch itself is in Settings (`Let Claude use Brow`).
     public var onTurnOn: (() -> Void)?
+    /// Told after every reading, what the user did, and the panel's opening and closing: the notices.
+    var onChange: (() -> Void)?
+    /// Somebody tells the user what waits for him while the panel is closed.
+    var isFollowed = false { didSet { watch() } }
 
     private let clock: () -> Date
     private let worker: AgentsWorker?
@@ -50,7 +59,8 @@ public final class AgentsModel: ObservableObject {
     private var truth = AgentsReading()
     private var pending: [(number: Int, change: AgentsChange, at: Date)] = []
     private var actions = 0
-    private var isPanelOpen = false
+    private(set) var isPanelOpen = false
+    private var pace: AgentsWorker.Pace?
     private var minute: DispatchSourceTimer?
     /// The moments after which the clock says something else than one minute more.
     private var jumps: [AnyCancellable] = []
@@ -111,6 +121,7 @@ public final class AgentsModel: ObservableObject {
         }
         settle(isFirst: !isRead)
         if look.reading != nil, !isRead { isRead = true }
+        onChange?()
     }
 
     /// The bus's last answer with what the user did since on top of it.
@@ -148,6 +159,7 @@ public final class AgentsModel: ObservableObject {
         let number = actions
         pending.append((number, change, clock()))
         settle()
+        onChange?()
         guard let worker else { return }
         worker.look(after: change) { [weak self] in self?.took($0, after: number) }
     }
@@ -175,14 +187,22 @@ public final class AgentsModel: ObservableObject {
     func panelChanged(open: Bool) {
         guard open != isPanelOpen else { return }
         isPanelOpen = open
-        if open {
-            worker?.watch { [weak self] in self?.refresh() }
-            refresh()
-        } else {
-            worker?.watch(nil)
+        watch()
+        if open { refresh() } else {
             say(nil)
             forgetRefusal()
         }
+        onChange?()
+    }
+
+    private func watch() {
+        let wanted: AgentsWorker.Pace? = isPanelOpen ? .atOnce : isFollowed && isOn && isShown ? .soon : nil
+        guard wanted != pace else { return }
+        // Nobody has looked since it was watched last.
+        let isDue = pace == nil && !isPanelOpen
+        pace = wanted
+        worker?.watch(wanted) { [weak self] in self?.refresh() }
+        if isDue { refresh() }
     }
 
     /// The strips take one step a minute, with the clock's own. After the Mac has slept, or its

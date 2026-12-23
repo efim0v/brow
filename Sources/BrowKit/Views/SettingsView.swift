@@ -682,7 +682,9 @@ struct NotificationSettings: View {
                 .font(.caption).foregroundStyle(.secondary)
             Toggle("Notify me when a session stands still", isOn: $settings.notifyStandstill)
                 .help("After two minutes, with the panel closed: the session’s name and how many questions it left, never the question")
-            if settings.notifyLimits || settings.notifyStandstill, let notifier {
+            Toggle("Notify me when a message waits for me", isOn: $settings.notifyHeldMessages)
+                .help("With the panel closed: what one session wrote to another and you decide about, with buttons to deliver it or not")
+            if settings.notifyLimits || settings.notifyStandstill || settings.notifyHeldMessages, let notifier {
                 NotificationStatusRow(notifier: notifier)
             }
         }

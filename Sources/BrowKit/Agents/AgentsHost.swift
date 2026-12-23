@@ -15,6 +15,7 @@ public final class AgentsHost {
     private var bus: BusAgents?
     private var isOn: (@Sendable () -> Bool)?
     private var accounts: AnyCancellable?
+    private var notices: HeldNotices?
     private var lookedInto: [String] = []
 
     public init(model: AgentsModel? = nil) { self.model = model ?? AgentsModel() }
@@ -51,11 +52,18 @@ public final class AgentsHost {
     ///
     /// `isOn`: whether Claude may use Brow to write between sessions; it reads a file, so it is
     /// asked away from the main thread. `turnOn` makes it so, or throws a sentence for the user.
-    func start(store: LimitsStore, isOn: @escaping @Sendable () -> Bool, turnOn: @escaping @MainActor () throws -> Void) {
+    /// `poster` takes the notices of messages that wait for him.
+    func start(store: LimitsStore, isOn: @escaping @Sendable () -> Bool, turnOn: @escaping @MainActor () throws -> Void, poster: HeldNoticePosting) {
         self.isOn = isOn
+        notices = HeldNotices(model: model, poster: poster, isAllowed: { [weak store] in store?.settings.notifyHeldMessages ?? false }) { [weak self] in
+            // The messages are on its first page, whatever it was left on.
+            self?.section.turn(to: .home)
+            self?.notch?.openPinned(on: .agents)
+        }
         let look = { [weak self, weak store] in
             guard let self, let store else { return }
             self.take(accounts: store.rows)
+            self.notices?.look()
         }
         look()
         // Published before the values change, and in bursts.

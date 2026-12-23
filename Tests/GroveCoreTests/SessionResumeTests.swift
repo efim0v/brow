@@ -125,15 +125,9 @@ final class SessionResumeTests: XCTestCase {
         try XCTUnwrap(screens.last).wait(for: "--model|claude-opus-5-5|--effort|low")
     }
 
-    func testTheUsersAnswersAreTheFirstThingItHears() async throws {
-        let mover = try mover(), options = ResumeOptions(prompt: "Paint it blue.")
-        let journal = try await mover.resume(plan(mover, options: options), opening: opening)
-        try XCTUnwrap(screens.last).wait(for: "open plum --resume|\(journal.newSession)|Paint it blue.|--effort|high")
-    }
-
     func testUnderItsOwnAccountItHearsThemToo() async throws {
         let mover = try mover()
-        let failure = await mover.reopen(try await plan(mover, as: first, options: ResumeOptions(prompt: "Paint it blue.")), opening: opening)
+        let failure = await mover.reopen(try await plan(mover, as: first), saying: { _, _ in StartWords(text: "Paint it blue.") {} }, opening: opening)
         XCTAssertNil(failure)
         try XCTUnwrap(screens.last).wait(for: "open pear --resume|\(session)|Paint it blue.")
     }
@@ -149,6 +143,104 @@ final class SessionResumeTests: XCTestCase {
         let second = await mover.reopen(plan, opening: opening)
         XCTAssertEqual(second, MoveProblem.isRunning.description)
         XCTAssertEqual(screens.count, 1)
+    }
+
+    /// Two clicks, or a click and `brow move`: two processes would write one transcript.
+    func testTwoStartsAtOnceOpenItOnce() async throws {
+        let (one, other) = (try mover(), try mover())
+        let ready = try await plan(one, as: first)
+        async let left = one.reopen(ready, opening: opening)
+        async let right = other.reopen(ready, opening: opening)
+        let ends = await [left, right]
+        XCTAssertEqual(ends.filter { $0 == nil }.count, 1)
+        let refused = try XCTUnwrap(ends.compactMap { $0 }.first)
+        XCTAssertTrue([MoveProblem.alreadyOpening, .isRunning].map(\.description).contains(refused), refused)
+        XCTAssertEqual(log, ["start \(session)"])
+        XCTAssertEqual(screens.count, 1)
+    }
+
+    /// Whatever its own account still asks is the user's to answer: also a login, or a key that
+    /// no other account could take over.
+    func testItsOwnAccountNeedsNoLoginAndNoLeave() async throws {
+        try mark("signed-out", first)
+        try mark("asks", first)
+        try Data(#"{"hasCompletedOnboarding":true}"#.utf8).write(to: URL(fileURLWithPath: first.configDir + "/.claude.json"))
+        let mover = try mover()
+        async let failure = mover.reopen(plan(mover, as: first), opening: opening)
+        while screens.last == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        let screen = try XCTUnwrap(screens.last)
+        screen.wait(for: "Do you trust this folder?")
+        screen.send("yes\n")
+        let end = try await failure
+        XCTAssertNil(end)
+        XCTAssertEqual(running(first), [session])
+    }
+
+    func testASessionOnAKeyOpensOnlyWhereItWasAndKeepsItsKey() async throws {
+        let file = transcript(session, first)
+        try (String(contentsOfFile: file, encoding: .utf8) + #"{"type":"api-request-route","credential":"api-key"}"# + "\n").write(toFile: file, atomically: true, encoding: .utf8)
+        let mover = try mover(), screens = screens, state = folders.root.path
+        let elsewhere = await problem { _ = try await self.plan(mover) }
+        XCTAssertEqual(elsewhere, .notOnALogin)
+        let failure = await mover.reopen(try await plan(mover, as: first)) { line, _, cwd in
+            screens.add(try PtySession("/bin/sh", ["-c", line], environment: ["PATH": "/usr/bin:/bin", "TERM": "xterm", "BROW_STATE_DIR": state,
+                                                                              "ANTHROPIC_API_KEY": "made-up"], cwd: cwd))
+        }
+        XCTAssertNil(failure)
+        try XCTUnwrap(screens.last).wait(for: "on a key")
+    }
+
+    /// What it is told is asked for once it is sure to start, and in the name of the session that hears it.
+    func testItIsToldWhatWaitsForIt() async throws {
+        let mover = try mover(), heard = Counter()
+        let journal = try await mover.resume(plan(mover), saying: { session, account in StartWords(text: "Read \(session) on \(account.name).") { heard.count() } }, opening: opening)
+        try XCTUnwrap(screens.last).wait(for: "--resume|\(journal.newSession)|Read \(journal.newSession) on Plum.")
+        XCTAssertEqual(heard.value, 1)
+        let unasked = Counter()
+        try mark("no-copy", second)
+        let again = "cccccccc-0000-4000-8000-000000000003"
+        try write(again, first, "Paint the mast")
+        let closed = try XCTUnwrap(mover.closedSession(again, accounts: [first, second]))
+        let failed = try await mover.resume(mover.plan(resuming: closed, as: second, accounts: [first, second]), saying: { _, _ in unasked.count(); return nil }, opening: opening)
+        XCTAssertEqual(failed.step, .kept)
+        XCTAssertEqual(unasked.value, 0, "they still wait for it")
+        try FileManager.default.removeItem(atPath: second.configDir + "/no-copy")
+        try mark("broken", second)
+        let ended = try await mover.resume(mover.plan(resuming: closed, as: second, accounts: [first, second]),
+                                           saying: { _, _ in StartWords(text: "Read.") { heard.count() } }, opening: opening)
+        XCTAssertEqual(ended.step, .kept)
+        XCTAssertEqual(heard.value, 1, "it did not open, and has not heard them")
+    }
+
+    private final class Counter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var number = 0
+        var value: Int { lock.withLock { number } }
+        func count() { lock.withLock { number += 1 } }
+    }
+
+    /// The folder is not trusted there yet: the terminal is new, and the user answers in it.
+    func testAQuestionOfClaudeCodesIsAnsweredInTheTerminal() async throws {
+        try Data(#"{"hasCompletedOnboarding":true}"#.utf8).write(to: URL(fileURLWithPath: second.configDir + "/.claude.json"))
+        var mover = try mover()
+        mover.patience.start = 3
+        let ready = try await plan(mover)
+        for answer in ["no", "yes"] {
+            try mark("asks", second)
+            let count = screens.count, opening = opening, now = mover
+            async let journal = now.resume(ready, opening: opening)
+            while screens.count == count { try await Task.sleep(nanoseconds: 10_000_000) }
+            let screen = try XCTUnwrap(screens.last)
+            screen.wait(for: "Do you trust this folder?")
+            // Longer than a start that asks nothing may take.
+            if answer == "yes" { try await Task.sleep(nanoseconds: 3_500_000_000) }
+            screen.send(answer + "\n")
+            let end = try await journal
+            XCTAssertEqual(end.step, answer == "yes" ? .moved : .kept)
+            guard answer == "no" else { return XCTAssertEqual(running(second), [end.newSession]) }
+            XCTAssertEqual(end.problem, "Claude Code asked something in the terminal first, and was closed there.")
+            try assertUntouched()
+        }
     }
 
     /// A move that was cut off once the copy was made: the copy is the conversation's newest
@@ -171,6 +263,7 @@ final class SessionResumeTests: XCTestCase {
     // MARK: - It does not
 
     private func assertUntouched(file: StaticString = #filePath, line: UInt = #line) throws {
+        XCTAssertFalse(exists(second.configDir + "/tasks"), "nor anything that came with it", file: file, line: line)
         XCTAssertEqual(running(first) + running(second), [], file: file, line: line)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: project(second)), [], "no copy left", file: file, line: line)
         XCTAssertTrue(exists(transcript(session, first)), file: file, line: line)
@@ -189,15 +282,99 @@ final class SessionResumeTests: XCTestCase {
         XCTAssertEqual(screens.count, 1)
     }
 
+    private func openByHand(_ account: AccountConfig) throws -> PtySession {
+        let terminal = try PtySession(root.appendingPathComponent("claude").path, ["--resume", session],
+                                      environment: ["PATH": "/usr/bin:/bin", "TERM": "xterm", "CLAUDE_CONFIG_DIR": account.configDir], cwd: work)
+        terminal.wait(for: "open \((account.configDir as NSString).lastPathComponent)")
+        return terminal
+    }
+
+    /// The copy of a long conversation takes a while, and so does a terminal.
+    func testOneThatIsOpenedByHandMeanwhileKeepsTheConversation() async throws {
+        let mover = try mover()
+        let ready = try await plan(mover)
+        try mark("slow-copy", second)
+        async let journal = mover.resume(ready, opening: opening)
+        while !log.contains("copying") { try await Task.sleep(nanoseconds: 10_000_000) }
+        let byHand = try openByHand(first)
+        try FileManager.default.removeItem(atPath: second.configDir + "/slow-copy")
+        let first = try await journal
+        XCTAssertEqual(first.step, .kept)
+        XCTAssertEqual(first.problem, MoveProblem.isRunning.description)
+        XCTAssertEqual(screens.count, 0, "no terminal was opened for it")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: project(second)), [], "and no copy left")
+        XCTAssertEqual(try store.currentSession(of: session), session)
+        byHand.send("/exit\n")
+        _ = byHand.waitForEnd()
+
+        let screens = screens, state = folders.root.path
+        let hands = Screens(), account = self.first
+        let slow: SessionMover.Opening = { line, _, cwd in
+            hands.add(try self.openByHand(account))
+            screens.add(try PtySession("/bin/sh", ["-c", line], environment: ["PATH": "/usr/bin:/bin", "TERM": "xterm", "BROW_STATE_DIR": state], cwd: cwd))
+        }
+        let late = try await mover.resume(ready, opening: slow)
+        XCTAssertEqual(late.step, .kept)
+        XCTAssertEqual(late.problem, MoveProblem.isRunning.description)
+        XCTAssertEqual(running(second), [])
+        XCTAssertEqual(running(self.first), [session])
+        hands.last?.send("/exit\n")
+        _ = hands.last?.waitForEnd()
+    }
+
+    /// Accounts can share a project's folder: then a third one may run the very session.
+    func testARunUnderAThirdAccountCounts() async throws {
+        let third = AccountConfig(name: "Fig", configDir: root.appendingPathComponent("fig").path)
+        try FileManager.default.createDirectory(atPath: third.configDir + "/sessions", withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(atPath: third.configDir + "/projects", withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: project(third), withDestinationPath: project(first))
+        let mover = try mover()
+        let closed = try XCTUnwrap(mover.closedSession(session, accounts: [first, second, third]))
+        let ready = try await mover.plan(resuming: closed, as: second, accounts: [first, second, third])
+        let own = try await mover.plan(resuming: closed, as: first, accounts: [first, second, third])
+        let byHand = try openByHand(third)
+        let found = await problem { _ = try await mover.resume(ready, opening: self.opening) }
+        XCTAssertEqual(found, .isRunning)
+        let again = await mover.reopen(own, opening: opening)
+        XCTAssertEqual(again, MoveProblem.isRunning.description)
+        XCTAssertEqual(screens.count, 0)
+        byHand.send("/exit\n")
+        _ = byHand.waitForEnd()
+    }
+
+    /// The account's folder for this project is a link to nothing: Claude Code would copy into
+    /// nowhere and say that all went well.
+    func testAFolderThatIsALinkToNothingIsNamed() async throws {
+        try FileManager.default.removeItem(atPath: project(second))
+        try FileManager.default.createSymbolicLink(atPath: project(second), withDestinationPath: root.path + "/nowhere")
+        let mover = try mover()
+        let found = await problem { _ = try await self.plan(mover) }
+        XCTAssertEqual(found, .notReady("Plum", .brokenLink))
+        XCTAssertTrue(try XCTUnwrap(found).description.contains("Settings"))
+        XCTAssertEqual(log, [])
+    }
+
+    func testACopyThatWasNeverWrittenIsNotACopy() async throws {
+        let mover = try mover()
+        let ready = try await plan(mover)
+        try mark("says-it-copied", second)
+        let journal = try await mover.resume(ready, opening: opening)
+        XCTAssertEqual(journal.step, .kept)
+        XCTAssertNil(journal.times[MoveJournal.Step.copied.rawValue])
+        XCTAssertTrue(try XCTUnwrap(journal.problem).contains("it wrote nothing"), journal.problem ?? "")
+        XCTAssertEqual(screens.count, 0)
+        try assertUntouched()
+    }
+
     func testAnAccountThatCannotTakeItIsNamedBeforeAnythingIsDone() async throws {
         try mark("signed-out", second)
         let mover = try mover()
         let signedOut = await problem { _ = try await self.plan(mover) }
         XCTAssertEqual(signedOut, .signedOut("Plum"))
         try FileManager.default.removeItem(atPath: second.configDir + "/signed-out")
-        try Data(#"{"hasCompletedOnboarding":true}"#.utf8).write(to: URL(fileURLWithPath: second.configDir + "/.claude.json"))
-        let untrusted = await problem { _ = try await self.plan(mover) }
-        XCTAssertEqual(untrusted, .notReady("Plum", .untrusted(folder: work)))
+        try Data("{}".utf8).write(to: URL(fileURLWithPath: second.configDir + "/.claude.json"))
+        let new = await problem { _ = try await self.plan(mover) }
+        XCTAssertEqual(new, .notReady("Plum", .neverOpened))
         try assertUntouched()
     }
 
@@ -210,6 +387,9 @@ final class SessionResumeTests: XCTestCase {
     }
 
     func testAFailureLeavesTheSessionClosedAndNoCopyBehind() async throws {
+        let fm = FileManager.default
+        try fm.createDirectory(atPath: "\(first.configDir)/tasks/\(session)", withIntermediateDirectories: true)
+        try Data("{}".utf8).write(to: URL(fileURLWithPath: "\(first.configDir)/tasks/\(session)/1.json"))
         let mover = try mover()
         try mark("no-copy", second)
         let uncopied = try await mover.resume(plan(mover), opening: opening)
@@ -226,6 +406,8 @@ final class SessionResumeTests: XCTestCase {
         try mark("broken", second)
         let broken = try await mover.resume(plan(mover), opening: opening)
         XCTAssertEqual(broken.step, .kept)
+        XCTAssertTrue(broken.wasClosed)
+        XCTAssertNil(broken.added)
         try assertUntouched()
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folders.runs.path).filter { $0.contains(broken.run) && $0.hasSuffix("hold") }, [])
     }
@@ -240,7 +422,7 @@ final class SessionResumeTests: XCTestCase {
         let at = Date().timeIntervalSince1970
         try MoveJournals(folders: folders).write(MoveJournal(
             id: UUID().uuidString.lowercased(), step: .starting, at: at, times: [MoveJournal.Step.copied.rawValue: at],
-            mover: ProcessIdentity(pid: 1, startedAt: 1), root: session, oldSession: session, newSession: copy, old: .none, from: first.configDir,
+            mover: ProcessIdentity(pid: 1, startedAt: 1), root: session, oldSession: session, newSession: copy, old: .nobody, from: first.configDir,
             to: second.configDir, cwd: work, transcript: transcript(session, first), place: nil, run: SupervisorRuns.newID(), wasWorking: false,
             original: nil, copy: nil))
         let settled = await mover.recover()

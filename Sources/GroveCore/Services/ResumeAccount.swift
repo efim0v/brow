@@ -9,28 +9,39 @@ extension AccountQueue {
     /// of `offered` with the most room, by the limit nearest its end, the first of equals.
     ///
     /// Its own too when nobody has room, and when nothing is known of its own limits: a number
-    /// that was never read is no reason to leave. `blocked`: accounts where Claude Code would
-    /// stop at a question first.
+    /// that was never read is no reason to leave. `blocked`: accounts it cannot open on.
+    /// `asking`: accounts where Claude Code has a question for the user first; they come after
+    /// all that would open at once.
     public static func toResume(own: String, queue: AccountQueue?, offered: [String], readings: [String: Reading],
-                                models: Set<ModelFamily>, blocked: Set<String> = [], now: Date,
+                                models: Set<ModelFamily>, blocked: Set<String> = [], asking: Set<String> = [], now: Date,
                                 threshold: Double = threshold) -> String {
         let own = key(own)
         let known = Dictionary(readings.map { (key($0.key), $0.value) }) { first, _ in first }
         guard let reading = known[own], !reading.isSignedIn || reading.isFull(for: models, now: now, threshold: threshold) else { return own }
-        let blocked = Set(blocked.map(key))
-        let open = known.filter { !blocked.contains($0.key) }
+        func hasRoom(_ account: String) -> Bool { known[account].map { !$0.isFull(for: models, now: now, threshold: threshold) } ?? false }
+        let closed = Set(blocked.map(key)), asking = Set(asking.map(key))
+        let open = known.filter { !closed.contains($0.key) }, ready = open.filter { !asking.contains($0.key) }
         if let queue, !queue.accounts.isEmpty {
-            let next = next(for: queue, current: own, readings: open, models: models, now: now, threshold: threshold)
-            if case .move(let account) = next { return account }
-            return own
+            func next(_ readings: [String: Reading]) -> String? {
+                if case .move(let account) = Self.next(for: queue, current: own, readings: readings, models: models, now: now, threshold: threshold) { return account }
+                return nil
+            }
+            // A question is answered before money is spent.
+            return next(ready).flatMap { hasRoom($0) ? $0 : nil } ?? next(open) ?? own
         }
+        return mostRoom(offered, but: own, ready, models: models, now: now, threshold: threshold)
+            ?? mostRoom(offered, but: own, open, models: models, now: now, threshold: threshold) ?? own
+    }
+
+    private static func mostRoom(_ offered: [String], but own: String, _ readings: [String: Reading], models: Set<ModelFamily>, now: Date,
+                                 threshold: Double) -> String? {
         let ready = offered.map(key).compactMap { account -> (account: String, used: Double)? in
-            guard account != own, let reading = open[account], reading.isSignedIn, !reading.windows.isEmpty,
+            guard account != own, let reading = readings[account], reading.isSignedIn, !reading.windows.isEmpty,
                   !reading.isFull(for: models, now: now, threshold: threshold) else { return nil }
             return (account, reading.tightest(for: models, now: now))
         }
         // `min` keeps the first of equals.
-        return ready.min { $0.used < $1.used }?.account ?? own
+        return ready.min { $0.used < $1.used }?.account
     }
 }
 

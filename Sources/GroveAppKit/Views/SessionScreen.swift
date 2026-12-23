@@ -198,7 +198,7 @@ private struct SessionPageHeader: View {
         let sends = state.answersWaiting(for: ref)
         return HStack(spacing: 6) {
             Button { state.goOrResume(ref) } label: {
-                SessionPrimaryLabel(queues: state.queues, ref: ref, size: 11.5, sends: sends)
+                SessionPrimaryLabel(queues: state.queues, ref: ref, size: 11.5, sending: sends)
                     .foregroundStyle(SessionColors.ink)
                     .padding(.horizontal, 11).frame(height: 26)
                     .background(Capsule().fill(accent))
@@ -206,7 +206,7 @@ private struct SessionPageHeader: View {
             }
             .buttonStyle(.plain)
             .help(ref.isLive ? "Go to this running session (↩)"
-                  : sends ? "Resume it with your answers to its questions (↩)" : "Resume this session (↩), or choose how first (⌘↩)")
+                  : state.queues.offer(for: ref).help(sending: sends))
             SessionActionsMenu(state: state, ref: ref) { state.confirmingDelete = ref.sessionId }
         }
         .fixedSize()

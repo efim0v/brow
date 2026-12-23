@@ -93,7 +93,7 @@ struct LaunchFormScreen: View {
     private func accountList(_ current: LaunchRequest) -> some View {
         QueueList(order: current.order, isSplit: false, focus: queues.focus, rows: { rows($0, current) },
                   toggle: { state.launchRequest?.toggle($0) }, move: { state.launchRequest?.order.move($0, to: $1) })
-            .onAppear { queues.readObstacles(in: current.cwd, skipsPermissions: current.skipPermissions) }
+            .onChange(of: current.skipPermissions, initial: true) { queues.readObstacles(in: current.cwd, skipsPermissions: current.skipPermissions) }
     }
 
     private func rows(_ order: QueueOrder, _ current: LaunchRequest) -> [QueueListRow] {
@@ -103,7 +103,8 @@ struct LaunchFormScreen: View {
         let accounts = Dictionary(state.accounts.map { ($0.config.name, $0) }) { first, _ in first }
         func row(_ account: WorkspacesAccount, position: Int?) -> QueueListRow {
             QueueListRow(account, position: position, tag: account.config.name == projectDefault ? "project default" : nil,
-                         standing: queues.standing(of: account, for: current.sessionId, runningAs: nil, folder: current.cwd, models: models), now: now)
+                         standing: queues.standing(of: account, for: current.sessionId, runningAs: nil, folder: current.cwd, models: models,
+                                                   skipsPermissions: current.skipPermissions, opensTerminal: true), now: now)
         }
         let used = order.accounts.enumerated().compactMap { index, name in accounts[name].map { row($0, position: index + 1) } }
         let unused = state.accounts.filter { !order.accounts.contains($0.config.name) }.map { row($0, position: nil) }

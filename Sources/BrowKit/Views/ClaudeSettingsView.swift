@@ -114,7 +114,9 @@ struct ClaudeSettingsTab: View {
         case .known(.switchedOff)?:
             return Line(short: "Switched off", long: "You switched the plugin off in Claude Code. Type /plugin there to switch it on.")
         case .known(.otherVersion(let version))?:
-            return Line(short: "Another Brow", long: "These sessions use another copy of Brow (\(version)). Quit it and open this one again.")
+            // As a rule Brow was updated while it ran: what sessions use is the new one's by then.
+            return Line(short: "Another version",
+                        long: "Sessions use Brow \(version), and this is still Brow \(BrowVersion.current). Quit Brow and open it again.")
         case .known(.broken(let why))?: return Line(short: "Does not work", long: why, canTryAgain: true)
         }
     }

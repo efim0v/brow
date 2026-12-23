@@ -117,9 +117,13 @@ struct PetHarness {
     mutating func deliver(_ event: PetEvent, at seconds: TimeInterval) {
         _ = brain.handle(event, at: time(seconds))
         now = max(now, seconds)
-        // What the brain still holds, after what it has forgotten.
+        // What the brain still holds, after what it has forgotten. Both are in start order, so only the log's
+        // end is looked at: a day is thousands of events, and thousands of segments.
         let segments = brain.timeline.segments
-        log = log.filter { $0.start < (segments.first?.start ?? .infinity) } + segments
+        if let first = segments.first {
+            while let last = log.last, last.start >= first.start { log.removeLast() }
+        }
+        log += segments
     }
 
     /// The segments that really started in `range`, with their starts relative to `t0`.

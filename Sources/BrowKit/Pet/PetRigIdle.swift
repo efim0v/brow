@@ -36,9 +36,11 @@ struct PetRigSchedule {
         let last = Int(floor(t / period))
         let first = Int(floor((t - lookBack) / period)) - 1
         var out: [(Int, Double)] = []
-        for k in first...last {
+        var k = first
+        while k <= last {
             let at = time(k, seed: seed)
             if at <= t && at > t - lookBack { out.append((k, at)) }
+            k += 1
         }
         return out
     }
@@ -73,11 +75,13 @@ enum PetRigIdle {
     static func cycles(posture: PetPosture, scene: PetRigPoser) -> Cycles {
         // The strongest oscillator stands for the breath; the weaker one of a cross-fade is a fraction of
         // a percent of squash and is left out of the springs' drive.
-        let i = posture.breath.indices.max { posture.breath[$0] < posture.breath[$1] } ?? 3
-        let amplitude = profile(scene).breath * posture.breathAmp * posture.breath[i]
+        var i = 0
+        for k in 1..<posture.breath.count where posture.breath[k] > posture.breath[i] { i = k }
+        let profile = profile(scene)
+        let amplitude = profile.breath * posture.breathAmp * posture.breath[i]
         return Cycles(breathW: 2 * .pi / breathBank[i], breathPhase: breathPhase(i, seed: scene.seed),
                       breathAmp: amplitude, shiftW: 2 * .pi / PetTuning.Idle.shiftPeriod,
-                      shiftAmp: profile(scene).amplitude * PetTuning.Idle.shiftAmplitude * scene.s,
+                      shiftAmp: profile.amplitude * PetTuning.Idle.shiftAmplitude * scene.s,
                       shiftPhase: 2 * .pi * PetNoise.hash(scene.seed, PetRigChannel.shiftPhase, 0))
     }
 
@@ -89,7 +93,9 @@ enum PetRigIdle {
     static func breath(_ posture: PetPosture, t: Double, seed: UInt64) -> Double {
         let wander = 0.6 * PetDrift.drift(t, period: 23, seed: seed, channel: PetRigChannel.driftBreath)
         var b = 0.0
-        for (i, w) in posture.breath.enumerated() where w > 0.0001 {
+        for i in 0..<posture.breath.count {
+            let w = posture.breath[i]
+            guard w > 0.0001 else { continue }
             let ph = 2 * .pi * t / breathBank[i] + breathPhase(i, seed: seed) + wander
             b += w * (sin(ph) + 0.22 * sin(2 * ph - 0.6))
         }

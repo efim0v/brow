@@ -465,23 +465,25 @@ final class PetZoneSweepTests: XCTestCase {
     func testEveryBehaviourStaysInItsZone() {
         let rate = Self.full ? 240.0 : 30.0
         let open = Self.full ? 60.0 : 8.0
+        let places = Self.places
         var failures: [String] = []
-        for place in Self.places {
-            for (name, behaviour, base) in Self.cases {
-                var script = base
-                if place.zone.kind == .panel { script.dock = [PetDockChange(t: 0, kind: .expand)] }
-                let rig = PetRig()
-                let length = behaviour.duration ?? open
-                let den = PetRigActions.denPose(PetRigBeat(segments: script.timeline.segments,
-                                                           index: script.timeline.segments.count - 1, t: 6))
-                let bounds = place.zone.bounds
-                var worst: (Double, String)? = nil
-                for n in 0...Int(length * rate) {
-                    let t = 5 + Double(n) / rate
-                    let frame = script.pose(rig, at: t, zones: place.zones)
-                    let p = frame.pet
-                    guard p.opacity > 0.001, !frame.bodyBox.isNull else { continue }
-                    let box = frame.bodyBox
+        for (name, behaviour, base) in Self.cases {
+            var opened = base
+            opened.dock = [PetDockChange(t: 0, kind: .expand)]
+            // One rig for all the places, instant by instant, as the app's one rig serves every zone: the
+            // follow-through that places of one scale share is worked out once.
+            let rig = PetRig()
+            let length = behaviour.duration ?? open
+            let segments = base.timeline.segments
+            let den = PetRigActions.denPose(PetRigBeat(segments: segments, index: segments.count - 1, t: 6))
+            var worst = [(Double, String)?](repeating: nil, count: places.count)
+            for n in 0...Int(length * rate) {
+                let t = 5 + Double(n) / rate
+                for (i, place) in places.enumerated() {
+                    let bounds = place.zone.bounds
+                    let script = place.zone.kind == .panel ? opened : base
+                    let (p, box) = script.pet(rig, at: t, zones: place.zones)
+                    guard p.opacity > 0.001, !box.isNull else { continue }
                     var over = max(Double(bounds.minX - box.minX), Double(bounds.minY - box.minY), Double(box.maxY - bounds.maxY),
                                    Double(box.maxX - bounds.maxX))
                     // The den's own poses may pass the zone, and only on the den's side.
@@ -490,7 +492,7 @@ final class PetZoneSweepTests: XCTestCase {
                     } else if den, case .overhead = place.zone.den {
                         over = max(Double(bounds.minX - box.minX), Double(box.maxX - bounds.maxX), Double(box.maxY - bounds.maxY))
                     }
-                    if over > 0.01, over > (worst?.0 ?? 0) { worst = (over, String(format: "%.3f s", t - 5)) }
+                    if over > 0.01, over > (worst[i]?.0 ?? 0) { worst[i] = (over, String(format: "%.3f s", t - 5)) }
                     // The extremes.
                     if p.curl < 0.01 {
                         if p.squash < PetTuning.Zone.minimumSquash - 1e-9 { failures.append("\(place.name) \(name) squash \(p.squash) at \(t - 5)") }
@@ -499,6 +501,8 @@ final class PetZoneSweepTests: XCTestCase {
                     let lean = abs(atan(p.lean) + p.tilt) * 180 / .pi
                     if lean > PetTuning.Zone.maxLeanDegrees + 1e-6 { failures.append("\(place.name) \(name) lean \(lean)° at \(t - 5)") }
                 }
+            }
+            for (place, worst) in zip(places, worst) {
                 if let worst { failures.append("\(place.name) \(name): \(String(format: "%.2f", worst.0)) pt out at \(worst.1)") }
             }
         }

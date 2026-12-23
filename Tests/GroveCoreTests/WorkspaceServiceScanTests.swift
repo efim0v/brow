@@ -270,16 +270,18 @@ final class WorkspaceServiceScanTests: XCTestCase {
         let wsRoot = base.appendingPathComponent("workspaces")
         try FileManager.default.createDirectory(at: projectDir, withIntermediateDirectories: true)
         let repo = try Fixture.makeRepo(in: projectDir, name: "app")
-        for index in 0..<idle { _ = try Fixture.makeRepo(in: projectDir, name: "idle-\(index)") }
-        for index in 0..<workspaces {
-            let checkout = wsRoot.appendingPathComponent("ws-\(index)/app")
-            try Fixture.addWorktree(repo: repo, branch: "feat/ws-\(index)", from: "main", at: checkout)
-            try Fixture.commit(repo: checkout, file: "ws-\(index).txt", content: "x", message: "work \(index)")
+        // A repo with no worktree is a copy of this one, made before it has any.
+        for index in 0..<idle {
+            try FileManager.default.copyItem(at: repo, to: projectDir.appendingPathComponent("idle-\(index)"))
         }
-        for index in 0..<nested {
-            try Fixture.addWorktree(repo: repo, branch: "agent/\(index)", from: "feat/ws-0",
-                                    at: wsRoot.appendingPathComponent("ws-0/wt/agent-\(index)"))
-        }
+        try Fixture.sh((0..<workspaces).map { index in
+            let checkout = shellQuote(wsRoot.appendingPathComponent("ws-\(index)/app").path)
+            return """
+                git worktree add -q -b feat/ws-\(index) \(checkout) main && printf x > \(checkout)/ws-\(index).txt &&
+                git -C \(checkout) add ws-\(index).txt && git -C \(checkout) commit -qm 'work \(index)'
+                """
+        }.joined(separator: " &&\n"), cwd: repo)
+        try addNested(nested, to: repo, at: wsRoot.appendingPathComponent("ws-0/wt"))
         var project = ProjectConfig(name: "counted", path: projectDir.path)
         project.workspacesRoot = wsRoot.path
         var config = GroveConfig.defaultConfig
@@ -289,6 +291,26 @@ final class WorkspaceServiceScanTests: XCTestCase {
         let cmux = CmuxService(runner: MockRunner(results: []), cmuxPath: "/opt/fake/cmux")
         return (WorkspaceService(git: GitService(runner: runner), claude: ClaudeService(), cmux: cmux, config: config),
                 project, runner, wsRoot)
+    }
+
+    /// `count` worktrees with a branch each, `agent-0` on `agent/0` and so on. git makes the first; the
+    /// others are copies of it in git's own layout, the folder and what `.git/worktrees` keeps of it,
+    /// for a fraction of the time. `git worktree list` reads them like the first.
+    private func addNested(_ count: Int, to repo: URL, at folder: URL) throws {
+        guard count > 0 else { return }
+        let fm = FileManager.default, first = folder.appendingPathComponent("agent-0")
+        try Fixture.addWorktree(repo: repo, branch: "agent/0", from: "feat/ws-0", at: first)
+        let branches = (1..<max(1, count)).map { "create refs/heads/agent/\($0) refs/heads/feat/ws-0\n" }.joined()
+        try Fixture.sh("printf %s \(shellQuote(branches)) | git update-ref --stdin", cwd: repo)
+        for index in 1..<max(1, count) {
+            let checkout = folder.appendingPathComponent("agent-\(index)")
+            let kept = repo.appendingPathComponent(".git/worktrees/agent-\(index)")
+            try fm.copyItem(at: first, to: checkout)
+            try fm.copyItem(at: repo.appendingPathComponent(".git/worktrees/agent-0"), to: kept)
+            try Data("gitdir: \(kept.path)\n".utf8).write(to: checkout.appendingPathComponent(".git"))
+            try Data("\(checkout.path)/.git\n".utf8).write(to: kept.appendingPathComponent("gitdir"))
+            try Data("ref: refs/heads/agent/\(index)\n".utf8).write(to: kept.appendingPathComponent("HEAD"))
+        }
     }
 
     /// The guard on what a scan costs. One project here had 421 worktrees left by agents

@@ -9,6 +9,10 @@ import XCTest
 final class ProjectSuggestionsTests: XCTestCase {
     private var home: URL!
     private let fm = FileManager.default
+    /// Made once: the tests only look at it.
+    private static let home = Result { try makeHome() }
+
+    override func setUpWithError() throws { home = try Self.home.get() }
 
     /// A home folder of made-up work:
     ///
@@ -19,23 +23,30 @@ final class ProjectSuggestionsTests: XCTestCase {
     ///     meta/              a repository with a submodule, vendor/lib
     ///     Workspaces/harbor/feature-x/harbor   a linked worktree of harbor
     ///     .config/tool/      a hidden folder
-    override func setUpWithError() throws {
-        home = try Fixture.tempDir("suggest-home")
+    private static func makeHome() throws -> URL {
+        let fm = FileManager.default
+        let home = try Fixture.tempDir("suggest-home")
         let code = home.appendingPathComponent("Code")
         let harbor = try Fixture.makeRepo(in: code, name: "harbor")
+        // The others are copies of it, a repository each, for a fraction of what git takes to make one.
+        func copy(_ path: String) throws -> URL {
+            let repo = home.appendingPathComponent(path)
+            try fm.createDirectory(at: repo.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.copyItem(at: harbor, to: repo)
+            return repo
+        }
+        _ = try copy("Code/fleet/api")
+        _ = try copy("Code/fleet/web")
+        let lib = try copy("sources/lib"), meta = try copy("Code/meta")
         try fm.createDirectory(at: harbor.appendingPathComponent("Sources"), withIntermediateDirectories: true)
         try fm.createSymbolicLink(at: code.appendingPathComponent("harbor-link"), withDestinationURL: harbor)
-        let fleet = code.appendingPathComponent("fleet")
-        _ = try Fixture.makeRepo(in: fleet, name: "api")
-        _ = try Fixture.makeRepo(in: fleet, name: "web")
         try fm.createDirectory(at: code.appendingPathComponent("notes"), withIntermediateDirectories: true)
-        let lib = try Fixture.makeRepo(in: home.appendingPathComponent("sources"), name: "lib")
-        let meta = try Fixture.makeRepo(in: code, name: "meta")
         try Fixture.sh("git -c protocol.file.allow=always submodule add -q \(lib.path) vendor/lib && git commit -qm sub", cwd: meta)
         let worktree = home.appendingPathComponent("Workspaces/harbor/feature-x/harbor")
         try fm.createDirectory(at: worktree.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Fixture.addWorktree(repo: harbor, branch: "feature-x", from: "main", at: worktree)
         try fm.createDirectory(at: home.appendingPathComponent(".config/tool"), withIntermediateDirectories: true)
+        return home
     }
 
     private func path(_ relative: String) -> String {
@@ -72,13 +83,15 @@ final class ProjectSuggestionsTests: XCTestCase {
     func testAFolderOfProjectsIsNotAProject() throws {
         XCTAssertNil(ProjectSuggestions.folder(for: path("Code"), home: path("")), "right in the home folder")
         XCTAssertTrue(suggest(["Code"]).isEmpty)
-        let shelf = home.appendingPathComponent("Code/shelf")
+        let shelf = home.appendingPathComponent("Code/shelf"), one = home.appendingPathComponent("Code/fleet/api")
+        try fm.createDirectory(at: shelf, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: shelf) }
         for index in 1...ProjectSuggestions.collectionThreshold {
-            _ = try Fixture.makeRepo(in: shelf, name: "repo-\(index)")
+            try fm.copyItem(at: one, to: shelf.appendingPathComponent("repo-\(index)"))
         }
         XCTAssertEqual(ProjectSuggestions.folder(for: path("Code/shelf"), home: path("")), path("Code/shelf"),
                        "as many repositories as a project may hold")
-        _ = try Fixture.makeRepo(in: shelf, name: "one-more")
+        try fm.copyItem(at: one, to: shelf.appendingPathComponent("one-more"))
         XCTAssertNil(ProjectSuggestions.folder(for: path("Code/shelf"), home: path("")), "one more is a collection")
         XCTAssertEqual(ProjectSuggestions.folder(for: path("Code/shelf/one-more"), home: path("")),
                        path("Code/shelf/one-more"), "its repositories still are")

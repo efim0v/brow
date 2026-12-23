@@ -20,6 +20,8 @@ public struct SessionFacts: Sendable, Equatable, Identifiable {
     public var reply: String?
     /// While it works: "Bash · npm test".
     public var step: String?
+    /// Brow can tell it that answers wait: somebody sits by it (`BusWaiter`).
+    public var hears = false
 
     public var id: String { standing.id }
     public var state: SessionState? { standing.state }

@@ -358,7 +358,7 @@ final class BusTests: XCTestCase {
         XCTAssertEqual(try holder("test-phone"), "media-upload offered")
         XCTAssertEqual(try bus.release("staging", by: moved), .released(next: nil))
         // From here on a name the user gives counts.
-        XCTAssertEqual(try bus.names(of: []), [:])
+        XCTAssertEqual(try bus.names(of: [Asker]()), [:])
         _ = try bus.takeNews(for: mac.session("media-2", folder: "media-upload", named: "Big uploads", in: moved.process))
         XCTAssertEqual(try bus.look().board.name(of: "media-1"), "big-uploads")
     }

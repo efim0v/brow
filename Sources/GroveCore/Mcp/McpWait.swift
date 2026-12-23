@@ -62,8 +62,6 @@ extension McpTool {
         },
         follow: { payload, context in McpWait(payload: payload).map { progress(of: $0, context) } })
 
-    /// At this much a limit counts as full. The account queue's threshold, too.
-    private static let full: Double = 95
     /// Within one period a limit only fills. The two sources of a reading round differently,
     /// so a point or two less says nothing; this much less, and it was reset or raised.
     private static let drop: Double = 5
@@ -83,12 +81,10 @@ extension McpTool {
             }
             limit = match
         } else {
-            // One model's week is not waited for unasked: the session may use another model.
-            let shared = reading.limits.filter { !$0.isOneModels && $0.resetsAt != nil }
-            // With both full there is room only after the later reset. When that has passed,
-            // since Brow last looked, there is nothing left to wait for.
-            guard let match = shared.filter({ $0.used >= full }).max(by: { $0.resetsAt! < $1.resetsAt! })
-                    ?? shared.filter({ !$0.hasReset(by: now) }).min(by: { $0.resetsAt! < $1.resetsAt! }) else {
+            // The full one, also when it has reset since Brow last looked: then there is nothing
+            // left to wait for.
+            guard let match = reading.fullLimit ?? reading.limits.filter({ !$0.isOneModels && $0.resetsAt != nil && !$0.hasReset(by: now) })
+                    .min(by: { $0.resetsAt! < $1.resetsAt! }) else {
                 return .problem("No reset is known: no limit of this account has started, or each has reset since the last reading. Call `limits`.")
             }
             limit = match
@@ -131,7 +127,7 @@ extension McpTool {
     private static func hasRoomAgain(_ latest: McpReading.Limit, since reset: Date, used: Double) -> Bool {
         if latest.used <= used - drop { return true }
         // Its next period has begun; or it has not, for nobody has used the account since.
-        guard let next = latest.resetsAt else { return latest.used < full }
+        guard let next = latest.resetsAt else { return latest.used < McpReading.full }
         return next.timeIntervalSince(reset) > RateLimitModel.samePeriod
     }
 

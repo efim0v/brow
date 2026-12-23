@@ -18,6 +18,11 @@ public struct BusBoard: Sendable, Equatable {
         public var process: ProcessIdentity?
         /// Brow has been moving it to another account since then, and nobody has seen it run there yet.
         public var movingSince: AwakeTime?
+        /// Its account.
+        public var configDir: String?
+        var cwd: String?
+        /// How it asks for permission, in Claude Code's words. nil: not known yet.
+        public var mode: String?
     }
 
     /// `brow bus with` and the command it runs. The thing is in use while either lives.
@@ -117,6 +122,9 @@ public struct BusBoard: Sendable, Equatable {
     public internal(set) var line: [Place] = []
     /// The last turn of each thing, and those a session does not know the end of yet; oldest first.
     public internal(set) var past: [Past] = []
+    /// What sessions wrote to each other: all that is not settled, and what was sent in the last
+    /// day; oldest first.
+    public internal(set) var mail: [Message] = []
 
     /// The session that goes on from `id` today.
     public func current(_ id: String) -> String {
@@ -147,6 +155,11 @@ public struct BusBoard: Sendable, Equatable {
     /// The turn before the one that is on now.
     public func last(of thing: String) -> Past? { past.last { $0.thing == thing && $0.how != .missed } }
 
+    /// The same in the words for whoever has the thing next.
+    func before(_ thing: String) -> Grant.Before? {
+        last(of: thing).map { .init(name: name(of: $0.session), how: $0.how, note: $0.note, wasNeverGivenBack: $0.wasNeverGivenBack) }
+    }
+
     /// The announced time is over, and the command still runs.
     public func isOverdue(_ hold: Hold, at now: AwakeTime) -> Bool {
         hold.state == .held && hold.run != nil && hold.ends.map { TimeInterval($0) <= now.seconds } ?? false
@@ -164,9 +177,20 @@ public struct BusFacts {
     let process: (_ session: String) -> ProcessIdentity?
     /// Whether the first was started by the second, over however many others.
     let isInside: (ProcessIdentity, ProcessIdentity) -> Bool
+    /// The user lets sessions that ask for permission and those that do not write to each other.
+    let crossesModes: Bool
+    /// Whether a session takes messages.
+    let inbound: (BusBoard.Member) -> Inbound
+    /// How a session whose first turn has not ended yet asks for permission.
+    let firstMode: (BusBoard.Member) -> String?
 
-    /// The wall clock's time at that second, if the Mac does not sleep until then.
-    public func date(at seconds: Int) -> Date { date.addingTimeInterval(TimeInterval(seconds) - now.seconds) }
+    /// The wall clock's time at that second, if the Mac does not sleep until then. A whole second,
+    /// so that it is the same at the next look.
+    public func date(at seconds: Int) -> Date {
+        Date(timeIntervalSince1970: (date.timeIntervalSince1970 - now.seconds).rounded() + TimeInterval(seconds))
+    }
+    /// The second awake at which the wall clock shows `date`.
+    func second(at date: Date) -> Int { second(after: date.timeIntervalSince(self.date)) }
 
     var second: Int { Int(now.seconds.rounded(.down)) }
     /// Rounded up, so that nobody gets less than what was said.
@@ -275,9 +299,13 @@ public enum Release: Sendable, Equatable {
     case notYours
 }
 
-/// Something a session has to hear about its things. It names things and sessions and nothing
-/// else, so none of another session's words reach this one through it.
+/// Something a session has to hear about its things and its messages. It names things and
+/// sessions and nothing else, so none of another session's words reach this one through it.
 public enum BusNews: Sendable, Equatable {
+    /// `areUrgent`: one of them asks, or answers a question of the session.
+    case messages(Int, from: [String], areUrgent: Bool)
+    /// To questions of the session, and none will come.
+    case noAnswer(from: [String])
     /// `minutes`: how long it is kept for the session.
     case yourTurn(thing: String, minutes: Int)
     case endsSoon(thing: String, minutes: Int)
@@ -290,7 +318,8 @@ public enum BusNews: Sendable, Equatable {
     /// Worth waking an idle session for. The rest is told when it calls the next time.
     public var wakes: Bool {
         switch self {
-        case .yourTurn, .endsSoon, .takenBack, .waitsLong: return true
+        case .messages(_, _, let areUrgent): return areUrgent
+        case .yourTurn, .endsSoon, .takenBack, .waitsLong, .noAnswer: return true
         case .ended(_, let next): return next != nil
         case .missed: return false
         }

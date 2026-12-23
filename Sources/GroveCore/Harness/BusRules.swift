@@ -50,6 +50,7 @@ extension BusBoard {
             // A closed session keeps its place for now, and the ones behind it go first.
             if let next = line.first(where: { $0.thing == thing && isThere($0, facts) }) { offer(next, facts) }
         }
+        settleMail(facts)
     }
 
     /// The Mac was started again: seconds of the last start mean nothing now, so every
@@ -300,7 +301,8 @@ extension BusBoard {
         }
         for (thing, hold) in holds.sorted(by: { $0.key < $1.key }) where hold.run == nil && !hold.isTold && isOwn(hold.session, id) {
             guard let ends = hold.ends else { continue }
-            let minutes = Int(((TimeInterval(ends) - facts.now.seconds) / 60).rounded(.up))
+            // The end is a whole second, up to one later than the length says.
+            let minutes = max(1, Int(((TimeInterval(ends) - facts.now.seconds - 1) / 60).rounded(.up)))
             if hold.state == .offered { news.append(.yourTurn(thing: thing, minutes: minutes)) }
             else if ends - facts.second <= BusRules.warning, line.contains(where: { $0.thing == thing }) { news.append(.endsSoon(thing: thing, minutes: minutes)) }
             else { continue }
@@ -311,7 +313,7 @@ extension BusBoard {
             line[index].isTold = true
             news.append(.waitsLong(thing: line[index].thing))
         }
-        return news
+        return news + takeMailNews(for: id, facts)
     }
 
     /// The next second awake at which the clock alone changes something; nil: never.
@@ -325,6 +327,7 @@ extension BusBoard {
             moments.append((place.expected ?? place.since) + BusRules.longWait)
             if let closed = place.closedSince { moments.append(closed + BusRules.grace) }
         }
+        moments += mailMoments()
         moments += members.values.compactMap { $0.movingSince.map { Int($0.seconds) + BusRules.longestMove } }
         return moments.filter { TimeInterval($0) > now.seconds }.min()
     }
@@ -412,11 +415,8 @@ extension BusBoard {
     }
 
     private func grant(_ hold: Hold, _ facts: BusFacts, isInside: Bool = false) -> Grant {
-        let before = last(of: hold.thing).map {
-            Grant.Before(name: name(of: $0.session), how: $0.how, note: $0.note, wasNeverGivenBack: $0.wasNeverGivenBack)
-        }
-        return Grant(thing: hold.thing, about: things[hold.thing] ?? "", purpose: hold.purpose, since: hold.sinceDate,
-                     until: hold.ends.map(facts.date(at:)), hasCommand: hold.run != nil, isInside: isInside, before: before)
+        Grant(thing: hold.thing, about: things[hold.thing] ?? "", purpose: hold.purpose, since: hold.sinceDate,
+                     until: hold.ends.map(facts.date(at:)), hasCommand: hold.run != nil, isInside: isInside, before: before(hold.thing))
     }
 
     private func waiting(_ place: Place, _ facts: BusFacts) -> Waiting {

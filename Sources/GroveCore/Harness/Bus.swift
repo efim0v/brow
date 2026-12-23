@@ -45,13 +45,53 @@ public struct Bus: Sendable {
         try change(by: asker) { board, id, facts in board.takeNews(for: id, facts) }
     }
 
+    /// The same for whoever sits by the session. nil: nothing is worth a turn now. A session that
+    /// works gets everything, one that rests only what is worth it; the rest is left for its next call.
+    func takeNews(for asker: Asker, isWorking: Bool, seen board: BusBoard, _ facts: BusFacts) throws -> [BusNews] {
+        // On a copy: a look that finds nothing writes nothing, or it would wake all the others.
+        var board = board
+        let news = board.takeNews(for: board.current(asker.id), facts)
+        return news.contains { isWorking || $0.wakes } ? try takeNews(for: asker) : []
+    }
+
+    /// Writes to another session. With what became of it, and the board it is on now.
+    public func send(_ letter: Letter, by asker: Asker) throws -> (answer: Sent, board: BusBoard) {
+        try change(by: asker) { board, id, facts in
+            // A number of its own, also when others were deleted: an answer names it.
+            try store.db.run("INSERT INTO meta(key, value) VALUES('message',1) ON CONFLICT(key) DO UPDATE SET value=value+1")
+            let number = try store.db.rows("SELECT value FROM meta WHERE key='message'").first?.int("value") ?? 0
+            return (board.send(letter, as: "m-\(number)", by: id, facts), board)
+        }
+    }
+
+    /// Hands the session its messages, each once. `news`: what else there is for it.
+    public func takeMail(for asker: Asker) throws -> (mail: BusMail, news: [BusNews]) {
+        try change(by: asker) { board, id, facts in (board.takeMail(for: id, facts), board.takeNews(for: id, facts)) }
+    }
+
+    /// What was handed out did not arrive: its call was cancelled, or its pipe was closed.
+    public func giveBack(_ mail: BusMail) throws { try change { board, _ in board.giveBack(mail) } }
+
+    /// A turn of the session has ended, and this is how it asks for permission. In Claude Code's words.
+    func turnEnded(of asker: Asker, in mode: String) throws {
+        let row = try store.db.rows("SELECT mode, pid, pid_started FROM session WHERE id=?", [.text(asker.id)]).first
+        // As a rule it is known, and nothing is written.
+        guard row?.text("mode") != mode || row?.process("pid", "pid_started") != asker.process else { return }
+        try change(by: asker) { board, id, facts in
+            board.members[id]?.mode = mode
+            board.settle(facts)
+        }
+    }
+
     /// The sessions of `records` with the names the others call them by. One the bus has not
     /// met yet gets its name now, so that others can write to it.
-    public func names(of records: [RegisteredSession]) throws -> [String: String] {
+    public func names(of records: [RegisteredSession]) throws -> [String: String] { try names(of: records.map(Asker.init)) }
+
+    public func names(of askers: [Asker]) throws -> [String: String] {
         var names: [String: String] = [:]
         var strangers: [Asker] = []
         try store.db.read { db in
-            for asker in records.map(Asker.init) {
+            for asker in askers {
                 let row = try db.rows("SELECT name, name_given, pid, pid_started FROM session WHERE id=?", [.text(asker.id)]).first
                 let given = BusName.of(asker.name)
                 if let name = row?.text("name"), row?.process("pid", "pid_started") == asker.process, given == nil || given == row?.text("name_given") {
@@ -112,6 +152,24 @@ public struct Bus: Sendable {
         try decide(thing, seen) { board, facts in board.keepForUser(thing, facts); return .done }
     }
 
+    /// Lets a message go on that waits for the user. False: it does not any more.
+    @discardableResult
+    public func deliver(_ message: String) throws -> Bool { try change { board, facts in board.deliver(message, facts) } }
+
+    /// The message does not go on. Whoever asked in it is told that there will be no answer.
+    @discardableResult
+    public func drop(_ message: String) throws -> Bool { try change { board, _ in board.drop(message) } }
+
+    /// Deletes what sessions wrote to each other, read or not. Whoever waits for an answer is told
+    /// that there will be none.
+    public func clearMessages() throws {
+        try store.db.write { db in
+            try db.run("DELETE FROM message WHERE outcome IS NOT NULL OR COALESCE(asks,0)!=1")
+            try db.run("UPDATE message SET text='', state=?, outcome=?", [.text(BusBoard.Message.State.dropped.rawValue), .text(BusBoard.Message.Outcome.dropped.rawValue)])
+        }
+        store.db.emptyLog()
+    }
+
     private func decide(_ thing: String, _ seen: Seen?, _ body: (inout BusBoard, BusFacts) -> UserAnswer) throws -> UserAnswer {
         try change { board, facts in
             if let seen, !board.isStill(thing, seen) { return .changed(holder: board.holder(of: thing)) }
@@ -124,8 +182,8 @@ public struct Bus: Sendable {
     /// The board as it is now, and the facts to read its times with. Writes only when something
     /// was due, so it may be called at every `harness.changed`.
     public func look() throws -> (board: BusBoard, facts: BusFacts) {
-        let read = try store.db.read { try Self.load($0) }
         let facts = try facts()
+        let read = try store.db.read { try Self.load($0, at: facts.date) }
         var settled = read
         settled.settle(facts)
         if settled != read, let written = try? change({ board, facts in (board, facts) }) { return written }
@@ -136,7 +194,9 @@ public struct Bus: Sendable {
 
     private func facts() throws -> BusFacts {
         let context = store.context
-        return BusFacts(now: try context.clock(), date: context.date(), isRunning: context.isRunning, process: context.process, isInside: context.isInside)
+        return BusFacts(now: try context.clock(), date: context.date(), isRunning: context.isRunning, process: context.process, isInside: context.isInside,
+                        crossesModes: McpSwitches(folder: store.db.folder.root.path).crossesModes, inbound: { context.inbound($0.configDir, $0.cwd) },
+                        firstMode: { member in member.process.flatMap { process in member.configDir.flatMap { context.firstMode(process, $0) } } })
     }
 
     private func change<T>(by asker: Asker? = nil, _ body: (inout BusBoard, _ session: String, BusFacts) throws -> T) throws -> T {
@@ -144,7 +204,7 @@ public struct Bus: Sendable {
             if let asker { try store.seen(asker, store.context.date()) }
             // After the lock: the wait for it may have been long.
             let facts = try facts()
-            let before = try Self.load(db)
+            let before = try Self.load(db, at: facts.date)
             var board = before
             board.settle(facts)
             let result = try body(&board, asker.map { board.current($0.id) } ?? "", facts)
@@ -159,13 +219,14 @@ public struct Bus: Sendable {
 
     // MARK: - Rows
 
-    private static func load(_ db: HarnessDatabase) throws -> BusBoard {
+    private static func load(_ db: HarnessDatabase, at date: Date) throws -> BusBoard {
         var board = BusBoard()
-        for row in try db.rows("SELECT id, moved_to, name, pid, pid_started, moving_awake, moving_boot FROM session") {
+        for row in try db.rows("SELECT id, moved_to, name, pid, pid_started, moving_awake, moving_boot, config_dir, cwd, mode FROM session") {
             guard let id = row.text("id") else { continue }
             board.moves[id] = row.text("moved_to")
             let moving = row.int("moving_awake").flatMap { since in row.text("moving_boot").map { AwakeTime(boot: $0, seconds: TimeInterval(since)) } }
-            board.members[id] = .init(id: id, name: row.text("name"), process: row.process("pid", "pid_started"), movingSince: moving)
+            board.members[id] = .init(id: id, name: row.text("name"), process: row.process("pid", "pid_started"), movingSince: moving,
+                                      configDir: row.text("config_dir"), cwd: row.text("cwd"), mode: row.text("mode"))
         }
         for row in try db.rows("SELECT name, about FROM thing") { row.text("name").map { board.things[$0] = row.text("about") ?? "" } }
         for hold in try db.rows("SELECT * FROM hold").compactMap(BusBoard.Hold.init(row:)) { board.holds[hold.thing] = hold }
@@ -173,13 +234,18 @@ public struct Bus: Sendable {
         board.past = try db.rows("""
             SELECT * FROM past WHERE told=0 OR n IN (SELECT MAX(n) FROM past WHERE how!=? GROUP BY thing) ORDER BY n
             """, [.text(BusBoard.Past.How.missed.rawValue)]).compactMap(BusBoard.Past.init(row:))
+        board.mail = try db.rows("""
+            SELECT * FROM message WHERE sent_at>? OR (read_at IS NULL AND state!='dropped') OR (asks=1 AND (outcome IS NULL OR outcome_told<2))
+              ORDER BY rowid
+            """, [SQLValue(date.addingTimeInterval(-86_400))]).compactMap(BusBoard.Message.init(row:))
         return board
     }
 
     private static func save(_ board: BusBoard, over old: BusBoard, _ db: HarnessDatabase) throws {
         for (id, member) in board.members where member != old.members[id] {
-            try db.run("UPDATE session SET pid=?, pid_started=?, moving_awake=?, moving_boot=? WHERE id=?",
-                       member.process.columns + [SQLValue(member.movingSince.map { Int($0.seconds) }), SQLValue(member.movingSince?.boot), .text(id)])
+            try db.run("UPDATE session SET pid=?, pid_started=?, moving_awake=?, moving_boot=?, mode=? WHERE id=?",
+                       member.process.columns + [SQLValue(member.movingSince.map { Int($0.seconds) }), SQLValue(member.movingSince?.boot),
+                                                 SQLValue(member.mode), .text(id)])
         }
         for (name, about) in board.things where old.things[name] == nil {
             try db.run("INSERT INTO thing(name, about) VALUES(?,?)", [.text(name), .text(about)])
@@ -219,6 +285,23 @@ public struct Bus: Sendable {
                 """, [SQLValue(past.n), .text(past.thing), SQLValue(past.session), .text(past.purpose), SQLValue(past.from), SQLValue(past.to),
                       .text(past.how.rawValue), SQLValue(past.note)] + past.command.columns + [SQLValue(past.isTold)])
         }
+        let written = Dictionary(uniqueKeysWithValues: old.mail.map { ($0.id, $0) })
+        for message in board.mail where message != written[message.id] {
+            try db.run("""
+                INSERT INTO message(id, sender, receiver, text, asks, answers, minutes, wakes, sent_at, boot, due_awake, state, why, read_at, told,
+                  told_awake, outcome, outcome_told) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET boot=excluded.boot, due_awake=excluded.due_awake, state=excluded.state, why=excluded.why,
+                  read_at=excluded.read_at, told=excluded.told, told_awake=excluded.told_awake, outcome=excluded.outcome, outcome_told=excluded.outcome_told
+                """, [.text(message.id), .text(message.from), .text(message.to), .text(message.text), SQLValue(message.asks), SQLValue(message.answers),
+                      .int(Int64(message.minutes)), SQLValue(message.wakes), SQLValue(message.sentAt), .text(message.boot), SQLValue(message.due),
+                      .text(message.state.rawValue), SQLValue(message.why?.rawValue), SQLValue(message.readAt), .int(Int64(message.told)),
+                      SQLValue(message.toldAt), SQLValue(message.outcome?.rawValue), .int(Int64(message.sendersKnowledge.rawValue))])
+        }
+    }
+
+    /// Everything sessions wrote to each other in the last seven days, the oldest first.
+    public func messages() throws -> [BusBoard.Message] {
+        try store.db.rows("SELECT * FROM message ORDER BY rowid").compactMap(BusBoard.Message.init(row:))
     }
 
     /// The turns of a thing that are over, the last one first.
@@ -247,6 +330,19 @@ extension BusBoard.Place {
         self.init(n: n, thing: thing, session: row.text("session"), run: row.process("pid", "pid_started"), minutes: row.int("minutes") ?? 0,
                   purpose: row.text("purpose") ?? "", keep: row.bool("keep"), boot: row.text("boot") ?? "", since: row.int("since_awake") ?? 0,
                   expected: row.int("expected_awake"), closedSince: row.int("closed_awake"), isTold: row.bool("told"))
+    }
+}
+
+extension BusBoard.Message {
+    init?(row: SQLRow) {
+        guard let id = row.text("id"), let from = row.text("sender"), let to = row.text("receiver") else { return nil }
+        // What this version does not know is not let through, and why is not said.
+        self.init(id: id, from: from, to: to, text: row.text("text") ?? "", asks: row.bool("asks"), answers: row.text("answers"),
+                  sentAt: row.date("sent_at") ?? .distantPast, state: row.text("state").flatMap(State.init(rawValue:)) ?? .held,
+                  why: row.text("why").map { Why(rawValue: $0) ?? .modeUnknown }, readAt: row.date("read_at"),
+                  outcome: row.text("outcome").map { Outcome(rawValue: $0) ?? .late }, wakes: row.bool("wakes"), minutes: row.int("minutes") ?? 0,
+                  boot: row.text("boot") ?? "", due: row.int("due_awake"), told: row.int("told") ?? 0, toldAt: row.int("told_awake"),
+                  sendersKnowledge: row.int("outcome_told").flatMap(Knowledge.init(rawValue:)) ?? .nothing)
     }
 }
 

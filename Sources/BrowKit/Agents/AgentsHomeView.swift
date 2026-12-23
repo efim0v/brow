@@ -213,9 +213,9 @@ private struct HeldMessageCard: View {
             Text(AgentsWords.why(message.why)).font(.system(size: 11.5)).foregroundStyle(NotchTheme.secondary())
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
-                Button("Deliver") { section.press(.deliver(message.id)) }
+                Button(HeldAnswer.deliver.title) { section.press(.deliver(message.id)) }
                     .buttonStyle(QuestionButtonStyle(main: true, isFocused: section.focus == .deliver(message.id)))
-                Button("Don't deliver") { section.press(.drop(message.id)) }
+                Button(HeldAnswer.drop.title) { section.press(.drop(message.id)) }
                     .buttonStyle(QuestionButtonStyle(isFocused: section.focus == .drop(message.id)))
                     .help("\(message.to.name) never sees it")
                 if let refusal { RefusalText(text: refusal).padding(.leading, 4) }

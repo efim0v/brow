@@ -26,6 +26,35 @@ final class AccountQueueTests: XCTestCase {
         AccountQueue.next(for: queue ?? self.queue, current: current, readings: readings, models: models, now: now)
     }
 
+    // MARK: - One name for one folder
+
+    func testAFolderHasOneSpelling() {
+        let home = NSHomeDirectory()
+        for dir in ["~/.claude-accounts/work", "~/.claude-accounts/work/", " \(home)/.claude-accounts/work// \n", "~//.claude-accounts/work"] {
+            XCTAssertEqual(AccountQueue.key(dir), home + "/.claude-accounts/work", dir)
+        }
+        XCTAssertEqual(AccountQueue.key("/"), "/")
+        XCTAssertEqual(AccountQueue.key(""), "")
+    }
+
+    /// One drawing of the Projects list asks for thousands: a key costs what expanding the `~`
+    /// costs, and hardly more. In processor time of this thread, the best of many, so that a
+    /// busy Mac does not matter.
+    func testAKeyCostsWhatExpandingItsTildeCosts() {
+        func cost(_ body: () -> Int) -> UInt64 {
+            (0..<40).map { _ in
+                let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                var bytes = 0
+                for _ in 0..<500 { bytes += body() }
+                XCTAssertGreaterThan(bytes, 0)
+                return clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start
+            }.min()!
+        }
+        let dir = "~/.claude-accounts/field-notes"
+        let expanding = cost { expandTilde(dir).utf8.count }, key = cost { AccountQueue.key(dir).utf8.count }
+        XCTAssertLessThan(Double(key), 2.2 * Double(expanding), "\(key) ns for 500 against \(expanding) ns")
+    }
+
     // MARK: - Down the list, then from the top
 
     func testTheNextOneDownTheListIsTaken() {

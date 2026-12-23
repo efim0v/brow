@@ -322,7 +322,7 @@ final class SessionQueuesTests: XCTestCase {
         state.queues.move(ref(state), to: "personal")
         await wait("asked") { if case .asking? = state.queues.moves["old"]?.phase { true } else { false } }
         XCTAssertEqual(state.queues.moves["old"]?.phase,
-                       .asking("Its turn is over, but this stops 2 agents and “npm test”. Claude takes this up again as personal."))
+                       .asking("Its turn is over, but this stops 2 agents and “npm test”. Claude takes this up again on personal."))
         XCTAssertTrue(engine.asked.isEmpty)
         state.route = .session("old")
         XCTAssertTrue(state.answerMove(false), "Esc")
@@ -334,7 +334,7 @@ final class SessionQueuesTests: XCTestCase {
     func testWhatOnlyItsUserCanBringBackIsAskedAbout() async {
         let command = "Your command “make run” stops. Start it again yourself."
         for (work, text) in [(StoppedWork(), command),
-                             (StoppedWork(agents: 1), "Its turn is over, but this stops 1 agent. Claude takes this up again as personal. " + command)] {
+                             (StoppedWork(agents: 1), "Its turn is over, but this stops 1 agent. Claude takes this up again on personal. " + command)] {
             let state = state()
             let engine = Engine(end: .moved(session: "new", pause: nil, note: nil))
             engine.losses = [command]

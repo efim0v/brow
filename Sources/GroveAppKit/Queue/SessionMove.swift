@@ -94,28 +94,28 @@ public struct SessionMove: Equatable, Sendable {
 
     private static func stops(state: SessionState, preview: SessionPreview?, work: StoppedWork, hasBackgroundCommand: Bool,
                               to account: String) -> String? {
-        let goesOn = "Claude takes this up again as \(account)."
+        let goesOn = "Claude takes this up again on \(account)."
         switch state {
         case .working:
             if preview?.turn == .tool, preview?.tool == "Bash", let command = preview?.pendingInput {
                 guard !work.isEmpty, let words = work.words(first: ["“\(command)”"]) else {
-                    return "This stops “\(command)”, and Claude goes on as \(account)."
+                    return "This stops “\(command)”, and Claude continues on \(account)."
                 }
                 return "This stops \(words). \(goesOn)"
             }
             guard !work.isEmpty, let words = work.words(first: ["its turn"]) else {
-                return "Claude is working: this stops its turn, and it goes on as \(account)."
+                return "Claude is working: this stops its turn, and it continues on \(account)."
             }
             return "Claude is working: this stops \(words). \(goesOn)"
         case .needsPermission:
-            return "Claude waits for your permission: this closes the question, and it asks again as \(account)."
+            return "Claude waits for your permission: this closes the question, and it asks again on \(account)."
                 + (work.words().map { " It also stops \($0)." } ?? "")
         case .asksYou:
-            return "Claude has asked you something: this closes the question, and it goes on as \(account)."
+            return "Claude has asked you something: this closes the question, and it continues on \(account)."
                 + (work.words().map { " It also stops \($0)." } ?? "")
         case .yourTurn, .closed:
             if let words = work.words() { return "Its turn is over, but this stops \(words). \(goesOn)" }
-            return hasBackgroundCommand ? "A command still runs in the background: this stops it, and Claude goes on as \(account)." : nil
+            return hasBackgroundCommand ? "A command still runs in the background: this stops it, and Claude continues on \(account)." : nil
         }
     }
 

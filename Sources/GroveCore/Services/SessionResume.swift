@@ -274,7 +274,7 @@ extension SessionMover {
         let plan = resumed.move
         do {
             // The supervisor waits for the command, and has it even if this process goes away.
-            try hold(run, "Opening this session as \(plan.to.name)…", fallback: command)
+            try hold(run, "Opening this session on \(plan.to.name)…", fallback: command)
             try await opening("\(shellQuote(setup.tool.path)) run \(run)", plan.title, plan.cwd)
         } catch {
             return (error as? LocalizedError)?.errorDescription ?? String(describing: error)

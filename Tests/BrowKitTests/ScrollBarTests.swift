@@ -19,6 +19,7 @@ import GroveCore
 final class ScrollBarTests: XCTestCase {
     private let now = MadeUpLimits.morning()
     private var kept: [Any] = []
+    private var worlds: [SessionsWorld] = []
 
     private struct Page {
         let name: String
@@ -52,13 +53,16 @@ final class ScrollBarTests: XCTestCase {
 
     func testNoScrollBarLiesOnAPageOrNarrowsIt() throws {
         _ = NSApplication.shared
-        for page in pages {
-            var widths: [CGFloat] = []
-            for (style, name) in [(NSScroller.Style.overlay, "trackpad"), (.legacy, "mouse")] {
-                prefer(style)
-                XCTAssertEqual(NSScroller.preferredScrollerStyle, style)
-                let window = try open(page)
-                defer { window.close() }
+        let pages = try pages.map { (name: $0.name, panel: try open($0)) }
+        var widths: [String: [CGFloat]] = [:]
+        for (style, name) in [(NSScroller.Style.overlay, "trackpad"), (.legacy, "mouse")] {
+            prefer(style)
+            XCTAssertEqual(NSScroller.preferredScrollerStyle, style)
+            // All the pages at once: they settle and scroll together.
+            let windows = pages.map { window(of: $0.panel) }
+            defer { for window in windows { window.close() } }
+            scroll(windows)
+            for (page, window) in zip(pages, windows) {
                 let scrolls = Self.scrollViews(in: window.contentView!).filter { $0.frame.height > 60 }
                 XCTAssertFalse(scrolls.isEmpty, "\(page.name): no scroll view")
                 XCTAssertTrue(scrolls.contains { ($0.documentView?.frame.height ?? 0) > $0.frame.height + 1 },
@@ -69,11 +73,12 @@ final class ScrollBarTests: XCTestCase {
                     XCTAssertFalse(shows, "\(page.name), \(name): a scroll bar on the page")
                     XCTAssertEqual(scroll.contentView.frame.width, scroll.frame.width, "\(page.name), \(name): narrowed")
                 }
-                widths.append(scrolls.first?.documentView?.frame.width ?? 0)
+                widths[page.name, default: []].append(scrolls.first?.documentView?.frame.width ?? 0)
                 try write(window, name: "\(page.name)-\(name)")
             }
-            XCTAssertEqual(widths.first, widths.last, "\(page.name): as wide with either")
         }
+        XCTAssertEqual(widths.count, pages.count)
+        for (page, widths) in widths { XCTAssertEqual(widths.first, widths.last, "\(page): as wide with either") }
     }
 
     override func tearDown() async throws {
@@ -93,18 +98,25 @@ final class ScrollBarTests: XCTestCase {
     private static let preferredStyle = class_getClassMethod(NSScroller.self,
                                                              #selector(getter: NSScroller.preferredScrollerStyle))!
 
-    private func open(_ page: Page) throws -> NSWindow {
+    private func open(_ page: Page) throws -> NotchPanelController {
         // Five accounts and seven more projects: more than any page has room for.
         let world = try SessionsWorld.make(now: now, SessionsWorld.Options(many: true, accounts: 6))
         world.state.cmuxOverride = CmuxService(runner: NoCommands(), cmuxPath: "/nowhere/cmux")
         world.state.liveReadShown = .max        // the made-up sessions stay: what really runs is not shown
         page.prepare(world)
         let notch = try NotchRender.open(store: world.store, clock: PanelClock(now: { [now] in now }), tab: page.tab,
-                                         screen: Self.lowScreen, host: world.host)
+                                         screen: Self.lowScreen, host: world.host, ownWindow: false)
         notch.controller.sections.section(.projects)?.visibilityChanged(false)
         kept += [world.host, notch.controller]
-        let size = notch.controller.model.frames.expanded.size
-        let view = NotchRootView(model: notch.controller.model).environment(\.colorScheme, .dark)
+        worlds.append(world)
+        return notch.controller
+    }
+
+    /// The panel drawn anew: a page finds out as it is laid out what bars this Mac has.
+    private func window(of panel: NotchPanelController) -> NSWindow {
+        panel.model.scrolls.clear()
+        let size = panel.model.frames.expanded.size
+        let view = NotchRootView(model: panel.model).environment(\.colorScheme, .dark)
         let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
         let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
                               backing: .buffered, defer: false)
@@ -114,16 +126,20 @@ final class ScrollBarTests: XCTestCase {
         window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
         window.orderFrontRegardless()
         window.layoutIfNeeded()
+        return window
+    }
+
+    /// The pages scrolled a little, as their bars show themselves then.
+    private func scroll(_ windows: [NSWindow]) {
         RunLoop.current.run(until: Date().addingTimeInterval(0.15))
-        for scroll in Self.scrollViews(in: host) {
+        for scroll in windows.flatMap({ Self.scrollViews(in: $0.contentView!) }) {
             scroll.contentView.scroll(to: NSPoint(x: 0, y: 60))
             scroll.reflectScrolledClipView(scroll.contentView)
             scroll.flashScrollers()
         }
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-        window.displayIfNeeded()
-        XCTAssertFalse(world.state.isPanelOpen, "nothing refreshes from this Mac")
-        return window
+        for window in windows { window.displayIfNeeded() }
+        for world in worlds { XCTAssertFalse(world.state.isPanelOpen, "nothing refreshes from this Mac") }
     }
 
     /// No page fits on it.

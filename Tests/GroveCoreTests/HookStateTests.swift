@@ -131,8 +131,10 @@ final class HookStateTests: XCTestCase {
         process.environment = ["HOME": home, "PATH": "/usr/bin:/bin", "CLAUDE_CODE_ENTRYPOINT": entry]
         (process.standardOutput, process.standardError, process.standardInput) = (output, output, input)
         let start = Date()
+        // The hook may have ended before it could be told anything.
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         try process.run()
-        input.fileHandleForWriting.write(Data(#"{"hook_event_name":"SessionStart","session_id":"s-1"}"#.utf8))
+        try? input.fileHandleForWriting.write(contentsOf: Data(#"{"hook_event_name":"SessionStart","session_id":"s-1"}"#.utf8))
         try input.fileHandleForWriting.close()
         let said = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()

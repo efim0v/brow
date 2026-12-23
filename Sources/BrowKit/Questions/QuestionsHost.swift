@@ -71,7 +71,7 @@ public final class QuestionsHost {
         }
         section.onGo = { [weak self, weak workspaces] facts in
             guard let state = workspaces?.state, let cwd = facts.cwd else { self?.section.open(.session(facts.id)); return }
-            let account = state.config.accounts.first { $0.allConfigDirs.map(NotchBadges.key).contains(facts.configDir.map(NotchBadges.key) ?? "") }
+            let account = state.config.accounts.first { $0.allConfigDirs.map(AccountQueue.key).contains(facts.configDir.map(AccountQueue.key) ?? "") }
             let row = state.recentSessionsByProject.values.joined().first { $0.sessionId == facts.id }
                 ?? ProjectSessionRow(sessionId: facts.id, title: facts.name, cwd: cwd, location: (cwd as NSString).lastPathComponent,
                                      accountName: account?.name ?? "", lastActivity: facts.since ?? Date(), state: facts.state ?? .yourTurn, cmuxWorkspaceId: nil)
@@ -117,9 +117,9 @@ public final class QuestionsHost {
         around.mayAsk = mayAsk
         var seen = Set<String>()
         around.configDirs = (accounts.flatMap { [$0.account.configDir] + $0.account.aliasDirs } + (state?.config.accounts.flatMap(\.allConfigDirs) ?? []))
-            .filter { seen.insert(NotchBadges.key($0)).inserted }
+            .filter { seen.insert(AccountQueue.key($0)).inserted }
         for (index, row) in accounts.enumerated() {
-            for dir in [row.account.configDir] + row.account.aliasDirs { around.colors[NotchBadges.key(dir)] = index }
+            for dir in [row.account.configDir] + row.account.aliasDirs { around.colors[AccountQueue.key(dir)] = index }
             let full = [row.snapshot?.fiveHour, row.snapshot?.sevenDay].compactMap { window -> Date? in
                 guard let window, window.usedPercentage >= 100, let reset = RateLimitModel.resetInstant(window.resetsAt), reset > now else { return nil }
                 return reset

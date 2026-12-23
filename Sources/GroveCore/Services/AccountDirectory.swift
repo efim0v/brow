@@ -163,12 +163,9 @@ public struct AccountDirectory: Sendable {
         public let confirmedAt: Date?
     }
 
-    /// Reads `oauthAccount` from the dir's `.claude.json`. The default account
-    /// keeps that file in `$HOME`, custom dirs keep it inside the dir — same rule
-    /// as `AppState.claudeJSONPath(for:)`.
+    /// Reads `oauthAccount` from the dir's `.claude.json`.
     public static func identity(configDir: String, home: String) -> Identity? {
-        let path = configDir == home + "/.claude" ? home + "/.claude.json" : configDir + "/.claude.json"
-        guard let data = FileManager.default.contents(atPath: path),
+        guard let data = FileManager.default.contents(atPath: claudeJSONPath(configDir: configDir, home: home)),
               let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let oauth = json["oauthAccount"] as? [String: Any],
               let org = oauth["organizationUuid"] as? String, !org.isEmpty

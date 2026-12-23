@@ -47,6 +47,17 @@ final class PathsTests: XCTestCase {
         XCTAssertTrue(a.allSatisfy { $0.isHexDigit && ($0.isNumber || $0.isLowercase) })
     }
 
+    func testTheDefaultAccountKeepsItsClaudeJSONInTheHomeFolder() {
+        XCTAssertEqual(claudeJSONPath(configDir: "/Users/x/.claude/", home: "/Users/x"), "/Users/x/.claude.json")
+        XCTAssertEqual(claudeJSONPath(configDir: "/Users/x/.claude-accounts/work", home: "/Users/x"),
+                       "/Users/x/.claude-accounts/work/.claude.json")
+    }
+
+    func testAResolvedPathIsTheKernelsAndNilForWhatIsNotThere() {
+        XCTAssertEqual(resolvedPath("/tmp"), "/private/tmp")
+        XCTAssertNil(resolvedPath("/tmp/brow-nothing-is-here"))
+    }
+
     func testAccountKeyMatchesKeychainServiceScheme() {
         let dir = "/Users/x/.claude-accounts/work"
         XCTAssertEqual(KeychainCredentialsReader.serviceName(configDir: dir),

@@ -74,10 +74,7 @@ public struct Asker: Sendable, Equatable {
     }
 
     public static func parent(of pid: Int32) -> Int32? {
-        var info = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
-        return Int32(bitPattern: info.pbi_ppid)
+        ProcessTable.info(of: pid).map { Int32(bitPattern: $0.pbi_ppid) }
     }
 }
 
@@ -91,28 +88,5 @@ extension SessionRegistry {
             return record
         }
         return nil
-    }
-}
-
-/// Who goes on from a session that is gone, when Brow did not move it itself: Claude Code
-/// writes into every copy of a conversation which ones it was made from (`derived-from`).
-public enum Heir: Sendable, Equatable {
-    /// It lives, or Brow knows where it went: nothing to ask.
-    case known(String)
-    /// It is closed, and one living session was made from it: the card offers `Send to…`.
-    case suggested(String)
-    /// Several were made from it. Which one the question belongs to is the user's to say.
-    case several([String])
-    case none
-
-    /// `live`: the sessions that run, each with the ids it was made from, the first one first.
-    public static func of(_ session: String, current: String, live: [String: [String]]) -> Heir {
-        if live[current] != nil || current != session { return .known(current) }
-        let copies = live.filter { $0.value.contains(session) }.keys.sorted()
-        switch copies.count {
-        case 0: return .none
-        case 1: return .suggested(copies[0])
-        default: return .several(copies)
-        }
     }
 }

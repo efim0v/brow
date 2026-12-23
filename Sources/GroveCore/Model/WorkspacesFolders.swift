@@ -90,12 +90,8 @@ public struct WorkspacesFolders: Sendable, Equatable {
     /// The default account's folder: `<home>/.claude`.
     public var defaultClaudeDir: String { home + "/.claude" }
 
-    /// Where `configDir`'s `.claude.json` lives: the default account keeps it in the
-    /// home folder, every other folder keeps it inside itself.
-    public func claudeJSONPath(configDir: String) -> String {
-        let dir = Self.normalized(expandTilde(configDir))
-        return dir == defaultClaudeDir ? home + "/.claude.json" : dir + "/.claude.json"
-    }
+    /// `configDir`'s `.claude.json`, with these folders' home.
+    public func claudeJSONPath(configDir: String) -> String { GroveCore.claudeJSONPath(configDir: configDir, home: home) }
 
     /// How a folder under `accountsRoot` is written into `config.json`: `~/…` when the
     /// root is the real `~/.claude-accounts` (the form Grove has always stored, so a
@@ -105,11 +101,5 @@ public struct WorkspacesFolders: Sendable, Equatable {
             return "~/.claude-accounts/" + folder
         }
         return accountsRoot + "/" + folder
-    }
-
-    static func normalized(_ path: String) -> String {
-        var path = path
-        if path.count > 1 && path.hasSuffix("/") { path.removeLast() }
-        return path
     }
 }

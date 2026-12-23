@@ -52,7 +52,7 @@ public struct QuestionSurroundings: Sendable, Equatable {
     public var fullUntil: [String: Date] = [:]
     /// Claude may leave questions here: then the section is there while it is empty, too.
     public var mayAsk = false
-    /// The accounts' places in Brow's colours, by their config folders (`NotchBadges.key`).
+    /// The accounts' places in Brow's colours, by their config folders (`AccountQueue.key`).
     public var colors: [String: Int] = [:]
     /// The names of the sessions that Projects already knows.
     public var names: [String: String] = [:]
@@ -90,7 +90,7 @@ final class AskingSessions {
     func read(_ ids: Set<String>, places: [String: Asker], around: QuestionSurroundings, withLive: Bool = false, withWork: Bool = false) -> Found {
         let dirs = Self.dirs(places: places, around: around)
         records = running(in: dirs)
-        let full = Dictionary(around.fullUntil.map { (NotchBadges.key($0.key), $0.value) }) { max($0, $1) }
+        let full = Dictionary(around.fullUntil.map { (AccountQueue.key($0.key), $0.value) }) { max($0, $1) }
         func facts(_ id: String) -> SessionFacts {
             let (record, place) = (records[id], places[id])
             let cwd = record?.cwd ?? place?.cwd
@@ -102,7 +102,7 @@ final class AskingSessions {
             let ended = preview?.at ?? path.flatMap(Self.changed)
             let standing = AskingSession(id: id, state: state, worksInBackground: record?.status == .shell,
                                          closedSince: state == .closed ? ended : nil,
-                                         fullUntil: configDir.flatMap { full[NotchBadges.key($0)] })
+                                         fullUntil: configDir.flatMap { full[AccountQueue.key($0)] })
             return SessionFacts(standing, name: around.names[id] ?? preview?.title ?? record?.name ?? cwd.map { ($0 as NSString).lastPathComponent } ?? "A session",
                                 project: cwd.map { Self.project(of: $0, in: around.projects) }, cwd: cwd, configDir: configDir,
                                 since: state == .closed ? ended : record?.statusUpdatedAt ?? ended, waitingFor: record?.waitingFor,
@@ -153,7 +153,7 @@ final class AskingSessions {
 
     private static func unique(_ dirs: [String]) -> [String] {
         var seen = Set<String>()
-        return dirs.filter { seen.insert(NotchBadges.key($0)).inserted }
+        return dirs.filter { seen.insert(AccountQueue.key($0)).inserted }
     }
 
     /// The name of the project `cwd` lies in: the one the user gave it, else its folder's.

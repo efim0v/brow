@@ -25,6 +25,18 @@ public struct TokenCount: Sendable, Equatable {
         left.newInput += right.newInput
         left.cacheRead += right.cacheRead
     }
+
+    /// "938", "3K", "41K", "1.2M", "270M", "88B": three figures at most.
+    public static func short(_ count: Int) -> String {
+        for (unit, name) in [(1e9, "B"), (1e6, "M"), (1e3, "K")] {
+            let value = Double(count) / unit
+            // 999.6K is 1M, not 1000K.
+            guard value >= 0.9995 else { continue }
+            let text = String(format: value < 9.95 ? "%.1f" : "%.0f", value)
+            return (text.hasSuffix(".0") ? String(text.dropLast(2)) : text) + name
+        }
+        return String(count)
+    }
 }
 
 /// What one conversation has used and who works in it: the numbers of the session page.

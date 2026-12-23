@@ -232,20 +232,9 @@ public struct GitService: Sendable {
         return release
     }
 
-    /// Returns the symbolic ref name of the currently checked-out branch
-    /// (`git symbolic-ref --short HEAD`). Empty string on any git failure — a detached
-    /// HEAD, a missing repo, or a timeout — so callers can cleanly fall back.
-    public func currentBranch(repoPath: String) async -> String {
-        guard let result = try? await runner.run(
-            "git", ["-C", repoPath, "symbolic-ref", "--short", "HEAD"],
-            cwd: nil, env: nil, timeout: 10
-        ), result.exitCode == 0 else { return "" }
-        return result.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
     /// The branch checked out at `path` (a repo or one of its worktrees), read from
-    /// the full ref HEAD names. Exact where `currentBranch` is not: with a tag of the
-    /// same name, `--short` answers `heads/<name>`. nil when HEAD is detached or git
+    /// the full ref HEAD names. Not `--short`: with a tag of the same
+    /// name that answers `heads/<name>`. nil when HEAD is detached or git
     /// fails.
     public func checkedOutBranch(at path: String) async -> String? {
         guard let result = try? await runner.run(

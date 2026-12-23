@@ -53,10 +53,10 @@ extension AppState {
         }
         // Asked for by every card of a list, several times each.
         if let joined = joinedAccounts, joined.host == hostAccounts, joined.config == config.accounts { return joined.accounts }
-        let known = config.accounts.map { (config: $0, dirs: $0.allConfigDirs.map(Self.normalizedDir)) }
+        let known = config.accounts.map { (config: $0, dirs: $0.allConfigDirs.map(AccountQueue.key)) }
         var seen = Set<String>()
         let accounts = hostAccounts.compactMap { host -> WorkspacesAccount? in
-            let dirs = Set(host.configDirs.map(Self.normalizedDir))
+            let dirs = Set(host.configDirs.map(AccountQueue.key))
             guard let config = known.first(where: { !dirs.isDisjoint(with: $0.dirs) })?.config,
                   seen.insert(config.name).inserted else { return nil }
             return WorkspacesAccount(config: config, name: host.name, plan: host.plan, dot: host.dot)
@@ -68,11 +68,6 @@ extension AppState {
     /// The picker's entry for an account by its name in Grove's config.
     public func workspacesAccount(named name: String) -> WorkspacesAccount? {
         accounts.first { $0.config.name == name }
-    }
-
-    /// The host's dot for an account by its name in Grove's config; nil without one.
-    public func dot(forAccountNamed name: String) -> Color? {
-        workspacesAccount(named: name)?.dot
     }
 
     /// An account as a picker lists it: "Work — 5h 42% · week 61%".
@@ -90,9 +85,9 @@ extension AppState {
         guard let hostAccounts else { return false }
         var added = false
         for host in hostAccounts {
-            let dirs = host.configDirs.map(Self.normalizedDir)
+            let dirs = host.configDirs.map(AccountQueue.key)
             guard let first = dirs.first else { continue }
-            let known = config.accounts.contains { !Set(dirs).isDisjoint(with: $0.allConfigDirs.map(Self.normalizedDir)) }
+            let known = config.accounts.contains { !Set(dirs).isDisjoint(with: $0.allConfigDirs.map(AccountQueue.key)) }
             guard !known else { continue }
             let folder = (first as NSString).lastPathComponent
             let name = AccountNaming.uniqueName(email: host.email ?? folder, folder: folder,
@@ -110,12 +105,6 @@ extension AppState {
     static func storedDir(_ dir: String) -> String {
         let home = NSHomeDirectory()
         return dir == home ? "~" : dir.hasPrefix(home + "/") ? "~" + dir.dropFirst(home.count) : dir
-    }
-
-    static func normalizedDir(_ path: String) -> String {
-        var dir = expandTilde(path)
-        if dir.count > 1 && dir.hasSuffix("/") { dir.removeLast() }
-        return dir
     }
 
     // MARK: - Handing off

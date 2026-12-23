@@ -52,7 +52,7 @@ final class AppStateHostTests: XCTestCase {
         XCTAssertEqual(state.accounts.map(\.name), ["Personal", "Work"], "the host's order and names")
         XCTAssertEqual(state.accounts.map(\.config.name), ["me@example.com", "work@example.com"])
         XCTAssertEqual(state.accounts.map(\.plan), ["Max 5x", "Max 5x"])
-        XCTAssertEqual(state.dot(forAccountNamed: "work@example.com"), .orange)
+        XCTAssertEqual(state.workspacesAccount(named: "work@example.com")?.dot, .orange)
         XCTAssertNil(state.workspacesAccount(named: "old@example.com"), "only Grove knows it: never offered")
         XCTAssertTrue(state.config.accounts.contains { $0.name == "old@example.com" }, "but kept for its sessions")
     }

@@ -79,10 +79,7 @@ struct SessionTranscripts {
                 let stem = projects + "/" + project + "/" + id
                 if let stat = Stat(path: stem + ".jsonl") { found.append(Copy(path: stem + ".jsonl", stat: stat)) }
                 // Project folders and whole accounts can be links to one another.
-                if let folder = realpath(stem, nil) {
-                    folders.insert(String(cString: folder))
-                    free(folder)
-                }
+                if let folder = resolvedPath(stem) { folders.insert(folder) }
             }
         }
         guard let born = found.map(\.stat.born).min() else { return nil }

@@ -201,9 +201,7 @@ public final class HarnessDatabase: @unchecked Sendable {
         try Self.makePrivate(path)
         try Self.makePrivate(folder.signal.path)
         // NOFOLLOW refuses a link anywhere in the path, and a home folder may well be one.
-        guard let resolved = realpath(folder.root.resolvingSymlinksInPath().path, nil) else { throw HarnessError.failed("cannot open \(path)") }
-        defer { free(resolved) }
-        let file = String(cString: resolved) + "/harness.db"
+        guard let file = resolvedPath(folder.root.path).map({ $0 + "/harness.db" }) else { throw HarnessError.failed("cannot open \(path)") }
         writer = try Connection(file, named: path, wait: wait)
         // Changing to WAL needs the file alone for a moment, and SQLite does not always
         // wait for that by itself.

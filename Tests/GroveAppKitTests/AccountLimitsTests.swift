@@ -31,13 +31,12 @@ final class AccountLimitsTests: XCTestCase {
         let work = AccountConfig(name: "work", configDir: "/x/main", aliasDirs: ["/x/work"])
         let personal = AccountConfig(name: "personal", configDir: "/x/personal")
 
-        XCTAssertEqual(state.menuTitle("Move to", work), "Move to work", "no provider: just the name")
+        XCTAssertNil(state.limits(for: work), "no provider: nothing to say")
         state.limitsProvider = provider
-        XCTAssertEqual(state.menuTitle("Move to", work), "Move to work — 5h 12% · week 34%",
+        XCTAssertEqual(state.limits(for: work)?.label, "5h 12% · week 34%",
                        "an alias folder is the same account")
-        XCTAssertEqual(state.menuTitle("Migrate to", personal), "Migrate to personal", "no reading: just the name")
+        XCTAssertNil(state.limits(for: personal)?.label, "no reading")
         XCTAssertEqual(provider.asked.last, ["/x/personal"], "asked by the account's folders")
-        XCTAssertEqual(state.menuTitle("", work), "work — 5h 12% · week 34%", "the launch sheet's form")
     }
 
     private final class NamingProvider: AccountLimitsProviding {
@@ -64,7 +63,6 @@ final class AccountLimitsTests: XCTestCase {
         state.limitsProvider = provider
         XCTAssertEqual(state.displayName(for: work), "Work")
         XCTAssertEqual(state.plan(for: work), "Ultra")
-        XCTAssertEqual(state.menuTitle("Move to", work), "Move to Work — 5h 78% · week 61%")
         XCTAssertEqual(state.displayName(forAccountNamed: "alex@example.com"), "Work", "a session's account")
         XCTAssertEqual(state.displayName(for: old), "old", "an account the host does not know keeps its name")
         XCTAssertEqual(state.displayName(forAccountNamed: "gone"), "gone")
@@ -95,7 +93,6 @@ final class AccountLimitsTests: XCTestCase {
         XCTAssertEqual(state.displayName(for: alex), "Work")
         XCTAssertEqual(state.displayName(for: sam), "sam@example.com")
         XCTAssertEqual(state.displayName(forAccountNamed: "sam@example.com"), "sam@example.com", "a session's account")
-        XCTAssertEqual(state.menuTitle("Move to", sam), "Move to sam@example.com")
         XCTAssertEqual(state.plan(for: sam), "Team", "the plan is the organisation's all the same")
         XCTAssertEqual(state.displayName(for: solo), "solo")
 

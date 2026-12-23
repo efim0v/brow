@@ -93,7 +93,7 @@ public struct AccountReadiness: Sendable, Equatable {
     /// What Claude Code keeps about the account and its projects, beside the settings.
     private static func state(of configDir: String, home: String) -> [String: Any] {
         let dir = AccountQueue.key(configDir)
-        return object(isDefaultClaudeDir(dir, home: home) ? home + "/.claude.json" : dir + "/.claude.json")
+        return object(claudeJSONPath(configDir: dir, home: home))
     }
 
     /// Claude Code keeps the answer in the project (`.claude/settings.local.json`), where it
@@ -169,8 +169,6 @@ public struct AccountReadiness: Sendable, Equatable {
 
     /// `/tmp/x` → `/private/tmp/x`: the spelling Claude Code keeps folders under.
     static func realPath(_ path: String) -> String {
-        guard let resolved = realpath(path, nil) else { return path }
-        defer { free(resolved) }
-        return String(cString: resolved)
+        resolvedPath(path) ?? path
     }
 }

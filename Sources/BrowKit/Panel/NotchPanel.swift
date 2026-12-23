@@ -282,8 +282,6 @@ public protocol NotchPresenting: AnyObject {
     /// for, in another section too. False when the page was reached another way: its section
     /// then goes back by its own map.
     func goBack(from place: PanelPlace) -> Bool
-    /// Whether the panel is open on `tab`.
-    func isShowing(_ tab: NotchTab) -> Bool
     /// Keeps the open panel open and gives it the keyboard, for a page that is worked in.
     func pin()
     /// Takes the keyboard from the text field that has it. False when none has.
@@ -317,7 +315,6 @@ public protocol NotchPresenting: AnyObject {
 @MainActor
 public final class NotchPanelController: NotchPresenting {
     public static let collapseDelay: TimeInterval = 0.5
-    public static let animation: TimeInterval = 0.18
     /// How long the pointer rests on the strip before the panel opens on a page that takes the
     /// stage: a pointer on its way to the menu bar must not cover the screen.
     public static let stageDelay: TimeInterval = 0.3
@@ -820,7 +817,7 @@ public final class NotchPanelController: NotchPresenting {
         pin()
     }
 
-    public func isShowing(_ tab: NotchTab) -> Bool { expanded && model.tab == tab }
+    func isShowing(_ tab: NotchTab) -> Bool { expanded && model.tab == tab }
 
     /// Whether the window may take the keyboard now: only while pinned.
     var canBecomeKey: Bool { panel.canBecomeKey }

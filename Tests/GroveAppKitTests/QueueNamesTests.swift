@@ -24,6 +24,7 @@ final class QueueNamesTests: XCTestCase {
         state.queues.readLists = { _ in }
         state.queues.now = { Self.now }
         state.config.accounts = names.map { AccountConfig(name: $0, configDir: "/made-up/" + $0) }
+        state.config.projects = (0..<8).map { ProjectConfig(name: "project \($0)", path: "/made-up/project \($0)") }
         state.limitsProvider = limits
         state.queues.refreshLimits()
         let cards = (0..<count).map { index in
@@ -55,6 +56,27 @@ final class QueueNamesTests: XCTestCase {
         XCTAssertEqual(names.name(ofFolder: "/made-up/work"), "work", "of two with one folder it is the first")
         XCTAssertEqual(names.name(ofFolder: "/made-up/work again"), "work")
         XCTAssertNil(names.name(ofFolder: "/made-up/nowhere"))
+    }
+
+    /// Whose project a folder is depends on where the links on the disk lead: looked up once for
+    /// a folder, and not for each account of each card.
+    func testTheProjectOfAFolderIsLookedUpOnceUntilTheProjectsChange() throws {
+        let files = FileManager.default, root = files.temporaryDirectory.appendingPathComponent("places-" + UUID().uuidString)
+        defer { try? files.removeItem(at: root) }
+        let shop = root.appendingPathComponent("acme-shop"), notes = root.appendingPathComponent("field-notes"), link = root.appendingPathComponent("link")
+        for folder in [shop, notes] { try files.createDirectory(at: folder, withIntermediateDirectories: true) }
+        let state = world(cards: 1).state
+        state.config.projects = [ProjectConfig(name: "acme-shop", path: shop.path)]
+        state.config.projects[0].dangerouslySkipPermissions = true
+        try files.createSymbolicLink(at: link, withDestinationURL: shop)
+        XCTAssertTrue(state.queues.place(link.path).skipsPermissions)
+        try files.removeItem(at: link)
+        try files.createSymbolicLink(at: link, withDestinationURL: notes)
+        XCTAssertTrue(state.queues.place(link.path).skipsPermissions, "nobody has looked at the disk again")
+        state.config.projects[0].name = "Acme"
+        XCTAssertFalse(state.queues.place(link.path).skipsPermissions, "looked up again, the projects have changed")
+        state.config.projects = []
+        XCTAssertFalse(state.queues.place(shop.path).skipsPermissions)
     }
 
     /// The line, its tooltip and what VoiceOver reads say the same of an account: it is looked

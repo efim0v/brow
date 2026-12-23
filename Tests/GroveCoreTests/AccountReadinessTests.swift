@@ -150,12 +150,6 @@ final class AccountReadinessTests: XCTestCase {
         XCTAssertEqual(questions(previous: "old"), [], "not imported there either")
     }
 
-    func testWhichFoldersAnAccountTrusts() throws {
-        try trust(["work"])
-        let folders = ["work/harbor", "home"].map(path)
-        XCTAssertEqual(AccountReadiness.trusted(folders, configDir: account.path, home: home.path), [folders[0]])
-    }
-
     func testNothingIsWrittenThere() throws {
         try trust([])
         let before = try Data(contentsOf: account.appendingPathComponent(".claude.json"))

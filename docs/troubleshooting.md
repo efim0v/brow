@@ -58,8 +58,8 @@ as before. What it says, and what helps:
 | *This session runs on an API key or a cloud provider* | There is no account to move it from. |
 | *… is a link that leads nowhere* | Repair it on the account's card in Settings › Accounts. |
 
-A session that runs in the background or in another app, that is open twice, or that you
-stopped with Ctrl-Z is not moved either. Brow says which it is.
+A session that runs in the background, in another app or in your home folder, that is open
+twice, or that you stopped with Ctrl-Z is not moved either. Brow says which it is.
 
 ## The brow command is older than the app
 

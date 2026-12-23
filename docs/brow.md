@@ -21,8 +21,8 @@ Brow is in [`mcp.md`](mcp.md) and [`bus.md`](bus.md).
 
 - It has up to four sections, each with its own key: **Limits** (⌘1), **Projects** (⌘2),
   **Questions** (⌘3) and **Agents** (⌘4). Projects is there while Workspaces is on,
-  Questions once Claude may ask you something or a question is open, Agents from the
-  first account on.
+  Questions once Claude may ask you something or a question is open, Agents as soon as
+  there is an account.
 - Hovered, it opens and closes with the pointer, on the section it was last closed on if
   that was less than 15 minutes ago. Any click inside pins it: it then takes the keyboard
   without making Brow the active app, and closes on Esc, a click outside, the pin, or when a
@@ -36,7 +36,7 @@ Brow is in [`mcp.md`](mcp.md) and [`bus.md`](bus.md).
 - **Settings → General → Readouts** chooses where the two numbers sit on a built-in display:
   beside the notch, or below it in one row. An external display always shows a pill. With
   **Show Brow in the notch** off nothing is drawn at the top of the screen; opening Brow
-  again from Finder or Spotlight still opens the panel.
+  again from Finder or Spotlight still opens the panel, or Settings while Workspaces is off.
 
 ## Questions
 
@@ -44,16 +44,19 @@ Turned on with **Settings → Claude → Let Claude use Brow**.
 
 - **To answer** lists the open questions by session, those that stand still first. The
   number keys pick an answer, ↩ sends it, and the next question comes. For ten seconds
-  **Undo** takes it back.
+  **Undo** takes it back. Later, **Change** beside the tree gives another answer, which
+  Claude gets as a correction.
 - **Tree** shows the same questions with the work your sessions report, by project and
   branch. Drag it, zoom it, fold a branch, search, and answer beside it.
 - An answer goes to the session that asked, on whichever account that is now. If the session
   is closed, it waits until you resume it.
 - For a small matter Claude can say what it will do by when if you don't answer. Those are
-  listed under **Decided without you**.
+  listed under **Decided without you**, with **Change**. Claude is told that nobody answered,
+  not that you agreed.
 - Claude Code's own permission questions stay in the terminal. Brow says in which.
-- A tree your agents publish in a folder of its own is connected in Settings → Claude →
-  **Work trees**, or with `brow questions connect <folder>`.
+- If your agents publish a tree of their work in a folder, **Connect a folder…** in
+  Settings → Claude → **Work trees** shows it here too, as does
+  `brow questions connect <folder>`.
 
 ## Agents
 
@@ -93,7 +96,7 @@ asks for permission and one that skips it waits here for **Deliver**.
   are shown once.
 - Each account has three buttons: copy the command that runs Claude Code as that account
   (`CLAUDE_CONFIG_DIR='…' claude`), sign in again, and open its browser profile.
-- **Sign in…** in Settings adds an account: Brow creates `~/.claude-accounts/account-N` and
+- **Sign in…** in Settings → Accounts adds an account: Brow creates `~/.claude-accounts/account-N` and
   opens Terminal with `claude auth login`. The sign-in itself is Anthropic's.
 - In the last two days of a sign-in the account says until when (*Sign in again by
   Thursday*), with the command for a new one to copy. Claude Code keeps that day beside the
@@ -134,10 +137,10 @@ Settings → General → Notifications.
   the levels) of its 5-hour, its weekly or a model's weekly limit, once per reset. Only fresh
   numbers count. The account is named as in Settings, or "Account 2", never by its email or
   folder.
-- Two more notices there are on by default, and about sessions: one when a session
-  has stood still for two minutes on a question to you, and one when a message
-  between two sessions waits for your word ([bus.md](bus.md)). Both come only
-  while the panel is closed, and macOS is asked when the first one is due.
+- **Sessions**, on by default: one when a session has stood still for two minutes on a
+  question to you, and one when a message between two sessions waits for you, with
+  **Deliver** and **Don't deliver** ([bus.md](bus.md)). Both come only while the panel is
+  closed, and macOS asks for permission when the first one is due.
 - When a session with a queue of accounts reaches 95 %, a notice names the next account and
   has the button that moves it there
   ([Workspaces](workspaces.md#moving-a-session-between-accounts)).
@@ -152,7 +155,7 @@ of food. An account without a 5-hour limit feeds it by its weekly one, at five t
 points. A reset, a new account or a first reading is no food.
 
 **Hunger** runs from −50 to 100. It grows by 20 an hour while you are at the Mac, slower when
-the week is ahead of an even pace, and falls by 6 for each point eaten. Up to −35 it is
+the week is ahead of an even pace, and falls by 6 for each point eaten. Up to −30 it is
 Stuffed, to 0 Full, to 35 Content, to 65 Peckish, to 90 Hungry, above that Famished.
 
 **Sleep.** When the 5-hour number reaches 100 % it sleeps until the reset. At 100 % of the

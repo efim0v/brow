@@ -78,8 +78,9 @@ public struct SupervisorRuns: Sendable {
     func runFile(_ id: String) -> URL { folder.appendingPathComponent(id + ".json") }
     func holdFile(_ id: String) -> URL { folder.appendingPathComponent(id + ".hold.json") }
     func nextFile(_ id: String) -> URL { folder.appendingPathComponent(id + ".next.json") }
-    /// The settings of the session, for one whose own were in a file (`LaunchSettings`).
-    func settingsFile(_ id: String) -> URL { folder.appendingPathComponent(id + ".settings.json") }
+    /// The settings of a session, for one whose own were in a file (`LaunchSettings`). A move has
+    /// two of them at hand: the original's and the copy's.
+    func settingsFile(_ id: String, session: String) -> URL { folder.appendingPathComponent("\(id).\(session).settings.json") }
 
     public func run(_ id: String) -> Run? { PrivateFile.read(Run.self, from: runFile(id)) }
     public func hold(_ id: String) -> Hold? { PrivateFile.read(Hold.self, from: holdFile(id)) }
@@ -99,7 +100,11 @@ public struct SupervisorRuns: Sendable {
     func record(_ run: Run) { try? PrivateFile.write(run, to: runFile(run.id)) }
 
     func forget(_ id: String) {
-        for file in [runFile(id), holdFile(id), nextFile(id), settingsFile(id)] { PrivateFile.remove(file) }
+        for file in [runFile(id), holdFile(id), nextFile(id)] { PrivateFile.remove(file) }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        for name in names where name.hasPrefix(id + ".") && name.hasSuffix(".settings.json") {
+            PrivateFile.remove(folder.appendingPathComponent(name))
+        }
     }
 
     /// Every supervisor that runs now. What dead ones left behind is deleted on the way,

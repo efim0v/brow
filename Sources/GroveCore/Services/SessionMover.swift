@@ -105,6 +105,13 @@ public struct SessionMover: Sendable {
         let isQueued: Bool
         /// Where a new tab opens when the session cannot stay.
         let app: TerminalPlace.App?
+        /// What only the user can take along or start again, in words: to be said before the
+        /// session is ended.
+        public internal(set) var losses: [String] = []
+        /// What the session's process was started with besides `flags`.
+        var given = SessionSettings.Given()
+        /// Those of `losses` that are as true after the move, for its journal.
+        var notes: [String] = []
     }
 
     /// Checks everything a move of `session` to `target` depends on, without touching the
@@ -145,7 +152,7 @@ public struct SessionMover: Sendable {
         let flags = arguments.environment[Launch.variable].flatMap { Launch($0, of: own) }?.flags ?? ClaudeLaunchFlags(arguments: own)
 
         guard let transcript = transcript(of: session) else { throw MoveProblem.nothingSaved }
-        let state = TranscriptState.read(path: transcript)
+        let state = TranscriptState.read(path: transcript, since: process.startDate)
         guard state.credential.map({ $0 == "login" }) ?? !hasKey else { throw MoveProblem.notOnALogin }
         let cwd = folder(of: session, transcript: transcript)
 
@@ -166,17 +173,24 @@ public struct SessionMover: Sendable {
         // The mode it will be started in, which may not be the one it was started with.
         let readiness = AccountReadiness.of(configDir: target.configDir, folder: cwd, skipsPermissions: flags.needsBypass(now: state.now),
                                             addedFolders: flags.values(of: "--add-dir"),
-                                            readsServers: !flags.kept.contains("--strict-mcp-config"), home: setup.home)
+                                            readsServers: !flags.kept.contains("--strict-mcp-config"),
+                                            codeMode: arguments.environment[AccountReadiness.codeMode], previous: from.configDir, home: setup.home)
         if let obstacle = readiness.obstacles.first { throw MoveProblem.notReady(target.name, obstacle) }
         let name = (cwd as NSString).lastPathComponent
-        let plan = Plan(session: session, from: from, to: target, root: try setup.store.conversations().root(of: session.sessionId), process: process,
+        var plan = Plan(session: session, from: from, to: target, root: try setup.store.conversations().root(of: session.sessionId), process: process,
                         transcript: transcript, cwd: cwd, flags: flags,
                         title: state.title ?? session.name.flatMap(TranscriptTail.oneLine) ?? name,
                         place: place, run: run, carried: arguments.environment.filter { Self.goesAlong($0.key) },
                         hasCmuxHooks: hasCmuxHooks, asksAboutChrome: readiness.asksAboutChrome,
-                        isQueued: queues.queue(for: session.sessionId) != nil, app: app)
+                        isQueued: queues.queue(for: session.sessionId) != nil, app: app,
+                        given: SessionSettings.Given(arguments: own, folder: cwd))
+        plan.notes = settings(plan, as: target, isCopy: true, now: state.now).left.map {
+            "\(($0 as NSString).lastPathComponent) is not open in the new session. Add it with /add-dir."
+        }
+        plan.losses += plan.notes + readiness.questions.map { $0.words(as: target.name) }
+        let checked = plan
         async let login = signedIn(target)
-        async let rehearsal = copy(plan, as: nil)
+        async let rehearsal = copy(checked, as: nil)
         guard try await login else { throw MoveProblem.signedOut(target.name) }
         if let failure = await rehearsal { throw MoveProblem.cannotCopy(failure) }
         return plan
@@ -312,20 +326,51 @@ public struct SessionMover: Sendable {
             // The account has not been asked yet, and the question would stand in the way.
             arguments.append("--no-chrome")
         }
-        if plan.isQueued, let added = try? LaunchSettings.adding(LaunchSettings.whenQueued, to: arguments, in: plan.cwd,
-                                                                 file: runs.settingsFile(run)) {
-            arguments = added
+        let isCopy = sessionId != plan.session.sessionId
+        let added = settings(plan, as: account, isCopy: isCopy, now: now)
+        let settings = added.settings.merging(plan.isQueued ? LaunchSettings.whenQueued : [:]) { $1 }
+        if !settings.isEmpty, let all = try? LaunchSettings.adding(settings, to: arguments, in: plan.cwd,
+                                                                   file: runs.settingsFile(run, session: sessionId)) {
+            arguments = all
         }
+        arguments += added.flags
+        let worktree = isCopy ? self.worktree(plan, now: now) : nil
+        if let worktree { arguments += ["--worktree", worktree.name] }
         var set = plan.carried.merging(setup.environment(account)) { $1 }
         set[ProcessArguments.configDirName] = accountFolder(account)
-        // The task list is kept under the id of the session that made it.
-        set["CLAUDE_CODE_TASK_LIST_ID"] = plan.carried["CLAUDE_CODE_TASK_LIST_ID"] ?? plan.session.sessionId
-        set[Launch.variable] = Launch(session: sessionId, flags: plan.flags).text
-        let unset = Self.loginVariables.union(Self.sessionVariables).union([ProcessArguments.configDirName]).sorted()
-        var command = SupervisedCommand(executable: setup.claude, arguments: arguments, set: set, unset: unset, cwd: plan.cwd)
+        // Versions before 0.6 named the conversation's first list to every copy; now each has its own.
+        if isCopy, set[Self.taskList] == plan.root { set[Self.taskList] = nil }
+        set[Launch.variable] = Launch(session: sessionId, flags: plan.flags.brought(to: now)).text
+        let unset = Self.loginVariables.union(Self.sessionVariables).union([ProcessArguments.configDirName, Self.taskList]).sorted()
+        var command = SupervisedCommand(executable: setup.claude, arguments: arguments, set: set, unset: unset,
+                                        cwd: worktree?.origin ?? plan.cwd)
         if plan.hasCmuxHooks { command = Self.withCmuxHooks(command) }
         return command
     }
+
+    /// What the session has to be given under `account` to go on as it is. `left`: the folders
+    /// open in it that the account does not trust. Claude Code would not ask about a folder that
+    /// is named in a setting, so nobody would have agreed to it; the original has its user's yes.
+    private func settings(_ plan: Plan, as account: AccountConfig, isCopy: Bool,
+                          now: ClaudeLaunchFlags.Now) -> (settings: [String: Any], flags: [String], left: [String]) {
+        let mine = SessionSettings(configDir: AccountQueue.key(plan.session.configDir), folder: plan.cwd, given: plan.given)
+        let theirs = SessionSettings(configDir: AccountQueue.key(account.configDir), folder: plan.cwd,
+                                     given: SessionSettings.Given(arguments: plan.flags.kept, folder: plan.cwd))
+        let open = mine.folders(missingFrom: theirs, now: now)
+        let trusted = isCopy ? AccountReadiness.trusted(open, configDir: account.configDir, home: setup.home) : open
+        let added = mine.added(to: theirs, now: now, folders: trusted)
+        return (added.settings, added.flags, open.filter { !trusted.contains($0) })
+    }
+
+    /// How to come back to the worktree Claude Code has made for the session. The copy is a
+    /// conversation of its own, which knows of no worktree; the original goes back to it by itself.
+    private func worktree(_ plan: Plan, now: ClaudeLaunchFlags.Now) -> (name: String, origin: String)? {
+        guard let worktree = now.worktree, let name = worktree.name, access(worktree.origin, X_OK) == 0,
+              AccountReadiness.realPath(worktree.path) == AccountReadiness.realPath(plan.cwd) else { return nil }
+        return (name, worktree.origin)
+    }
+
+    private static let taskList = "CLAUDE_CODE_TASK_LIST_ID"
 
     /// cmux follows a session through hooks its own `claude` wrapper puts into `--settings`,
     /// which go along with the flags, and through a few variables, which do not. The wrapper
@@ -376,7 +421,7 @@ public struct SessionMover: Sendable {
         // The session as it is now, a moment after it was checked.
         guard let session = SessionRegistry.sessions(configDir: plan.session.configDir).first(where: { $0.pid == plan.session.pid }),
               session.sessionId == plan.session.sessionId, plan.process.isRunning else { throw MoveProblem.notRunningOnce }
-        let before = TranscriptState.read(path: plan.transcript)
+        let before = TranscriptState.read(path: plan.transcript, since: plan.process.startDate)
         let openWork = OpenWork.read(transcript: plan.transcript, since: plan.process.startDate)
         // A turn that is over, with a command still running behind it, goes on when the session
         // is the one that started the command: its transcript says so, once it is complete.
@@ -418,7 +463,7 @@ public struct SessionMover: Sendable {
         try enter(.ended, &journal, progress)
 
         // The transcript is complete now, and says what the flags of the start may not.
-        let after = TranscriptState.read(path: plan.transcript)
+        let after = TranscriptState.read(path: plan.transcript, since: plan.process.startDate)
         let commands = shells.isEmpty ? [] : TranscriptState.backgroundCommands(transcript: plan.transcript, running: shells)
         var stopped = ContinuePrompt(moved: false, work: .left(by: journal), stoppedCommands: commands)
         journal.original = command(plan, sessionId: session.sessionId, as: plan.from, run: run, now: after.now)
@@ -445,7 +490,8 @@ public struct SessionMover: Sendable {
         }
         do {
             try enter(.copied, &journal, progress)
-            journal.notes = takeAlong(journal)
+            let notes = plan.notes + takeAlong(journal)
+            journal.notes = notes.isEmpty ? nil : notes
             try record(journal)
             try enter(.starting, &journal, progress)
         } catch {
@@ -502,7 +548,9 @@ public struct SessionMover: Sendable {
            said.timeIntervalSince1970 > copied { return }
         try? TranscriptMirror().purge(sessionId: journal.newSession, accounts: [MirrorAccount(key: accountKey(journal.to), configDir: journal.to)],
                                       canonicalDir: setup.canonicalDir)
-        try? FileManager.default.removeItem(atPath: String(path.dropLast(".jsonl".count)))
+        for folder in [String(path.dropLast(".jsonl".count)), "\(journal.to)/tasks/\(journal.newSession)"] {
+            try? FileManager.default.removeItem(atPath: folder)
+        }
     }
 
     // MARK: - After a crash
@@ -723,10 +771,10 @@ public struct SessionMover: Sendable {
 
     /// Everything Claude Code keeps beside a transcript and does not copy: without it the
     /// conversation cannot take up its subagents and workflows again, nor read the long outputs it
-    /// was only given the path of. Also its task list, and the notes of the project's memory.
-    /// Returns what could not be taken along, in words.
-    private func takeAlong(_ journal: MoveJournal) -> [String]? {
-        guard access(copyPath(journal), F_OK) == 0 else { return nil }
+    /// was only given the path of. Also its task list. (The notes of the project's memory stay
+    /// where they are: `SessionSettings`.) Returns what could not be taken along, in words.
+    private func takeAlong(_ journal: MoveJournal) -> [String] {
+        guard access(copyPath(journal), F_OK) == 0 else { return [] }
         var notes: [String] = []
         func add(_ source: String, to target: String, but left: Set<String> = [], _ what: String) {
             let failed = Self.fill(target, from: source, but: left)
@@ -735,19 +783,10 @@ public struct SessionMover: Sendable {
         // Its name is in the copy, and the summary of a compaction was made for the original.
         add(String(journal.transcript.dropLast(".jsonl".count)), to: String(copyPath(journal).dropLast(".jsonl".count)),
             but: ["custom-title.json", "precompact.json"], "files beside the conversation")
-        if let list = journal.copy?.set["CLAUDE_CODE_TASK_LIST_ID"], !list.contains("/") {
-            add("\(journal.from)/tasks/\(list)", to: "\(journal.to)/tasks/\(list)", "tasks")
-        }
-        // Kept under the repository's main checkout, whichever worktree the session is in.
-        for folder in Set([journal.cwd, AccountReadiness.trustFolder(for: journal.cwd).path].map(ClaudeService.mangle)) {
-            let (mine, theirs) = ("\(journal.from)/projects/\(folder)/memory", "\(journal.to)/projects/\(folder)/memory")
-            guard access(mine + "/MEMORY.md", F_OK) == 0 else { continue }
-            let isOther = access(theirs + "/MEMORY.md", F_OK) == 0
-                && !FileManager.default.contentsEqual(atPath: mine + "/MEMORY.md", andPath: theirs + "/MEMORY.md")
-            add(mine, to: theirs, "notes in the project's memory")
-            if isOther { notes.append("The two accounts have different notes on this project (MEMORY.md). The new account's were kept.") }
-        }
-        return notes.isEmpty ? nil : notes
+        // Kept under the session's id, unless its user has named one with the variable.
+        let (mine, theirs) = (journal.original?.set[Self.taskList] ?? journal.oldSession, journal.copy?.set[Self.taskList] ?? journal.newSession)
+        if !mine.contains("/") { add("\(journal.from)/tasks/\(mine)", to: "\(journal.to)/tasks/\(theirs)", "tasks") }
+        return notes
     }
 
     /// Copies into `target` whatever `source` has and it has not (clones, on APFS), and never

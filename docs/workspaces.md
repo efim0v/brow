@@ -2,7 +2,7 @@
 
 Workspaces is the part of Brow for **running parallel Claude Code sessions on a product split across several repositories**. Until Brow 0.4 it was a separate app, [Grove](https://github.com/efim0v/grove).
 
-You find it as **Projects** in the notch panel (⌘2). Opening Brow again from Finder or Spotlight shows it too, also with Settings → General → **Show Brow in the notch** off. Brow has no item in the menu bar.
+You find it as **Projects** in the notch panel (⌘2). Opening Brow again from Finder or Spotlight shows it too, also with Settings → General → **Show Brow in the notch** off.
 
 - [Turning it on](#turning-it-on)
 - [The problem](#the-problem)

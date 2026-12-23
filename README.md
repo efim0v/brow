@@ -121,7 +121,6 @@ Glim lives beside the 5-hour number and takes a bite each time it goes up. A use
 - **Limit warnings**, if you want them: a notification at 80 % and 95 % of a limit.
 - **Add an account in one click.** Brow makes the folder and opens Anthropic's own sign-in.
 - **Copy my week**: a picture of your limits for a chat or a post. Names only if you say so, emails never.
-- **Tokens kept fresh**, so that the numbers stay current without you.
 - **The [`brow` command](docs/workspaces.md#the-command-line-tool)** for scripts: sessions, moves, questions, turns with a shared server.
 
 The pictures show made-up data. More on the notch is in [`docs/brow.md`](docs/brow.md).

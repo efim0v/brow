@@ -446,7 +446,6 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .chips { display: flex; flex-wrap: wrap; gap: 6px; font-size: .8125rem; font-weight: 600; }
 .chips span { display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px; border: 1px solid var(--hair); border-radius: 13px; color: var(--p); }
 .chips small { color: var(--s); font-size: inherit; font-weight: 400; }
-.chips .sel { background: #fff; color: #161616; } .chips .sel small { color: #5f5e5a; }
 .chips i { width: 7px; height: 7px; border-radius: 50%; background: var(--need); } .chips .w { background: #3b93ff; } .chips .o { background: #8b8b8b; } .chips .k { background: #30d158; }
 .map { display: flex; justify-content: center; margin-top: 18px; }
 .map .n { display: flex; flex: none; align-items: center; gap: 8px; width: 8.5rem; padding: 5px 10px; border: 1px solid rgba(255, 255, 255, .1); border-radius: 8px; background: #141414; font-size: .8125rem; font-weight: 600; }
@@ -505,6 +504,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .queue i { font-style: normal; }
 .queue .n { width: 22px; height: 22px; border-radius: 50%; background: var(--cream); color: #2a2218; font-size: .75rem; font-weight: 700; line-height: 22px; text-align: center; }
 .queue small { color: var(--s); font-size: .75rem; }
+.go { margin-top: 10px; text-align: right; }
 /* A project with its workspaces */
 .head { display: flex; align-items: center; gap: 12px; margin: 14px 2px 10px; }
 .head b { flex: 1; font-size: 1rem; } .head span { color: var(--s); font-size: .8125rem; } .head .on { color: var(--p); font-weight: 600; box-shadow: 0 5px 0 -3px var(--cream); }
@@ -582,7 +582,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <div class="tour-row">
         <div>
           <h3>Reset times and a calendar</h3>
-          <p>Less than a day away, a reset is a countdown. Further out, it’s a date and a time.</p>
+          <p>A reset less than a day away is a countdown. A later one has its date and time.</p>
           <p>The calendar has the weekly resets of all accounts and the likely renewal dates. Point at a day to see what frees up.</p>
         </div>
         <figure>
@@ -592,7 +592,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <div class="tour-row">
         <div>
           <h3>Sign in again, in the right browser</h3>
-          <p>A sign-in has expired? One click next to that account runs <code>claude auth login</code> and opens the account’s own browser profile. The other accounts stay signed in.</p>
+          <p>When a sign-in expires, one click next to that account runs <code>claude auth login</code> and opens the account’s own browser profile. The other accounts stay signed in.</p>
         </div>
         <figure>
           <img src="media/signin-still-050.webp" data-loop="media/signin-050.webp" width="1280" height="800" loading="lazy" decoding="async" alt="An expired Claude Code sign-in: one click runs claude auth login for that account and opens its own browser profile, already signed in to claude.ai">
@@ -612,7 +612,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
         <div><dt>Limit warnings</dt><dd>A macOS notification at 80% and at 95%, if you want one. Off by default.</dd></div>
         <div><dt>The launch command</dt><dd>One button copies the line that starts Claude Code as that account.</dd></div>
         <div><dt>A new account</dt><dd>One click makes the folder and opens Anthropic’s own sign-in.</dd></div>
-        <div><dt>Numbers that aren’t old</dt><dd>Brow checks every 30 seconds and tells you the age of what you see.</dd></div>
+        <div><dt>Fresh numbers</dt><dd>Brow checks every 30 seconds and tells you the age of what you see.</dd></div>
         <div><dt>Copy my week</dt><dd>A picture of your limits for a chat or a post. Names only if you say so, emails never.</dd></div>
       </dl>
     </div>
@@ -622,15 +622,16 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <div class="wrap">
       <div class="prose text">
         <h2 id="questions-title">Every question in one tree</h2>
-        <p>Ten sessions, ten terminals, and one of them waits for you. Which one? Now they leave their questions in Brow and get on with the rest.</p>
+        <p>When a session needs a decision, it leaves the question in Brow and does something else meanwhile.</p>
           <p>The tree opens from the notch over nearly the whole screen: your projects, the branches, and under each branch what is asked and what is being done. You answer right there. The answer goes back to the session that asked.</p>
+          <p>Permission prompts stay in the terminal. Brow shows you which one.</p>
       </div>
       <figure class="wide">
         <div class="screen" role="img" aria-label="Brow’s tree of questions: three projects, their branches with the sessions at work, and under each branch the questions for you, the work with its progress and what is done. One question is open, with two answers to choose from.">
           <div class="panel stage" aria-hidden="true">
             <div class="ears"><span><i class="d"></i>58%</span><span>72%<i class="d warm"></i></span></div>
-            <div class="chips"><span class="sel">All <small>9</small></span><span><i></i>For you <small>4</small></span><span><i class="w"></i>In work <small>3</small></span><span><i class="o"></i>Not started <small>1</small></span><span><i class="k"></i>Done <small>1</small></span></div>
-            <div class="map"><ul><li><span class="n">All projects<b>4</b></span><ul><li><span class="n">acme-shop<b>2</b></span><ul><li><span class="n br"><span><i class="d team"></i>checkout-redesign</span><small>working</small><b>1</b></span><ul><li><span class="n leaf"><i class="q a">?</i>Keep the old address format?</span></li><li><span class="n leaf"><i class="q w">↻</i>Check the address while typing<small>88%</small></span></li></ul></li><li><span class="n br"><span><i class="d work"></i>media-upload</span><small>waits</small><b>1</b></span><ul><li><span class="n leaf ask"><span><i class="q">?</i>Keep the 25 MB limit, or raise it for video?</span><em>200 MB, video only<small>Claude suggests</small></em><em>Keep 25 MB</em></span></li><li><span class="n leaf"><i class="q w">↻</i>Upload in parts<small>60%</small></span></li></ul></li></ul></li><li><span class="n">field-notes<b>1</b></span><ul><li><span class="n br"><span><i class="d pers"></i>offline-sync</span><small>working</small><b>1</b></span><ul><li><span class="n leaf"><i class="q a">?</i>Two edits of one note. Which one wins?</span></li><li><span class="n leaf"><i class="q w">↻</i>Queue without network<small>72%</small></span></li></ul></li></ul></li><li><span class="n">trail-guide<b>1</b></span><ul><li><span class="n br"><span><i class="d team"></i>release-notes</span><small>waits</small><b>1</b></span><ul><li><span class="n leaf"><i class="q a">?</i>One text for all languages?</span></li><li><span class="n leaf off"><i class="q k">✓</i>Call it 2.0</span></li><li><span class="n leaf off"><i class="q o"></i>Pictures for the notes</span></li></ul></li></ul></li></ul></li></ul></div>
+            <div class="chips"><span><i></i>Questions <small>4</small></span><span><i class="w"></i>In work <small>3</small></span><span><i class="o"></i>Queued <small>1</small></span><span><i class="k"></i>Done <small>1</small></span></div>
+            <div class="map"><ul><li><span class="n">All projects<b>4</b></span><ul><li><span class="n">acme-shop<b>2</b></span><ul><li><span class="n br"><span><i class="d team"></i>checkout-redesign</span><small>working</small><b>1</b></span><ul><li><span class="n leaf"><i class="q a">?</i>Keep the old address format?</span></li><li><span class="n leaf"><i class="q w">↻</i>Check the address while typing<small>88%</small></span></li></ul></li><li><span class="n br"><span><i class="d work"></i>media-upload</span><small>working</small><b>1</b></span><ul><li><span class="n leaf ask"><span><i class="q">?</i>Keep the 25 MB limit, or raise it for video?</span><em>200 MB, video only<small>Claude suggests</small></em><em>Keep 25 MB</em></span></li><li><span class="n leaf"><i class="q w">↻</i>Upload in parts<small>60%</small></span></li></ul></li></ul></li><li><span class="n">field-notes<b>1</b></span><ul><li><span class="n br"><span><i class="d pers"></i>offline-sync</span><small>working</small><b>1</b></span><ul><li><span class="n leaf"><i class="q a">?</i>Two edits of one note. Which one wins?</span></li><li><span class="n leaf"><i class="q w">↻</i>Queue without network<small>72%</small></span></li></ul></li></ul></li><li><span class="n">trail-guide<b>1</b></span><ul><li><span class="n br"><span><i class="d team"></i>release-notes</span><small>waits</small><b>1</b></span><ul><li><span class="n leaf"><i class="q a">?</i>One text for all languages?</span></li><li><span class="n leaf off"><i class="q k">✓</i>Call it 2.0</span></li><li><span class="n leaf off"><i class="q o"></i>Pictures for the notes</span></li></ul></li></ul></li></ul></li></ul></div>
           </div>
         </div>
         <figcaption>Claude Code’s own <a href="https://code.claude.com/docs/en/agent-view">agent view</a> shows which of your background sessions needs you, for one account folder at a time. This tree has all accounts in it. <a href="/brow/0.6/">See how questions work in Brow 0.6</a>.</figcaption>
@@ -643,7 +644,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <div class="prose text">
         <h2 id="agents-title">Agents that talk across accounts</h2>
         <p>Claude Code sessions can already write to each other, as long as they run on the same account. Brow connects your accounts.</p>
-          <p>Say there’s one test server and two agents want it. One takes it until three, the other gets in line. It’s an agreement, not a lock. And a message from another session never counts as your yes.</p>
+          <p>They can ask each other things and take turns on a shared server. You see who has it and until when.</p>
       </div>
       <figure class="wide">
         <div class="screen" role="img" aria-label="Agents in Brow: media-upload on the Work account has the server test-box for 25 more minutes, offline-sync on the Personal account is next, and the two have written to each other about it.">
@@ -664,7 +665,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
             </ul>
           </div>
         </div>
-        <figcaption>Agents: who has what, until when, and who wrote to whom. <a href="/brow/claude-code-sessions-different-accounts/">Can Claude Code sessions on two accounts talk to each other?</a> We tried it.</figcaption>
+        <figcaption><a href="/brow/claude-code-sessions-different-accounts/">Can Claude Code sessions on two accounts talk to each other?</a> I tried it without Brow.</figcaption>
       </figure>
     </div>
   </section>
@@ -673,13 +674,13 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <div class="wrap">
       <div class="prose text">
         <h2 id="workspaces-title">Workspaces: parallel Claude Code sessions across several repositories</h2>
-        <p>Is your product split over several repositories? Then one session switches a branch in the server repository, and another one is suddenly looking at the wrong code.</p>
+        <p>With several repositories, one session switches a branch and another is suddenly looking at the wrong code.</p>
           <p>A workspace is a folder for one feature. It holds a git worktree of each repository you need, all on one branch. Claude Code starts there and sees the whole product.</p>
       </div>
       <div class="tour-row">
         <div>
           <h3>One branch across every repository</h3>
-          <p>Type a name, press Create. Brow makes the worktrees and the branch, brings your <code>CLAUDE.md</code> along and runs your setup.</p>
+          <p>Type a name, press Create. Brow makes the worktrees and the branch, brings your <code>CLAUDE.md</code> along and runs your setup script.</p>
           <p><a href="/brow/multiple-repositories/">Run Claude Code across multiple repositories</a>, step by step, also with plain git.</p>
         </div>
         <figure>
@@ -701,8 +702,8 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <div class="tour-row" id="move">
         <div>
           <h3>Move a session to another account</h3>
-          <p>It began on the work account and became your own project. One button takes it to the next account in the list you made for this session. History, subagents and tasks come along, and the original stays.</p>
-          <p>Nothing moves unless you press the button.</p>
+          <p>Open the ⋯ menu on a session, choose <strong>Move to</strong>, and it goes on under another of your accounts. History, subagents and tasks come along. The original stays where it was.</p>
+          <p>You can also list the accounts for a session, in your order. Then one button takes it to the next. Nothing moves until you click.</p>
           <p><a href="/brow/move-session-to-another-account/">Move a session to another account</a>, with a table of what goes along.</p>
         </div>
         <figure>
@@ -711,7 +712,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
             <div class="ears"><span><i class="d"></i>58%</span><span>72%<i class="d warm"></i></span></div>
             <div class="tabs"><span>Limits</span><span class="on">Projects</span><span>Questions <b>4</b></span><span>Agents</span></div>
             <div class="pcard">
-              <div class="cardtop"><i class="ring"></i><span><b>field-notes</b><small>Working · Personal</small></span><span class="pbtn">Move to Team</span></div>
+              <div class="cardtop"><i class="ring"></i><span><b>field-notes</b><small>Working · Personal</small></span></div>
               <dl class="lines"><dt>you</dt><dd>now add a search over the old notes</dd><dt>claude</dt><dd class="c">Search works. Writing the tests for it.</dd></dl>
               <div class="strip"><span><i class="d work"></i>Work</span><span class="now"><i class="d pers"></i>Personal</span><span><i class="d team"></i>Team</span></div>
             </div>
@@ -721,6 +722,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
               <li><i class="n">2</i><i class="d pers"></i><span>Personal</span><small>week 12%</small></li>
               <li><i class="n">3</i><i class="d team"></i><span>Team</span><small>week 30%</small></li>
             </ul>
+            <p class="go"><span class="pbtn">Move to Team</span></p>
           </div>
         </div>
         </figure>
@@ -766,19 +768,19 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <div class="table-scroll" role="region" aria-labelledby="compare-title" tabindex="0">
         <table class="compare">
           <thead>
-            <tr><th scope="col">Tool</th><th scope="col">What it shows</th><th scope="col">Where it lives</th><th scope="col">Several Claude accounts at once</th></tr>
+            <tr><th scope="col">Tool</th><th scope="col">Several Claude accounts at once</th><th scope="col">What it shows</th><th scope="col">Where it lives</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row"><a href="https://code.claude.com/docs/en/costs"><code>/usage</code> in Claude Code</a></th><td>Plan usage bars for the signed-in account</td><td>Inside Claude Code</td><td>No: the account the session runs as</td></tr>
-            <tr><th scope="row"><a href="https://support.claude.com/en/articles/17007452-what-is-a-limit-reset">claude.ai Settings → Usage</a></th><td>Usage of the signed-in account</td><td>Web, Claude Desktop</td><td>No</td></tr>
-            <tr><th scope="row"><a href="https://code.claude.com/docs/en/statusline">Status line <code>rate_limits</code></a></th><td>5-hour and 7-day percent used and reset time, for your own status-line script; Pro and Max only</td><td>Claude Code status line</td><td>No: the session’s account</td></tr>
-            <tr><th scope="row"><a href="https://ccusage.com/">ccusage</a></th><td>Token usage and estimated cost from local usage logs</td><td>Terminal</td><td>Not stated</td></tr>
-            <tr><th scope="row"><a href="https://github.com/Maciek-roboblog/Claude-Code-Usage-Monitor">Claude Code Usage Monitor</a></th><td>Terminal monitor of tokens, messages and cost, with predictions</td><td>Terminal</td><td>Scans several config folders; no side-by-side view described</td></tr>
-            <tr><th scope="row"><a href="https://codexbar.app/">CodexBar</a></th><td>Usage windows, credits, costs and resets per provider</td><td>macOS menu bar, plus a CLI and widgets</td><td>Not stated</td></tr>
-            <tr><th scope="row"><a href="https://claudetracker.com/">Claude Tracker</a></th><td>Claude 5-hour, weekly and per-model usage; threshold notifications</td><td>Menu bar, plus a HUD at the notch</td><td>Yes, “every account at once”</td></tr>
-            <tr><th scope="row"><a href="https://u4c.fi5h.xyz/">Usage4Claude</a></th><td>Claude and Codex 5-hour, weekly and extra usage; notifications</td><td>Menu bar</td><td>Several accounts, switched from the menu bar</td></tr>
-            <tr><th scope="row"><a href="https://claudebar.tddworks.com/">ClaudeBar</a></th><td>Quotas of many AI coding tools; notifications at warning levels and resets</td><td>Menu bar</td><td>Not stated</td></tr>
-            <tr><th scope="row">Brow</th><td>5-hour, weekly and model-specific weekly limits per account; reset times; a reset calendar; a browser profile per account; limit warnings</td><td>Beside the MacBook notch; a pill on other displays</td><td>Yes, side by side</td></tr>
+            <tr><th scope="row"><a href="https://code.claude.com/docs/en/costs"><code>/usage</code> in Claude Code</a></th><td>No: the account the session runs as</td><td>Plan usage bars for the signed-in account</td><td>Inside Claude Code</td></tr>
+            <tr><th scope="row"><a href="https://support.claude.com/en/articles/17007452-what-is-a-limit-reset">claude.ai Settings → Usage</a></th><td>No</td><td>Usage of the signed-in account</td><td>Web, Claude Desktop</td></tr>
+            <tr><th scope="row"><a href="https://code.claude.com/docs/en/statusline">Status line <code>rate_limits</code></a></th><td>No: the session’s account</td><td>5-hour and 7-day percent used and reset time, for your own status-line script; Pro and Max only</td><td>Claude Code status line</td></tr>
+            <tr><th scope="row"><a href="https://ccusage.com/">ccusage</a></th><td>Not stated</td><td>Token usage and estimated cost from local usage logs</td><td>Terminal</td></tr>
+            <tr><th scope="row"><a href="https://github.com/Maciek-roboblog/Claude-Code-Usage-Monitor">Claude Code Usage Monitor</a></th><td>Scans several config folders; no side-by-side view described</td><td>Terminal monitor of tokens, messages and cost, with predictions</td><td>Terminal</td></tr>
+            <tr><th scope="row"><a href="https://codexbar.app/">CodexBar</a></th><td>Not stated</td><td>Usage windows, credits, costs and resets per provider</td><td>macOS menu bar, plus a CLI and widgets</td></tr>
+            <tr><th scope="row"><a href="https://claudetracker.com/">Claude Tracker</a></th><td>Yes, “every account at once”</td><td>Claude 5-hour, weekly and per-model usage; threshold notifications</td><td>Menu bar, plus a HUD at the notch</td></tr>
+            <tr><th scope="row"><a href="https://u4c.fi5h.xyz/">Usage4Claude</a></th><td>Several accounts, switched from the menu bar</td><td>Claude and Codex 5-hour, weekly and extra usage; notifications</td><td>Menu bar</td></tr>
+            <tr><th scope="row"><a href="https://claudebar.tddworks.com/">ClaudeBar</a></th><td>Not stated</td><td>Quotas of many AI coding tools; notifications at warning levels and resets</td><td>Menu bar</td></tr>
+            <tr><th scope="row">Brow</th><td>Yes, side by side</td><td>5-hour, weekly and model-specific weekly limits per account; reset times; a reset calendar; a browser profile per account; limit warnings</td><td>Beside the MacBook notch; a pill on other displays</td></tr>
           </tbody>
         </table>
       </div>
@@ -835,9 +837,9 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <dl class="facts">
         <div><dt>It reads your sign-in token</dt><dd>From the macOS Keychain, only to ask Anthropic how much you’ve used. It is never written to disk. The two addresses it asks on <code class="nowrap">api.anthropic.com</code> aren’t a documented API and may change.</dd></div>
         <div><dt>Nothing else leaves your Mac</dt><dd>No analytics, no update check.</dd></div>
-        <div><dt>It may spend a sliver of a limit</dt><dd>If a token can’t be renewed the normal way, Brow runs one tiny <code class="nowrap">claude -p</code> request. You can turn that off in <span class="nowrap">Settings → Accounts</span>.</dd></div>
+        <div><dt>Once in a while it uses a little of a limit</dt><dd>If a token can’t be renewed the normal way, Brow runs one tiny <code class="nowrap">claude -p</code> request. You can turn that off in <span class="nowrap">Settings → Accounts</span>.</dd></div>
         <div><dt>It keeps a few files</dt><dd>Settings, the last readings, questions, answers and the messages between sessions are in <code>~/Library/Application Support/Brow</code>, on your Mac.</dd></div>
-        <div><dt>It adds a plugin to Claude Code, if you say so</dt><dd><strong>Let Claude use Brow</strong> installs it in the accounts you tick, with Claude Code’s own command. Switch it off and it’s taken out.</dd></div>
+        <div><dt>It adds a plugin to Claude Code, if you say so</dt><dd><strong>Let Claude use Brow</strong> installs it in all your accounts, also ones you add later, with Claude Code’s own command. Untick the ones you want left out. Switch it off and it’s taken out.</dd></div>
         <div><dt>It ends a session only to move it</dt><dd>And only when you ask. The original conversation stays where it was. Sign-ins are never copied.</dd></div>
         <div><dt>Workspaces reads and runs git</dt><dd>It reads the ends of your transcripts for the previews, and runs git when you make a workspace. It never deletes a worktree or a branch.</dd></div>
       </dl>
@@ -863,7 +865,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
         </div>
         <div>
           <h3>Can sessions on different accounts message each other?</h3>
-          <p>Not by themselves: they don’t see each other. With Brow they can. <a href="/brow/claude-code-sessions-different-accounts/">What we found when we tried it</a>.</p>
+          <p>Not by themselves: they don’t see each other. With Brow they can. <a href="/brow/claude-code-sessions-different-accounts/">What I found when I tried it</a>.</p>
         </div>
         <div>
           <h3>Can I move a session to another account?</h3>
@@ -871,7 +873,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
         </div>
         <div>
           <h3>Does Brow use up my limits?</h3>
-          <p>Reading the limits costs nothing. The tiny fallback request does, a little. And with <strong>Let Claude use Brow</strong> on, each session starts with a few hundred more tokens, because it is told what Brow can do.</p>
+          <p>Reading the limits costs nothing. The tiny fallback request does, a little. And with <strong>Let Claude use Brow</strong> on, each session starts with a few hundred more tokens, because it is told what Brow can do. When an answer or a message wakes a session, Claude reads the conversation again, as it does for any message from you.</p>
         </div>
         <div>
           <h3>Does it work without a notch?</h3>

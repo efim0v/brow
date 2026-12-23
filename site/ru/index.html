@@ -141,7 +141,7 @@
       "@id": "https://efimov.page/brow/ru/#webpage",
       "url": "https://efimov.page/brow/ru/",
       "name": "Brow: лимиты Claude Code всех аккаунтов в чёлке MacBook",
-      "description": "Бесплатное приложение для macOS с открытым кодом: 5-часовой и недельный лимиты Claude Code одного или нескольких аккаунтов в чёлке MacBook и время сброса.",
+      "description": "Бесплатное приложение для macOS с открытым кодом: лимиты Claude Code всех аккаунтов в чёлке MacBook и все вопросы от ваших сессий в одном месте.",
       "inLanguage": "ru",
       "about": {
         "@id": "https://efimov.page/brow/#app"
@@ -447,7 +447,6 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .chips { display: flex; flex-wrap: wrap; gap: 6px; font-size: .8125rem; font-weight: 600; }
 .chips span { display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px; border: 1px solid var(--hair); border-radius: 13px; color: var(--p); }
 .chips small { color: var(--s); font-size: inherit; font-weight: 400; }
-.chips .sel { background: #fff; color: #161616; } .chips .sel small { color: #5f5e5a; }
 .chips i { width: 7px; height: 7px; border-radius: 50%; background: var(--need); } .chips .w { background: #3b93ff; } .chips .o { background: #8b8b8b; } .chips .k { background: #30d158; }
 .map { display: flex; justify-content: center; margin-top: 18px; }
 .map .n { display: flex; flex: none; align-items: center; gap: 8px; width: 8.5rem; padding: 5px 10px; border: 1px solid rgba(255, 255, 255, .1); border-radius: 8px; background: #141414; font-size: .8125rem; font-weight: 600; }
@@ -506,6 +505,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .queue i { font-style: normal; }
 .queue .n { width: 22px; height: 22px; border-radius: 50%; background: var(--cream); color: #2a2218; font-size: .75rem; font-weight: 700; line-height: 22px; text-align: center; }
 .queue small { color: var(--s); font-size: .75rem; }
+.go { margin-top: 10px; text-align: right; }
 /* A project with its workspaces */
 .head { display: flex; align-items: center; gap: 12px; margin: 14px 2px 10px; }
 .head b { flex: 1; font-size: 1rem; } .head span { color: var(--s); font-size: .8125rem; } .head .on { color: var(--p); font-weight: 600; box-shadow: 0 5px 0 -3px var(--cream); }
@@ -583,7 +583,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <div class="tour-row">
         <div>
           <h3>Время сброса и&nbsp;календарь</h3>
-          <p>До&nbsp;сброса меньше суток? Идёт обратный отсчёт. Больше? Стоят дата и&nbsp;время.</p>
+          <p>Если до&nbsp;сброса меньше суток, идёт обратный отсчёт. Если больше, показаны дата и&nbsp;время.</p>
           <p>В&nbsp;календаре недельные сбросы всех аккаунтов и&nbsp;примерные даты продления подписок. Наведите курсор на&nbsp;день, чтобы увидеть, что освободится.</p>
         </div>
         <figure>
@@ -593,7 +593,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <div class="tour-row">
         <div>
           <h3>Повторный вход в&nbsp;нужном браузере</h3>
-          <p>Вход истёк? Один клик рядом с&nbsp;аккаунтом запустит <code>claude auth login</code> и&nbsp;откроет его собственный профиль браузера. Из&nbsp;остальных аккаунтов вас не&nbsp;выкинет.</p>
+          <p>Если вход истёк, хватит одного клика рядом с&nbsp;аккаунтом: запустится <code>claude auth login</code> и&nbsp;откроется его собственный профиль браузера. Из&nbsp;остальных аккаунтов вас не&nbsp;выкинет.</p>
         </div>
         <figure>
           <img src="../media/signin-still-050.webp" data-loop="../media/signin-050.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Истекла авторизация в Claude Code: один клик запускает claude auth login для этого аккаунта и открывает его собственный профиль браузера, где вход в claude.ai уже выполнен">
@@ -614,7 +614,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
         <div><dt>Команда запуска</dt><dd>Одна кнопка копирует строку, с&nbsp;которой Claude Code стартует под этим аккаунтом.</dd></div>
         <div><dt>Новый аккаунт</dt><dd>Один клик создаёт папку и&nbsp;открывает обычный вход Anthropic.</dd></div>
         <div><dt>Свежие цифры</dt><dd>Brow проверяет лимиты каждые 30&nbsp;секунд и&nbsp;пишет, насколько цифры свежие.</dd></div>
-        <div><dt>Картинка с&nbsp;неделей</dt><dd>Ваши лимиты одной картинкой для чата или поста. Имена только с&nbsp;вашего разрешения, почты не&nbsp;будет никогда.</dd></div>
+        <div><dt>Картинка с&nbsp;неделей</dt><dd>Ваши лимиты одной картинкой для чата или поста. Имена только с&nbsp;вашего разрешения, адрес почты не&nbsp;попадает туда никогда.</dd></div>
       </dl>
     </div>
   </section>
@@ -623,15 +623,16 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <div class="wrap">
       <div class="prose text">
         <h2 id="questions-title">Все вопросы в&nbsp;одном дереве</h2>
-        <p>Десять сессий, десять терминалов, и&nbsp;какая-то из&nbsp;них ждёт вас. Какая? Теперь они оставляют вопросы в&nbsp;Brow и&nbsp;берутся за&nbsp;остальное.</p>
+        <p>Нужно ваше решение? Сессия оставит вопрос в&nbsp;Brow и&nbsp;пока займётся другим.</p>
           <p>Дерево раскрывается из&nbsp;чёлки почти на&nbsp;весь экран: проекты, ветки, а&nbsp;под каждой веткой вопросы и&nbsp;работа. Отвечаете прямо там. Ответ уходит в&nbsp;ту&nbsp;сессию, которая спросила.</p>
+          <p>Разрешения Claude по-прежнему спрашивает в&nbsp;терминале, а&nbsp;Brow покажет, в&nbsp;каком.</p>
       </div>
       <figure class="wide">
         <div class="screen" role="img" aria-label="Дерево вопросов в Brow: три проекта, ветки с работающими сессиями, а под каждой веткой вопросы к вам, работа с процентами и то, что готово. Один вопрос раскрыт, в нём два ответа на выбор.">
           <div class="panel stage" aria-hidden="true">
             <div class="ears"><span><i class="d"></i>58%</span><span>72%<i class="d warm"></i></span></div>
-            <div class="chips"><span class="sel">All <small>9</small></span><span><i></i>For you <small>4</small></span><span><i class="w"></i>In work <small>3</small></span><span><i class="o"></i>Not started <small>1</small></span><span><i class="k"></i>Done <small>1</small></span></div>
-            <div class="map"><ul><li><span class="n">All projects<b>4</b></span><ul><li><span class="n">acme-shop<b>2</b></span><ul><li><span class="n br"><span><i class="d team"></i>checkout-redesign</span><small>working</small><b>1</b></span><ul><li><span class="n leaf"><i class="q a">?</i>Сохранить старый формат адреса?</span></li><li><span class="n leaf"><i class="q w">↻</i>Проверка адреса при вводе<small>88%</small></span></li></ul></li><li><span class="n br"><span><i class="d work"></i>media-upload</span><small>waits</small><b>1</b></span><ul><li><span class="n leaf ask"><span><i class="q">?</i>Оставить предел 25&nbsp;МБ&nbsp;или поднять для видео?</span><em>200&nbsp;МБ, только видео<small>Claude suggests</small></em><em>Оставить 25&nbsp;МБ</em></span></li><li><span class="n leaf"><i class="q w">↻</i>Загрузка по&nbsp;частям<small>60%</small></span></li></ul></li></ul></li><li><span class="n">field-notes<b>1</b></span><ul><li><span class="n br"><span><i class="d pers"></i>offline-sync</span><small>working</small><b>1</b></span><ul><li><span class="n leaf"><i class="q a">?</i>Две правки одной заметки. Чья главнее?</span></li><li><span class="n leaf"><i class="q w">↻</i>Очередь без сети<small>72%</small></span></li></ul></li></ul></li><li><span class="n">trail-guide<b>1</b></span><ul><li><span class="n br"><span><i class="d team"></i>release-notes</span><small>waits</small><b>1</b></span><ul><li><span class="n leaf"><i class="q a">?</i>Один текст на&nbsp;всех языках?</span></li><li><span class="n leaf off"><i class="q k">✓</i>Назвать версию 2.0</span></li><li><span class="n leaf off"><i class="q o"></i>Картинки к&nbsp;описанию</span></li></ul></li></ul></li></ul></li></ul></div>
+            <div class="chips"><span><i></i>Questions <small>4</small></span><span><i class="w"></i>In work <small>3</small></span><span><i class="o"></i>Queued <small>1</small></span><span><i class="k"></i>Done <small>1</small></span></div>
+            <div class="map"><ul><li><span class="n">All projects<b>4</b></span><ul><li><span class="n">acme-shop<b>2</b></span><ul><li><span class="n br"><span><i class="d team"></i>checkout-redesign</span><small>working</small><b>1</b></span><ul><li><span class="n leaf"><i class="q a">?</i>Сохранить старый формат адреса?</span></li><li><span class="n leaf"><i class="q w">↻</i>Проверка адреса при вводе<small>88%</small></span></li></ul></li><li><span class="n br"><span><i class="d work"></i>media-upload</span><small>working</small><b>1</b></span><ul><li><span class="n leaf ask"><span><i class="q">?</i>Оставить предел 25&nbsp;МБ&nbsp;или поднять для видео?</span><em>200&nbsp;МБ, только видео<small>Claude suggests</small></em><em>Оставить 25&nbsp;МБ</em></span></li><li><span class="n leaf"><i class="q w">↻</i>Загрузка по&nbsp;частям<small>60%</small></span></li></ul></li></ul></li><li><span class="n">field-notes<b>1</b></span><ul><li><span class="n br"><span><i class="d pers"></i>offline-sync</span><small>working</small><b>1</b></span><ul><li><span class="n leaf"><i class="q a">?</i>Две правки одной заметки. Чья главнее?</span></li><li><span class="n leaf"><i class="q w">↻</i>Очередь без сети<small>72%</small></span></li></ul></li></ul></li><li><span class="n">trail-guide<b>1</b></span><ul><li><span class="n br"><span><i class="d team"></i>release-notes</span><small>waits</small><b>1</b></span><ul><li><span class="n leaf"><i class="q a">?</i>Один текст на&nbsp;всех языках?</span></li><li><span class="n leaf off"><i class="q k">✓</i>Назвать версию 2.0</span></li><li><span class="n leaf off"><i class="q o"></i>Картинки к&nbsp;описанию</span></li></ul></li></ul></li></ul></li></ul></div>
           </div>
         </div>
         <figcaption>В&nbsp;самом Claude Code есть <a href="https://code.claude.com/docs/en/agent-view">agent view</a>: он&nbsp;показывает, какая из&nbsp;фоновых сессий вас ждёт, но&nbsp;только в&nbsp;пределах одной папки аккаунта. В&nbsp;этом дереве все аккаунты сразу. <a href="/brow/ru/0.6/">Как устроены вопросы в&nbsp;Brow 0.6</a>.</figcaption>
@@ -644,7 +645,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <div class="prose text">
         <h2 id="agents-title">Агенты на&nbsp;разных аккаунтах договариваются сами</h2>
         <p>Сессии Claude Code и&nbsp;так умеют писать друг другу, пока они на&nbsp;одном аккаунте. Brow соединяет ваши аккаунты.</p>
-          <p>Допустим, тестовый сервер один, а&nbsp;нужен двоим. Один агент берёт его до&nbsp;трёх, второй встаёт в&nbsp;очередь. Это договорённость, а&nbsp;не&nbsp;замок. И&nbsp;сообщение от&nbsp;другой сессии никогда не&nbsp;считается вашим «да».</p>
+          <p>Агенты могут что-то спросить друг у&nbsp;друга и&nbsp;по&nbsp;очереди занимать общий сервер. Вам видно, кто его занял и&nbsp;до&nbsp;какого времени.</p>
       </div>
       <figure class="wide">
         <div class="screen" role="img" aria-label="Вкладка Agents в Brow: media-upload с аккаунта Work занимает сервер test-box ещё на 25 минут, следующий offline-sync с аккаунта Personal, и они об этом переписались.">
@@ -665,7 +666,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
             </ul>
           </div>
         </div>
-        <figcaption>Вкладка Agents: что занято, до&nbsp;какого часа и&nbsp;кто кому написал. <a href="/brow/claude-code-sessions-different-accounts/">Могут ли&nbsp;сессии на&nbsp;двух аккаунтах переписываться без Brow?</a> Мы&nbsp;проверили (на&nbsp;английском).</figcaption>
+        <figcaption><a href="/brow/claude-code-sessions-different-accounts/">Могут ли&nbsp;сессии на&nbsp;двух аккаунтах переписываться без Brow?</a> Я&nbsp;проверил (на&nbsp;английском).</figcaption>
       </figure>
     </div>
   </section>
@@ -674,13 +675,13 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <div class="wrap">
       <div class="prose text">
         <h2 id="workspaces-title">Workspaces: параллельные сессии Claude Code в&nbsp;нескольких репозиториях</h2>
-        <p>Продукт разложен по&nbsp;нескольким репозиториям? Тогда одна сессия переключает ветку на&nbsp;сервере, а&nbsp;другая вдруг видит не&nbsp;тот код.</p>
+        <p>Когда репозиториев несколько, одна сессия переключает ветку, а&nbsp;другая вдруг видит не&nbsp;тот код.</p>
           <p>Для каждой фичи Brow заводит workspace, отдельную папку. В&nbsp;ней git worktree каждого нужного репозитория, и&nbsp;все на&nbsp;одной ветке. Claude Code запускается в&nbsp;этой папке и&nbsp;видит продукт целиком.</p>
       </div>
       <div class="tour-row">
         <div>
           <h3>Одна ветка во&nbsp;всех репозиториях</h3>
-          <p>Введите имя и&nbsp;нажмите Create. Brow сделает ветку и&nbsp;worktree, положит рядом ваш <code>CLAUDE.md</code> и&nbsp;запустит вашу настройку.</p>
+          <p>Введите имя и&nbsp;нажмите Create. Brow сделает ветку и&nbsp;worktree, положит рядом ваш <code>CLAUDE.md</code> и&nbsp;запустит ваш скрипт подготовки.</p>
           <p><a href="/brow/multiple-repositories/">Claude Code в&nbsp;нескольких репозиториях</a>: пошагово, в&nbsp;том числе на&nbsp;чистом git (на&nbsp;английском).</p>
         </div>
         <figure>
@@ -702,8 +703,8 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <div class="tour-row" id="move">
         <div>
           <h3>Перенести сессию на&nbsp;другой аккаунт</h3>
-          <p>Начали на&nbsp;рабочем, а&nbsp;вышел личный проект. Одна кнопка переносит сессию на&nbsp;следующий аккаунт из&nbsp;списка, который вы&nbsp;составили для неё. История, субагенты и&nbsp;задачи едут с&nbsp;ней, а&nbsp;оригинал остаётся.</p>
-          <p>Пока вы&nbsp;не&nbsp;нажмёте кнопку, ничего никуда не&nbsp;переезжает.</p>
+          <p>Откройте у&nbsp;сессии меню ⋯, выберите <strong>Move to</strong>, и&nbsp;она продолжится под другим вашим аккаунтом. История, субагенты и&nbsp;задачи переедут с&nbsp;ней, а&nbsp;оригинал останется на&nbsp;месте.</p>
+          <p>Можно и&nbsp;составить для сессии список аккаунтов по&nbsp;порядку, тогда на&nbsp;следующий её&nbsp;переносит одна кнопка. Пока вы&nbsp;не&nbsp;нажмёте, ничего не&nbsp;переезжает.</p>
           <p><a href="/brow/move-session-to-another-account/">Как перенести сессию</a> и&nbsp;таблица, что переезжает (на&nbsp;английском).</p>
         </div>
         <figure>
@@ -712,7 +713,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
             <div class="ears"><span><i class="d"></i>58%</span><span>72%<i class="d warm"></i></span></div>
             <div class="tabs"><span>Limits</span><span class="on">Projects</span><span>Questions <b>4</b></span><span>Agents</span></div>
             <div class="pcard">
-              <div class="cardtop"><i class="ring"></i><span><b>field-notes</b><small>Working · Personal</small></span><span class="pbtn">Move to Team</span></div>
+              <div class="cardtop"><i class="ring"></i><span><b>field-notes</b><small>Working · Personal</small></span></div>
               <dl class="lines"><dt>you</dt><dd>теперь добавь поиск по&nbsp;старым заметкам</dd><dt>claude</dt><dd class="c">Поиск работает. Пишу к&nbsp;нему тесты.</dd></dl>
               <div class="strip"><span><i class="d work"></i>Work</span><span class="now"><i class="d pers"></i>Personal</span><span><i class="d team"></i>Team</span></div>
             </div>
@@ -722,13 +723,14 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
               <li><i class="n">2</i><i class="d pers"></i><span>Personal</span><small>week 12%</small></li>
               <li><i class="n">3</i><i class="d team"></i><span>Team</span><small>week 30%</small></li>
             </ul>
+            <p class="go"><span class="pbtn">Move to Team</span></p>
           </div>
         </div>
         </figure>
       </div>
       <dl class="spec">
         <div><dt>Что сказала каждая сессия</dt><dd>В&nbsp;Projects у&nbsp;каждой сессии видны ваш последний вопрос и&nbsp;последний ответ Claude. Сверху те, что ждут вас. Нажмите на&nbsp;сессию, и&nbsp;увидите её&nbsp;токены и&nbsp;субагентов.</dd></div>
-        <div><dt>Агенты видят свои лимиты</dt><dd>Скажите Claude: «иди ровно, не&nbsp;упрись в&nbsp;недельный лимит». Он&nbsp;спросит у&nbsp;Brow, сколько осталось, и&nbsp;сможет дождаться сброса. Это маленький MCP-сервер внутри приложения.</dd></div>
+        <div><dt>Агенты видят свои лимиты</dt><dd>Скажите Claude: «расходуй лимит равномерно, чтобы хватило на&nbsp;неделю». Он&nbsp;спросит у&nbsp;Brow, сколько осталось, и&nbsp;сможет дождаться сброса. Это маленький MCP-сервер внутри приложения.</dd></div>
         <div><dt>Команда <code>brow</code></dt><dd>Workspaces, сессии, перенос и&nbsp;очередь к&nbsp;серверу из&nbsp;терминала: <code class="nowrap">brew install efim0v/tap/brow-cli</code>. <a href="https://github.com/efim0v/brow/blob/main/docs/workspaces.md">Подробно о&nbsp;Workspaces</a> (на&nbsp;английском).</dd></div>
         <div><dt>Если вы&nbsp;пришли из&nbsp;Grove</dt><dd>Grove теперь часть Brow, ваши проекты на&nbsp;месте. <a href="https://github.com/efim0v/brow/blob/main/README.ru.md">Что изменилось</a>.</dd></div>
       </dl>
@@ -739,7 +741,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <div class="wrap">
       <div class="prose text">
         <h2 id="glim-title">Глим, маленький питомец, который ест ваши лимиты</h2>
-        <p>Глим живёт в&nbsp;чёрном рядом с&nbsp;чёлкой. Число растёт, из&nbsp;него выскакивает бусинка света, и&nbsp;Глим её&nbsp;съедает. Кончился лимит, и&nbsp;он&nbsp;спит до&nbsp;сброса. Если долго тереть его курсором, разозлится. Цифры он&nbsp;не&nbsp;закрывает и&nbsp;не&nbsp;шумит, а&nbsp;в&nbsp;настройках его можно отпустить.</p>
+        <p>Глим живёт в&nbsp;чёрном рядом с&nbsp;чёлкой. Число растёт, из&nbsp;него выскакивает бусинка света, и&nbsp;Глим её&nbsp;съедает. Кончился лимит, и&nbsp;он&nbsp;спит до&nbsp;сброса. Если долго тереть его курсором, разозлится. Цифры он&nbsp;не&nbsp;закрывает и&nbsp;не&nbsp;шумит, а&nbsp;в&nbsp;настройках его можно выключить.</p>
       </div>
       <figure class="wide">
         <img src="../media/glim-still-050.webp" data-loop="../media/glim-050.webp" width="1280" height="305" loading="lazy" decoding="async" alt="Глим у чёлки MacBook дважды ест, пока растёт число 5-часового лимита, засыпает, когда лимит доходит до 100 %, просыпается после сброса, прячется за камерой, когда недельный лимит доходит до 100 %, и выходит после недельного сброса">
@@ -752,7 +754,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <div class="prose text">
         <h2 id="accounts-title">Несколько аккаунтов Claude Code на&nbsp;одном Mac</h2>
         <p>Claude Code держит каждый аккаунт в&nbsp;своей папке: в <code class="nowrap">~/.claude</code> или в&nbsp;той, что указана в <code class="nowrap">CLAUDE_CONFIG_DIR</code>. Так <a href="https://code.claude.com/docs/en/authentication#log-in-with-multiple-accounts">советует сам Anthropic</a>, если аккаунтов несколько. Brow находит <code class="nowrap">~/.claude</code> и&nbsp;всё, что лежит в <code class="nowrap">~/.claude-accounts/</code>.</p>
-          <p>Brow рассчитан на&nbsp;аккаунты, которые все ваши. Лимитов он&nbsp;не&nbsp;увеличивает, и&nbsp;для каждого аккаунта действуют <a href="https://www.anthropic.com/legal/consumer-terms">условия Anthropic</a>.</p>
+          <p>Brow только для ваших собственных аккаунтов. Лимитов он&nbsp;не&nbsp;увеличивает, и&nbsp;для каждого аккаунта действуют <a href="https://www.anthropic.com/legal/consumer-terms">условия Anthropic</a>.</p>
           <p>По&nbsp;шагам: <a href="/brow/multiple-claude-accounts/">несколько аккаунтов Claude Code на&nbsp;одном Mac</a> (на&nbsp;английском).</p>
       </div>
     </div>
@@ -767,19 +769,19 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <div class="table-scroll" role="region" aria-labelledby="compare-title" tabindex="0">
         <table class="compare">
           <thead>
-            <tr><th scope="col">Инструмент</th><th scope="col">Что показывает</th><th scope="col">Где находится</th><th scope="col">Несколько аккаунтов Claude сразу</th></tr>
+            <tr><th scope="col">Инструмент</th><th scope="col">Несколько аккаунтов Claude сразу</th><th scope="col">Что показывает</th><th scope="col">Где находится</th></tr>
           </thead>
           <tbody>
-            <tr><th scope="row"><a href="https://code.claude.com/docs/en/costs"><code>/usage</code> в&nbsp;Claude&nbsp;Code</a></th><td>Шкалы расхода по&nbsp;тарифу для аккаунта, в&nbsp;который выполнен вход</td><td>Внутри Claude&nbsp;Code</td><td>Нет: только аккаунт, под которым запущена сессия</td></tr>
-            <tr><th scope="row"><a href="https://support.claude.com/en/articles/17007452-what-is-a-limit-reset">Settings → Usage на&nbsp;claude.ai</a></th><td>Расход аккаунта, в&nbsp;который выполнен вход</td><td>Веб, Claude&nbsp;Desktop</td><td>Нет</td></tr>
-            <tr><th scope="row"><a href="https://code.claude.com/docs/en/statusline"><code>rate_limits</code> в&nbsp;строке состояния</a></th><td>Сколько процентов <span class="nowrap">5-часового</span> и&nbsp;<span class="nowrap">7-дневного</span> лимитов израсходовано и&nbsp;когда они сбросятся: для вашего скрипта строки состояния; только Pro и&nbsp;Max</td><td>Строка состояния Claude&nbsp;Code</td><td>Нет: только аккаунт сессии</td></tr>
-            <tr><th scope="row"><a href="https://ccusage.com/">ccusage</a></th><td>Расход токенов и&nbsp;примерная стоимость по&nbsp;локальным логам</td><td>Терминал</td><td>Не&nbsp;указано</td></tr>
-            <tr><th scope="row"><a href="https://github.com/Maciek-roboblog/Claude-Code-Usage-Monitor">Claude&nbsp;Code Usage Monitor</a></th><td>Монитор токенов, сообщений и&nbsp;стоимости в&nbsp;терминале, с&nbsp;прогнозами</td><td>Терминал</td><td>Просматривает несколько папок конфигурации; показ аккаунтов рядом друг с&nbsp;другом не&nbsp;описан</td></tr>
-            <tr><th scope="row"><a href="https://codexbar.app/">CodexBar</a></th><td>Окна лимитов, кредиты, расходы и&nbsp;сбросы по&nbsp;каждому провайдеру</td><td>Строка меню macOS, а&nbsp;также CLI и&nbsp;виджеты</td><td>Не&nbsp;указано</td></tr>
-            <tr><th scope="row"><a href="https://claudetracker.com/">Claude Tracker</a></th><td>Расход Claude за&nbsp;5&nbsp;часов, за&nbsp;неделю и&nbsp;по&nbsp;моделям; уведомления при достижении порогов</td><td>Строка меню, а&nbsp;также HUD у&nbsp;чёлки</td><td>Да, «все аккаунты сразу»</td></tr>
-            <tr><th scope="row"><a href="https://u4c.fi5h.xyz/">Usage4Claude</a></th><td>Расход Claude и&nbsp;Codex за&nbsp;5&nbsp;часов и&nbsp;за&nbsp;неделю, extra usage; уведомления</td><td>Строка меню</td><td>Несколько аккаунтов, переключение из&nbsp;строки меню</td></tr>
-            <tr><th scope="row"><a href="https://claudebar.tddworks.com/">ClaudeBar</a></th><td>Квоты многих <span class="nowrap">ИИ-инструментов</span> для программирования; уведомления при пороговых значениях и&nbsp;сбросах</td><td>Строка меню</td><td>Не&nbsp;указано</td></tr>
-            <tr><th scope="row">Brow</th><td>Лимиты каждого аккаунта: <span class="nowrap">5-часовой</span>, недельный и&nbsp;недельный лимит отдельной модели; время сброса; календарь сбросов; свой профиль браузера у&nbsp;каждого аккаунта; предупреждения о&nbsp;лимитах</td><td>У&nbsp;чёлки MacBook; на&nbsp;других дисплеях: капсула</td><td>Да, рядом друг с&nbsp;другом</td></tr>
+            <tr><th scope="row"><a href="https://code.claude.com/docs/en/costs"><code>/usage</code> в&nbsp;Claude&nbsp;Code</a></th><td>Нет: только аккаунт, под которым запущена сессия</td><td>Шкалы расхода по&nbsp;тарифу для аккаунта, в&nbsp;который выполнен вход</td><td>Внутри Claude&nbsp;Code</td></tr>
+            <tr><th scope="row"><a href="https://support.claude.com/en/articles/17007452-what-is-a-limit-reset">Settings → Usage на&nbsp;claude.ai</a></th><td>Нет</td><td>Расход аккаунта, в&nbsp;который выполнен вход</td><td>Веб, Claude&nbsp;Desktop</td></tr>
+            <tr><th scope="row"><a href="https://code.claude.com/docs/en/statusline"><code>rate_limits</code> в&nbsp;строке состояния</a></th><td>Нет: только аккаунт сессии</td><td>Сколько процентов <span class="nowrap">5-часового</span> и&nbsp;<span class="nowrap">7-дневного</span> лимитов израсходовано и&nbsp;когда они сбросятся: для вашего скрипта строки состояния; только Pro и&nbsp;Max</td><td>Строка состояния Claude&nbsp;Code</td></tr>
+            <tr><th scope="row"><a href="https://ccusage.com/">ccusage</a></th><td>Не&nbsp;указано</td><td>Расход токенов и&nbsp;примерная стоимость по&nbsp;локальным логам</td><td>Терминал</td></tr>
+            <tr><th scope="row"><a href="https://github.com/Maciek-roboblog/Claude-Code-Usage-Monitor">Claude&nbsp;Code Usage Monitor</a></th><td>Просматривает несколько папок конфигурации; показ аккаунтов рядом друг с&nbsp;другом не&nbsp;описан</td><td>Монитор токенов, сообщений и&nbsp;стоимости в&nbsp;терминале, с&nbsp;прогнозами</td><td>Терминал</td></tr>
+            <tr><th scope="row"><a href="https://codexbar.app/">CodexBar</a></th><td>Не&nbsp;указано</td><td>Окна лимитов, кредиты, расходы и&nbsp;сбросы по&nbsp;каждому провайдеру</td><td>Строка меню macOS, а&nbsp;также CLI и&nbsp;виджеты</td></tr>
+            <tr><th scope="row"><a href="https://claudetracker.com/">Claude Tracker</a></th><td>Да, «все аккаунты сразу»</td><td>Расход Claude за&nbsp;5&nbsp;часов, за&nbsp;неделю и&nbsp;по&nbsp;моделям; уведомления при достижении порогов</td><td>Строка меню, а&nbsp;также HUD у&nbsp;чёлки</td></tr>
+            <tr><th scope="row"><a href="https://u4c.fi5h.xyz/">Usage4Claude</a></th><td>Несколько аккаунтов, переключение из&nbsp;строки меню</td><td>Расход Claude и&nbsp;Codex за&nbsp;5&nbsp;часов и&nbsp;за&nbsp;неделю, extra usage; уведомления</td><td>Строка меню</td></tr>
+            <tr><th scope="row"><a href="https://claudebar.tddworks.com/">ClaudeBar</a></th><td>Не&nbsp;указано</td><td>Квоты многих <span class="nowrap">ИИ-инструментов</span> для программирования; уведомления при пороговых значениях и&nbsp;сбросах</td><td>Строка меню</td></tr>
+            <tr><th scope="row">Brow</th><td>Да, рядом друг с&nbsp;другом</td><td>Лимиты каждого аккаунта: <span class="nowrap">5-часовой</span>, недельный и&nbsp;недельный лимит отдельной модели; время сброса; календарь сбросов; свой профиль браузера у&nbsp;каждого аккаунта; предупреждения о&nbsp;лимитах</td><td>У&nbsp;чёлки MacBook; на&nbsp;других дисплеях: капсула</td></tr>
           </tbody>
         </table>
       </div>
@@ -836,9 +838,9 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <dl class="facts">
         <div><dt>Читает токен входа</dt><dd>Из&nbsp;связки ключей macOS и&nbsp;только затем, чтобы спросить у&nbsp;Anthropic, сколько израсходовано. На&nbsp;диск он&nbsp;не&nbsp;пишется. Два адреса на <code class="nowrap">api.anthropic.com</code>, куда идут запросы, не&nbsp;описаны как публичный API и&nbsp;могут измениться.</dd></div>
         <div><dt>Больше ничего с&nbsp;Mac не&nbsp;уходит</dt><dd>Ни&nbsp;аналитики, ни&nbsp;проверки обновлений.</dd></div>
-        <div><dt>Может потратить крошку лимита</dt><dd>Если токен не&nbsp;продлился обычным путём, Brow отправляет один крошечный запрос <code class="nowrap">claude -p</code>. Отключается в <span class="nowrap">Settings → Accounts</span>.</dd></div>
+        <div><dt>Иногда тратит чуть-чуть лимита</dt><dd>Если токен не&nbsp;продлился обычным путём, Brow отправляет один крошечный запрос <code class="nowrap">claude -p</code>. Отключается в <span class="nowrap">Settings → Accounts</span>.</dd></div>
         <div><dt>Хранит несколько файлов</dt><dd>Настройки, последние цифры, вопросы, ответы и&nbsp;сообщения между сессиями лежат на&nbsp;вашем Mac в <code>~/Library/Application Support/Brow</code>.</dd></div>
-        <div><dt>Ставит плагин в&nbsp;Claude Code, если вы&nbsp;разрешили</dt><dd><strong>Let Claude use Brow</strong> ставит его в&nbsp;отмеченные аккаунты командой самого Claude Code. Выключите, и&nbsp;плагина не&nbsp;будет.</dd></div>
+        <div><dt>Ставит плагин в&nbsp;Claude Code, если вы&nbsp;разрешили</dt><dd><strong>Let Claude use Brow</strong> ставит его во&nbsp;все ваши аккаунты, и&nbsp;в&nbsp;те, что добавите потом, командой самого Claude Code. Там, где он&nbsp;не&nbsp;нужен, снимите галочку. Выключите, и&nbsp;плагина не&nbsp;будет.</dd></div>
         <div><dt>Закрывает сессию только ради переноса</dt><dd>И&nbsp;только когда вы&nbsp;попросили. Исходный разговор остаётся на&nbsp;месте. Данные входа не&nbsp;копируются никогда.</dd></div>
         <div><dt>Workspaces читает транскрипты и&nbsp;запускает git</dt><dd>Концы транскриптов нужны, чтобы показать последние реплики, а&nbsp;git, чтобы создать workspace. Ни&nbsp;worktree, ни&nbsp;ветки Brow не&nbsp;удаляет.</dd></div>
       </dl>
@@ -864,7 +866,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
         </div>
         <div>
           <h3>Могут ли&nbsp;сессии на&nbsp;разных аккаунтах писать друг другу?</h3>
-          <p>Сами нет: они друг друга не&nbsp;видят. С&nbsp;Brow могут. <a href="/brow/claude-code-sessions-different-accounts/">Что получилось, когда мы&nbsp;попробовали</a> (на&nbsp;английском).</p>
+          <p>Сами нет: они друг друга не&nbsp;видят. С&nbsp;Brow могут. <a href="/brow/claude-code-sessions-different-accounts/">Что получилось, когда я&nbsp;попробовал</a> (на&nbsp;английском).</p>
         </div>
         <div>
           <h3>Как продолжить сессию Claude Code на&nbsp;другом аккаунте?</h3>
@@ -872,7 +874,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
         </div>
         <div>
           <h3>Brow сам тратит лимиты?</h3>
-          <p>Смотреть лимиты ничего не&nbsp;стоит. Крошечный запасной запрос стоит, но&nbsp;мало. А&nbsp;если включить <strong>Let Claude use Brow</strong>, на&nbsp;старте каждой сессии уходит на&nbsp;несколько сотен токенов больше: ей&nbsp;рассказывают, что умеет Brow.</p>
+          <p>Смотреть лимиты ничего не&nbsp;стоит. Крошечный запасной запрос стоит, но&nbsp;мало. А&nbsp;если включить <strong>Let Claude use Brow</strong>, на&nbsp;старте каждой сессии уходит на&nbsp;несколько сотен токенов больше: ей&nbsp;рассказывают, что умеет Brow. Когда сессию будит ответ или сообщение, Claude заново читает разговор, как и&nbsp;после любой вашей реплики.</p>
         </div>
         <div>
           <h3>Работает ли&nbsp;он&nbsp;без чёлки?</h3>

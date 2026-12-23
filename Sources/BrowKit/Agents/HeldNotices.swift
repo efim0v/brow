@@ -39,7 +39,7 @@ enum HeldAnswer: String {
         switch self {
         case .open: "Open"
         case .deliver: "Deliver"
-        case .drop: "Don’t deliver"
+        case .drop: "Don't deliver"
         }
     }
 }

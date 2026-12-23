@@ -50,6 +50,22 @@ final class PetLayoutTests: XCTestCase {
         XCTAssertEqual(z.foodSource.y, 16)
     }
 
+    /// The larger the text in the display settings, the lower the notch: the pet at its tallest stays under
+    /// the screen's edge, and takes its full size as soon as there is room for it.
+    func testALowNotchMakesThePetSmaller() throws {
+        for height in stride(from: CGFloat(22), through: 38, by: 1) {
+            let screen = ScreenMetrics(frame: CGRect(x: 0, y: 0, width: 1024, height: 665),
+                                       topLeftArea: CGRect(x: 0, y: 665 - height, width: 447, height: height),
+                                       topRightArea: CGRect(x: 577, y: 665 - height, width: 447, height: height), menuBarHeight: height)
+            let zones = PetLayout.zones(frames: NotchGeometry.frames(for: screen, expandedHeight: 300, placement: .beside), leftWidth: .twoDigits,
+                                        rightWidth: .twoDigits, rightInitial: false, showEars: true, panelTop: height, fiveHour: nil, dot: .ok)
+            let zone = try XCTUnwrap(zones.strip)
+            let head = Double(zone.anchor.y) - PetTuning.Zone.restHeight * Double(zone.scale) * Double(zone.maxStretch)
+            XCTAssertGreaterThanOrEqual(head, Double(zone.bounds.minY) - 1e-9, "\(height)")
+            XCTAssertEqual(zone.scale == 1, height >= 31, "\(height): \(zone.scale)")
+        }
+    }
+
     /// Below the notch, for each width of the left readout: the zone runs from 668.5 to 4 pt before its
     /// dot.
     func testBelowZonesRunFromTheNotchsEdgeToTheReadout() {

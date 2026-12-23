@@ -142,7 +142,7 @@ Workspaces, which is the panel's Projects side, is in
   has stood still for two minutes on a question to you, and one when a message
   between two sessions waits for your word ([bus.md](bus.md)). Both come only
   while the panel is closed, and macOS is asked when the first one is due.
-- **Settings → General → Ears** chooses where the two readouts sit on a built-in
+- **Settings → General → Readouts** chooses where the two readouts sit on a built-in
   display: `Beside the notch` (default — one wing each side, the notch itself left
   clear) or `Below the notch` (one centred row in a 22 pt strip under it). It takes
   effect as you click; an external display always shows the pill.

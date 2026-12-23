@@ -425,9 +425,9 @@ public enum PetTuning {
 
     /// The words' thresholds (`PetText`).
     public enum Words {
-        /// A meal within this long reads `Ate 3 % · 2 min ago`; later, `Last meal 3 h ago`.
+        /// A meal within this long reads `Ate 3% · 2 min ago`; later, `Last meal 3 h ago`.
         public static let recentMeal: TimeInterval = 10 * 60
-        /// A meal below this many points reads `<1 %`.
+        /// A meal below this many points reads `<1%`.
         public static let lessThanOne: Double = 0.5
         /// At or below this pace factor f, the detail adds `· well fed this week`.
         public static let wellFedPace: Double = 0.5

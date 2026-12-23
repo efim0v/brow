@@ -10,8 +10,9 @@ enum QueueWords {
         "At 95% Brow tells you, and one click moves the session to the next account. "
             + (endsOnCredits ? "When all are full, it goes on with usage credits on \(last), for money." : "When all are full, it waits for the first reset.")
     }
-    static func withoutQueue(on account: String) -> String {
-        "Click the accounts this session may go on with after \(account), in the order to use them."
+    static func withoutQueue(on account: String, hasOthers: Bool = true) -> String {
+        guard hasOthers else { return "There is no other account to go on with. You can add one in Settings › Accounts." }
+        return "Click the accounts this session may go on with after \(account), in the order to use them."
     }
     static func credits(_ step: CreditsStep, on account: String) -> String {
         "All accounts are full. On \(account) it goes on with usage credits, for money" + (step.areOn ? "." : ", if they are on.")

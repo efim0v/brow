@@ -80,7 +80,7 @@ enum PetPanelStage {
     /// the meter at `meter` of 100.
     static func words(meter: Double = 22) -> PetPanelModel {
         let words = PetPanelModel()
-        words.header = PetText.Header(word: "Content", detail: "Ate 3 % · 2 min ago", moment: nil)
+        words.header = PetText.Header(word: "Content", detail: "Ate 3% · 2 min ago", moment: nil)
         words.meter = meter
         return words
     }

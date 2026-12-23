@@ -122,6 +122,12 @@ final class QuestionPagesTests: XCTestCase {
         XCTAssertEqual(next.map { LeavingStrip.words($0, left: nil) }, "media-upload gets 2 answers when you move on")
     }
 
+    /// Days from the first one on, as every other list counts them.
+    func testAnAge() {
+        XCTAssertEqual([0.5, 5, 59, 60, 23 * 60, 30 * 60, 72 * 60].map { QuestionWords.age(now.addingTimeInterval(-$0 * 60), now: now) },
+                       [nil, "5m", "59m", "1h", "23h", "1d", "3d"])
+    }
+
     func testLaterIsNeverTheSameMorningTwice() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC")!

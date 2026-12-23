@@ -166,7 +166,7 @@ private struct TreeBranchDetails: View {
             if tally.answersPercent != nil || tally.workPercent != nil {
                 VStack(spacing: 12) {
                     if let percent = tally.answersPercent { TreeBar(name: "Your answers", percent: percent, ink: .ask, words: "\(tally.settled) of \(tally.asked)") }
-                    if let percent = tally.workPercent { TreeBar(name: "Agents’ work", percent: percent, ink: .work, words: "\(tally.finished) of \(tally.pieces) done") }
+                    if let percent = tally.workPercent { TreeBar(name: "Agents' work", percent: percent, ink: .work, words: "\(tally.finished) of \(tally.pieces) done") }
                 }
             }
             parts(node)

@@ -156,7 +156,7 @@ struct AnswerForm: View {
             let number = question.parts.first?.options.firstIndex { $0.text == action }.map { "\($0 + 1)" }
             return "No answer by \(QuestionTime.text(at)): Claude goes on with \(number ?? "“\(action)”")."
         }
-        return question.silent.map { "If you don’t answer: \($0)" }
+        return question.silent.map { "If you don't answer: \($0)" }
     }
 }
 

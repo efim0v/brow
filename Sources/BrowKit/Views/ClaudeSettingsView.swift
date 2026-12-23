@@ -16,7 +16,7 @@ struct ClaudeSettingsTab: View {
         Form {
             Section("Claude and Brow") {
                 Toggle("Let Claude use Brow", isOn: Binding(get: { access.isOn }, set: { access.turn(on: $0) }))
-                note("Your sessions can then look at your limits before a big job, leave questions for you here, and take turns with what they share. They know how by themselves: nothing has to be explained to them. Brow adds a plugin called “brow” to the accounts below, with Claude Code's own command. Switch this off and it is taken out again.")
+                note(Self.explanation(isOn: access.isOn))
                 if let problem = access.problem { warning(problem) }
                 ForEach(access.leftIn, id: \.folder) { left in
                     HStack {
@@ -67,6 +67,13 @@ struct ClaudeSettingsTab: View {
         }
         .formStyle(.grouped)
         .onAppear { access.refresh() }
+    }
+
+    /// Which accounts, one sees below once it is on.
+    static func explanation(isOn: Bool) -> String {
+        "Your sessions can then look at your limits before a big job, leave questions for you here, and take turns with what they share. They know how by themselves: nothing has to be explained to them. "
+            + (isOn ? "Brow adds a plugin called “brow” to the accounts below, with Claude Code's own command. Switch this off and it is taken out again."
+                : "Brow adds a plugin called “brow” to your accounts, with Claude Code's own command. You can leave an account out.")
     }
 
     @ViewBuilder private func account(_ row: AccountRow) -> some View {

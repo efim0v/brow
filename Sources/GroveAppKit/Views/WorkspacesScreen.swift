@@ -135,7 +135,7 @@ struct WorkspacesScreen: View {
     private func sessionsSection(_ title: String, rows: [SessionLine]) -> some View {
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                SectionCaption(title: title)
+                SectionCaption(title: title).padding(.leading, 2)
                 ForEach(onCards(rows), id: \.card) { _, row in
                     SessionPreviewCard(state: state, ref: row.ref, sessionState: row.status, preview: row.preview,
                                        place: row.place, density: .full, highlight: state.searchNeedle)
@@ -180,7 +180,7 @@ struct WorkspacesScreen: View {
     /// WORKSPACES, with the tree/list switch.
     private var workspacesCaption: some View {
         HStack(spacing: 8) {
-            SectionCaption(title: "WORKSPACES")
+            SectionCaption(title: "WORKSPACES").padding(.leading, 2)
             Spacer()
             viewToggle
         }
@@ -299,7 +299,7 @@ struct WorkspacesScreen: View {
             VStack(alignment: .leading, spacing: 6) {
                 Button { looseExpanded.toggle() } label: {
                     HStack(spacing: 6) {
-                        SectionCaption(title: "LOOSE WORKTREES")
+                        SectionCaption(title: "LOOSE WORKTREES").padding(.leading, 2)
                         // The ones listed; the quiet ones count on their own line.
                         if !worked.isEmpty {
                             Text("\(worked.count)").font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)

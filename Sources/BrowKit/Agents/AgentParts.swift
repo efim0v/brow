@@ -45,7 +45,7 @@ struct AgentCaption: View {
             SectionCaption(title: title)
             Spacer(minLength: 0)
             if let detail {
-                Text(detail).font(.system(size: 11, weight: .medium)).foregroundStyle(NotchTheme.secondary()).lineLimit(1)
+                Text(detail).font(.system(size: 11, weight: .medium)).foregroundStyle(NotchTheme.tertiary()).lineLimit(1)
             }
         }
         .padding(.horizontal, 2).padding(.top, 10).padding(.bottom, 5)

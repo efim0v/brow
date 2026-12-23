@@ -25,6 +25,13 @@ final class QueueModelTests: XCTestCase {
 
     private func line(_ standing: AccountStanding) -> String { standing.line(name: "Personal", plan: "Max", now: now, timeZone: utc) }
 
+    /// With one account there is nothing to click.
+    func testTheOnlyAccountIsNotAskedForAnOrder() {
+        XCTAssertEqual(QueueWords.withoutQueue(on: "Work"), "Click the accounts this session may go on with after Work, in the order to use them.")
+        XCTAssertEqual(QueueWords.withoutQueue(on: "Work", hasOthers: false),
+                       "There is no other account to go on with. You can add one in Settings › Accounts.")
+    }
+
     func testAnAccountWithRoomSaysItsPlanAndWhenItsNearestLimitResets() {
         let free = standing(limits(fiveHour: (12, "2026-12-24T03:00:00Z"), week: (34, "2026-12-27T17:00:00Z")))
         XCTAssertEqual(free.place, .ready)

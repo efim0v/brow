@@ -691,7 +691,7 @@ public func niceTicks(peak: Int, count: Int = 4) -> [Int] {
 }
 
 /// The per-day tooltip for a tapped stacked bar: a short GMT date plus that day's total
-/// codebase size ("Jun 14 · 48,790 lines"). A day before any repo had code reads
+/// codebase size ("14 Jun · 48,790 lines"). A day before any repo had code reads
 /// "· no code yet". Pure + deterministic (POSIX, GMT) so it's unit-testable.
 public func stackedDayReadout(_ bar: StackedDayBar) -> String {
     let date = shortDayDateText(bar.date)
@@ -700,10 +700,10 @@ public func stackedDayReadout(_ bar: StackedDayBar) -> String {
     return "\(date) · \(lines) lines"
 }
 
-/// "Jun 14" style short date for a bar's GMT start-of-day. Deterministic
+/// "14 Jun" style short date for a bar's GMT start-of-day. Deterministic
 /// (POSIX locale, GMT) so snapshots and tests are stable.
 public func shortDayDateText(_ date: Date) -> String {
-    DateFormats.text(date, "MMM d", timeZone: .gmt)
+    DateFormats.text(date, "d MMM", timeZone: .gmt)
 }
 
 // MARK: - Per-repo color ramp (distinct, readable on dark)

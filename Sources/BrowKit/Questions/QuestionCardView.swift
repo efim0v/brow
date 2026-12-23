@@ -139,7 +139,7 @@ private struct LastMessages: View {
         .contentShape(Rectangle())
         .onTapGesture(perform: open)
         .pointerOver("last messages", $isHovered)
-        .help("Opens the session’s page")
+        .help("Opens the session's page")
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(.default, open)

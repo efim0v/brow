@@ -51,7 +51,7 @@ final class PetHeaderRowTests: XCTestCase {
     func testEveryLineTheHeaderCanShowFitsWholeOnBothPanels() throws {
         let lines = longest()
         XCTAssertEqual(lines[0].detail, "Weekly limit used up · wakes 30 May 04:44")
-        XCTAssertEqual(lines[7].moment, "Good week: 100 % used · Personal")
+        XCTAssertEqual(lines[7].moment, "Good week: 100% used · Personal")
         for panel in panels {
             let meter = Int(PetTuning.Panel.meterWidth * 2)
             for header in lines {

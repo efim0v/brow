@@ -75,6 +75,8 @@ extension SessionMover {
         let prompt: String?
         public var session: String { move.session.sessionId }
         public var to: AccountConfig { move.to }
+        /// What its user has to know before, in words.
+        public var losses: [String] { move.losses }
         /// It opens under its own account, as itself.
         public var isOwn: Bool { AccountQueue.key(move.from.configDir) == AccountQueue.key(move.to.configDir) }
     }
@@ -125,15 +127,18 @@ extension SessionMover {
         // Under its own account any question that is left is the user's to answer there.
         if !isOwn, let obstacle = readiness.obstacles.first { throw MoveProblem.notReady(target.name, obstacle) }
         let record = RegisteredSession(pid: 0, sessionId: session.id, cwd: session.cwd, status: nil, configDir: session.configDir)
-        let plan = Plan(session: record, from: isOwn ? target : from, to: target, root: moved.root(of: session.id), process: .none,
+        var plan = Plan(session: record, from: isOwn ? target : from, to: target, root: moved.root(of: session.id), process: .none,
                          transcript: session.transcript, cwd: cwd, flags: flags,
                          title: state.title ?? (cwd as NSString).lastPathComponent, place: nil, run: nil, carried: [:],
                          hasCmuxHooks: false, asksAboutChrome: readiness.asksAboutChrome,
                          isQueued: queues.queue(for: session.id) != nil, app: nil)
+        let checked = plan
         async let login = signedIn(target)
-        async let rehearsal = isOwn ? nil : copy(plan, as: nil)
+        async let rehearsal = isOwn ? nil : copy(checked, as: nil)
+        async let alarm = isOwn ? nil : trial.alarm()
         guard try await login else { throw MoveProblem.signedOut(target.name) }
         if let failure = await rehearsal { throw MoveProblem.cannotCopy(failure) }
+        if let alarm = await alarm { plan.losses.insert(alarm, at: 0) }
         return ResumePlan(move: plan, now: now, prompt: options.prompt)
     }
 

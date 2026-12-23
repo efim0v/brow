@@ -66,10 +66,8 @@ public struct McpCaller: Sendable, Equatable {
         // Claude Code can be told to start servers with a bare environment
         // (CLAUDE_CODE_MCP_ALLOWLIST_ENV), so the other folders are looked through too.
         let known = AccountDirectory.candidateDirs(home: context.home, extraDirs: McpAccounts(context).extraDirs)
-        for dir in [named].compactMap({ $0 }) + known {
-            if let session = record(of: parent, in: dir), context.isLive(session) {
-                return McpCaller(configDir: dir, session: session)
-            }
+        if let session = SessionRegistry.session(of: parent, in: [named].compactMap { $0 } + known, isLive: context.isLive) {
+            return McpCaller(configDir: session.configDir, session: session)
         }
         if let named { return McpCaller(configDir: named, session: nil) }
         // No folder named, and the environment is Claude Code's full one: the default account.
@@ -81,12 +79,6 @@ public struct McpCaller: Sendable, Equatable {
 
     private static func trimmed(_ dir: String) -> String {
         dir.count > 1 && dir.hasSuffix("/") ? String(dir.dropLast()) : dir
-    }
-
-    private static func record(of pid: pid_t, in dir: String) -> RegisteredSession? {
-        guard let data = FileManager.default.contents(atPath: "\(dir)/sessions/\(pid).json"),
-              let session = SessionRegistry.parse(data, configDir: dir), session.pid == pid else { return nil }
-        return session
     }
 }
 

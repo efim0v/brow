@@ -41,7 +41,7 @@ extension AppState {
         let order = QueueOrder([request.account] + request.nextAccounts, endsOnCredits: queues.queues[session]?.endsOnCredits ?? false)
         queues.save(order, for: session)
         guard order.isQueue else { return [] }
-        let settings = (try? LaunchSettings.adding(LaunchSettings.whenQueued, to: [], file: URL(fileURLWithPath: "/dev/null"))) ?? []
+        let settings = (try? LaunchSettings.adding(LaunchSettings.whenQueued, to: [], in: request.cwd, file: URL(fileURLWithPath: "/dev/null"))) ?? []
         return (isNew ? ["--session-id", session] : []) + settings
     }
 

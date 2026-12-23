@@ -227,7 +227,9 @@ private struct MoveSteps: View {
             }
         }
         .font(.system(size: 11))
+        .frame(height: 14)
         .animation(QueueStyle.motion(reduced: reduceMotion), value: step)
+        .geometryGroup()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Moving to \(to): \(SessionMove.words(step, from: from, to: to))")
     }

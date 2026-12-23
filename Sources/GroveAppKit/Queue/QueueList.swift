@@ -105,6 +105,8 @@ struct QueueList: View {
                     .transition(.opacity)
             }
         }
+        // A row travels whole: its number, on a spring of its own, does not lag behind it.
+        .geometryGroup()
         .offset(y: place)
         .transaction { if isDragged { $0.animation = nil } }
         .zIndex(isDragged ? 2 : 1)

@@ -36,6 +36,14 @@ public final class SessionQueues: ObservableObject {
     /// Told once a session has its first queue: the host may have to ask for something, like
     /// leave to notify.
     public var onFirstQueue: (() -> Void)?
+    /// Whether macOS shows no notices of Brow.
+    public var noticesAreOff: (() async -> Bool)?
+    /// Then only a session's card says that its account is full, and the page of its queue says that.
+    @Published private(set) var isSilent = false
+    func askAboutNotices() async {
+        let isSilent = await noticesAreOff?() ?? false
+        if isSilent != self.isSilent { self.isSilent = isSilent }
+    }
     /// Says a step of a move aloud, where VoiceOver runs: its card may not have the focus.
     var announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
     var now: () -> Date = { Date() }

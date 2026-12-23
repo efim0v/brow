@@ -104,11 +104,16 @@ final class QueueRenderTests: XCTestCase {
         }
     }
 
-    func testTheEditor() throws {
+    func testTheEditor() async throws {
         let world = try world()
         let state = world.state
         state.config.projects[0].path = "/Users/demo/Workspaces/acme.shop"
         try draw("editor", AccountQueueScreen(state: state, sessionID: MadeUpQueue.session), height: 560)
+        state.queues.noticesAreOff = { true }
+        await state.queues.askAboutNotices()
+        try draw("editor-silent", AccountQueueScreen(state: state, sessionID: MadeUpQueue.session), height: 560)
+        state.queues.noticesAreOff = nil
+        await state.queues.askAboutNotices()
         accounts.accounts[1].credits = .on
         accounts.accounts[3].isSignedOut = true
         state.queues.save(QueueOrder(["default", "work", "team"], endsOnCredits: true), for: MadeUpQueue.session)

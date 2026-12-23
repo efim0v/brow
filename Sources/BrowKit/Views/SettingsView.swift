@@ -707,11 +707,7 @@ struct NotificationStatusRow: View {
                 Text("Notifications for Brow are off in System Settings.")
                     .font(.caption).foregroundStyle(.orange)
                 Spacer()
-                Button("Open Notification Settings") {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=dev.artemefimov.brow") {
-                        NSWorkspace.shared.open(url)
-                    }
-                }
+                Button("Open Notification Settings") { NSWorkspace.shared.open(.noticesInSystemSettings) }
             }
         case .unavailable:
             Text("This build runs without an app bundle, so it can't post notifications.")

@@ -202,7 +202,7 @@ final class SessionResumeTests: XCTestCase {
         try Data(#"{"hasCompletedOnboarding":true}"#.utf8).write(to: URL(fileURLWithPath: first.configDir + "/.claude.json"))
         let mover = try mover()
         async let failure = mover.reopen(plan(mover, as: first), opening: opening)
-        while screens.last == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        eventually { screens.last != nil }
         let screen = try XCTUnwrap(screens.last)
         screen.wait(for: "Do you trust this folder?")
         screen.send("yes\n")
@@ -264,7 +264,7 @@ final class SessionResumeTests: XCTestCase {
             try mark("asks", second)
             let count = screens.count, opening = opening, now = mover
             async let journal = now.resume(ready, opening: opening)
-            while screens.count == count { try await Task.sleep(nanoseconds: 10_000_000) }
+            eventually { screens.count > count }
             let screen = try XCTUnwrap(screens.last)
             screen.wait(for: "Do you trust this folder?")
             // Longer than a start that asks nothing may take.
@@ -330,7 +330,7 @@ final class SessionResumeTests: XCTestCase {
         let ready = try await plan(mover)
         try mark("slow-copy", second)
         async let journal = mover.resume(ready, opening: opening)
-        while !log.contains("copying") { try await Task.sleep(nanoseconds: 10_000_000) }
+        eventually { log.contains("copying") }
         let byHand = try openByHand(first)
         try FileManager.default.removeItem(atPath: second.configDir + "/slow-copy")
         let first = try await journal

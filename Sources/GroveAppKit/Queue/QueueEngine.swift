@@ -112,7 +112,8 @@ public struct SessionEngine: SessionMoving {
     }
 
     public func recover() async -> [(session: String, from: String, to: String, cwd: String, end: MoveEnd)] {
-        guard let mover = try? await make() else { return [] }
+        // Asked often, and hardly ever is there anything.
+        guard MoveJournals(folders: folders).all().contains(where: { !$0.step.isOver }), let mover = try? await make() else { return [] }
         return await mover.recover().map { ($0.oldSession, $0.from, $0.to, $0.cwd, Self.end($0)) }
     }
 

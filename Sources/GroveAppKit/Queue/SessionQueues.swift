@@ -93,6 +93,7 @@ public final class SessionQueues: ObservableObject {
     /// The panel opens, or a while has passed: what others may have changed is read again.
     public func refresh() {
         reload()
+        Task { await recover() }
         guard let state else { return }
         // Whoever has a queue may have to move while the panel is closed.
         if !queues.isEmpty { rehearse() }
@@ -180,18 +181,25 @@ public final class SessionQueues: ObservableObject {
     }
     private var keptNames: QueueNames?
 
-    public func order(of session: String, runningAs account: String?) -> QueueOrder { names.order(queues[session], current: account) }
+    public func order(of session: String, runningAs account: String?) -> QueueOrder { names.order(queues[keeper(of: session)], current: account) }
+
+    /// The session its queue stands under. The engine takes the queue along before the copy is up,
+    /// while the card is still the old session's.
+    private func keeper(of session: String) -> String {
+        guard queues[session] == nil, let copy = moveUnderWay(of: session)?.newSession, queues[copy] != nil else { return session }
+        return copy
+    }
 
     /// Keeps the order as the session's queue; one account alone is none.
     public func save(_ order: QueueOrder, for session: String) { edit(.set(order), of: session, runningAs: order.current) }
 
     /// Shown at once, and made on the queue as it is on disk by then.
     func edit(_ edit: QueueEdit, of session: String, runningAs account: String?) {
-        let names = names
-        let queue = names.changed(queues[session], by: edit, runningAs: account)
-        guard queue != queues[session] else { return }
+        let names = names, shown = keeper(of: session), copy = moveUnderWay(of: session)?.newSession
+        let queue = names.changed(queues[shown], by: edit, runningAs: account)
+        guard queue != queues[shown] else { return }
         let isFirst = queues.isEmpty
-        queues[session] = queue
+        queues[shown] = queue
         if isFirst, queue != nil { onFirstQueue?() }
         guard let store else { return }
         saves += 1
@@ -199,11 +207,15 @@ public final class SessionQueues: ObservableObject {
         pendingSave = Task { [weak self] in
             await previous?.value
             let result = await Task.detached(priority: .userInitiated) {
-                Result { try store.change(session) { names.changed($0, by: edit, runningAs: account) } }
+                Result {
+                    // The engine may have taken it along since it was read.
+                    let kept = copy.flatMap { store.all()[$0] == nil ? nil : $0 } ?? session
+                    return try store.change(kept) { names.changed($0, by: edit, runningAs: account) }
+                }
             }.value
             guard let self else { return }
             switch result {
-            case .success(let kept): if saves == number, queues[session] != kept { queues[session] = kept }
+            case .success(let kept): if saves == number, queues[shown] != kept { queues[shown] = kept }
             case .failure(let error):
                 state?.actionError = "The account queue was not saved: \(error)"
                 reload()
@@ -381,9 +393,9 @@ public final class SessionQueues: ObservableObject {
         }
         // What runs behind its turn stands in its files, what would be lost also in its terminal.
         let dirs = accounts.sorted { ($0.name == ref.accountName ? 0 : 1) < ($1.name == ref.accountName ? 0 : 1) }.flatMap(\.allConfigDirs)
-        let read = work, trial = rehearse()
+        let read = work, trial = rehearse(), named = (target: called(target), accounts: accounts.map { called($0) })
         looks[card] = Task { [weak self] in
-            async let losses = mover.losses(ref.sessionId, to: target, accounts: accounts)
+            async let losses = mover.losses(ref.sessionId, to: named.target, accounts: named.accounts)
             async let work = Task.detached(priority: .userInitiated) { read(ref.sessionId, ref.cwd, dirs, process.pid) }.value
             let found = await (work, losses)
             await trial?.value
@@ -404,6 +416,7 @@ public final class SessionQueues: ObservableObject {
     public func refuse(_ ref: SessionRef, to account: String, because words: String? = nil) {
         let card = card(of: ref.sessionId)
         guard moves[card]?.isUnderWay != true else { return }
+        looks.removeValue(forKey: card)?.cancel()
         let name = state?.displayName(forAccountNamed: account) ?? account
         let why = words ?? reason(against: account, for: ref).map { $0.isFull ? "\(name) is \($0.words)." : "\($0.words.prefix(1).uppercased())\($0.words.dropFirst())." }
             ?? "It does not run any more."
@@ -447,11 +460,18 @@ public final class SessionQueues: ObservableObject {
     /// Has the engine do `work`, and shows on the move's card how it goes.
     func carryOut(_ move: SessionMove, _ work: @escaping @Sendable (_ mover: any SessionMoving, _ target: AccountConfig, _ accounts: [AccountConfig],
                                                                     _ news: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd) {
-        guard let mover, let state, let target = state.config.accounts.first(where: { $0.name == move.to }) else { return }
+        guard let mover, let state else { return }
+        // Whatever was read for another move of this card comes too late.
+        looks.removeValue(forKey: move.card)?.cancel()
+        guard let target = state.config.accounts.first(where: { $0.name == move.to }).map({ called($0) }) else {
+            var gone = move
+            gone.phase = .failed("\(name(of: move.to)) is not set up here any more. Nothing was changed.", inNewTab: false)
+            return show(gone, on: move.card)
+        }
         show(move, on: move.card)
         hiddenNotes.remove(move.card)
-        announce("\(move.wasClosed ? "Opening on" : "Moving to") \(state.displayName(forAccountNamed: move.to))")
-        let accounts = state.config.accounts
+        announce("\(move.wasClosed ? "Opening on" : "Moving to") \(target.name)")
+        let accounts = state.config.accounts.map { called($0) }
         // The engine reads the queue from the disk.
         let saved = pendingSave
         let (news, sink) = AsyncStream.makeStream(of: MoveNews.self)
@@ -482,6 +502,14 @@ public final class SessionQueues: ObservableObject {
     }
 
     private func name(of account: String) -> String { state?.displayName(forAccountNamed: account) ?? account }
+
+    /// The account as the engine is given it. That finds it by its folder, and says its name to the
+    /// user: in the terminal, and in a reason on the card.
+    func called(_ account: AccountConfig) -> AccountConfig {
+        var account = account
+        account.name = name(of: account.name)
+        return account
+    }
 
     private func finish(_ card: String, with end: MoveEnd) async {
         guard var move = moves[card] else { return }
@@ -522,16 +550,23 @@ public final class SessionQueues: ObservableObject {
 
     private static let arrival: TimeInterval = 0.55
 
-    /// At the start of the engine, before anything else is moved.
+    /// At the start of the engine, and whenever the panel opens: `brow move` can be ended in the
+    /// middle as well.
     public func recover() async {
-        guard let mover else { return }
+        guard let mover, !isRecovering else { return }
+        isRecovering = true
+        defer { isRecovering = false }
         for (session, from, to, cwd, end) in await mover.recover() {
             guard let from = name(ofFolder: from), let to = name(ofFolder: to) else { continue }
-            moves[session] = SessionMove(card: session, session: session, from: from, to: to,
-                                         title: (cwd as NSString).lastPathComponent, cwd: cwd, phase: .returning)
-            await finish(session, with: end)
+            let card = card(of: session)
+            // Settled, and moved on by its user since.
+            guard moves[card]?.isUnderWay != true else { continue }
+            moves[card] = SessionMove(card: card, session: session, from: from, to: to,
+                                      title: (cwd as NSString).lastPathComponent, cwd: cwd, phase: .returning)
+            await finish(card, with: end)
         }
     }
+    private var isRecovering = false
 
     // MARK: - One card for one conversation
 
@@ -545,9 +580,9 @@ public final class SessionQueues: ObservableObject {
 
     /// The card a listed session is drawn on; nil: on none, its conversation has one already.
     /// While a session moves, the old one and its copy are one card, whichever the list has;
-    /// afterwards the copy has it. An old session somebody opened again gets one of its own.
-    /// `listed`: every session of the list.
-    func card(of session: String, isLive: Bool, among listed: Set<String>) -> String? {
+    /// afterwards the copy has it. An old session somebody opened again gets one of its own, and
+    /// keeps it when it is closed: it has said something since. `listed`: every session of the list.
+    func card(of session: String, isLive: Bool, lastActivity: Date, among listed: Set<String>) -> String? {
         let card = card(of: session)
         let moving = moveUnderWay(of: session).map { [$0.session, $0.newSession].compactMap { $0 } } ?? []
         let places = (moves[card]?.isUnderWay == true ? [moves[card]!.session, moves[card]!.newSession].compactMap { $0 } : [])
@@ -555,7 +590,8 @@ public final class SessionQueues: ObservableObject {
         guard !places.isEmpty else { return card }
         // Until the list has the newest, the one before holds its place, however old its state is.
         if session == places.first(where: listed.contains) { return card }
-        return isLive && !moving.contains(session) ? session + " again" : nil
+        let hasGoneOn = trails[card].map { lastActivity > $0.at } ?? false
+        return (isLive || hasGoneOn) && !moving.contains(session) ? session + " again" : nil
     }
 
     /// The rows, each on its card, and a session that has just moved shown as its copy, account
@@ -564,7 +600,7 @@ public final class SessionQueues: ObservableObject {
         guard !(cards.isEmpty && trails.isEmpty) else { return rows }
         let listed = Set(rows.map(\.sessionId))
         return rows.compactMap { row in
-            guard let card = card(of: row.sessionId, isLive: row.isLive, among: listed) else { return nil }
+            guard let card = card(of: row.sessionId, isLive: row.isLive, lastActivity: row.lastActivity, among: listed) else { return nil }
             // The index has had its time after a minute: what it does not find is not there.
             if let trail = trails[card], row.sessionId == trail.previous, now().timeIntervalSince(trail.at) < 60 {
                 let process = state?.liveSessions.liveProcess(forSessionId: trail.session, cwd: row.cwd)

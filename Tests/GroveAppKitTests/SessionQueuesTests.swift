@@ -31,6 +31,8 @@ final class SessionQueuesTests: XCTestCase {
         }
         /// `brow queue`, while Brow runs.
         func set(_ queue: AccountQueue, for session: String) { lock.withLock { queues[session] = queue } }
+        /// A move, once it has written down where the conversation goes on.
+        func follow(from old: String, to new: String) { lock.withLock { queues[new] = queues.removeValue(forKey: old) } }
     }
 
     /// Goes through the steps it is given, one each time `go` is called.
@@ -46,7 +48,11 @@ final class SessionQueuesTests: XCTestCase {
         private(set) var looks = 0
         init(_ news: [MoveNews] = [], end: MoveEnd) { (self.news, self.end) = (news, end) }
 
-        func losses(_ session: String, to account: AccountConfig, accounts: [AccountConfig]) async -> [String] { losses }
+        private(set) var named: Set<String> = []
+        func losses(_ session: String, to account: AccountConfig, accounts: [AccountConfig]) async -> [String] {
+            named.formUnion([account.name] + accounts.map(\.name))
+            return losses
+        }
 
         func alarm() async -> String? {
             looks += 1
@@ -56,6 +62,7 @@ final class SessionQueuesTests: XCTestCase {
         func move(_ session: String, to account: AccountConfig, accounts: [AccountConfig], newTab: Bool,
                   news tell: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd {
             asked.append((session, account.name, newTab))
+            named.formUnion([account.name] + accounts.map(\.name))
             for item in news { tell(item) }
             await withCheckedContinuation { done in DispatchQueue.global().async { self.gate.wait(); done.resume() } }
             return end
@@ -67,13 +74,26 @@ final class SessionQueuesTests: XCTestCase {
         }
         var works = true
         func isReady() async -> Bool { works }
-        func recover() async -> [(session: String, from: String, to: String, cwd: String, end: MoveEnd)] { [] }
+        /// What moves that were cut off have come to, for the next one who asks.
+        var left: [(session: String, from: String, to: String, cwd: String, end: MoveEnd)] = []
+        private(set) var recoveries = 0
+        func recover() async -> [(session: String, from: String, to: String, cwd: String, end: MoveEnd)] {
+            recoveries += 1
+            try? await Task.sleep(for: .milliseconds(50))
+            defer { left = [] }
+            return left
+        }
     }
 
     private final class Limits: AccountLimitsProviding {
         let byName: [String: AccountLimits]
         init(_ byName: [String: AccountLimits]) { self.byName = byName }
         func limits(forConfigDirs dirs: [String]) -> AccountLimits? { dirs.compactMap { byName[($0 as NSString).lastPathComponent] }.first }
+        /// Brow's names for them: "Personal" for the folder "personal".
+        var isNamed = false
+        func label(forConfigDirs dirs: [String]) -> AccountLabel? {
+            isNamed ? dirs.first.map { AccountLabel(name: ($0 as NSString).lastPathComponent.capitalized, plan: nil) } : nil
+        }
     }
 
     private func state(_ sessionState: SessionState = .yourTurn) -> AppState {
@@ -93,9 +113,9 @@ final class SessionQueuesTests: XCTestCase {
     private var said: [String] = []
     private let ws = SessionQueues.Place(folder: "/ws", skipsPermissions: false)
 
-    private func row(_ id: String, _ account: String, _ state: SessionState = .yourTurn) -> ProjectSessionRow {
+    private func row(_ id: String, _ account: String, _ state: SessionState = .yourTurn, at: Date = Date(timeIntervalSince1970: 1_000)) -> ProjectSessionRow {
         ProjectSessionRow(sessionId: id, title: "Address step", cwd: "/ws", location: "checkout-redesign", accountName: account,
-                          lastActivity: Date(timeIntervalSince1970: 1_000), state: state, cmuxWorkspaceId: nil)
+                          lastActivity: at, state: state, cmuxWorkspaceId: nil)
     }
 
     private func rows(_ state: AppState) -> [ProjectSessionRow] { state.recentSessionsByProject.values.joined().map { $0 } }
@@ -279,7 +299,7 @@ final class SessionQueuesTests: XCTestCase {
         state.apply(index([row("above", "team"), row("below", "team")]))
         XCTAssertEqual(rows(state).map(\.id), before.map(\.id), "also when the list has neither")
         XCTAssertEqual(SessionMenu.items(for: SessionRef(row: rows(state)[1]), state: state, onAskDelete: {}).map(\.id), ["copy-id", "reveal"])
-        XCTAssertEqual(state.queues.card(of: "new", isLive: false, among: ["new"]), "old", "a list that is not the index's shows the copy on it")
+        XCTAssertEqual(state.queues.card(of: "new", isLive: false, lastActivity: .distantPast, among: ["new"]), "old", "a list that is not the index's shows the copy on it")
         XCTAssertNotNil(state.pageHead(of: "old")?.ref)
         engine.gate.signal()
         await wait("done") { state.queues.moves["old"]?.isMoved == true }
@@ -327,6 +347,108 @@ final class SessionQueuesTests: XCTestCase {
         let both = state.queues.followed([row("new", "personal"), row("old", "work")])
         XCTAssertEqual(both.map(\.sessionId), ["new", "old"])
         XCTAssertEqual(Set(both.map(\.id)).count, 2)
+        // Closed again, it is a conversation of its own, and the only one with what was said in it.
+        let closed = state.queues.followed([row("new", "personal"), row("old", "work", .closed, at: Date().addingTimeInterval(60))])
+        XCTAssertEqual(closed.map(\.id), both.map(\.id))
+        XCTAssertEqual(state.queues.followed([row("new", "personal"), row("old", "work", .closed)]).map(\.sessionId), ["new"])
+    }
+
+    /// The engine takes the queue along before the copy is up.
+    func testAQueueChangedWhileItsSessionMovesIsTheSameQueue() async {
+        let state = state()
+        let files = Files(["old": AccountQueue(["/made-up/work", "/made-up/personal"])])
+        state.queues.store = files
+        await wait("read") { state.queues.isRead }
+        let engine = Engine([.session("new"), .step(.starting)], end: .moved(session: "new", pause: 3, note: nil))
+        state.queues.mover = engine
+        state.queues.move(ref(state), to: "personal")
+        await wait("starting") { state.queues.moves["old"]?.phase == .running(.starting) }
+        files.follow(from: "old", to: "new")
+        state.queues.toggle("team", in: ref(state))
+        await state.queues.pendingSave?.value
+        let three = ["/made-up/work", "/made-up/personal", "/made-up/team"]
+        XCTAssertEqual(files.all(), ["new": AccountQueue(three)], "the click before the queues are read again")
+        state.queues.reload()
+        await wait("read again") { state.queues.queues["new"]?.accounts == three }
+        XCTAssertEqual(state.queues.order(of: "old", runningAs: "work").accounts, ["work", "personal", "team"])
+        state.queues.toggle("personal", in: ref(state))
+        await state.queues.pendingSave?.value
+        XCTAssertEqual(files.all(), ["new": AccountQueue(["/made-up/work", "/made-up/team"])], "and the one after")
+        engine.gate.signal()
+        await wait("done") { state.queues.moves["old"]?.isMoved == true }
+        XCTAssertEqual(state.queues.queues["new"]?.accounts, ["/made-up/work", "/made-up/team"])
+    }
+
+    /// What is under way in a session is still being read when its card has gone on to something else.
+    func testAReadingThatComesLateMovesNothing() async {
+        for opensInstead in [false, true] {
+            let state = state(.working), read = DispatchSemaphore(value: 0)
+            let engine = Engine(end: .kept("It did not open."))
+            state.queues.mover = engine
+            state.queues.work = { _, _, _, _ in read.wait(); return StoppedWork() }
+            state.queues.move(ref(state), to: "personal")
+            guard case .asking? = state.queues.moves["old"]?.phase else { return XCTFail("it asks first") }
+            if opensInstead {
+                state.queues.resume(ref(state), on: "team", options: ResumeOptions(), saying: nil, opening: { _, _, _ in })
+            } else {
+                state.queues.refuse(ref(state), to: "team", because: "Team is signed out.")
+            }
+            let said = state.queues.moves["old"]
+            read.signal()
+            try? await Task.sleep(for: .milliseconds(300))
+            XCTAssertEqual(state.queues.moves["old"], said)
+            XCTAssertEqual(engine.asked.map(\.account), opensInstead ? ["team"] : [])
+            engine.gate.signal()
+        }
+    }
+
+    /// Its reasons are read on the card and its words in the terminal. In Grove's config an account
+    /// is called by its login's email.
+    func testTheEngineCallsTheAccountsWhatTheirUserCallsThem() async {
+        let names: Set = ["Work", "Personal", "Team"]
+        for isLive in [true, false] {
+            let engine = Engine(end: .kept("Personal is signed out."))
+            engine.gate.signal()
+            let (state, limits) = isLive ? (state(), Limits([:])) : closedState(engine, ["work": 20])
+            limits.isNamed = true
+            state.limitsProvider = limits
+            state.queues.mover = engine
+            if isLive { state.queues.move(ref(state), to: "personal") } else { await state.resume(closed, on: state.config.accounts[1]) }
+            await wait("over") { state.queues.moves["old"].map { !$0.isUnderWay } == true }
+            XCTAssertEqual(engine.asked.map(\.account), ["Personal"])
+            XCTAssertEqual(engine.named, names)
+            guard !isLive else { continue }
+            engine.gate.signal()
+            await state.resume(closed, on: state.config.accounts[0])
+            XCTAssertEqual(engine.asked.map(\.account), ["Personal", "Work"], "as itself too")
+            XCTAssertEqual(engine.named, names)
+        }
+    }
+
+    func testAMoveToAnAccountThatWentWhileItAskedSaysSo() async {
+        let state = state(.working)
+        state.queues.mover = Engine(end: .kept(""))
+        state.queues.move(ref(state), to: "personal")
+        state.config.accounts.removeAll { $0.name == "personal" }
+        state.queues.confirm("old")
+        guard case .failed(let words, false)? = state.queues.moves["old"]?.phase else { return XCTFail("the button did nothing") }
+        XCTAssertEqual(words, "personal is not set up here any more. Nothing was changed.")
+    }
+
+    /// `brow move`, ended in the middle while Brow runs.
+    func testAMoveSomebodyElseLeftIsSettledWhenThePanelOpens() async {
+        let state = state()
+        let engine = Engine([.session("new")], end: .moved(session: "new", pause: 3, note: nil))
+        engine.gate.signal()
+        state.queues.mover = engine
+        state.queues.move(ref(state), to: "personal")
+        await wait("done") { state.queues.moves["old"]?.isMoved == true }
+        engine.left = [("new", "/made-up/personal", "/made-up/team", "/ws", .returned("It was stopped.", note: nil))]
+        state.queues.refresh()
+        state.queues.refresh()
+        await wait("settled") { state.queues.moves["old"]?.phase == .failed("It was stopped. It is back on personal, where it was.", inNewTab: false) }
+        XCTAssertEqual(engine.recoveries, 1, "one at a time")
+        XCTAssertNil(state.queues.moves["new"], "on the card the conversation has")
     }
 
     func testASessionAtWorkIsAskedAboutFirst() async {
@@ -640,8 +762,11 @@ final class SessionQueuesTests: XCTestCase {
         let (state, limits) = closedState(engine, ["work": 20])
         let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
         state.cmuxOverride = stubbedCmux(runner)
+        async let first: Void = state.resume(closed)
+        async let second: Void = state.resume(closed)
+        _ = await (first, second)
         await state.resume(closed)
-        XCTAssertEqual(runner.calls(startingWith: "new-workspace").count, 1)
+        XCTAssertEqual(runner.calls(startingWith: "new-workspace").count, 1, "a click before it is up does nothing")
         XCTAssertTrue(engine.asked.isEmpty)
         withExtendedLifetime(limits) {}
     }

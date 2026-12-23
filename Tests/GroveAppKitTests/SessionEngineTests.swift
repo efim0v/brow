@@ -32,5 +32,9 @@ final class SessionEngineTests: XCTestCase {
             let ends = await engine.recover().map(\.end)
             XCTAssertEqual(ends, [end])
         }
+        // Asked at every opening of the panel: without a move to settle nothing is made ready for one.
+        let idle = SessionEngine(folders: folders) { XCTFail("nothing is left to settle"); throw CancellationError() }
+        let none = await idle.recover()
+        XCTAssertTrue(none.isEmpty)
     }
 }

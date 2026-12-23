@@ -82,8 +82,6 @@ struct SessionSettings {
         /// Those of `--add-dir`.
         var folders: [String] = []
 
-        init() {}
-
         init(arguments: [String], folder: String) {
             if let own = LaunchSettings.given(in: arguments, folder: folder)?.settings,
                let data = try? JSONSerialization.data(withJSONObject: own) { settings = data }

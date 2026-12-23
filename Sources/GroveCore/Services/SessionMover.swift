@@ -108,8 +108,9 @@ public struct SessionMover: Sendable {
         /// What only the user can take along or start again, in words: to be said before the
         /// session is ended.
         public internal(set) var losses: [String] = []
-        /// What the session's process was started with besides `flags`.
-        var given = SessionSettings.Given()
+        /// What the session's process was started with, by the user or by an earlier move. nil for
+        /// a session without a process: `flags` say all there is to know.
+        var given: SessionSettings.Given?
         /// Those of `losses` that are as true after the move, for its journal.
         var notes: [String] = []
     }
@@ -353,9 +354,9 @@ public struct SessionMover: Sendable {
     /// is named in a setting, so nobody would have agreed to it; the original has its user's yes.
     private func settings(_ plan: Plan, as account: AccountConfig, isCopy: Bool,
                           now: ClaudeLaunchFlags.Now) -> (settings: [String: Any], flags: [String], left: [String]) {
-        let mine = SessionSettings(configDir: AccountQueue.key(plan.session.configDir), folder: plan.cwd, given: plan.given)
-        let theirs = SessionSettings(configDir: AccountQueue.key(account.configDir), folder: plan.cwd,
-                                     given: SessionSettings.Given(arguments: plan.flags.kept, folder: plan.cwd))
+        let own = SessionSettings.Given(arguments: plan.flags.kept, folder: plan.cwd)
+        let mine = SessionSettings(configDir: AccountQueue.key(plan.session.configDir), folder: plan.cwd, given: plan.given ?? own)
+        let theirs = SessionSettings(configDir: AccountQueue.key(account.configDir), folder: plan.cwd, given: own)
         let open = mine.folders(missingFrom: theirs, now: now)
         let trusted = isCopy ? AccountReadiness.trusted(open, configDir: account.configDir, home: setup.home) : open
         let added = mine.added(to: theirs, now: now, folders: trusted)

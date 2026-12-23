@@ -12,7 +12,7 @@ import Foundation
 /// the few flags its documentation has besides.
 public struct ClaudeLaunchFlags: Codable, Sendable, Equatable {
     /// Taken along as they were, in their order.
-    public private(set) var kept: [String] = []
+    public internal(set) var kept: [String] = []
     public private(set) var model: String?
     public private(set) var effort: String?
     public private(set) var permissionMode: String?

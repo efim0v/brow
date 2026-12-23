@@ -108,6 +108,8 @@ final class AccountQueueTests: XCTestCase {
         for credits in [Reading.Credits.on, nil] {
             let readings = ["/a": full, "/b": full, "/c": reading(week: 97, resets: 40, credits: credits)]
             XCTAssertEqual(next("/c", readings, queue: paying), .spendCredits)
+            let room = ["/a": full, "/b": reading(week: 5), "/c": reading(week: 97, resets: 40, credits: credits)]
+            XCTAssertEqual(next("/c", room, queue: paying), credits == nil ? .move("/b") : .spendCredits, "free before a guess")
         }
         XCTAssertEqual(next("/c", ["/a": full, "/b": full, "/c": full]), .wait(until: at(30), account: "/c"), "not without the step")
         XCTAssertEqual(next("/a", ["/a": full], queue: AccountQueue(["/a"], endsOnCredits: true)), .spendCredits)
@@ -132,6 +134,8 @@ final class AccountQueueTests: XCTestCase {
         XCTAssertEqual(next("/a", ["/a": full, "/b": full, "/c": last], queue: paying), .move("/c"), "for its credits")
         XCTAssertEqual(next("/b", ["/a": reading(week: 5), "/b": full, "/c": last], queue: paying), .move("/a"), "free before paid")
         XCTAssertEqual(next("/a", ["/a": full, "/b": full], queue: paying), .wait(until: at(30), account: "/a"), "the last was never read")
+        // Were they off, it would stand still there, and nobody would look at the first reset.
+        XCTAssertEqual(next("/a", ["/a": full, "/b": full, "/c": reading(week: 100, resets: 40)], queue: paying), .wait(until: at(30), account: "/a"))
     }
 
     func testCreditsThatAreOnTooEarlyAreNamed() {

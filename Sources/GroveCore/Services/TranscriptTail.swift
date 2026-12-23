@@ -294,6 +294,8 @@ public enum TranscriptTail {
 
     /// Calls `body` with each complete line, the last one first, until it returns false.
     /// A window that starts mid-file starts mid-line: that first piece is not an entry.
+    /// Claude Code also writes down what it has sent to the API: the same messages and calls a
+    /// second time, without a date and long after they were news. Those lines are left out.
     static func forEachLineFromTheEnd(of data: Data, startsMidFile: Bool,
                                       _ body: (UnsafeBufferPointer<UInt8>) -> Bool) {
         data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
@@ -308,12 +310,14 @@ public enum TranscriptTail {
             while end > floor {
                 var start = end
                 while start > floor, base[start - 1] != 0x0A { start -= 1 }
-                if end - start > 2, !body(UnsafeBufferPointer(start: base + start, count: end - start)) { return }
+                let line = UnsafeBufferPointer(start: base + start, count: end - start)
+                if line.count > 2, !line.starts(with: sent), !body(line) { return }
                 end = start - 1
             }
         }
     }
 
+    private static let sent = Array(#"{"type":"api-request-blob""#.utf8)
     private static let assistantPattern = Array(#""type":"assistant""#.utf8)
     private static let patterns: [[UInt8]] = [assistantPattern] + [
         #""type":"user""#, #""type":"last-prompt""#,

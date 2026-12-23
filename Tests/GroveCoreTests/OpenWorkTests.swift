@@ -91,6 +91,12 @@ final class OpenWorkTests: XCTestCase {
         XCTAssertFalse(try read(call("ScheduleWakeup", "t1", at: 5), fired).hasWakeup)
         XCTAssertTrue(try read(fired, call("ScheduleWakeup", "t1", at: 10)).hasWakeup)
         XCTAssertFalse(try read(call("ScheduleWakeup", "t1", at: -5)).hasWakeup, "of a process before this one")
+        // What was sent to the API is written down again, later and without a date.
+        let sent = #"{"type":"api-request-blob","sessionId":"A","hash":"x","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"ScheduleWakeup","input":{}}]}}"#
+        XCTAssertFalse(try read(call("ScheduleWakeup", "t1", at: 5), fired, sent).hasWakeup)
+        // The loop is over by its own word, which is a call of the same tool.
+        let stop = call("ScheduleWakeup", "t2", at: 12).replacingOccurrences(of: #""input":{}"#, with: #""input":{"stop":true}"#)
+        XCTAssertFalse(try read(call("ScheduleWakeup", "t1", at: 5), fired, call("ScheduleWakeup", "t1", at: 10), fired, stop).hasWakeup)
     }
 
     func testAnOpenWaitIsWaitedFor() throws {

@@ -155,6 +155,18 @@ final class ClaudeServiceTests: XCTestCase {
         XCTAssertEqual(sessions.map(\.id), [goodId])
     }
 
+    /// Claude Code sets a transcript it cannot go on with aside, beside the one it writes anew.
+    func testATranscriptSetAsideIsNoSession() throws {
+        let cwd = "/work/demo_app"
+        let dir = try makeProjectsDir(for: cwd)
+        let id = "0a1b2c3d-0009-4000-8000-000000000009"
+        for name in ["\(id).jsonl", "\(id).orphaned-1792000000000.jsonl"] {
+            try writeJSONL(transcriptLines(cwd: cwd, sessionId: id, branch: "main", userText: "Paint the boat", aiTitle: "The boat"),
+                           to: dir, name: name)
+        }
+        XCTAssertEqual(service.sessions(for: cwd, account: account).map(\.id), [id])
+    }
+
     func testSessionsIgnoresJsonlInsideSubdirectories() throws {
         let cwd = "/work/demo_app"
         let dir = try makeProjectsDir(for: cwd)

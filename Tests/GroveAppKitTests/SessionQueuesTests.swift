@@ -40,7 +40,10 @@ final class SessionQueuesTests: XCTestCase {
         let end: MoveEnd
         private(set) var asked: [(session: String, account: String, newTab: Bool)] = []
         private(set) var prompts: [String?] = []
+        var losses: [String] = []
         init(_ news: [MoveNews] = [], end: MoveEnd) { (self.news, self.end) = (news, end) }
+
+        func losses(_ session: String, to account: AccountConfig, accounts: [AccountConfig]) async -> [String] { losses }
 
         func move(_ session: String, to account: AccountConfig, accounts: [AccountConfig], newTab: Bool,
                   news tell: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd {
@@ -324,6 +327,26 @@ final class SessionQueuesTests: XCTestCase {
         XCTAssertFalse(state.answerMove(false), "the next Esc goes back")
     }
 
+    /// What a move takes for good is said before it, also of a session that does nothing.
+    func testWhatOnlyItsUserCanBringBackIsAskedAbout() async {
+        let command = "Your command “make run” stops. Start it again yourself."
+        for (work, text) in [(StoppedWork(), command),
+                             (StoppedWork(agents: 1), "Its turn is over, but this stops 1 agent. Claude takes this up again as personal. " + command)] {
+            let state = state()
+            let engine = Engine(end: .moved(session: "new", pause: nil, note: nil))
+            engine.losses = [command]
+            state.queues.mover = engine
+            state.queues.work = { _, _, _, _ in work }
+            state.queues.move(ref(state), to: "personal")
+            await wait("asked") { state.queues.moves["old"]?.phase == .asking(text) }
+            XCTAssertTrue(engine.asked.isEmpty)
+            state.queues.confirm("old")
+            await wait("begun") { engine.asked.count == 1 }
+            engine.gate.signal()
+            await wait("done") { state.queues.moves["old"]?.isMoved == true }
+        }
+    }
+
     /// A card is one element for VoiceOver, and the keys go to the one with the focus: what is
     /// drawn as buttons under the accounts has to be reachable both ways.
     func testTheKeysAndVoiceOverReachWhatTheCardOffers() async {
@@ -386,6 +409,8 @@ final class SessionQueuesTests: XCTestCase {
             (MoveEnd.kept("Personal is signed out. Sign in and try again."),
              SessionMove.Phase.failed("Personal is signed out. Sign in and try again. Nothing was changed.", inNewTab: false)),
             (.returned("The session did not start."), .failed("The session did not start. It is back on work, where it was.", inNewTab: false)),
+            (.returned("The session did not start.", note: "A command you had started with ! was stopped. Start it again."),
+             .failed("The session did not start. It is back on work, where it was. A command you had started with ! was stopped. Start it again.", inNewTab: false)),
             (.keptUnlessInNewTab("It can open in a new tab."), .failed("It can open in a new tab.", inNewTab: true)),
             (.lost("There was no terminal."), .lost("There was no terminal.")),
         ] {

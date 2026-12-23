@@ -6,8 +6,9 @@ import SwiftUI
 import XCTest
 @testable import BrowKit
 
-/// How smoothly the panel grows to the stage with a heavy page in it: 400 cards and their lines, as
-/// a large question tree has. Skipped unless asked for: it puts the panel's window on the screen
+/// What the panel's way to the stage costs with a heavy page in it: 400 cards and their lines, as a
+/// large question tree has (`STAGE_CARDS` for another number). The main thread's own time, since
+/// frames are lost to whatever else the Mac does. Skipped unless asked for: it puts the panel's window on the screen
 /// for a few seconds, all but transparent and deaf to clicks, since macOS draws nothing for a
 /// window that is off it.
 ///
@@ -53,18 +54,20 @@ final class NotchStageFramesTests: XCTestCase {
     }
 }
 
-/// 400 cards on a canvas's worth of room, each a few views, with the lines between them.
+/// Cards on a canvas's worth of room, each a few views, with the lines between them.
 private struct HeavyPage: View {
+    static let cards = Int(ProcessInfo.processInfo.environment["STAGE_CARDS"] ?? "") ?? 400
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             Path { path in
-                for index in 0..<400 {
+                for index in 0..<Self.cards {
                     path.move(to: Self.place(index / 4))
                     path.addQuadCurve(to: Self.place(index), control: CGPoint(x: 700, y: 400))
                 }
             }
             .stroke(Color.white.opacity(0.2))
-            ForEach(0..<400, id: \.self) { index in
+            ForEach(0..<Self.cards, id: \.self) { index in
                 HStack(spacing: 5) {
                     Circle().fill(NotchTheme.cream).frame(width: 7, height: 7)
                     Text("checkout-redesign \(index)").font(.system(size: 9))
@@ -87,8 +90,9 @@ private struct HeavyPage: View {
 private final class FrameMeter: NSObject {
     private var link: CADisplayLink?
     private var stamps: [CFTimeInterval] = []
+    /// The main thread's time in each turn of its run loop, as the kernel counts it.
     private var busy: [CFTimeInterval] = []
-    private var woke = CACurrentMediaTime()
+    private var woke = FrameMeter.threadTime()
     private var observer: CFRunLoopObserver?
     private let view: NSView
 
@@ -97,7 +101,7 @@ private final class FrameMeter: NSObject {
     func start() {
         stamps = []
         busy = []
-        woke = CACurrentMediaTime()
+        woke = Self.threadTime()
         link = view.displayLink(target: self, selector: #selector(tick))
         link?.add(to: .main, forMode: .common)
         let activities = CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeWaiting.rawValue
@@ -105,11 +109,15 @@ private final class FrameMeter: NSObject {
         observer = CFRunLoopObserverCreateWithHandler(nil, activities, true, CFIndex.max) { [weak self] _, activity in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                let time = CACurrentMediaTime()
+                let time = Self.threadTime()
                 if activity == .afterWaiting { self.woke = time } else { self.busy.append(time - self.woke) }
             }
         }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+    }
+
+    nonisolated private static func threadTime() -> CFTimeInterval {
+        Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) / 1_000_000_000
     }
 
     @objc private func tick(_ link: CADisplayLink) { stamps.append(link.timestamp) }
@@ -121,7 +129,6 @@ private final class FrameMeter: NSObject {
         let work = busy.map { $0 * 1_000 }.sorted()
         func text(_ value: Double?) -> String { String(format: "%.1f", value ?? 0) }
         return "frames \(stamps.count), gap median \(text(gaps.isEmpty ? nil : gaps[gaps.count / 2])) worst \(text(gaps.last)) ms, "
-            + "main thread worst \(text(work.last)), next \(text(work.dropLast().last)), "
-            + "median \(text(work.isEmpty ? nil : work[work.count / 2])) ms, in all \(text(work.reduce(0, +)))"
+            + "main thread \(text(work.reduce(0, +))) ms in all, the longest turns \(work.suffix(3).reversed().map { text($0) })"
     }
 }

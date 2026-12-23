@@ -7,11 +7,13 @@ import GroveCore
 /// One session, told apart from its siblings by how its conversation ends rather than by
 /// a folder name they share:
 ///
-///     ◌ Working · Bash · npm test · checkout-redesign · ● Work           2m
+///     ◌ Working · Bash · npm test · checkout-redesign                    2m
 ///       you     make the address step validate inline
 ///       claude  9 of 12 checkout tests pass. Fixing the ZIP+4 rule next.
+///       ● Work 88% › ● Personal › ● Team
 ///
-/// The state in its colour and what it is doing or waits on, where it runs and as whom;
+/// The state in its colour and what it is doing or waits on, and where it runs; below, the
+/// account it runs on and the ones after it (`AccountQueueStrip`);
 /// the newest prompt (labelled with the session that sent it, when another did); Claude's
 /// newest line — or, stopped at a permission prompt, "Wants to run" and the command, or
 /// the question it asks. On hover or focus the age gives way to Go (it runs) or Resume (it
@@ -78,9 +80,12 @@ struct SessionPreviewCard: View {
                     promptLine
                     claudeLine
                 }
-                if !askingDelete, let questions = state.questionsBySession[ref.sessionId], questions.count > 0 {
-                    SessionQuestionsPill(questions: questions) { state.openQuestions?(ref.sessionId) }
-                        .frame(maxWidth: .infinity, alignment: .trailing)
+                if !askingDelete {
+                    SessionAccounts(state: state, ref: ref, models: AppState.models(of: preview), offersQueue: hoveredNow || focused) {
+                        if let questions = state.questionsBySession[ref.sessionId], questions.count > 0 {
+                            SessionQuestionsPill(questions: questions) { state.openQuestions?(ref.sessionId) }
+                        }
+                    }
                 }
             }
         }
@@ -138,21 +143,15 @@ struct SessionPreviewCard: View {
         .frame(minHeight: 18)
     }
 
-    /// "Working · Bash · npm test · checkout-redesign · ● Work · ↔ harbor".
+    /// "Working · Bash · npm test · checkout-redesign · ↔ harbor".
     private var meta: Text {
         let quiet = Color.white.opacity(increased ? 0.6 : 0.36)
-        var parts = [Text(sessionState.word).foregroundStyle(stateColor).fontWeight(.medium)]
+        var parts = [Text(sessionState.word).foregroundStyle(sessionState.color(accent: accent, increased: increased)).fontWeight(.medium)]
         if let step = content.step {
             parts.append(Text(" · " + step).foregroundStyle(Color.white.opacity(increased ? 0.8 : 0.58)))
         }
         if let place, !place.isEmpty {
             parts += [Text(" · ").foregroundStyle(quiet), marked(place, color: quiet)]
-        }
-        if let account = state.workspacesAccount(named: ref.accountName), let dot = account.dot {
-            parts += [Text(" · ").foregroundStyle(quiet), Text("●").foregroundStyle(dot).font(.system(size: 7)),
-                      Text(" " + account.name).foregroundStyle(quiet)]
-        } else {
-            parts.append(Text(" · " + state.displayName(forAccountNamed: ref.accountName)).foregroundStyle(quiet))
         }
         if let name = preview?.peer ?? preview?.sender.peer {
             parts.append(Text(" · ↔ " + name).foregroundStyle(quiet))
@@ -160,31 +159,26 @@ struct SessionPreviewCard: View {
         return Text.joined(parts).font(.system(size: 10.5))
     }
 
-    private var stateColor: Color {
-        switch sessionState {
-        case .working: return accent
-        case .needsPermission, .asksYou: return SessionColors.needsYou
-        case .yourTurn: return Color.white.opacity(0.86)
-        case .closed: return Color.white.opacity(increased ? 0.6 : 0.36)
-        }
-    }
-
     private var actions: some View {
         HStack(spacing: 4) {
             Button { SessionMenu.primary(ref, state: state) } label: {
-                Text(ref.isLive ? "Go" : "Resume")
-                    .font(.system(size: 11, weight: .semibold))
+                SessionPrimaryLabel(queues: state.queues, ref: ref, size: 11)
                     .foregroundStyle(ref.isLive ? SessionColors.ink : Color.white)
                     .padding(.horizontal, 10).frame(height: 20)
                     .background(Capsule().fill(ref.isLive ? AnyShapeStyle(accent) : AnyShapeStyle(Color.white.opacity(0.12))))
             }
             .buttonStyle(.plain)
-            .help(ref.isLive ? "Go to this running session (↩)" : "Resume: a new Claude process with --resume (↩)")
+            .help(ref.isLive ? "Go to this running session (↩)" : "Resume this session (↩), or choose how first (⌘↩)")
             SessionActionsMenu(state: state, ref: ref, onAskDelete: askDelete)
                 .frame(height: 18)
         }
-        .fixedSize()
+        .fixedSize(horizontal: false, vertical: true)
+        .layoutPriority(2)
         .padding(.vertical, -2)
+        // The button names the account that could start here.
+        .onAppear {
+            if !ref.isLive { state.queues.readObstacles(in: ref.cwd, skipsPermissions: state.effectiveSkipPermissions(cwd: ref.cwd)) }
+        }
     }
 
     // MARK: - Lines 2 and 3: the prompt, Claude's line
@@ -311,6 +305,18 @@ extension SessionPreviewCard {
                   ref: SessionRef(session: session, isLive: sessionState.isLive, cmuxWorkspaceId: cmuxWorkspaceId),
                   sessionState: sessionState, preview: session.preview, place: place, density: density,
                   highlight: highlight)
+    }
+}
+
+extension SessionState {
+    /// The colour its word is written in.
+    func color(accent: Color, increased: Bool) -> Color {
+        switch self {
+        case .working: return accent
+        case .needsPermission, .asksYou: return SessionColors.needsYou
+        case .yourTurn: return Color.white.opacity(0.86)
+        case .closed: return PanelWhite.tertiary(increased)
+        }
     }
 }
 

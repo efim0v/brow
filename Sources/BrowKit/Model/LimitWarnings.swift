@@ -6,8 +6,9 @@ import GroveCore
 
 /// One notification Brow wants on screen, now or at `deliverAt`.
 public struct LimitNotice: Sendable, Equatable {
-    /// `.test` is the Settings button's notice, never produced by `LimitWarnings`.
-    public enum Kind: Sendable, Equatable { case warning(level: Int), reset, test }
+    /// `.test` is the Settings button's notice, `.queue` a session's (`QueueWatch`), neither
+    /// ever produced by `LimitWarnings`.
+    public enum Kind: Sendable, Equatable { case warning(level: Int), reset, test, queue(session: String, account: String) }
     /// `limit.<org>.<kind>.<periodEpoch>`: the same id for every level of one period, so
     /// the 95 replaces the 80 in Notification Center instead of stacking under it.
     /// A reset notice is `reset.<org>.<kind>.<periodEpoch>`. The model-scoped kind
@@ -18,6 +19,8 @@ public struct LimitNotice: Sendable, Equatable {
     public let body: String
     /// nil: now. For `.reset`, the reset instant itself.
     public let deliverAt: Date?
+    /// The notice's one button, "Move to Personal"; nil: none.
+    public var action: String?
 }
 
 /// Decides which readings deserve a notification. Pure: the rows, the settings and

@@ -250,10 +250,6 @@ public enum PetTuning {
 
     /// Moments. Nothing random, nothing lost.
     public enum Moments {
-        /// A 5-hour period that closes and frees this many points of the left readout (its high-water
-        /// mark times the account's share) is a fresh window, at most once per `freshWindowEvery`.
-        public static let freshWindowFreed: Double = 20
-        public static let freshWindowEvery: TimeInterval = 30 * 60
         /// A local day with this many food points eaten is a fed day. A streak survives `restDays`
         /// unfed days in a row; the next one ends it, silently.
         public static let fedDay: Double = 10
@@ -282,7 +278,6 @@ public enum PetTuning {
         public static let freshDataPerk: TimeInterval = 0.8
         public static let celebrateStreak: TimeInterval = 2.4
         public static let celebrateGoodWeek: TimeInterval = 2.8
-        public static let freshWindow: TimeInterval = 1.0
         public static let fallAsleepYawn: TimeInterval = 1.0
         public static let fallAsleepDroop: TimeInterval = 0.8
         public static let fallAsleepCurl: TimeInterval = 0.8

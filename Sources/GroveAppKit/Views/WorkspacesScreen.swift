@@ -136,12 +136,20 @@ struct WorkspacesScreen: View {
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 SectionCaption(title: title)
-                ForEach(rows, id: \.ref.sessionId) { row in
+                ForEach(onCards(rows), id: \.card) { _, row in
                     SessionPreviewCard(state: state, ref: row.ref, sessionState: row.status, preview: row.preview,
                                        place: row.place, density: .full, highlight: state.searchNeedle)
                 }
             }
             .padding(.bottom, 14)
+        }
+    }
+
+    /// A session that moves to another account keeps its card.
+    private func onCards(_ rows: [SessionLine]) -> [(card: String, row: SessionLine)] {
+        let listed = Set(rows.map(\.ref.sessionId))
+        return rows.compactMap { row in
+            state.queues.card(of: row.ref.sessionId, isLive: row.ref.isLive, among: listed).map { ($0, row) }
         }
     }
 
@@ -413,7 +421,7 @@ struct WorkspacesScreen: View {
             }
             // Spec §2: loose rows list their sessions too, with the same
             // Resume / go-to routing as workspace cards (goToSession picks the
-            // hook-mapped cmux workspace first, --resume relaunch as fallback).
+            // hook-mapped cmux workspace first, and resumes it otherwise).
             ForEach(loose.sessions, id: \.id) { session in
                 SessionPreviewCard(state: state, session: session,
                                    place: loose.entry.branch ?? (loose.entry.path as NSString).lastPathComponent,

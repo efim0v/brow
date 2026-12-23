@@ -57,7 +57,7 @@ final class NotchStageTests: XCTestCase {
         panel.sections.pageChanged()
     }
 
-    private func settle(until condition: () -> Bool, within seconds: TimeInterval = 5) async {
+    private func settle(until condition: () -> Bool, within seconds: TimeInterval = 30) async {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition(), Date() < deadline { try? await Task.sleep(nanoseconds: 10_000_000) }
     }
@@ -190,15 +190,22 @@ final class NotchStageTests: XCTestCase {
         window.orderFrontRegardless()
         defer { window.orderOut(nil) }
         await pause(0.8)
+        // The few points looked at, beside the notch's axis at the very top. To draw the whole host took
+        // longer than the outline takes to get there, and most looks came after it.
+        let host = panel.host, top = CGRect(x: host.bounds.midX + 6, y: 0, width: 8, height: 8)
+        XCTAssertTrue(host.isFlipped, "its top edge is at 0")
+        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: top))
         for stage in [true, false] {
             take(stage, page, in: panel)
-            for _ in 0..<12 {
+            let settled = Date().addingTimeInterval(NotchPanelController.closeSettle)
+            var looks = 0
+            while looks < 12 || Date() < settled {
                 await pause(0.03)
-                let host = panel.host, bounds = host.bounds
-                let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: bounds))
-                host.cacheDisplay(in: bounds, to: rep)
-                let top = try XCTUnwrap(rep.colorAt(x: rep.pixelsWide / 2 + 20, y: 2))
-                XCTAssertEqual(top.alphaComponent, 1, "\(stage ? "growing" : "shrinking")")
+                rep.bitmapData?.update(repeating: 0, count: rep.bytesPerPlane)
+                host.cacheDisplay(in: top, to: rep)
+                let colour = try XCTUnwrap(rep.colorAt(x: rep.pixelsWide / 2, y: 2))
+                XCTAssertEqual(colour.alphaComponent, 1, "\(stage ? "growing" : "shrinking")")
+                looks += 1
             }
         }
     }

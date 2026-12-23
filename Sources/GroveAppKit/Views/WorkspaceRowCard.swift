@@ -269,13 +269,7 @@ struct WorkspaceRowCard: View {
     }
 
     private func open(_ session: ClaudeSession) {
-        let account = state.config.accounts.first { $0.name == session.accountName }
-            ?? state.defaultLaunchAccount
-            ?? AccountConfig(name: "default", configDir: "~/.claude")
-        Task {
-            await state.goToSession(session, fallbackCwd: workspace.umbrellaPath,
-                                    fallbackTitle: workspace.name, account: account)
-        }
+        Task { await state.goToSession(session) }
     }
 
     // MARK: - Action bar: New Claude (account menu), Resume, go-to-cmux

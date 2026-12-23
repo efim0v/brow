@@ -157,10 +157,10 @@ public final class QuestionsModel: ObservableObject {
     }
 
     /// What a card in Projects says.
-    var questionsBySession: [String: SessionQuestions] {
+    var questionsBySession: [String: SessionQuestionCount] {
         let counts = Dictionary(grouping: open.compactMap(\.session)) { $0 }.mapValues(\.count)
         return Dictionary(uniqueKeysWithValues: counts.map { id, count in
-            (id, SessionQuestions(count: count, holdsUp: home.standing.contains { $0.id == id }))
+            (id, SessionQuestionCount(count: count, holdsUp: home.standing.contains { $0.id == id }))
         })
     }
 

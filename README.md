@@ -96,7 +96,7 @@ In the notch:
 In Workspaces, the **Projects** side of the same panel (the switch at its top; with Workspaces off the panel is the limits alone):
 
 - **A workspace per feature.** One folder holding a git worktree of each repository you pick, all on one branch from your template. Shared files such as `CLAUDE.md` are seeded, each repository can run a post-create hook, and a workspace can fork from another one.
-- **Sessions across accounts.** Every session has a menu: **Resume as** continues it under another account without copying, **Copy to account** copies it in full, even into an account that is in use, and **Share with all accounts** makes it visible to every linked account. The accounts are the notch's own, in its order and under the names you gave them in Settings → Accounts, each with its limits.
+- **Sessions across accounts.** When one account runs out, the session goes on under another. **Resume** on a closed session picks the account with room by itself and names it before you click; **Move to** takes a running one over in the same place in its terminal. The agents, tasks, goal and scheduled jobs come along. The accounts are the notch's own, in its order and under the names you gave them in Settings → Accounts, each with its limits.
 - **What each session said last.** Projects shows every session by its state and its last exchange, what needs you first, and suggests the folders where Claude Code runs.
 - **Graph and statistics.** The commit graph of each repository, and lines of code across the project over time.
 - **The `brow` command-line tool**, with `scan`, `workspaces`, `sessions`, `create`, `graph` and `doctor`, each with `--json`.
@@ -124,6 +124,7 @@ Worth knowing before you run it. The notch:
 - **Signing in opens Terminal** with `claude auth login`; macOS asks once for permission to control Terminal.
 - **Brow marks Claude Code's first-run setup as done** in account folders other than `~/.claude` before it starts Claude Code in one: it sets `hasCompletedOnboarding` in that folder's `.claude.json` (and copies your theme if the folder has none), so the session doesn't open the onboarding wizard.
 - **With the pet on, Brow asks macOS to tell it when each account's `history.jsonl` is written**, so the pet can perk up when you start Claude Code. It never reads the file. The pet's own state (its hunger, the last readings it has seen, the days it was fed) is in `~/Library/Application Support/Brow/pet.json`.
+- **If you turn on Let Claude use Brow** (Settings → Claude), Brow adds one plugin to the accounts you tick, by running Claude Code's own `claude plugin install`. The plugin starts Brow's tool with each session. It works on files on your Mac only and never reads a login. Turning it off takes the plugin out again. [Details](docs/mcp.md).
 
 Workspaces, only once you turn it on (or Brow finds Grove's settings):
 
@@ -135,6 +136,7 @@ Workspaces, only once you turn it on (or Brow finds Grove's settings):
 - **`--dangerously-skip-permissions` only when you ask**, per project or per launch.
 - **It reads which folders Claude Code runs in, and how each session's conversation ends.** When Brow starts, when the panel opens, every few seconds while the Projects list is in view and every minute and a half while it is not, Brow reads the session records Claude Code keeps in each account's `sessions/` folder and looks at the running `claude` processes: their command line, their working folder, and from their environment only `CLAUDE_CONFIG_DIR`. That gives each session its state, and the folders Claude runs in that are no project yet are offered as suggestions. For the previews it reads a session's transcript from its end, back to your newest prompt and Claude's newest reply; as the file grows, only its end again. Settings → Workspaces → **Show message previews** turns them off. None of it is sent anywhere.
 - **It keeps the last list on disk**, so the projects and sessions are there the moment Brow starts: `~/Library/Application Support/Brow/workspaces-cache.json`, readable by your user only. It holds the sessions' names and folders, the lines their previews show, and the worktrees with their branches; with **Show message previews** off, no line of a conversation is in it. It never says what is running, and nothing is done on its word: Go, Resume and the rest look again when you click.
+- **`brow move` ends the session you name and starts a copy of it under another account**, in the same terminal. It signals no other process, reads the session's command line and, from its environment, the switches of Claude Code it was started with (never a key or a token), and types one line into the terminal the session was in. Into the other account it copies the conversation with what lies beside it and the notes of the project's memory, and replaces nothing there. It writes nothing into an account's settings: a folder the other account does not trust yet is one you open there yourself. What it keeps is in `~/Library/Application Support/Brow/sessions/`, readable by you alone: the queues you set, a week of journals of what was moved (ids and folders, no text), and the copy of the `brow` tool sessions run under. Nothing is moved unless you run it.
 
 [Uninstall](#uninstall) shows how to reverse all of it.
 
@@ -223,7 +225,7 @@ Hover the notch and pick **Projects** on the switch at the top of the panel; it 
    ```
 
    For each file it lists, open the script that file's `statusLine.command` names: its `GROVE_ORIG` line holds the command you had before. Put that command back, or delete the `statusLine` key if `GROVE_ORIG` is empty.
-2. If you turned on **Launch at login**, turn it off in Settings → General. Then quit Brow with **Quit Brow** in the ⚙ menu at the bottom of the notch panel, or with ⌘Q while its Settings window is in front.
+2. If you turned on **Let Claude use Brow**, turn it off in Settings → Claude and wait until no account shows a spinner. If you turned on **Launch at login**, turn it off in Settings → General. Then quit Brow with **Quit Brow** in the ⚙ menu at the bottom of the notch panel, or with ⌘Q while its Settings window is in front.
 3. Delete the app: `brew uninstall --cask efim0v/tap/brow` and `brew uninstall efim0v/tap/brow-cli`, or move `Brow.app` and the `brow` tool to the Trash.
 4. Close any browser window Brow opened for an account, then delete Brow's files: its settings, cached readings, the last list of projects, the pet's state and per-account browser profiles (cookies and saved passwords included), Workspaces' folder (its config, the wrapper scripts, code statistics and the request-pacing file), and what macOS stored for Brow's network requests:
 
@@ -257,7 +259,7 @@ The app is signed ad hoc by default. macOS then forgets the Keychain and Automat
 
 | Path | What it is |
 |---|---|
-| `Sources/GroveCore` | Accounts, credentials, usage and token refresh; git, worktrees, cmux, Claude Code sessions, the shared store, the transcript safety net, migration, code statistics |
+| `Sources/GroveCore` | Accounts, credentials, usage and token refresh; git, worktrees, cmux, Claude Code sessions, the shared store, the transcript safety net, moving sessions, code statistics |
 | `Sources/GroveAppKit` | Workspaces' screens and their state |
 | `Sources/BrowKit` | The notch, the limits, the pet, Settings, and Brow's side of Workspaces |
 | `Sources/BrowApp` | Entry point |

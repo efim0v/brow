@@ -98,7 +98,7 @@ Workspaces 开启时，刘海面板顶部有一个切换器：**Limits** 和 **P
 Workspaces 里，也就是同一个面板的 **Projects** 一侧（通过面板顶部的切换器；关闭 Workspaces 时，面板里只有限额）：
 
 - **每个功能一个工作区**：一个文件夹，里面是你选中的每个仓库的 git worktree，全部位于按你的模板命名的同一分支上。`CLAUDE.md` 等共享文件会自动放进去，每个仓库可以运行自己的创建后钩子，一个工作区还可以从另一个工作区分出来。
-- **跨账号的会话**：每个会话都有一个菜单：**Resume as** 不复制任何东西，直接以另一个账号继续会话；**Copy to account** 把会话完整复制过去，即使目标账号正在使用中也可以；**Share with all accounts** 让所有已关联的账号都能看到它。菜单里的账号就是刘海里的账号，顺序相同，名称与你在 Settings → Accounts 里给它们起的名字一致，每个账号都附有其限额。
+- **跨账号的会话**：一个账号的额度用完后，会话可以在另一个账号下继续。对已关闭的会话，**Resume** 会自动选择还有额度的账号，并在你点击之前写明是哪一个；**Move to** 让正在运行的会话在终端的原位置换到另一个账号。子代理、任务、目标和定时任务都会一起过去。菜单里的账号就是刘海里的账号，顺序相同，名称与你在 Settings → Accounts 里给它们起的名字一致，每个账号都附有其限额。
 - **每个会话最后说了什么**：Projects 按状态和最后一轮对话显示每个会话，需要你处理的排在最前，并建议 Claude Code 正在运行的文件夹。
 - **提交图和统计**：每个仓库的提交图，以及整个项目随时间变化的代码行数。
 - **命令行工具 `brow`**，包含 `scan`、`workspaces`、`sessions`、`create`、`graph` 和 `doctor` 命令，每个都支持 `--json`。
@@ -126,6 +126,7 @@ Workspaces 里，也就是同一个面板的 **Projects** 一侧（通过面板�
 - **登录时会打开“终端”**，在其中运行 `claude auth login`；macOS 会询问一次是否允许 Brow 控制“终端”。
 - **Brow 会把 Claude Code 的首次设置标记为已完成**：在 `~/.claude` 以外的账号文件夹中启动 Claude Code 之前，它会在该文件夹的 `.claude.json` 中设置 `hasCompletedOnboarding`（如果那里没有主题，还会复制你的主题），这样会话就不会打开首次运行向导。
 - **开启宠物后，Brow 会请 macOS 在每个账号的 `history.jsonl` 被写入时通知它**，好让宠物在你开始使用 Claude Code 时打起精神。Brow 从不读取这个文件。宠物自己的状态（它的饥饿程度、它看到的最近读数、它吃饱的日子）保存在 `~/Library/Application Support/Brow/pet.json` 中。
+- **如果开启 Let Claude use Brow**（Settings → Claude），Brow 会运行 Claude Code 自己的 `claude plugin install`，为勾选的账号添加一个插件。该插件会随每个会话启动 Brow 的工具，只处理你 Mac 上的文件，从不读取登录信息。关闭后插件会被移除。[详情](docs/mcp.md)。
 
 Workspaces 部分，只在你开启它之后（或 Brow 找到 Grove 的设置时）：
 
@@ -225,7 +226,7 @@ macOS 26 或更高版本；预编译版本仅支持 Apple 芯片。Brow 位于�
    ```
 
    对列出的每个文件，打开其 `statusLine.command` 指向的脚本：其中的 `GROVE_ORIG` 一行保存着你原来的命令。把这条命令填回去；如果 `GROVE_ORIG` 为空，就删除 `statusLine` 键。
-2. 如果开启过 **Launch at login**，先在 Settings → General 中关闭它。然后用刘海面板底部 ⚙ 菜单中的 **Quit Brow** 退出 Brow，或者在 Brow 的设置窗口位于最前面时按 ⌘Q。
+2. 如果开启过 **Let Claude use Brow**，请先在 Settings → Claude 中关闭它，并等到所有账号都不再显示进度指示。如果开启过 **Launch at login**，先在 Settings → General 中关闭它。然后用刘海面板底部 ⚙ 菜单中的 **Quit Brow** 退出 Brow，或者在 Brow 的设置窗口位于最前面时按 ⌘Q。
 3. 删除应用：运行 `brew uninstall --cask efim0v/tap/brow` 和 `brew uninstall efim0v/tap/brow-cli`，或者把 `Brow.app` 和 `brow` 工具移到废纸篓。
 4. 关闭 Brow 为各账号打开的浏览器窗口，然后删除 Brow 的文件：它的设置、缓存的读数、宠物的状态、各账号的浏览器配置文件（包括其中的 Cookie 和已保存的密码）、Workspaces 的文件夹（其配置、包装脚本、代码统计和请求节奏文件），以及 macOS 为 Brow 的网络请求保存的数据：
 

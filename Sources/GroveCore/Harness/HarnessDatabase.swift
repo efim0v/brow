@@ -5,7 +5,8 @@ import Darwin
 import Foundation
 import SQLite3
 
-/// What sessions and the user leave for each other: questions, answers, progress. One
+/// What sessions and the user leave for each other: questions, answers, progress, and whose
+/// turn it is with what sessions share. One
 /// SQLite file in Brow's folder, and an empty file next to it that is touched after every
 /// change, for whoever watches.
 public struct HarnessFolder: Sendable, Equatable {
@@ -59,6 +60,10 @@ extension ProcessIdentity {
     var columns: [SQLValue] { [.int(Int64(pid)), .int(Int64((startedAt * 1_000_000).rounded()))] }
 }
 
+extension Optional where Wrapped == ProcessIdentity {
+    var columns: [SQLValue] { self?.columns ?? [.null, .null] }
+}
+
 /// One row, by column name. A column that is not there reads as nil.
 struct SQLRow {
     var values: [String: SQLValue] = [:]
@@ -89,9 +94,9 @@ public enum HarnessError: Error, Equatable, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .busy: return "Another process is writing Brow's questions. Try again."
+        case .busy: return "Another process keeps Brow's store busy. Try again."
         case .damaged(let path): return "\(path) is damaged. Brow left it untouched."
-        case .failed(let why): return "Brow's questions: \(why)"
+        case .failed(let why): return "Brow's store: \(why)"
         }
     }
 }
@@ -102,7 +107,7 @@ public enum HarnessError: Error, Equatable, LocalizedError {
 /// Nothing is lost, because nobody reads, thinks and then writes:
 ///  - every change is one transaction that takes the write lock BEFORE it reads
 ///    (`BEGIN IMMEDIATE`), so two processes never decide on the same old state;
-///  - the others wait for the lock, up to ten seconds;
+///  - the others wait for the lock, up to ten seconds, or as long as the caller has;
 ///  - a commit is on disk when it returns (`synchronous=FULL`), and a process killed in the
 ///    middle leaves nothing of its transaction behind.
 ///
@@ -116,14 +121,19 @@ public final class HarnessDatabase: @unchecked Sendable {
     private let writer: Connection
     private let reader: Connection
 
-    static let wait: TimeInterval = 10
+    public static let wait: TimeInterval = 10
 
     /// Table, columns, and what follows the columns. Only ever add to it: what a file lacks is
     /// added when it is opened (`prepareTables`), there is no version to raise.
     static let tables: [(name: String, columns: [(name: String, type: String)], rest: String)] = [
         // `arrived_at`: the move to `moved_to` is over. Until then it can still fail.
+        // `moving_awake`: on the session a move goes to; the clock of what it holds stands since
+        // then, in seconds awake of `moving_boot`.
+        // `pid_started`, here and below: microseconds since 1970, as the kernel has it.
         ("session", [("id", "TEXT PRIMARY KEY"), ("moved_to", "TEXT"), ("moved_at", "INTEGER"),
-                     ("arrived_at", "INTEGER"), ("config_dir", "TEXT"), ("cwd", "TEXT"), ("seen_at", "INTEGER")], ""),
+                     ("arrived_at", "INTEGER"), ("config_dir", "TEXT"), ("cwd", "TEXT"), ("seen_at", "INTEGER"),
+                     ("moved_from", "TEXT"), ("name", "TEXT"), ("name_given", "TEXT"), ("pid", "INTEGER"), ("pid_started", "INTEGER"),
+                     ("moving_awake", "INTEGER"), ("moving_boot", "TEXT")], ""),
         ("question", [("id", "TEXT PRIMARY KEY"), ("session", "TEXT"), ("topic", "TEXT"), ("kind", "TEXT"),
                       ("title", "TEXT"), ("why", "TEXT"), ("parts", "TEXT"), ("steps", "TEXT"), ("expect", "TEXT"),
                       ("build", "TEXT"), ("link", "TEXT"), ("holds", "INTEGER"), ("minutes", "INTEGER"),
@@ -138,7 +148,7 @@ public final class HarnessDatabase: @unchecked Sendable {
         ("progress", [("session", "TEXT"), ("key", "TEXT"), ("topic", "TEXT"), ("title", "TEXT"),
                       ("percent", "INTEGER"), ("done", "INTEGER"), ("note", "TEXT"), ("said_at", "INTEGER")],
          ", PRIMARY KEY(session, key)"),
-        // Calls that wait for answers, one row each. `pid_started`: microseconds since 1970.
+        // Calls that wait for answers, one row each.
         ("waits", [("id", "TEXT PRIMARY KEY"), ("session", "TEXT"), ("pid", "INTEGER"), ("pid_started", "INTEGER"),
                    ("since", "INTEGER")], ""),
         ("tree_folder", [("path", "TEXT PRIMARY KEY"), ("connected_at", "INTEGER"), ("seen", "TEXT")], ""),
@@ -150,10 +160,29 @@ public final class HarnessDatabase: @unchecked Sendable {
                          ("repaired_at", "INTEGER"), ("earlier", "TEXT")],
          ", PRIMARY KEY(folder, leaf)"),
         ("meta", [("key", "TEXT PRIMARY KEY"), ("value", "INTEGER")], ""),
+        // The bus. The thing is the key of `hold`: two holders cannot be written down.
+        // `…_awake`: whole seconds awake in `boot` (`AwakeTime`).
+        ("thing", [("name", "TEXT PRIMARY KEY"), ("about", "TEXT")], ""),
+        ("hold", [("thing", "TEXT PRIMARY KEY"), ("session", "TEXT"), ("pid", "INTEGER"), ("pid_started", "INTEGER"),
+                  ("command_pid", "INTEGER"), ("command_started", "INTEGER"), ("reserved", "INTEGER"), ("state", "TEXT"),
+                  ("purpose", "TEXT"), ("minutes", "INTEGER"), ("keep", "INTEGER"), ("boot", "TEXT"), ("since_awake", "INTEGER"),
+                  ("ends_awake", "INTEGER"), ("since_at", "INTEGER"), ("closed_awake", "INTEGER"), ("extended", "INTEGER"),
+                  ("told", "INTEGER")], ""),
+        ("queue", [("n", "INTEGER PRIMARY KEY"), ("thing", "TEXT"), ("session", "TEXT"), ("pid", "INTEGER"),
+                   ("pid_started", "INTEGER"), ("minutes", "INTEGER"), ("purpose", "TEXT"), ("keep", "INTEGER"),
+                   ("boot", "TEXT"), ("since_awake", "INTEGER"), ("expected_awake", "INTEGER"), ("closed_awake", "INTEGER"),
+                   ("told", "INTEGER")], ""),
+        ("message", [("id", "TEXT PRIMARY KEY"), ("sender", "TEXT"), ("receiver", "TEXT"), ("text", "TEXT"),
+                     ("asks", "INTEGER"), ("answers", "TEXT"), ("boot", "TEXT"), ("due_awake", "INTEGER"), ("state", "TEXT"),
+                     ("sent_at", "INTEGER"), ("read_at", "INTEGER")], ""),
+        ("past", [("n", "INTEGER PRIMARY KEY"), ("thing", "TEXT"), ("session", "TEXT"), ("purpose", "TEXT"),
+                  ("from_at", "INTEGER"), ("to_at", "INTEGER"), ("how", "TEXT"), ("note", "TEXT"),
+                  ("command_pid", "INTEGER"), ("command_started", "INTEGER"), ("told", "INTEGER")], ""),
     ]
-    static let indexes: [(name: String, on: String)] = [("question_session", "question(session, state)")]
+    static let indexes: [(name: String, on: String)] = [("question_session", "question(session, state)"), ("message_receiver", "message(receiver, state)")]
 
-    public init(folder: HarnessFolder) throws {
+    /// `wait`: how long another process may keep the file before a call gives up.
+    public init(folder: HarnessFolder, wait: TimeInterval = HarnessDatabase.wait) throws {
         self.folder = folder
         let path = folder.database.path
         do {
@@ -168,10 +197,10 @@ public final class HarnessDatabase: @unchecked Sendable {
         guard let resolved = realpath(folder.root.resolvingSymlinksInPath().path, nil) else { throw HarnessError.failed("cannot open \(path)") }
         defer { free(resolved) }
         let file = String(cString: resolved) + "/harness.db"
-        writer = try Connection(file, named: path)
+        writer = try Connection(file, named: path, wait: wait)
         // Changing to WAL needs the file alone for a moment, and SQLite does not always
         // wait for that by itself.
-        let deadline = Date().addingTimeInterval(Self.wait)
+        let deadline = Date().addingTimeInterval(wait)
         while true {
             do {
                 _ = try writer.rows("PRAGMA journal_mode=WAL")
@@ -181,7 +210,7 @@ public final class HarnessDatabase: @unchecked Sendable {
         _ = try writer.rows("PRAGMA synchronous=FULL")
         // Deleted means gone from the file, not only from the list.
         _ = try writer.rows("PRAGMA secure_delete=ON")
-        reader = try Connection(file, named: path)
+        reader = try Connection(file, named: path, wait: wait)
         _ = try reader.rows("PRAGMA query_only=ON")
         try prepareTables()
     }
@@ -254,11 +283,11 @@ private final class Connection {
     /// The file as the user knows it, for what is said about it.
     private let name: String
 
-    init(_ file: String, named name: String) throws {
+    init(_ file: String, named name: String, wait: TimeInterval) throws {
         self.name = name
         let opened = sqlite3_open_v2(file, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_NOFOLLOW, nil)
         guard opened == SQLITE_OK else { throw problem(opened) }
-        sqlite3_busy_timeout(handle, Int32(HarnessDatabase.wait * 1000))
+        sqlite3_busy_timeout(handle, Int32(wait * 1000))
     }
 
     deinit { sqlite3_close_v2(handle) }

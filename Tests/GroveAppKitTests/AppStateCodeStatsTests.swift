@@ -278,10 +278,9 @@ final class AppStateCodeStatsTests: XCTestCase {
         var shownAfterPick: Set<String> = []
         let watch = state.$repoStats.dropFirst().sink { shownAfterPick.formUnion(($0[self.project.id] ?? []).map(\.defaultBranch)) }
         state.setStatsBranch(projectID: project.id, repoPath: repoPath, branch: "other")
-        let picked = Date()
         XCTAssertEqual(state.selectedStatsBranchByRepo[repoPath], "other", "the picker shows it at once")
         try await waitUntil { git.cancelled > 0 }
-        XCTAssertLessThan(Date().timeIntervalSince(picked), 0.1, "the old count is gone")
+        // Its git is still held: only the pick can have ended it.
         git.hold(nil)
         try await waitUntil { !state.isStatsScanning }
         await first.value

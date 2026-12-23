@@ -25,6 +25,18 @@ public struct Answer: Sendable, Equatable {
     public let readAt: Date?
 }
 
+/// A move of a session to another account, as it was written down.
+public struct RecordedMove: Sendable, Equatable {
+    /// The session the conversation goes on as.
+    public let to: String
+    public let at: Date
+
+    public init(to: String, at: Date) {
+        self.to = to
+        self.at = at
+    }
+}
+
 /// An answer on its way out of `takeAnswers`.
 public struct DeliveredAnswer: Sendable, Equatable {
     public let question: Question
@@ -54,6 +66,9 @@ public final class HarnessStore: @unchecked Sendable {
     public static let pauseWhenClosed: TimeInterval = 60
     /// How long closed questions and their answers are kept.
     public static let keep: TimeInterval = 30 * 86_400
+    /// How long a move is remembered: forgotten while its two transcripts are there, one
+    /// conversation would be two in every list.
+    static let keepMoves: TimeInterval = 400 * 86_400
     /// How long after the first knock a second one is due, and that there are two.
     public static let knockAgain: TimeInterval = 600
     public static let knocks = 2
@@ -62,7 +77,13 @@ public final class HarnessStore: @unchecked Sendable {
     /// How long a move may take. A session that still speaks after that was not moved.
     public static let longestMove: TimeInterval = 900
 
-    public init(folder: HarnessFolder = .live()) throws { db = try HarnessDatabase(folder: folder) }
+    let context: HarnessContext
+
+    /// `wait`: how long another process may keep the store before a call throws.
+    public init(folder: HarnessFolder = .live(), context: HarnessContext = .live(), wait: TimeInterval = HarnessDatabase.wait) throws {
+        self.context = context
+        db = try HarnessDatabase(folder: folder, wait: wait)
+    }
 
     // MARK: - Which session
 
@@ -75,6 +96,18 @@ public final class HarnessStore: @unchecked Sendable {
                   seen.insert(next).inserted { current = next }
             return current
         }
+    }
+
+    /// Which sessions are one conversation, by the moves Brow made.
+    public func conversations() throws -> Conversations {
+        var moves: [String: RecordedMove] = [:]
+        var copies: Set<String> = []
+        for row in try db.rows("SELECT id, moved_to, moved_at, moved_from FROM session WHERE moved_to IS NOT NULL OR moved_from IS NOT NULL") {
+            guard let id = row.text("id") else { continue }
+            if let next = row.text("moved_to"), let at = row.date("moved_at") { moves[id] = RecordedMove(to: next, at: at) }
+            if row.text("moved_from") != nil { copies.insert(id) }
+        }
+        return Conversations(moves: moves, copies: copies)
     }
 
     /// `id` and every session that was moved into it, however many moves back.
@@ -93,18 +126,36 @@ public final class HarnessStore: @unchecked Sendable {
     /// The session says something: it lives.
     func seen(_ session: Asker, _ now: Date) throws {
         if let next = try moved(session.id) {
-            switch way(of: next, now) {
+            switch try way(of: next, from: session, now) {
             // Its last words before it is stopped: they belong to both, like all it has asked.
             case .isLeaving: return
             case .isBack: try cancelMove(from: session.id)
             case .isAnother: try split(session.id, from: next.to)
             }
         }
+        if let process = session.process {
+            // `/clear` and `/resume` change the session inside one process. What sessions share
+            // was taken by whoever sits there, and stays with them; questions stay with the
+            // conversation that asked them.
+            let others = try db.rows("SELECT id FROM session WHERE pid=? AND pid_started=? AND id!=?", process.columns + [.text(session.id)])
+            for other in others.compactMap({ $0.text("id") }) {
+                try handOverTurns(family(of: other), to: session.id)
+                try db.run("""
+                    INSERT INTO session(id, name, name_given) SELECT ?, name, name_given FROM session WHERE id=?
+                    ON CONFLICT(id) DO UPDATE SET name=COALESCE(excluded.name, name), name_given=COALESCE(excluded.name_given, name_given)
+                    """, [.text(session.id), .text(other)])
+                try db.run("UPDATE session SET pid=NULL, pid_started=NULL, name=NULL, name_given=NULL WHERE id=?", [.text(other)])
+            }
+        }
+        let name = try name(for: session)
         try db.run("""
-            INSERT INTO session(id, config_dir, cwd, seen_at) VALUES(?,?,?,?)
+            INSERT INTO session(id, config_dir, cwd, seen_at, pid, pid_started, name, name_given) VALUES(?,?,?,?,?,?,?,?)
             ON CONFLICT(id) DO UPDATE SET moved_to=NULL, moved_at=NULL, arrived_at=NULL, seen_at=excluded.seen_at,
-              config_dir=COALESCE(excluded.config_dir, config_dir), cwd=COALESCE(excluded.cwd, cwd)
-            """, [.text(session.id), SQLValue(session.configDir), SQLValue(session.cwd), SQLValue(now)])
+              config_dir=COALESCE(excluded.config_dir, config_dir), cwd=COALESCE(excluded.cwd, cwd),
+              pid=COALESCE(excluded.pid, pid), pid_started=COALESCE(excluded.pid_started, pid_started),
+              name=excluded.name, name_given=excluded.name_given
+            """, [.text(session.id), SQLValue(session.configDir), SQLValue(session.cwd), SQLValue(now)] + session.process.columns
+            + [.text(name.name), SQLValue(name.given)])
         // The first word of a moved session is the end of its move.
         let from = try db.rows("SELECT id FROM session WHERE moved_to=? AND arrived_at IS NULL", [.text(session.id)]).compactMap { $0.text("id") }
         for old in from { try arrive(old, at: session.id, now) }
@@ -120,9 +171,14 @@ public final class HarnessStore: @unchecked Sendable {
 
     private enum Way { case isLeaving, isBack, isAnother }
 
-    /// What it means that a session Brow has moved on speaks.
-    private func way(of move: Move, _ now: Date) -> Way {
+    /// What it means that `session`, which Brow has moved on, speaks.
+    private func way(of move: Move, from session: Asker, _ now: Date) throws -> Way {
         if move.arrivedAt != nil { return .isAnother }
+        // Not the process Brow is moving it out of: somebody has started it again. Unless the
+        // other one runs as well, that move did not happen, and there is nothing to wait for.
+        if let process = session.process,
+           let left = try db.rows("SELECT pid, pid_started FROM session WHERE id=?", [.text(session.id)]).first?.process("pid", "pid_started"),
+           left != process { return context.process(move.to) == nil ? .isBack : .isAnother }
         return (move.at ?? .distantPast).addingTimeInterval(Self.longestMove) > now ? .isLeaving : .isBack
     }
 
@@ -131,11 +187,21 @@ public final class HarnessStore: @unchecked Sendable {
     /// `next`'s, and what `old` asks now is its own.
     private func split(_ old: String, from next: String) throws {
         try handOver(try family(of: old), to: next)
+        // The name goes along as well, so `old` gets another.
+        try db.run("UPDATE session SET name=NULL, name_given=NULL WHERE id=?", [.text(old)])
         try db.run("UPDATE session SET moved_to=? WHERE moved_to=?", [.text(next), .text(old)])
     }
 
-    /// What the sessions `from` have asked and said, and the trees they keep, is `to`'s.
+    /// What the sessions `from` hold and wait for, and their unread mail, is `to`'s.
+    private func handOverTurns(_ from: [String], to: String) throws {
+        for (table, column) in [("hold", "session"), ("queue", "session"), ("message", "receiver")] {
+            for id in from { try db.run("UPDATE \(table) SET \(column)=? WHERE \(column)=?", [.text(to), .text(id)]) }
+        }
+    }
+
+    /// What the sessions `from` have asked and said, the trees they keep, and their turns, is `to`'s.
     private func handOver(_ from: [String], to: String) throws {
+        try handOverTurns(from, to: to)
         for id in from {
             let both: [SQLValue] = [.text(to), .text(id)]
             try db.run("UPDATE question SET session=? WHERE session=?", both)
@@ -173,24 +239,37 @@ public final class HarnessStore: @unchecked Sendable {
     }
 
     /// Brow moves `old` to another account as `new`. Written before `new` starts, so that its
-    /// first call already finds what `old` had asked.
+    /// first call already finds what `old` had asked and what it holds. Until `new` is seen to
+    /// run, for ten minutes at most, no time runs out for what it holds.
     ///
     /// Until the move is over (`finishMove`, or `new` says something) the two are one: what
     /// `old` still asks is for both, and it is not told about answers any more. When it fails,
     /// `cancelMove` leaves everything as it was.
     ///
-    /// Only this is followed. Claude Code's own `derived-from` list is not enough: a branch the
-    /// user made by hand carries it too, and two branches must not share their questions.
-    /// `Heir` reads it for a suggestion.
+    /// Only this is followed, for questions, queues and lists alike. Claude Code's own
+    /// `derived-from` list is not enough: a branch the user made by hand carries it too, and two
+    /// branches must not share their questions. `Heir` reads it for a suggestion.
     public func recordMove(from old: String, to new: String, now: Date = Date()) throws {
         guard old != new else { return }
+        let clock = try? context.clock()
         try db.write { db in
             guard try currentSession(of: new) != old else { throw QuestionError.refused("\(old) goes on from \(new) already.") }
-            try db.run("INSERT INTO session(id, seen_at) VALUES(?,?) ON CONFLICT(id) DO NOTHING", [.text(new), SQLValue(now)])
+            try db.run("""
+                INSERT INTO session(id, moved_from, seen_at, moving_awake, moving_boot) VALUES(?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET moved_from=excluded.moved_from, moving_awake=excluded.moving_awake, moving_boot=excluded.moving_boot
+                """, [.text(new), .text(old), SQLValue(now), SQLValue(clock.map { Int($0.seconds) }), SQLValue(clock?.boot)])
             try db.run("""
                 INSERT INTO session(id, moved_to, moved_at, seen_at) VALUES(?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET moved_to=excluded.moved_to, moved_at=excluded.moved_at, arrived_at=NULL
                 """, [.text(old), .text(new), SQLValue(now), SQLValue(now)])
+            // Which process it leaves: one that comes later was started because the move failed.
+            if let process = context.process(old) {
+                try db.run("UPDATE session SET pid=?, pid_started=? WHERE id=?", process.columns + [.text(old)])
+            }
+            // The name goes along, whatever the copy says it is called: see `name(for:)`.
+            try db.run("""
+                UPDATE session SET name=(SELECT name FROM session WHERE id=?), name_given=? WHERE id=? AND name IS NULL
+                """, [.text(old), .text(Self.nameOfAMove), .text(new)])
         }
     }
 
@@ -206,14 +285,68 @@ public final class HarnessStore: @unchecked Sendable {
         }
     }
 
-    /// The move did not happen: `old` goes on, with what its copy may have asked meanwhile.
+    /// The move did not happen: `old` goes on, with what its copy may have asked meanwhile. Say
+    /// it before `old` is started again: until it runs, no time runs out for what it holds. That
+    /// `new` is a copy stays written down: it is not deleted when something was said in it.
     public func cancelMove(from old: String) throws {
         try db.write { db in
             guard let new = try moved(old)?.to else { return }
-            try db.run("UPDATE session SET moved_to=NULL, moved_at=NULL, arrived_at=NULL WHERE id=?", [.text(old)])
+            try db.run("""
+                UPDATE session SET moved_to=NULL, moved_at=NULL, arrived_at=NULL, moving_awake=(SELECT moving_awake FROM session WHERE id=?),
+                  moving_boot=(SELECT moving_boot FROM session WHERE id=?) WHERE id=?
+                """, [.text(new), .text(new), .text(old)])
+            try db.run("UPDATE session SET moving_awake=NULL, moving_boot=NULL, name=NULL, name_given=NULL WHERE id=?", [.text(new)])
             // Only the copy's own: another session may have been moved into it, too.
             try handOver([new], to: old)
         }
+    }
+
+    // MARK: - Names
+
+    /// Stands for the name a moved session gives itself: the mover may have called it something
+    /// to keep its title, and that was not the user.
+    private static let nameOfAMove = "?"
+
+    /// What the others call `session`: the name the user gave it, or its folder's, and a number
+    /// when another session has that. Once given it stays, until the user gives another.
+    private func name(for session: Asker) throws -> (name: String, given: String?) {
+        let row = try db.rows("SELECT name, name_given, cwd FROM session WHERE id=?", [.text(session.id)]).first
+        let given = BusName.of(session.name)
+        if let name = row?.text("name") {
+            let known = row?.text("name_given")
+            if given == nil || given == known || known == Self.nameOfAMove { return (name, given ?? known.flatMap { $0 == Self.nameOfAMove ? nil : $0 }) }
+        }
+        let folder = (session.cwd ?? row?.text("cwd")).map { ($0 as NSString).lastPathComponent }
+        let wish = given ?? BusName.of(folder) ?? "session"
+        var taken: Set<String> = []
+        for other in try db.rows("SELECT id, name, pid, pid_started FROM session WHERE id!=? AND moved_to IS NULL AND name IS NOT NULL",
+                                 [.text(session.id)]) {
+            guard let id = other.text("id"), let name = other.text("name"), name.hasPrefix(String(wish.prefix(BusName.most - 4))) else { continue }
+            if try isOpen(id, other.process("pid", "pid_started")) || hasTurns(id) || (name != given && hasMail(id)) { taken.insert(name) } else if name == given {
+                // The same name from the user's hand: the mail of the closed one is for this one.
+                try handOverTurns(family(of: id), to: session.id)
+            }
+        }
+        let name = BusName.free(wish, among: taken)
+        try db.run("UPDATE session SET name=NULL, name_given=NULL WHERE name=? AND id!=? AND moved_to IS NULL", [.text(name), .text(session.id)])
+        return (name, given)
+    }
+
+    private func isOpen(_ id: String, _ process: ProcessIdentity?) throws -> Bool {
+        process.map(context.isRunning) == true || context.process(id) != nil
+    }
+
+    private func hasTurns(_ id: String) throws -> Bool {
+        let family = try family(of: id)
+        let marks = family.map { _ in "?" }.joined(separator: ",")
+        return try db.rows("SELECT 1 AS n FROM hold WHERE session IN (\(marks)) UNION ALL SELECT 1 FROM queue WHERE session IN (\(marks)) LIMIT 1",
+                           (family + family).map { .text($0) }).first != nil
+    }
+
+    private func hasMail(_ id: String) throws -> Bool {
+        let family = try family(of: id)
+        return try db.rows("SELECT 1 AS n FROM message WHERE receiver IN (\(family.map { _ in "?" }.joined(separator: ","))) AND read_at IS NULL LIMIT 1",
+                           family.map { .text($0) }).first != nil
     }
 
     // MARK: - Asking
@@ -553,6 +686,7 @@ public final class HarnessStore: @unchecked Sendable {
         }
         try db.run("DELETE FROM progress WHERE said_at<? AND (done=1 OR said_at<?)",
                    [old, veryOld])
+        try db.run("DELETE FROM past WHERE to_at<?", [old])
         // The session a tree was given to may be several moves back, and those are forgotten.
         for id in try db.rows("SELECT DISTINCT session FROM tree WHERE session IS NOT NULL").compactMap({ $0.text("session") }) {
             let current = try currentSession(of: id)
@@ -562,10 +696,14 @@ public final class HarnessStore: @unchecked Sendable {
         try db.run("""
             DELETE FROM session WHERE seen_at<? AND id NOT IN (SELECT session FROM question WHERE session IS NOT NULL)
               AND id NOT IN (SELECT session FROM progress WHERE session IS NOT NULL)
+              AND id NOT IN (SELECT session FROM hold WHERE session IS NOT NULL)
+              AND id NOT IN (SELECT session FROM queue WHERE session IS NOT NULL)
+              AND id NOT IN (SELECT sender FROM message WHERE sender IS NOT NULL)
+              AND id NOT IN (SELECT receiver FROM message WHERE receiver IS NOT NULL)
               AND id NOT IN (SELECT session FROM tree WHERE session IS NOT NULL)
-              AND (moved_to IS NULL OR moved_at<?)
+              AND (moved_to IS NULL OR moved_at<?) AND (moved_from IS NULL OR seen_at<?)
               AND id NOT IN (SELECT moved_to FROM session WHERE moved_to IS NOT NULL)
-            """, [old, old])
+            """, [old] + [SQLValue](repeating: SQLValue(now.addingTimeInterval(-Self.keepMoves)), count: 2))
         try db.run("INSERT INTO meta(key, value) VALUES('cleaned_at',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [SQLValue(now)])
     }
 

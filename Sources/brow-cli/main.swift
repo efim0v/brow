@@ -142,7 +142,8 @@ func cmdSessions(_ rest: [String]) async -> Int32 {
     // /private/var spellings of the same directory still match live processes.
     let cwd = canonicalPath(absolutePath(parsed.positionals[0]))
     let claude = ClaudeService()
-    let accounts = GroveConfig.defaultConfig.accounts
+    claude.conversations = Conversations.reader()
+    let accounts = knownAccounts()
     let sessions = claude.sessions(for: cwd, accounts: accounts)
     // Single source of truth (file records ∪ process table), matched by session id
     // OR cwd so resumed (id, no cwd) and fresh (cwd, no id) sessions both resolve.
@@ -334,12 +335,19 @@ switch command {
 case "scan":       status = await cmdScan(rest)
 case "workspaces": status = await cmdWorkspaces(rest)
 case "sessions":   status = await cmdSessions(rest)
+case "session":    status = await cmdSession(rest)
 case "create":     status = await cmdCreate(rest)
 case "graph":      status = await cmdGraph(rest)
 case "doctor":     status = await cmdDoctor(rest)
+case "move":       status = await cmdMove(rest)
+case "queue":      status = await cmdQueue(rest)
+case "run":        status = cmdRun(rest)
 case "mcp":        status = await cmdMcp(rest)
+case "hook":       status = cmdHook(rest)
+case "plugin":     status = await cmdPlugin(rest)
 case "ask":        status = cmdAsk(rest)
 case "questions":  status = cmdQuestions(rest)
+case "bus":        status = cmdBus(rest)
 case "version", "--version":
     print(BrowVersion.current)
     status = 0

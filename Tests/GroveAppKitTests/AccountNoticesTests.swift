@@ -40,6 +40,9 @@ final class AccountNoticesTests: XCTestCase {
         XCTAssertEqual(line(standing(week: 8, signInEnds: "2027-01-20T20:00:00Z")), "Max · 2 sessions run on it now")
         XCTAssertEqual(line(standing(week: 100, signInEnds: "2026-12-25T20:00:00Z")), "full until Sun 17:00", "one thing at a time")
         XCTAssertEqual(line(standing(week: 8, signInEnds: "2026-12-23T20:00:00Z", signedOut: true)), "not signed in · 2 sessions run on it now")
+        var asks = standing(week: 8, signInEnds: "2026-12-25T20:00:00Z")
+        asks.asks = .bypassNotAccepted
+        XCTAssertEqual(line(asks), "asks first about skipping permissions · sign in again by Friday", "both want something of the user")
     }
 
     func testOnlyTheNextHoursPutItBehindTheOthers() {

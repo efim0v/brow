@@ -163,7 +163,7 @@ struct AccountStanding: Equatable {
         let reason = reason(name: name, now: now, timeZone: timeZone)
         let reset = resetsAt.map { "resets \(QueueClock.time($0, now: now, timeZone: timeZone))" }
         // There is something to do about it, which is more than who else is on it.
-        if let ends = signInText(now: now, timeZone: timeZone) { return [reason ?? plan, ends].compactMap { $0 }.joined(separator: " · ") }
+        if let ends = signInText(now: now, timeZone: timeZone) { return [reason ?? Self.question(asks) ?? plan, ends].compactMap { $0 }.joined(separator: " · ") }
         // When it has room again is all that matters of a full one, and all that fits.
         if isFull, let reason { return reason }
         return [reason ?? Self.question(asks) ?? plan, othersText ?? (reason == nil ? reset : nil)].compactMap { $0 }.joined(separator: " · ")

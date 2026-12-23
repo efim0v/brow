@@ -98,4 +98,14 @@ final class SignInEndTests: XCTestCase {
         XCTAssertEqual(next(["/b": reading(week: 5, signInEnds: 6), "/c": reading(week: 99)]), .move("/b"), "better than none")
         XCTAssertEqual(next(["/b": reading(week: 5, signInEnds: 6), "/c": reading(week: 60, signInEnds: 2)]), .move("/b"), "and among them the queue's order")
     }
+
+    /// Without a queue a closed session goes where there is the most room.
+    func testAClosedSessionOpensOnSuchAnAccountLast() {
+        func pick(_ readings: [String: AccountQueue.Reading]) -> String {
+            AccountQueue.toResume(own: "/a", queue: nil, offered: ["/a", "/b", "/c"], readings: readings, models: [], now: now)
+        }
+        XCTAssertEqual(pick(["/a": reading(week: 99), "/b": reading(week: 5, signInEnds: 6), "/c": reading(week: 60)]), "/c")
+        XCTAssertEqual(pick(["/a": reading(week: 99), "/b": reading(week: 5, signInEnds: 6), "/c": reading(week: 97)]), "/b", "better than none")
+        XCTAssertEqual(pick(["/a": reading(week: 60, signInEnds: 6), "/b": reading(week: 5)]), "/a", "it does not leave its own for that")
+    }
 }

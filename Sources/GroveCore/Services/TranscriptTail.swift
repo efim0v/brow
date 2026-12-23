@@ -476,11 +476,11 @@ public enum TranscriptTail {
         // Claude Code puts its reminders before or after the user's words, in the same text.
         let words = withoutBlocks("system-reminder", in: text).kept.trimmingCharacters(in: .whitespacesAndNewlines)
         if ContinuePrompt.isOne(words) { return nil }
-        if let command = command(words) {
-            // Answered by Claude Code itself, and what makes a copy of a session (`SessionMover`).
-            if command.hasPrefix("/rename ") { return nil }
-            return command.contains(" ") ? longLine(command) : nil       // a bare one: /clear, /compact, /model
-        }
+        let command = command(words)
+        // Answered by Claude Code itself, and what makes a copy of a session (`SessionMover`). In the
+        // queue it stands without its tags.
+        if (command ?? words).hasPrefix("/rename ") { return nil }
+        if let command { return command.contains(" ") ? longLine(command) : nil }       // a bare one: /clear, /compact, /model
         if words.hasPrefix("<bash-input>"), let shell = tag("bash-input", in: words) { return longLine("! " + shell) }
         if words.hasPrefix("[Request interrupted by user") { return nil }
         let (around, pasted) = withoutBlocks("pasted_content", in: words)

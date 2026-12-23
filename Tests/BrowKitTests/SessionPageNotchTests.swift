@@ -80,7 +80,9 @@ final class SessionPageNotchTests: XCTestCase {
     /// Moved to another account, a session goes on under a new id: its page stays the same page.
     func testThePageStaysWithASessionThatMoves() async throws {
         let id = MadeUpQueue.session, engine = StillEngine(), accounts = MadeUpQueue()
-        let (state, _, world) = try open(id, MadeUpSessionPages.working)
+        // Without the panel: opening one reads the lists again, and here is nothing to read.
+        let world = try SessionsWorld.make(now: now), state = world.state
+        state.sessionPage.show(MadeUpSessionPages.working(id, now), now: now)
         accounts.fill(state, mover: engine)
         state.queues.move(accounts.ref(state), to: "work")
         state.queues.confirm(id)

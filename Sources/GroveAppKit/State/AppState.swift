@@ -613,12 +613,9 @@ public final class AppState: ObservableObject {
         let fm = FileManager.default
         let known = Set(config.accounts.flatMap(\.allConfigDirs).map(expandTilde))
         // A folder signed in to a login Grove already lists joins that account as an alias.
-        var emailOfAccount: [String: String] = [:]
-        for account in config.accounts {
-            if let email = ClaudeService.identity(claudeJSONPath: claudeJSONPath(for: account))?.email {
-                emailOfAccount[account.name] = email
-            }
-        }
+        // Looked up only once there is such a folder: a launch hardly ever has a new one, its
+        // list waits for this, and these files are large.
+        var emails: [String: String]?
         var added = false
         for folder in ((try? fm.contentsOfDirectory(atPath: root)) ?? []).sorted() where !folder.hasPrefix(".") {
             let path = root + "/" + folder
@@ -627,6 +624,9 @@ public final class AppState: ObservableObject {
                   let email = ClaudeService.identity(claudeJSONPath: path + "/.claude.json")?.email
             else { continue }
             let stored = folders.storedAccountDir(folder)
+            var emailOfAccount = emails ?? config.accounts.reduce(into: [:]) {
+                $0[$1.name] = ClaudeService.identity(claudeJSONPath: claudeJSONPath(for: $1))?.email
+            }
             if let i = config.accounts.firstIndex(where: { emailOfAccount[$0.name] == email }) {
                 config.accounts[i].aliasDirs.append(stored)
             } else {
@@ -634,6 +634,7 @@ public final class AppState: ObservableObject {
                 config.accounts.append(AccountConfig(name: name, configDir: stored))
                 emailOfAccount[name] = email
             }
+            emails = emailOfAccount
             added = true
         }
         if added { persist() }

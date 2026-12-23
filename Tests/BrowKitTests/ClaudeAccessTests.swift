@@ -205,7 +205,7 @@ final class ClaudeAccessTests: XCTestCase {
 
     /// An update came while Brow ran: this one is the old one, and there is no other copy to look for.
     func testAnUpdateThatCameWhileBrowRanSaysToOpenItAgain() {
-        let line = ClaudeSettingsView.line([.known(.inStep), .known(.otherVersion("9.0.0"))], isTicked: true)
+        let line = ClaudeSettingsTab.line([.known(.inStep), .known(.otherVersion("9.0.0"))], isTicked: true)
         XCTAssertEqual(line, .init(short: "Another version",
                                    long: "Sessions use Brow 9.0.0, and this is still Brow \(BrowVersion.current). Quit Brow and open it again."))
     }

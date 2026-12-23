@@ -81,13 +81,6 @@ public struct AccountReadiness: Sendable, Equatable {
         return readiness
     }
 
-    /// The folders among `folders` that the account trusts already.
-    static func trusted(_ folders: [String], configDir: String, home: String = NSHomeDirectory()) -> [String] {
-        guard !folders.isEmpty else { return [] }
-        let projects = state(of: configDir, home: home)["projects"] as? [String: Any] ?? [:]
-        return folders.filter { isTrusted(trustFolder(for: $0), projects: projects) }
-    }
-
     /// Whether the account lets the project's `CLAUDE.md` import files from outside of it. nil:
     /// it has not been asked.
     private static func importsAnswer(for folder: String, in own: [String: Any]) -> Bool? {

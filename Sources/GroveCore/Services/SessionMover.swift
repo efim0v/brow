@@ -72,9 +72,9 @@ public struct SessionMover: Sendable {
 
     let setup: Setup
     var patience = Patience()
-    private var runs: SupervisorRuns { SupervisorRuns(folders: setup.folders) }
-    private var journals: MoveJournals { MoveJournals(folders: setup.folders) }
-    private var queues: AccountQueueStore { AccountQueueStore(folders: setup.folders) }
+    var runs: SupervisorRuns { SupervisorRuns(folders: setup.folders) }
+    var journals: MoveJournals { MoveJournals(folders: setup.folders) }
+    var queues: AccountQueueStore { AccountQueueStore(folders: setup.folders) }
 
     public init(_ setup: Setup) { self.setup = setup }
 
@@ -231,7 +231,7 @@ public struct SessionMover: Sendable {
         return candidates.first { ClaudeService.mangle($0) == name && access($0, X_OK) == 0 } ?? session.cwd
     }
 
-    private func signedIn(_ account: AccountConfig) async throws -> Bool {
+    func signedIn(_ account: AccountConfig) async throws -> Bool {
         let result = try await claude(["auth", "status"], as: account, cwd: setup.home, timeout: 20)
         let status = (try? JSONSerialization.jsonObject(with: Data(result.stdout.utf8))) as? [String: Any]
         return status?["loggedIn"] as? Bool == true
@@ -243,7 +243,7 @@ public struct SessionMover: Sendable {
     ///
     /// `transcript`: the path to copy from. Of a transcript that lies outside the account's own
     /// `projects`, Claude Code leaves the scheduled jobs and the goal behind (`lend`).
-    private func copy(_ plan: Plan, from transcript: String? = nil, as id: String?) async -> String? {
+    func copy(_ plan: Plan, from transcript: String? = nil, as id: String?) async -> String? {
         var arguments = ["-p", "--resume", transcript ?? plan.transcript, "--fork-session", "--output-format", "json",
                          // None of the user's servers and hooks is needed for this, and each takes time.
                          "--strict-mcp-config", "--settings", #"{"disableAllHooks":true}"#]
@@ -304,7 +304,7 @@ public struct SessionMover: Sendable {
     }
 
     /// How `sessionId` is started under `account`, as the session was started before.
-    private func command(_ plan: Plan, sessionId: String, as account: AccountConfig, run: String,
+    func command(_ plan: Plan, sessionId: String, as account: AccountConfig, run: String,
                          now: ClaudeLaunchFlags.Now) -> SupervisedCommand {
         var arguments = plan.flags.arguments(resuming: sessionId, now: now)
         if account.configDir == plan.to.configDir, plan.asksAboutChrome,
@@ -460,7 +460,7 @@ public struct SessionMover: Sendable {
 
     /// From here on the conversation is the copy's: its questions, its queue, its place in the
     /// lists. Before the copy starts, so that the first thing it asks for is there already.
-    private func record(_ journal: MoveJournal) throws {
+    func record(_ journal: MoveJournal) throws {
         try setup.store.recordMove(from: journal.oldSession, to: journal.newSession)
         try queues.follow(from: journal.oldSession, to: journal.newSession)
     }
@@ -471,7 +471,7 @@ public struct SessionMover: Sendable {
         try? queues.follow(from: journal.oldSession, to: journal.newSession)
     }
 
-    private func unrecord(_ journal: MoveJournal) {
+    func unrecord(_ journal: MoveJournal) {
         guard (try? setup.store.conversations())?.moves[journal.oldSession]?.to == journal.newSession else { return }
         try? setup.store.cancelMove(from: journal.oldSession)
         try? queues.follow(from: journal.newSession, to: journal.oldSession)
@@ -496,13 +496,12 @@ public struct SessionMover: Sendable {
     /// Deletes the copy of a move that did not happen, unless something was said in it. The
     /// original is still there, and two of one conversation would only confuse. The mirror's
     /// link goes too, or the mirror would bring the copy back.
-    private func discardCopy(_ journal: MoveJournal) {
+    func discardCopy(_ journal: MoveJournal) {
         let path = copyPath(journal)
         if let said = TranscriptTail.preview(path: path)?.at, let copied = journal.times[MoveJournal.Step.copied.rawValue],
            said.timeIntervalSince1970 > copied { return }
         try? TranscriptMirror().purge(sessionId: journal.newSession, accounts: [MirrorAccount(key: accountKey(journal.to), configDir: journal.to)],
                                       canonicalDir: setup.canonicalDir)
-        try? FileManager.default.removeItem(atPath: String(path.dropLast(".jsonl".count)))
     }
 
     // MARK: - After a crash
@@ -566,6 +565,8 @@ public struct SessionMover: Sendable {
                 if journal.step.isOver { return }
             }
         }
+        // It was closed before, and is so again: nothing has been taken from it.
+        if journal.old == .none { return try await giveUp(&journal, because: "Brow was closed before the session was open.", quiet) }
         journal.problem = "Brow was closed in the middle of the move."
         try finish(.lost, &journal, quiet)
     }
@@ -605,11 +606,11 @@ public struct SessionMover: Sendable {
             .filter { $0.count > 2 && $0[1] == "-c" }.map { $0[2] }
     }
 
-    private func hold(_ run: String, _ message: String, fallback: SupervisedCommand) throws {
+    func hold(_ run: String, _ message: String, fallback: SupervisedCommand) throws {
         try runs.setHold(SupervisorRuns.Hold(message: message, fallback: fallback), for: run)
     }
 
-    private func enter(_ step: MoveJournal.Step, _ journal: inout MoveJournal, _ progress: Progress) throws {
+    func enter(_ step: MoveJournal.Step, _ journal: inout MoveJournal, _ progress: Progress) throws {
         journal.step = step
         journal.at = Date().timeIntervalSince1970
         journal.times[step.rawValue] = journal.at
@@ -617,7 +618,7 @@ public struct SessionMover: Sendable {
         progress(step)
     }
 
-    private func finish(_ step: MoveJournal.Step, _ journal: inout MoveJournal, _ progress: Progress) throws {
+    func finish(_ step: MoveJournal.Step, _ journal: inout MoveJournal, _ progress: Progress) throws {
         if step == .moved { recordEnd(journal) }
         journal.original = nil
         journal.copy = nil
@@ -645,7 +646,7 @@ public struct SessionMover: Sendable {
     /// Ends the process that was recorded, and no other. Its record goes away before it does,
     /// so it is the process that is waited for. `transcript`: what it may still be writing, which
     /// a kill would cut off.
-    private func end(_ process: ProcessIdentity, writing transcript: String) async -> Bool {
+    func end(_ process: ProcessIdentity, writing transcript: String) async -> Bool {
         for (signal, patience) in [(SIGTERM, patience.end), (SIGHUP, patience.hangup), (SIGKILL, 2)] {
             if signal == SIGKILL { await waitUntilStill(transcript, while: process) }
             guard process.isRunning else { return true }
@@ -665,7 +666,7 @@ public struct SessionMover: Sendable {
         }
     }
 
-    private func wait(_ limit: TimeInterval, every step: UInt64 = 10_000_000, for condition: () -> Bool) async -> Bool {
+    func wait(_ limit: TimeInterval, every step: UInt64 = 10_000_000, for condition: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(limit)
         while !condition() {
             guard Date() < deadline else { return false }
@@ -698,14 +699,14 @@ public struct SessionMover: Sendable {
     // MARK: - What the copy needs from the original's account
 
     /// Where the target account would keep the original.
-    private func placeInAccount(_ journal: MoveJournal) -> String {
+    func placeInAccount(_ journal: MoveJournal) -> String {
         "\(journal.to)/projects/\(ClaudeService.mangle(journal.cwd))/\(journal.oldSession).jsonl"
     }
 
     /// The original as the target account's own: a link there for as long as it is copied,
     /// unless the accounts share the folder and it is there anyway. nil: it could not be put
     /// there, or something else by its name is, and it is copied from where it is.
-    private func lend(_ journal: MoveJournal) -> String? {
+    func lend(_ journal: MoveJournal) -> String? {
         let own = placeInAccount(journal)
         if journal.lent != nil {
             try? FileManager.default.createDirectory(atPath: (own as NSString).deletingLastPathComponent, withIntermediateDirectories: true,
@@ -715,7 +716,7 @@ public struct SessionMover: Sendable {
         return FileStat(own).map { $0.inode == FileStat(journal.transcript)?.inode } == true ? own : nil
     }
 
-    private func takeBack(_ journal: inout MoveJournal) {
+    func takeBack(_ journal: inout MoveJournal) {
         // Only what is the original's other name.
         if let own = journal.lent, let link = FileStat(own), link.links > 1, link.inode == FileStat(journal.transcript)?.inode { unlink(own) }
         journal.lent = nil
@@ -725,7 +726,7 @@ public struct SessionMover: Sendable {
     /// conversation cannot take up its subagents and workflows again, nor read the long outputs it
     /// was only given the path of. Also its task list, and the notes of the project's memory.
     /// Returns what could not be taken along, in words.
-    private func takeAlong(_ journal: MoveJournal) -> [String]? {
+    func takeAlong(_ journal: MoveJournal) -> [String]? {
         guard access(copyPath(journal), F_OK) == 0 else { return nil }
         var notes: [String] = []
         func add(_ source: String, to target: String, but left: Set<String> = [], _ what: String) {
@@ -768,7 +769,7 @@ public struct SessionMover: Sendable {
     }
 
     /// Where Claude Code puts the copy: in the folder named after the one it was made in.
-    private func copyPath(_ journal: MoveJournal) -> String {
+    func copyPath(_ journal: MoveJournal) -> String {
         "\(journal.to)/projects/\(ClaudeService.mangle(journal.cwd))/\(journal.newSession).jsonl"
     }
 
@@ -785,7 +786,7 @@ public struct SessionMover: Sendable {
 
     /// Has the supervisor of `run` start `command`, and waits until `session` is open. nil: it
     /// is. Otherwise what went wrong.
-    private func start(_ command: SupervisedCommand, session: String, in configDir: String, run: String) async -> String? {
+    func start(_ command: SupervisedCommand, session: String, in configDir: String, run: String) async -> String? {
         let starts = runs.run(run)?.starts ?? 0
         do { try runs.setNext(command, for: run) } catch { return String(describing: error) }
         var failure: String?
@@ -811,6 +812,10 @@ public enum MoveProblem: Error, Sendable, Equatable, CustomStringConvertible {
     case notInTerminal
     case halfInBackground
     case notRunningOnce
+    /// Asked to be opened, and open already.
+    case isRunning
+    /// The folder it ran in.
+    case folderGone(String)
     case fromInside
     case suspended
     case alreadyThere(String)
@@ -833,6 +838,10 @@ public enum MoveProblem: Error, Sendable, Equatable, CustomStringConvertible {
             return "Part of this session runs in the background, and would stay behind. End it there and try again."
         case .notRunningOnce:
             return "This session is not running, or is open twice. Close all but one and try again."
+        case .isRunning:
+            return "This session is running already."
+        case .folderGone(let folder):
+            return "The folder \((folder as NSString).abbreviatingWithTildeInPath) is not there any more."
         case .fromInside:
             return "A session cannot move itself. Run this in another terminal."
         case .suspended:

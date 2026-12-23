@@ -55,7 +55,12 @@ struct ContinuePrompt: Sendable, Equatable {
                          + " and `wait` again if you still have to.")
         }
         if let goal = work.goal { parts.append("The goal set for this session still stands: \"\(Self.line(goal, 1000))\".") }
-        parts.append(parts.count == 1 ? "Go on with the task you were on." : "Then go on with the task you were on.")
+        // This turn begins with the session, and its servers connect behind it. Told only that their
+        // tools were gone, a session gave up the wait it was to begin again. (Claude Code has a
+        // variable to wait for them, MCP_CONNECTION_NONBLOCKING=0; a session in a terminal does not.)
+        parts.append("MCP servers are still connecting as you read this: when one of their tools is missing, look for it again"
+                     + " with ToolSearch, for up to a minute, before you do without it.")
+        parts.append("Then go on with the task you were on.")
         return parts.joined(separator: " ")
     }
 

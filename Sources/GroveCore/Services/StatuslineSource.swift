@@ -39,6 +39,9 @@ public protocol StatuslineCaptures: Sendable {
 /// time a session is seen — the last answer in its transcript from before the line was
 /// drawn: a later one may be another account's, which the session was resumed under. A
 /// capture neither can date is not used.
+///
+/// Nor is one from before Claude Code last asked whose folder this is: `/login` signs a
+/// folder in to another account, and the captures of the one before stay in it.
 public final class FileStatuslineCaptures: StatuslineCaptures, @unchecked Sendable {
     private struct Seen {
         let fiveHour: CapturedWindow?
@@ -59,12 +62,15 @@ public final class FileStatuslineCaptures: StatuslineCaptures, @unchecked Sendab
     /// By config dir and session.
     private var seen: [[String]: Seen] = [:]
 
-    public init() {}
+    private let home: String
+
+    public init(home: String = NSHomeDirectory()) { self.home = home }
 
     public func latest(configDirs: [String], newerThan date: Date? = nil) -> StatuslineReading? {
         lock.withLock {
             var best: StatuslineReading?
             for dir in configDirs {
+                let confirmedAt = AccountDirectory.identity(configDir: dir, home: home)?.confirmedAt
                 let captures = UsageReader().read(configDir: dir, accountName: "")
                     .filter { $0.capturedAt != nil && ($0.fiveHour != nil || $0.sevenDay != nil) }
                     .sorted { $0.capturedAt! > $1.capturedAt! }
@@ -74,7 +80,8 @@ public final class FileStatuslineCaptures: StatuslineCaptures, @unchecked Sendab
                     // cannot hold a newer one, and an account may have hundreds.
                     let floor = [best?.readAt, date].compactMap { $0 }.max()
                     if seen[key] == nil, let floor, capture.capturedAt! <= floor { continue }
-                    guard let readAt = readAt(of: capture, key: key), floor.map({ readAt > $0 }) ?? true else { continue }
+                    guard let readAt = readAt(of: capture, key: key), floor.map({ readAt > $0 }) ?? true,
+                          confirmedAt.map({ readAt >= $0 }) ?? true else { continue }
                     best = StatuslineReading(readAt: readAt, fiveHour: capture.fiveHour, sevenDay: capture.sevenDay)
                 }
             }

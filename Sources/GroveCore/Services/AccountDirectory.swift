@@ -158,6 +158,9 @@ public struct AccountDirectory: Sendable {
         public let email: String?
         public let tier: String?
         public let plan: String?
+        /// When Claude Code last asked who this is: at the login, and about daily since. The
+        /// folder has been this account's from then on; before, it may have been another's.
+        public let confirmedAt: Date?
     }
 
     /// Reads `oauthAccount` from the dir's `.claude.json`. The default account
@@ -172,6 +175,7 @@ public struct AccountDirectory: Sendable {
         else { return nil }
         return Identity(org: org, email: oauth["emailAddress"] as? String,
                         tier: oauth["organizationRateLimitTier"] as? String,
-                        plan: (oauth["planDisplayName"] as? String).flatMap { $0.isEmpty ? nil : $0 })
+                        plan: (oauth["planDisplayName"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                        confirmedAt: (oauth["profileFetchedAt"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) })
     }
 }

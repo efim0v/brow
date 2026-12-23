@@ -78,6 +78,19 @@ final class BusTests: XCTestCase {
         XCTAssertNil(try holder())
     }
 
+    /// What a thing is and how it is shared is kept whole; a passing remark ends at a word.
+    func testNoTextIsCutInsideAWord() throws {
+        let long = "one deploy at a time, " + String(repeating: "and nobody else ", count: 12)
+        assertRefused("213 characters, and at most 200", try bus.reserve(Wish("staging", minutes: 5, for: "e2e", about: long), by: media))
+        XCTAssertNil(try bus.look().board.things["staging"])
+        _ = try held(bus.reserve(staging(for: "e2e: " + String(repeating: "and nobody else ", count: 12)), by: media))
+        XCTAssertEqual(try bus.look().board.holds["staging"]?.purpose, "e2e: " + String(repeating: "and nobody else ", count: 6) + "and nobody else…")
+        XCTAssertEqual("the seed data is changed".cut(to: 24), "the seed data is changed")
+        XCTAssertEqual("the seed data is changed".cut(to: 23), "the seed data is…")
+        XCTAssertEqual("the seed data is changed".cut(to: 17), "the seed data is…")
+        XCTAssertEqual(String(repeating: "x", count: 60).cut(to: 50), String(repeating: "x", count: 49) + "…")
+    }
+
     func testASessionWithoutAProcessCannotReserve() throws {
         assertRefused("which session", try bus.reserve(staging(), by: Asker(id: "headless", cwd: "/work/docs")))
     }

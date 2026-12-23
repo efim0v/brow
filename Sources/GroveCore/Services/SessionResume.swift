@@ -236,6 +236,7 @@ extension SessionMover {
         // nobody knows any more.
         var stopped = ContinuePrompt(moved: true, work: OpenWork.read(transcript: plan.transcript, since: lastWord(plan).addingTimeInterval(-24 * 3600)))
         look(at: &journal, telling: &stopped)
+        if goesOn, stopped.work.hasWait { forgetWaits(journal) }
         if let failure = await open(journal.copy!, session: newSession, in: journal.to, resumed, run: run, prompt: goesOn ? stopped.text : nil, saying, opening) {
             await giveUp(&journal, because: failure, progress)
         } else {

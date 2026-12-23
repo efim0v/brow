@@ -75,6 +75,24 @@ final class BusMailTests: XCTestCase {
         XCTAssertEqual(try woken(media), [], "it has its answer")
     }
 
+    /// Seen with real sessions: "Yes, go ahead", without `answers`. The one that had asked was not
+    /// woken, and sat there until its half hour was over.
+    func testWordToTheOneThatAskedIsItsAnswer() throws {
+        let question = try ask()
+        XCTAssertNil(try send(Letter(to: "media-upload", "I am in the tests."), by: sync).answers, "it had not read the question")
+        XCTAssertEqual(try texts(sync).count, 1)
+        let docs = mac.session("docs-1", folder: "docs")
+        try ends(docs, in: "default")
+        XCTAssertNil(try send(Letter(to: "docs", "The schema is final."), by: sync).answers, "nor did that one ask")
+        XCTAssertNil(try send(Letter(to: "media-upload", "Which of the two?", asks: true), by: sync).answers, "a question back is a question")
+
+        XCTAssertEqual(try send(Letter(to: "media-upload", "Yes, go ahead."), by: sync).answers, question.id)
+        XCTAssertEqual(try woken(media).count, 1)
+        mac.pass(minutes: 40)
+        XCTAssertEqual(try bus.takeMail(for: media).mail.unanswered, [], "it has its answer")
+        XCTAssertNil(try send(Letter(to: "media-upload", "The tests are green."), by: sync).answers, "one answer, and then notes again")
+    }
+
     func testANoteWakesNobody() throws {
         try send(Letter(to: "offline-sync", "The API moved to /v2."), by: media)
         XCTAssertEqual(try woken(sync), [])

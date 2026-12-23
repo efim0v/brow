@@ -92,8 +92,6 @@ final class SessionPageNotchTests: XCTestCase {
         try await until { !engine.asked.isEmpty }
         engine.finish(.moved(session: "s-moved", pause: 3, note: nil))
         try await until { state.queues.current(of: id) == "s-moved" }
-        XCTAssertEqual(state.pageHead(of: id)?.ref.sessionId, id, "until the lists know the new one")
-        state.liveSessions.append(LiveProcess(pid: 2, sessionId: "s-moved", cwd: "/Users/demo/acme-shop", status: "busy", accountName: "work"))
         XCTAssertEqual(state.pageHead(of: id)?.ref.sessionId, "s-moved")
         XCTAssertEqual(state.sessionPage.page?.questions.count, 1, "what it knew is still there")
         withExtendedLifetime((world, accounts)) {}

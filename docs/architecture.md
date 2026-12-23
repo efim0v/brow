@@ -1,6 +1,6 @@
 # Architecture
 
-Brow is one SwiftPM package with no dependencies: the notch with its limits and its pet, the Workspaces engine and its screens, one Settings window, and the `brow` command-line tool. The notch panel is Brow's one window besides Settings: Limits and, while Workspaces is on, Projects. Brow has no menu-bar item. Until 0.4 the Workspaces half was a separate app, Grove, in its own repository; it came into this one with its history, so `git log --follow` and `git blame` reach every Grove commit.
+Brow is one SwiftPM package with no dependencies: the notch with its limits and its pet, the Workspaces engine and its screens, one Settings window, and the `brow` command-line tool. The notch panel is Brow's one window besides Settings: Limits, Questions, Agents and, while Workspaces is on, Projects. The Workspaces half was once a separate app, Grove, and came with its history, so `git log --follow` and `git blame` reach every Grove commit.
 
 ## Modules
 
@@ -21,6 +21,24 @@ GroveCore            ← no dependencies
 | `brow-cli` | The command-line tool. |
 
 The module names `GroveCore` and `GroveAppKit` are kept so history and blame stay simple; they are internal names, not the product's.
+
+Where things are:
+
+| Folder | What is in it |
+|---|---|
+| `GroveCore/Model` | Values, and the folders and paths everything else goes by (`AccountQueue.key` is the one spelling of an account's folder, `PrivateFile` the way to write a file of Brow's own) |
+| `GroveCore/Services` | Accounts, limits, git, cmux, running sessions, moving them, their transcripts |
+| `GroveCore/Usage` | What a conversation has used |
+| `GroveCore/Harness` | Questions, the question tree's files, and the bus between sessions |
+| `GroveCore/Mcp` | The tools and the plugin Claude Code gets |
+| `GroveAppKit/State`, `Views`, `Presentation` | Workspaces: its state, its screens, and what they say |
+| `GroveAppKit/Session`, `Queue` | A session's page; account queues and moves as the user sees them |
+| `BrowKit/Panel`, `Views` | The notch and its sections, Limits, Settings |
+| `BrowKit/Questions`, `Agents` | Those two sections, the tree's canvas in `Questions/Tree` |
+| `BrowKit/App`, `State`, `Model` | What runs while the app does, and Brow's own settings |
+| `BrowKit/Pet` | Glim |
+
+`GroveCore` knows nothing of the screen. A view reads no file: it shows what a model has, and the model's reader works away from the main thread. A file on disk has one type that knows its path and its shape.
 
 ## How Workspaces is hosted
 
@@ -75,11 +93,11 @@ A first count reads every file of the conversation once — in pieces, on a queu
 
 ## Files on disk
 
-Nothing moved in 0.4.0. Brow keeps its own folder; Workspaces keeps Grove's.
+Brow has a folder of its own; Workspaces keeps Grove's.
 
 | Data | Place | Written by |
 |---|---|---|
-| Brow's settings and Workspaces' on/off (and 0.4's menu-bar item and panel material, kept but no longer read) | `~/Library/Application Support/Brow/config.json` (`.bak` beside it when a value could not be read) | Brow |
+| Brow's settings and Workspaces' on/off | `~/Library/Application Support/Brow/config.json` (`.bak` beside it when a value could not be read) | Brow |
 | Two weeks of each account's limits, one line per change (organisation ids, no emails or names) | `…/Brow/limits-history.jsonl` | Brow |
 | Limits cache, token-refresh bookkeeping | `…/Brow/limits.json`, `…/Brow/token-attempts.json` | Brow |
 | The pet's hunger, the readings it has seen, the days it was fed | `…/Brow/pet.json` | Brow |
@@ -89,7 +107,7 @@ Nothing moved in 0.4.0. Brow keeps its own folder; Workspaces keeps Grove's.
 | Per-account browser profiles | `…/Brow/browser-profiles/<accountKey>/` | the browser router |
 | Whether Claude may use Brow, in which accounts and for what | `…/Brow/mcp.json` | Brow |
 | The two paths accounts know: the tool and the plugin, links into Brow.app (`ClaudePluginLinks`) | `…/Brow/bin/brow`, `…/Brow/claude-plugin` | Brow, at every launch |
-| Account queues, by the session each conversation goes on as | `…/Brow/sessions/queues.json` (600) | `brow queue` |
+| Account queues, by the session each conversation goes on as | `…/Brow/sessions/queues.json` (600) | `AccountQueueStore`, in the app and in `brow queue` |
 | Moves between accounts: one journal each, kept a week, and a lock per conversation | `…/Brow/sessions/moves/` (600) | `SessionMover` |
 | What running `brow run`s say and are told | `…/Brow/sessions/runs/` (600, gone with the session) | `SessionSupervisor`, `SessionMover` |
 | Copies of the `brow` tool that sessions run under | `…/Brow/sessions/bin/brow-<hash>` | `SupervisorTool` |
@@ -135,7 +153,7 @@ Whatever fails after step 2 starts the original again. Each step is in a journal
 
 Without a supervisor, one line is typed into the shell the session has left, found by its terminal device, and only while `TerminalPlace.isAtPrompt`: the shell has the terminal and its line editor is reading. A shell gets the terminal back a moment before that, and what is typed in between is shown twice. Never through cmux's `surface.resume.set`, which would bind the surface to the old conversation, and never with a change of focus.
 
-**One conversation, several ids.** Only a move Brow has made joins two ids: it is written into `harness.db` (`HarnessStore.recordMove`) before the copy starts, and taken back (`cancelMove`) when the copy does not. From then on the old id's questions, its account queue and its place in the lists are the new one's. `Conversations`, read from there, says which session a conversation goes on as (`current(of:)`), which one it began as (`root(of:)`), which ones a list leaves out (`isSuperseded`) and counts a conversation once (`grouped`). A branch the user has made (`/branch`, `--fork-session`) has the same `derived-from` record in its transcript as a copy of Brow's and is a conversation of its own: it starts without a queue, and hides nothing.
+**One conversation, several ids.** Only a move Brow has made joins two ids: it is written into `harness.db` (`HarnessStore.recordMove`) before the copy starts, and taken back (`cancelMove`) when the copy does not. From then on the old id's questions, its account queue and its place in the lists are the new one's. `Conversations`, read from there, says which session a conversation goes on as (`current(of:)`), which one it began as (`root(of:)`), and which ones a list leaves out (`isSuperseded`). A branch the user has made (`/branch`, `--fork-session`) has the same `derived-from` record in its transcript as a copy of Brow's and is a conversation of its own: it starts without a queue, and hides nothing.
 
 **The queue** (`AccountQueue.next`) is a pure function of the queue, the readings, the session's model families and the time. The panel asks it what to say (`QueueAdvice`); nothing moves a session on its answer. Its last step can be the usage credits of the last account (`endsOnCredits`): there the session stays at 95 % and goes on on credits, until they are spent too. Brow reads whether they are switched on, where the limits say so, and never switches them.
 

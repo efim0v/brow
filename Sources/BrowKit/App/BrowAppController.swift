@@ -61,6 +61,10 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
     /// section. Decides at launch whether anything of it runs (`WorkspacesActivation`); for a
     /// Brow-only user nothing does.
     private var workspaces: WorkspacesHost?
+    /// The questions agents leave, and what happens between sessions: each a section of the panel
+    /// while there is something in it.
+    private let questions = QuestionsHost()
+    private let agents = AgentsHost()
     private var pet: PetController!
     private let clock = PanelClock()
     private var settingsWindow: NSWindow?
@@ -168,6 +172,8 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
         workspaces.openSettings = { [weak self] link in self?.showSettings(pane: SettingsPane(link)) }
         workspaces.notch = panel
         workspaces.start()
+        questions.notch = panel
+        agents.notch = panel
         // Off until the user turns it on; even then it reads only what the store has.
         notifier = LimitNotifier(poster: SystemNotifications.isSupported ? SystemNotifications() : UnavailableNotifications())
         notifier.start(store: store)

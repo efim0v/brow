@@ -337,7 +337,7 @@ final class AppStateScanTests: XCTestCase {
         state.isPanelOpen = false
         try await Task.sleep(nanoseconds: 300_000_000)
         try FixtureLite.commit(repo: worktree, file: "z.txt", content: "z\n", message: "while closed")
-        try await Task.sleep(nanoseconds: 1_200_000_000)
+        try await Task.sleep(nanoseconds: 1_200_000_000)      // nothing is to happen
         XCTAssertEqual(ahead(), 2, "a closed panel listens to nothing")
         state.isPanelOpen = true
         defer { state.isPanelOpen = false }

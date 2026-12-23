@@ -110,12 +110,7 @@ final class AppStateGapTests: XCTestCase {
 
         s.reconcileMonitoring()
 
-        // reconcileMonitoring dispatches I/O to a Task.detached; yield until task completes.
-        let deadline = Date().addingTimeInterval(5)
-        while Date() < deadline {
-            await Task.yield()
-            if s.config.accounts.first(where: { $0.name == "a" })?.monitoring == true { break }
-        }
+        try await waitUntil("the account to be written down as monitored") { s.config.accounts.first(where: { $0.name == "a" })?.monitoring == true }
 
         XCTAssertNil(s.actionError)
         // Account a: installed, original preserved, marked monitored.
@@ -145,11 +140,7 @@ final class AppStateGapTests: XCTestCase {
         s.config.accounts = [AccountConfig(name: "fresh", configDir: dir.path)]
 
         s.reconcileMonitoring()
-        let deadline = Date().addingTimeInterval(5)
-        while Date() < deadline {
-            await Task.yield()
-            if s.config.accounts.first?.monitoring == true { break }
-        }
+        try await waitUntil("the account to be written down as monitored") { s.config.accounts.first?.monitoring == true }
 
         let fresh = try XCTUnwrap(s.config.accounts.first)
         XCTAssertTrue(fresh.monitoring, "installed → monitored, even with nothing to save")
@@ -202,11 +193,7 @@ final class AppStateGapTests: XCTestCase {
                              AccountConfig(name: "here", configDir: here.path)]
 
         s.reconcileMonitoring()
-        let deadline = Date().addingTimeInterval(5)
-        while Date() < deadline {
-            await Task.yield()
-            if s.config.accounts.first(where: { $0.name == "here" })?.monitoring == true { break }
-        }
+        try await waitUntil("the account to be written down as monitored") { s.config.accounts.first(where: { $0.name == "here" })?.monitoring == true }
 
         XCTAssertEqual(s.config.accounts.first { $0.name == "here" }?.monitoring, true)
         XCTAssertEqual(s.config.accounts.first { $0.name == "gone" }?.monitoring, false)
@@ -361,22 +348,18 @@ final class AppStateGapTests: XCTestCase {
         s.config.accounts = [AccountConfig(name: "bad", configDir: bad.path),
                              AccountConfig(name: "good", configDir: good.path)]
 
-        func reconcile(until name: String) async {
+        func reconcile(until name: String) async throws {
             s.reconcileMonitoring()
-            let deadline = Date().addingTimeInterval(5)
-            while Date() < deadline {
-                await Task.yield()
-                if s.config.accounts.first(where: { $0.name == name })?.monitoring == true { break }
-            }
+            try await waitUntil("the account to be written down as monitored") { s.config.accounts.first(where: { $0.name == name })?.monitoring == true }
         }
 
-        await reconcile(until: "good")
+        try await reconcile(until: "good")
         XCTAssertEqual(s.config.accounts.first { $0.name == "good" }?.monitoring, true)
         XCTAssertEqual(s.config.accounts.first { $0.name == "bad" }?.monitoring, false)
         XCTAssertEqual(try Data(contentsOf: badSettings), bytes)
 
         try Data(#"{"model":"opus"}"#.utf8).write(to: badSettings)
-        await reconcile(until: "bad")
+        try await reconcile(until: "bad")
         XCTAssertEqual(s.config.accounts.first { $0.name == "bad" }?.monitoring, true)
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: badSettings)) as? [String: Any])
         XCTAssertEqual(obj["model"] as? String, "opus")
@@ -415,13 +398,7 @@ final class AppStateGapTests: XCTestCase {
 
         s.reconcileMonitoring()
 
-        // reconcileMonitoring dispatches I/O to a Task.detached; yield back to run loop
-        // long enough for the utility task + MainActor.run hop to complete.
-        let deadline = Date().addingTimeInterval(5)
-        while Date() < deadline {
-            await Task.yield()
-            if s.config.accounts.first(where: { $0.name == "never-monitored" })?.monitoring == true { break }
-        }
+        try await waitUntil("the account to be written down as monitored") { s.config.accounts.first(where: { $0.name == "never-monitored" })?.monitoring == true }
 
         // Account A (never monitored): should be installed and marked monitored.
         let acctA = try XCTUnwrap(s.config.accounts.first { $0.name == "never-monitored" })

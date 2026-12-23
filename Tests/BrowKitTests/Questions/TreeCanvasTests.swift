@@ -287,14 +287,13 @@ final class TreeCanvasTests: XCTestCase {
         let id = "tree/checkout-1"
         model.go(to: id)
         model.answered(id, closing: [id])
-        for _ in 0..<200 where model.tree.node(id)?.leaf?.state != .answered { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(model.tree.node(id)?.leaf?.state, .answered, "before the store has said so")
-        for _ in 0..<200 where model.selected == id { try await Task.sleep(for: .milliseconds(10)) }
+        try await waitUntil("the answer to show") { model.tree.node(id)?.leaf?.state == .answered }
+        try await waitUntil("the next question to open") { model.selected != id }
         let next = try XCTUnwrap(model.selected)
         XCTAssertEqual(model.tree.node(next)?.leaf?.state, .ask)
         // Taken back, or refused: the store has the last word.
         model.load(MadeUpTree.parts(), now: MadeUpTree.now)
-        for _ in 0..<200 where model.tree.node(id)?.leaf?.state == .answered { try await Task.sleep(for: .milliseconds(10)) }
+        try await waitUntil("the store to have the last word") { model.tree.node(id)?.leaf?.state != .answered }
         XCTAssertEqual(model.tree.node(id)?.leaf?.state, .ask)
     }
 
@@ -346,7 +345,7 @@ final class TreeCanvasTests: XCTestCase {
         let (model, _) = model()
         model.beginSearch()
         model.words = "wallet"
-        for _ in 0..<200 where model.found.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        try await waitUntil("something to be found") { !model.found.isEmpty }
         XCTAssertEqual(model.selected, tree.nodes[try index("Which wallet comes first?")].id)
         XCTAssertGreaterThan(model.found.count, 1, "a text says it as well")
         model.nextHit()

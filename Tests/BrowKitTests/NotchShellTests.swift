@@ -532,7 +532,7 @@ final class NotchShellTests: XCTestCase {
     /// open it either, and one that has rested on the pet is not made to rest twice.
     func testTheStageWaitsForTheHandOnThePetToo() async throws {
         let (panel, pet, clock, at) = try panelWithPet(leftOnStage: true)
-        await settle(until: { !panel.model.onStage }, within: 5)
+        await settle { !panel.model.onStage }
         XCTAssertEqual(panel.remembered, .projects)
         panel.pointerMoved(to: away)
         panel.pointerMoved(to: onStrip)
@@ -559,7 +559,7 @@ final class NotchShellTests: XCTestCase {
         XCTAssertFalse(panel.model.expanded)
         XCTAssertTrue(panel.waitsForThePet)
         clock.advance(PetTuning.Hand.rests)
-        await settle(until: { panel.model.expanded }, within: 5)
+        await settle { panel.model.expanded }
         XCTAssertTrue(panel.model.expanded)
 
         let (moving, _, _, past) = try panelWithPet()

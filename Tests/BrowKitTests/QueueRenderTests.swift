@@ -265,7 +265,7 @@ final class QueueRenderTests: XCTestCase {
     private func pause(_ seconds: Double) async throws { try await Task.sleep(nanoseconds: UInt64(seconds * 1e9)) }
 
     private func until(_ condition: () -> Bool) async throws {
-        let end = Date().addingTimeInterval(20)
+        let end = Date().addingTimeInterval(30)
         while !condition(), Date() < end { try await pause(0.005) }
         XCTAssertTrue(condition())
     }

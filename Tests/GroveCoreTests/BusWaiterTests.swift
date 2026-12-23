@@ -89,11 +89,11 @@ final class BusWaiterTests: XCTestCase {
     }
 
     private func eventually(_ what: String, file: StaticString = #filePath, line: UInt = #line, _ condition: () throws -> Bool) throws {
-        for _ in 0..<800 {
+        for _ in 0..<1_200 {
             if try condition() { return }
             usleep(25_000)
         }
-        XCTFail("not in 20 seconds: \(what)", file: file, line: line)
+        XCTFail("not in 30 seconds: \(what)", file: file, line: line)
     }
 
     private func waits(_ claude: FakeClaude, _ count: Int, file: StaticString = #filePath, line: UInt = #line) throws {

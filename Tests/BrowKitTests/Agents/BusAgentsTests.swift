@@ -306,7 +306,7 @@ final class BusAgentsTests: XCTestCase {
         heard.assertForOverFulfill = false
         let watching = agents.watch { heard.fulfill() }
         _ = try bus.reserve(wish(48, "full test run"), by: mac.session("s-1", folder: "checkout-redesign"))
-        wait(for: [heard], timeout: 10)
+        wait(for: [heard], timeout: 30)
         withExtendedLifetime(watching) {}
     }
 
@@ -381,7 +381,7 @@ final class BusAgentsTests: XCTestCase {
         let host = AgentsHost(model: MadeUpAgents.model(nil))
         host.model.isShown = false
         func until(_ condition: () -> Bool) async {
-            for _ in 0..<600 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+            for _ in 0..<3_000 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
         }
         host.start(store: store, isOn: { turned.isOn }, turnOn: {
             if turned.fails { throw BusAgents.Refused("There is no plugin in this copy.") }

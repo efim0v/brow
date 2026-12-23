@@ -22,7 +22,7 @@ struct HeldNotice: Equatable, Sendable {
     var id: String { Self.prefix + message }
     var title: String { "\(from) writes to \(to)" }
     var body: String {
-        let words = text.replacing(/[“”]/, with: "\"").split(whereSeparator: \.isNewline).joined(separator: " ")
+        let words = text.replacingOccurrences(of: "[“”]", with: "\"", options: .regularExpression).split(whereSeparator: \.isNewline).joined(separator: " ")
         return "“\(words.cut(to: Self.most))”" + (answers.isEmpty ? " Click to read all of it." : "")
     }
     /// The buttons it has. macOS shows the beginning of a long text and no more, and nobody lets

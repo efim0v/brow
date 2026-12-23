@@ -27,8 +27,9 @@ public enum ToolName {
 
     private static func sessionsUsage(_ name: String) -> String {
         """
-        moving a running Claude Code session to another account:
+        moving a Claude Code session to another account, running or closed:
           \(name) move <session> --to <account> [--new-tab] [--continue if-working|always|never] [--dry-run] [--json]
+          \(name) move <closed session>       Open it here, on its own account or the one that has room.
           \(name) move --recover [--json]     Settle moves that were cut off in the middle.
           \(name) queue [<session>] [--set <account>,<account> | --clear] [--json]
           \(name) queue <session> --next --readings <file.json>|- [--json]

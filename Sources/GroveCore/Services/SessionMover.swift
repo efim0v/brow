@@ -234,9 +234,7 @@ public struct SessionMover: Sendable {
     /// `transcript`: the path to copy from. Of a transcript that lies outside the account's own
     /// `projects`, Claude Code leaves the scheduled jobs and the goal behind (`lend`).
     func copy(_ plan: Plan, from transcript: String? = nil, as id: String?) async -> String? {
-        var arguments = ["-p", "--resume", transcript ?? plan.transcript, "--fork-session", "--output-format", "json",
-                         // None of the user's servers and hooks is needed for this, and each takes time.
-                         "--strict-mcp-config"] + ClaudeLaunchFlags.withoutHooks
+        var arguments = ["-p", "--resume", transcript ?? plan.transcript, "--fork-session", "--output-format", "json"] + ClaudeLaunchFlags.onItsOwn
         arguments += id.map { ["--session-id", $0] } ?? ["--no-session-persistence"]
         do {
             let result = try await claude(arguments + ["/rename " + plan.title], as: plan.to, cwd: plan.cwd, with: plan.carried, timeout: 60)

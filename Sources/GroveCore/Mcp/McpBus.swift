@@ -56,7 +56,7 @@ extension McpTool {
             var tools = BusTools(
                 bus: bus, asker: Asker(session), timeZone: context.timeZone,
                 neighbours: {
-                    AccountDirectory.candidateDirs(home: context.home, extraDirs: accounts.extraDirs).filter(switches.letsIn)
+                    AccountDirectory.candidateDirs(home: context.home, extraDirs: accounts.extraDirs).filter { switches.letsIn($0) }
                         .flatMap { SessionRegistry.sessions(configDir: $0, isLive: context.isLive) }
                         .filter { $0.kind == nil || $0.kind == "interactive" }.map(BusTools.Neighbour.init)
                 },

@@ -51,7 +51,7 @@ public enum ToolName {
           \(name) plugin install <account folder>...    Let the sessions of these accounts use Brow.
           \(name) plugin remove <account folder>...
           \(name) plugin status <account folder>... [--json]
-          \(name) mcp | \(name) hook state                The plugin's own: its tools, and what a session is told at its start.
+          \(name) mcp | \(name) hook state|approve        The plugin's own: its tools, and what its hooks run.
         """
     }
 

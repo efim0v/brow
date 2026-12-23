@@ -12,8 +12,8 @@ struct McpReading {
         let used: Double
         let resetsAt: Date?
         let readAt: Date
-        /// Only some sessions use this model.
-        let isOneModels: Bool
+        /// The one model it counts, "Fable"; nil: all of them.
+        let model: String?
 
         func hasReset(by now: Date) -> Bool { resetsAt.map { $0 <= now } ?? false }
     }
@@ -24,6 +24,10 @@ struct McpReading {
     let hasNoFiveHourLimit: Bool
     let readAt: Date?
     let isBrowRunning: Bool
+
+    /// From here on a limit is near its end: a session is told at its start, and "the reset" means
+    /// this limit's. The skill names the same number.
+    static let nearlyFull: Double = 90
 
     /// Brow writes `limits.json` at the end of every cycle, about twice a minute.
     static let browIsRunningWithin: TimeInterval = 90
@@ -57,7 +61,7 @@ struct McpReading {
     /// passed since the reading. With two full there is room only after the later reset. One
     /// model's week does not count: the session may use another model.
     var fullLimit: Limit? {
-        limits.filter { !$0.isOneModels && $0.resetsAt != nil && $0.used >= Self.full }.max { $0.resetsAt! < $1.resetsAt! }
+        limits.filter { $0.model == nil && $0.resetsAt != nil && $0.used >= Self.full }.max { $0.resetsAt! < $1.resetsAt! }
     }
 
     /// Until when the account has nothing left.
@@ -73,15 +77,15 @@ struct McpReading {
     }
 
     private static func limits(_ snapshot: LimitSnapshot) -> [Limit] {
-        func limit(_ name: String, _ window: CapturedWindow, readAt: Date, isOneModels: Bool = false) -> Limit {
+        func limit(_ name: String, _ window: CapturedWindow, readAt: Date, model: String? = nil) -> Limit {
             Limit(name: name, used: window.usedPercentage, resetsAt: RateLimitModel.resetInstant(window.resetsAt),
-                  readAt: readAt, isOneModels: isOneModels)
+                  readAt: readAt, model: model)
         }
         return [snapshot.fiveHour.map { limit("5-hour", $0, readAt: snapshot.fetchedAt) },
                 snapshot.sevenDay.map { limit("week", $0, readAt: snapshot.fetchedAt) }].compactMap { $0 }
             + snapshot.scoped.map {
                 limit(($0.model ?? "one model") + " week", $0.window,
-                      readAt: snapshot.scopedFetchedAt ?? snapshot.fetchedAt, isOneModels: true)
+                      readAt: snapshot.scopedFetchedAt ?? snapshot.fetchedAt, model: $0.model ?? "one model")
             }
     }
 

@@ -18,6 +18,13 @@ struct ClaudeSettingsTab: View {
                 Toggle("Let Claude use Brow", isOn: Binding(get: { access.isOn }, set: { access.turn(on: $0) }))
                 note("Your sessions can then look at your limits before a big job, leave questions for you here, and take turns with what they share. They know how by themselves: nothing has to be explained to them. Brow adds a plugin called “brow” to the accounts below, with Claude Code's own command. Switch this off and it is taken out again.")
                 if let problem = access.problem { warning(problem) }
+                ForEach(access.leftIn, id: \.folder) { left in
+                    HStack {
+                        warning("Still in \((left.folder as NSString).abbreviatingWithTildeInPath). \(left.why)")
+                        Spacer()
+                        Button("Try again") { access.tryAgain([left.folder]) }.controlSize(.small)
+                    }
+                }
             }
             if access.isOn {
                 Section {
@@ -25,7 +32,7 @@ struct ClaudeSettingsTab: View {
                 } header: {
                     Text("Accounts")
                 } footer: {
-                    note("Sessions that are open get it within a few seconds. After an update of Brow, an open session keeps the texts it has until it is restarted.")
+                    note("Sessions that are open get it within a few seconds. After an update of Brow, an open session goes on with the version it started with until you restart it. When you switch this off, open sessions cannot use it any more at once, and forget it when you restart them or type /reload-plugins.")
                 }
                 Section("What Claude may do") {
                     if groups.contains(.limits) {
@@ -94,7 +101,7 @@ struct ClaudeSettingsTab: View {
         switch status {
         case nil: return Line()
         case .working?: return Line(isWorking: true)
-        case .failed(let why)?: return Line(short: isTicked ? "Not added" : "Not taken out", long: why, canTryAgain: isTicked)
+        case .failed(let why)?: return Line(short: isTicked ? "Not added" : "Not taken out", long: why, canTryAgain: true)
         case .known(.inStep)?: return Line(short: "Ready")
         case .known(.missing)?: return Line()
         case .known(.switchedOff)?:

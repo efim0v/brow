@@ -127,7 +127,7 @@ public struct BusWaiter {
     /// The user has switched it all off, or this account: then nobody sits here.
     private func isWanted(_ configDir: String?) -> Bool {
         let switches = McpSwitches(folder: folder.root.path)
-        return (switches.isOn(.messages) || switches.isOn(.questions)) && configDir.map(switches.letsIn) ?? true
+        return (switches.isOn(.messages) || switches.isOn(.questions)) && configDir.map(switches.letsIn) != false
     }
 
     private struct Look {

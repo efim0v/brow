@@ -10,8 +10,8 @@ extension AccountQueue.Reading {
         guard let reading = McpReading.of(configDir: configDir, context: context) else { return nil }
         return AccountQueue.Reading(windows: reading.limits.compactMap { limit in
             let kind: Window.Kind
-            if limit.isOneModels {
-                guard let family = ModelFamily(limit.name) else { return nil }
+            if let model = limit.model {
+                guard let family = ModelFamily(model) else { return nil }
                 kind = .model(family)
             } else {
                 kind = limit.name == "week" ? .week : .fiveHour

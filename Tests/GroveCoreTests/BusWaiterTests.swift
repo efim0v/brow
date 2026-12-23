@@ -204,9 +204,23 @@ final class BusWaiterTests: XCTestCase {
         try eventually("and none comes") { sync.code(late) == 0 }
 
         try switches.letClaudeIn(true)
-        try switches.set(account: fixture.root.path + "/.claude", false)
+        try switches.set(account: fixture.root.path + "/.claude", .leaving)
         let other = try sync.hook()
         try eventually("nor in an account that is left out") { sync.code(other) == 0 }
+    }
+
+    /// Claude Code was closed before it had read what woke it: it is told again.
+    func testAStartedSessionIsWokenAgainForTheSameAnswer() throws {
+        let one = try claude("media-1", folder: "media-upload")
+        let asked = try bus.store.ask([NewQuestion(title: "Keep the old table?", why: "It is 2 GB.", kind: .choice,
+                                                   parts: [.init(options: [.init(key: "1", text: "Yes"), .init(key: "2", text: "No")])])], from: one.asker)
+        try bus.store.answer(asked[0].id, with: Reply(.picks([.option("1")])), pause: 0)
+        try bus.store.db.run("UPDATE answer SET knocks=9, sent_at=?", [SQLValue(Date())])
+        let stop = try one.hook()
+        try waits(one, 1)
+        XCTAssertNil(one.code(stop), "told often enough")
+        let start = try one.hook("SessionStart", mode: nil)
+        try eventually("one of the two wakes it") { try [stop, start].contains { one.code($0) == BusWaiter.wakes } }
     }
 
     func testOnlyInATerminal() throws {

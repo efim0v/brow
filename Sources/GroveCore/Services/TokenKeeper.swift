@@ -277,7 +277,7 @@ public actor TokenKeeper {
                         configDir: configDir, counts: true)
         }
         do {
-            let prompt = Self.invocation(claude: claudePath(), args: ["-p", ".", "--model", "haiku", "--max-turns", "1"] + ClaudeLaunchFlags.withoutHooks,
+            let prompt = Self.invocation(claude: claudePath(), args: ["-p", ".", "--model", "haiku", "--max-turns", "1"] + ClaudeLaunchFlags.onItsOwn,
                                          configDir: configDir)
             let result = try await runner.run(prompt.executable, prompt.args, cwd: nil, env: prompt.env,
                                               timeout: Self.promptTimeout, killGrace: Self.killGrace)

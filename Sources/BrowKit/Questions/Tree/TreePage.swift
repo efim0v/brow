@@ -265,7 +265,7 @@ private struct TreeChipShape: ViewModifier {
             .foregroundStyle(isOn ? Color.black : NotchTheme.primary())
             .padding(.horizontal, 10).frame(height: 28)
             .background(Capsule().fill(isOn ? TreeInk.text.color : .clear))
-            .overlay(Capsule().strokeBorder(isOn ? .clear : TreeInk.strongLine.color, lineWidth: 1))
+            .overlay(Capsule(style: .circular).strokeBorder(isOn ? .clear : TreeInk.strongLine.color, lineWidth: 1))
             .contentShape(Capsule())
     }
 }
@@ -309,7 +309,7 @@ private struct TreeButtons: View {
             Text(name).font(.system(size: 12.5, weight: .medium)).monospacedDigit().foregroundStyle(NotchTheme.primary())
                 .padding(.horizontal, width == nil ? 11 : 0).frame(width: width, height: 28)
                 .background(Capsule().fill(Color.black))
-                .overlay(Capsule().strokeBorder(TreeInk.strongLine.color, lineWidth: 1))
+                .overlay(Capsule(style: .circular).strokeBorder(TreeInk.strongLine.color, lineWidth: 1))
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)

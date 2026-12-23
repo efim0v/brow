@@ -148,6 +148,8 @@ enum PanelPages {
     /// sections stay registered with what they show.
     static func addRooms(to controller: NotchPanelController) {
         QuestionsHost(model: MadeUpQuestions.model()).notch = controller
+        // Made at once: a render waits for no other queue.
+        (controller.sections.section(.questions) as? QuestionsSection)?.canvas.loadNow(MadeUpTree.parts(), now: MadeUpTree.now)
         AgentsHost(model: MadeUpAgents.model()).notch = controller
     }
 

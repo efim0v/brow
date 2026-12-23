@@ -233,6 +233,14 @@ final class TreeCanvasView: NSView, TreeCanvas {
         return renderer.image(view.drawn, places: renderer.places(view.motion.nodes), frame: view.frame(at: view.now))
     }
 
+    /// The same for a picture of the whole window, where the layer is left out. On the screen nobody asks
+    /// for this: `layerContentsRedrawPolicy`.
+    override func draw(_ dirty: NSRect) {
+        guard let renderer = TreeRenderer.shared, bounds.width > 0,
+              let image = renderer.image(drawn, places: renderer.places(motion.nodes), frame: frame(at: now)) else { return }
+        NSImage(cgImage: image, size: bounds.size).draw(in: bounds, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
+    }
+
     static func zoom(of model: TreeCanvasModel, size: CGSize) -> CGFloat { still(of: model, size: size).motion.camera.zoom }
 
     private static func still(of model: TreeCanvasModel, size: CGSize) -> TreeCanvasView {
@@ -426,21 +434,6 @@ final class TreeCanvasView: NSView, TreeCanvas {
         }
         hint = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
-    }
-
-    // MARK: - Keys
-
-    /// The panel hands arrows, ↩ and ⌘ keys to the page (`QuestionsSection.takesKeys`); these two reach
-    /// the canvas itself.
-    override func keyDown(with event: NSEvent) {
-        guard event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { super.keyDown(with: event); return }
-        switch event.charactersIgnoringModifiers {
-        case " ": model.foldSelected()
-        case "0": fly(to: whole)
-        case "+", "=": model.canvas?.perform(.zoom(by: 1.25))
-        case "-": model.canvas?.perform(.zoom(by: 0.8))
-        default: super.keyDown(with: event)
-        }
     }
 
     // MARK: - VoiceOver

@@ -112,6 +112,10 @@ private struct TreeLeafDetails: View {
         VStack(alignment: .leading, spacing: 16) {
             TreeTags(tags: tags)
             if leaf.state == .work, let percent = item.percent { TreeBar(name: "Done", percent: percent, ink: .work) }
+            if let answer = leaf.answer {
+                TreeSection(name: "Answer", lines: answer.words.map { [$0.question, $0.answer].compactMap { $0 }.joined(separator: ": ") }, numbered: answer.words.count > 1)
+                TreeSection(name: "Your note", text: answer.note)
+            }
             TreeSection(name: "What it is about", text: item.about)
             TreeSection(name: "Steps", lines: item.steps, numbered: true)
             TreeSection(name: "Expected", text: item.expect)

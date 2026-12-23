@@ -154,6 +154,11 @@ final class TreeCanvasModel: ObservableObject {
     func answered(_ id: String, closing: Set<String>) {
         answered.insert(id)
         load(parts, closing: closing.union([id]))
+        leave(id)
+    }
+
+    /// The user is done with a question: the next open one, or the whole tree when there is none.
+    func leave(_ id: String) {
         Task { [weak self] in
             try? await Task.sleep(for: Self.moment)
             // Gone somewhere else meanwhile: there it stays.
@@ -162,6 +167,9 @@ final class TreeCanvasModel: ObservableObject {
             self.canvas?.perform(.whole)
         }
     }
+
+    /// The question in the side panel, while it waits for an answer.
+    var question: Question? { selected.flatMap(tree.node)?.leaf.flatMap { $0.state == .ask ? $0.question : nil } }
 
     /// How long an answered question stays in front.
     private static let moment = Duration.milliseconds(550)
@@ -371,8 +379,9 @@ final class TreeCanvasModel: ObservableObject {
 
     // MARK: - Keys
 
-    /// The keys the panel hands to its page. An open question's form is asked before this.
-    func press(_ key: NotchKey) -> Bool {
+    /// The keys the panel hands to its page. `form`: of the question in the side panel. It has the
+    /// numbers of its answers, ↩, and the note any letter begins; the arrows go on walking the tree.
+    func press(_ key: NotchKey, form: AnswerFormModel? = nil) -> Bool {
         if isSearching {
             switch key {
             case .down, .open: nextHit()
@@ -381,15 +390,24 @@ final class TreeCanvasModel: ObservableObject {
             }
             return true
         }
+        if let form {
+            switch key {
+            case .digit(let number): return form.press(.digit(number))
+            case .open, .openWithOptions: return form.press(.answer)
+            case .text(let text) where text != " " && text != "0": return form.press(.text(text))
+            default: break
+            }
+        }
         switch key {
+        case .text(" "): foldSelected()
         case .up: step(.up)
         case .down: step(.down)
         case .left: step(.left)
         case .right: step(.right)
         case .find: beginSearch()
-        case .zoomIn: canvas?.perform(.zoom(by: 1.25))
-        case .zoomOut: canvas?.perform(.zoom(by: 0.8))
-        case .zoomToFit: canvas?.perform(.whole)
+        case .zoomIn, .text("+"), .text("="): canvas?.perform(.zoom(by: 1.25))
+        case .zoomOut, .text("-"): canvas?.perform(.zoom(by: 0.8))
+        case .zoomToFit, .text("0"): canvas?.perform(.whole)
         case .open:
             guard let index = selected.flatMap(tree.index(of:)), layout.places[index].opens else { return false }
             toggle(index)

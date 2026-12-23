@@ -21,6 +21,7 @@ enum TreeShaders {
         float2 mapOrigin, mapScale;
         float4 map;           // x, y, width, height
         float4 window;
+        float mapShows;
     };
     struct Node { float2 from, to, size; float alphaFrom, alphaTo, litFrom, litTo, openFrom, openTo; };
     struct Mark { float2 origin, size; float a, b; uint node, kind; uint fill, stroke; float radius, border; uint glyph, pad; };
@@ -100,7 +101,7 @@ enum TreeShaders {
         float4 position [[position]];
         float2 at;                     // from the middle, in pixels
         float2 extent [[flat]];
-        float radius [[flat]], border [[flat]], ring [[flat]], part [[flat]];
+        float radius [[flat]], border [[flat]], ring [[flat]], part [[flat]], plate [[flat]];
         float4 fill [[flat]], stroke [[flat]];
         float2 uv;
         uint kind [[flat]];
@@ -137,6 +138,7 @@ enum TreeShaders {
         out.isColored = 0;
         out.ring = 0;
         out.part = 1;
+        out.plate = 0;
         if (kind == letter) {
             float2 pen = place + (m.origin + slide) * scale;
             constant Glyph* g = glyphs + m.glyph * 4;
@@ -173,6 +175,8 @@ enum TreeShaders {
             out.stroke = mix(out.stroke, float4(0.353, 0.353, 0.369, 1), hover);
             out.stroke = mix(out.stroke, float4(1, 0.929, 0.784, 1), chosen);
             out.ring = chosen * 3 * scale;
+            // A pale node is pale on black of its own: no dot of the ground shows through its name.
+            out.plate = alpha(n, f);
         }
         float2 c = corner(v);
         float around = 1 + out.ring;
@@ -224,12 +228,12 @@ enum TreeShaders {
             float halo = saturate(0.5 + d) * saturate(0.5 - d + in.ring);
             color = over(color, tint(float4(1, 0.929, 0.784, 0.14 * in.stroke.a), halo));
         }
-        return color;
+        return over(color, float4(0, 0, 0, inside * in.plate));
     }
 
     // MARK: the overview
 
-    struct Dash { float4 position [[position]]; float2 at; float2 extent [[flat]]; float radius [[flat]]; float border [[flat]]; float4 fill [[flat]], stroke [[flat]]; };
+    struct Dash { float4 position [[position]]; float shows [[flat]]; float2 at; float2 extent [[flat]]; float radius [[flat]]; float border [[flat]]; float4 fill [[flat]], stroke [[flat]]; };
     static Dash dash(uint v, float4 frame, constant Frame& f) {
         Dash out;
         float2 size = frame.zw * f.backing;
@@ -239,6 +243,7 @@ enum TreeShaders {
         out.border = 0;
         out.radius = 0;
         out.stroke = 0;
+        out.shows = f.mapShows;
         return out;
     }
     vertex Dash mapVertex(uint v [[vertex_id]], uint i [[instance_id]], constant Frame& f [[buffer(0)]],
@@ -269,7 +274,7 @@ enum TreeShaders {
             float edge = saturate(0.5 - d) * saturate(0.5 + d + in.border);
             color = over(tint(in.stroke, edge), color * (1 - edge));
         }
-        return color;
+        return color * in.shows;
     }
     """
 }

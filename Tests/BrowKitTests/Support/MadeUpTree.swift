@@ -58,14 +58,19 @@ enum MadeUpTree {
                  advice: "Raise to 200 MB for video only", about: "Phones now record 4K. A 20 s clip is about 90 MB.", minutes: 2, holds: true, threads: ["r24"])
         tree.several("Three small things about previews", "media", [("How long is a preview kept?", "A week"), ("May a preview be cropped?", nil),
                                                                     ("What stands in for a file that is gone?", "Its name on grey")], minutes: 3)
-        tree.read("The upload protocol, two pages", "media", links: [("Protocol", "http://127.0.0.1:9/protocol.html")], minutes: 6)
+        tree.read("The upload protocol, two pages", "media", links: [
+            ("Protocol", "http://127.0.0.1:9/protocol.html"), ("What other apps do, compared", "http://127.0.0.1:9/others.html"), ("Measured on three phones", "http://127.0.0.1:9/phones.html"),
+            ("Errors and what the user sees", "http://127.0.0.1:9/errors.html"), ("Costs", "http://127.0.0.1:9/costs.html"),
+        ], minutes: 6)
         tree.work("Upload in parts", "media", percent: 60, who: "upload worker")
         tree.work("Thumbnails made on the phone, for photos, videos and documents of every kind there is", "media", percent: 72)
         tree.leaf("Retry after a lost connection", "media", "task", "done")
         tree.threads = [.init(id: "r24", name: "Release 2.4")]
         tree.artifact("Checkout, the new look", ["checkout"])
         tree.artifact("Upload, measured", ["media", "checkout/payment"])
-        return tree.finished()
+        var shop = tree.finished()
+        shop.sources[0].build = .init(number: "214", mode: nil, when: nil)
+        return shop
     }()
 
     static let notes: WorkTree = {

@@ -208,6 +208,28 @@ final class WorkTreesTests: XCTestCase {
         XCTAssertEqual(tree.problems.count, 2, "\(tree.problems)")
     }
 
+    /// Read again and again, a source that breaks keeps what it said, until it is whole again or gone.
+    func testABrokenSourceKeepsWhatItSaid() throws {
+        let whole = try XCTUnwrap(trees.refresh(now: fixture.at(1)).trees.first)
+        XCTAssertEqual(whole.stale, [])
+        let path = folder + "/sources/lease.json"
+        try Data("{ half".utf8).write(to: URL(fileURLWithPath: path))
+        let broken = try XCTUnwrap(trees.refresh(now: fixture.at(2)).trees.first)
+        XCTAssertEqual(broken.problems, ["lease.json is not JSON."])
+        XCTAssertEqual(broken.stale, ["lease"])
+        XCTAssertEqual([broken.leaves, broken.leaves.filter { $0.source == "app" }], [whole.leaves, whole.leaves.filter { $0.source == "app" }], "all of it, where it was")
+        XCTAssertEqual(broken.branches, whole.branches)
+        // Answered meanwhile: nothing goes into the file until the leaf can be read.
+        try answer("lease-go", .init(.yes), pause: 5, at: 10)
+        XCTAssertEqual(try trees.refresh(now: fixture.at(20)).trees.first?.questions.first { $0.id == "tree/lease-go" }?.state, .answered)
+        XCTAssertNil(try inFile("lease-go"))
+        try publish(Self.lease)
+        XCTAssertEqual(try trees.refresh(now: fixture.at(30)).trees.first?.problems, [])
+        XCTAssertNotNil(try inFile("lease-go"))
+        try FileManager.default.removeItem(atPath: path)
+        XCTAssertEqual(try trees.refresh(now: fixture.at(40)).trees.first?.sources.map(\.name), ["app"], "one that is taken away is gone")
+    }
+
     func testConnecting() throws {
         XCTAssertThrowsError(try trees.connect(fixture.root.path)) { XCTAssertTrue($0.localizedDescription.contains("sources")) }
         XCTAssertEqual(try trees.connect(fixture.root.path + "/pages"), folder, "the folder above will do")

@@ -81,11 +81,34 @@ final class TreeCanvasTests: XCTestCase {
         let whole = TreeCamera.whole(size, in: room)
         XCTAssertTrue(room.contains(whole.onScreen(CGRect(origin: .zero, size: size))))
         let near = TreeCamera(zoom: 1, offset: .zero)
+        let tall = CGSize(width: 1_724, height: 8_640), all = TreeCamera.whole(tall, in: room)
+        XCTAssertTrue(room.contains(all.onScreen(CGRect(origin: .zero, size: tall))), "however small it gets")
         XCTAssertEqual(near.showing(CGRect(x: 100, y: 100, width: 200, height: 30), in: room), near)
         let far = near.showing(CGRect(x: 100, y: 3_000, width: 200, height: 30), in: room)
         XCTAssertEqual(far.offset.x, 0)
         XCTAssertEqual(far.onScreen(CGPoint(x: 0, y: 3_015)).y, room.midY, accuracy: 0.001)
         XCTAssertEqual(TreeCamera(zoom: 0.2, offset: .zero).showing(CGRect(x: 0, y: 0, width: 440, height: 30), in: room).zoom, 1, "a name one cannot read is no answer")
+    }
+
+    /// A tree of the size of a real one, 440 nodes, does not open as a grey column.
+    func testATallTreeOpensWhereItCanBeRead() {
+        let room = CGRect(x: 0, y: 0, width: 1_364, height: 632), size = CGSize(width: 1_144, height: 2_200), all = CGRect(origin: .zero, size: size), nodes = [all]
+        XCTAssertLessThan(TreeCamera.whole(size, in: room).zoom, TreeCamera.small)
+        let top = TreeCamera.opening(size, nodes: nodes, first: CGRect(x: 276, y: 200, width: 330, height: 34), in: room)
+        XCTAssertEqual(top.zoom, TreeCamera.readable)
+        XCTAssertEqual(top.onScreen(.zero).y, 28, accuracy: 0.001, "at its top, when what counts is in sight there")
+        for y in [1_000.0, 2_160] {
+            let first = CGRect(x: 652, y: y, width: 440, height: 30), camera = TreeCamera.opening(size, nodes: nodes, first: first, in: room)
+            XCTAssertTrue(room.contains(camera.onScreen(first)), "\(y)")
+            XCTAssertGreaterThanOrEqual(camera.onScreen(all).maxY, room.maxY - 28.001, "no empty room under the tree")
+        }
+        let small = CGSize(width: 1_144, height: 700)
+        XCTAssertEqual(TreeCamera.opening(small, nodes: [], first: .zero, in: room), .whole(small, in: room), "a small one as a whole")
+        let wide = CGSize(width: 1_900, height: 5_000), deep = CGRect(x: 1_460, y: 40, width: 440, height: 30)
+        XCTAssertTrue(room.contains(TreeCamera.opening(wide, nodes: [CGRect(origin: .zero, size: wide)], first: deep, in: room).onScreen(deep)))
+        // The root is far below: what stands at the top is in the middle, not at the far right of nothing.
+        let above = CGRect(x: 800, y: 0, width: 1_000, height: 700), root = CGRect(x: 0, y: 2_500, width: 230, height: 38)
+        XCTAssertEqual(TreeCamera.opening(wide, nodes: [root, above], first: .zero, in: room).onScreen(above).midX, room.midX, accuracy: 0.001)
     }
 
     func testAFlightEndsWhereItIsToAndItsMiddleGoesStraight() {
@@ -150,6 +173,13 @@ final class TreeCanvasTests: XCTestCase {
         XCTAssertTrue(motion.nodes.allSatisfy { $0.from == $0.to })
         motion.fly(to: TreeCamera(zoom: 0.5, offset: .zero), middle: .zero, at: 1)
         XCTAssertEqual(motion.camera.zoom, 0.5, "it is there at once")
+        _ = settled(&motion, from: 1)
+        for step in 1...5 {
+            motion.fly(to: motion.camera.moved(by: CGSize(width: 0, height: 30)), middle: .zero, at: 3)
+            XCTAssertEqual(motion.camera.offset.y, CGFloat(step * 30))
+            XCTAssertTrue(motion.nodes.allSatisfy { $0.alphaFrom == $0.alphaTo }, "a step of the camera does not blank the tree")
+        }
+        motion.look(TreeCamera(zoom: 0.5, offset: .zero))
         motion.throwCanvas(CGSize(width: 900, height: 0), tree: CGSize(width: 2_000, height: 2_000), room: CGRect(x: 0, y: 0, width: 500, height: 500), at: 2)
         _ = settled(&motion, from: 2)
         XCTAssertEqual(motion.camera.offset.x, 0, "and nothing glides")
@@ -171,7 +201,7 @@ final class TreeCanvasTests: XCTestCase {
 
     private final class Canvas: TreeCanvas {
         var moves: [String] = []
-        var camera = TreeCamera(zoom: 0.7, offset: CGPoint(x: 5, y: 6))
+        var camera: TreeCamera? = TreeCamera(zoom: 0.7, offset: CGPoint(x: 5, y: 6))
         func perform(_ move: TreeMove) { moves.append(String(describing: move).components(separatedBy: "(").first!) }
         func take() -> [String] { defer { moves = [] }; return moves }
     }
@@ -305,6 +335,10 @@ final class TreeCanvasTests: XCTestCase {
         XCTAssertTrue(model.press(.zoomToFit))
         XCTAssertEqual(canvas.take(), ["whole"])
         XCTAssertFalse(model.press(.digit(1)), "the form's")
+        let asked = model.searchRequest
+        XCTAssertTrue(model.press(.find))
+        XCTAssertTrue(model.press(.find), "⌘F in the search is the search's too")
+        XCTAssertEqual(model.searchRequest, asked + 2)
     }
 
     func testSearchFliesToTheFirstHit() async throws {
@@ -319,6 +353,32 @@ final class TreeCanvasTests: XCTestCase {
         model.nextHit(backwards: true)
         model.nextHit(backwards: true)
         XCTAssertEqual(model.hit, model.found.count - 1)
+        // The tree changes meanwhile, with a node less before the hit: it stays in front, and nothing flies.
+        let inFront = try XCTUnwrap(model.found.last)
+        var parts = MadeUpTree.parts()
+        parts.trees[0].leaves.removeAll { $0.title == "Free shipping from which sum?" }
+        model.choose(nil)
+        model.loadNow(parts, now: MadeUpTree.now)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(model.found[model.hit], inFront)
+        XCTAssertNil(model.selected)
+    }
+
+    /// Only the branches of a tree have pages: the filter is not over with the next reading.
+    func testTheArtifactsOfBranchesKeepTheirFilter() throws {
+        var parts = MadeUpTree.parts()
+        for tree in parts.trees.indices { for leaf in parts.trees[tree].leaves.indices { parts.trees[tree].leaves[leaf].links = [] } }
+        let model = TreeCanvasModel()
+        model.loadNow(parts, now: MadeUpTree.now)
+        XCTAssertEqual(model.groups.last?.items.map(\.count), [3])
+        model.set(.artifacts)
+        XCTAssertGreaterThan(model.meant.count, 3, "the branches with pages, and the way to them")
+        parts.progress[1].percent = 91
+        model.loadNow(parts, now: MadeUpTree.now)
+        XCTAssertEqual(model.filter, .artifacts)
+        for tree in parts.trees.indices { parts.trees[tree].artifacts = [] }
+        model.loadNow(parts, now: MadeUpTree.now)
+        XCTAssertNil(model.filter)
     }
 
     func testWhatIsRemembered() async throws {

@@ -192,7 +192,7 @@ public final class NotchBadges: ObservableObject {
     }
 
     /// One spelling of a config folder: `~` expanded, no trailing slash.
-    public static func key(_ dir: String) -> String {
+    nonisolated public static func key(_ dir: String) -> String {
         var path = (dir as NSString).expandingTildeInPath
         while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
         return path

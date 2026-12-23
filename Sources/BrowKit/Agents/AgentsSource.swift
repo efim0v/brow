@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (C) 2026 Artem Efimov
+
+import Foundation
+
+/// The bus between sessions, as the Agents section uses it. Every call may wait for another
+/// process for seconds, so none is made on the main thread (`AgentsWorker`).
+///
+/// An action that throws was not done. Its error says why in one sentence
+/// (`LocalizedError.errorDescription`).
+public protocol AgentsSource: Sendable {
+    func read() throws -> AgentsReading
+    /// Calls back, on any thread, whenever the bus may have changed, as long as what it returns lives.
+    func watch(_ onChange: @escaping @Sendable () -> Void) -> AnyObject?
+
+    /// Lets a held message go on to its receiver, or deletes it.
+    func deliver(_ message: String) throws
+    func drop(_ message: String) throws
+    /// Takes a thing from whoever has it, the user too; the next in line gets it.
+    func takeBack(_ thing: String) throws
+    /// Offers a thing to a session before everyone else. Throws when that session is not open.
+    func give(_ thing: String, to session: String) throws
+    /// Nobody gets the thing until `takeBack`.
+    func keepForUser(_ thing: String) throws
+}
+
+extension AgentsSource {
+    func perform(_ change: AgentsChange) throws {
+        switch change {
+        case .deliver(let message): try deliver(message.id)
+        case .drop(let message): try drop(message.id)
+        case .free(let name, _): try takeBack(name)
+        case .give(let name, _, let session): try give(name, to: session.id)
+        case .keep(let name, _): try keepForUser(name)
+        }
+    }
+}
+
+/// The one thread that asks the bus. What it read arrives on the main thread as one value.
+final class AgentsWorker: @unchecked Sendable {
+    /// What one look brought: the reading, or why there is none; and why the action before it was refused.
+    struct Look: Sendable {
+        var reading: AgentsReading?
+        var problem: String?
+        var refusal: String?
+    }
+
+    private let queue = DispatchQueue(label: "dev.artemefimov.brow.agents", qos: .userInitiated)
+    private let source: AgentsSource
+    // The rest is touched on `queue` only.
+    private var watching: AnyObject?
+    private var isDue = false
+
+    /// A burst of changes is one look.
+    static let settle: TimeInterval = 0.1
+
+    init(source: AgentsSource) { self.source = source }
+
+    /// Looks, after `change` if there is one.
+    func look(after change: AgentsChange? = nil, _ done: @escaping @MainActor @Sendable (Look) -> Void) {
+        queue.async { [self] in
+            var refusal: String?
+            if let change { do { try source.perform(change) } catch { refusal = error.localizedDescription } }
+            var look = Look(refusal: refusal)
+            do { look.reading = try source.read() } catch { look.problem = error.localizedDescription }
+            let result = look
+            DispatchQueue.main.async { MainActor.assumeIsolated { done(result) } }
+        }
+    }
+
+    /// nil: stop watching.
+    func watch(_ onChange: (@MainActor @Sendable () -> Void)?) {
+        queue.async { [self] in
+            watching = nil
+            guard let onChange else { return }
+            watching = source.watch { [weak self] in
+                self?.queue.async {
+                    guard let self, !self.isDue else { return }
+                    self.isDue = true
+                    self.queue.asyncAfter(deadline: .now() + Self.settle) {
+                        self.isDue = false
+                        guard self.watching != nil else { return }
+                        DispatchQueue.main.async { MainActor.assumeIsolated { onChange() } }
+                    }
+                }
+            }
+        }
+    }
+}

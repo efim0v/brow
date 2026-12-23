@@ -53,6 +53,9 @@ public struct McpTool {
 public enum McpOutcome {
     /// What the model gets, and all of it: keep it short.
     case answer([String: Any])
+    /// The same for something that is handed out once. `lost` runs when it did not arrive: the
+    /// pipe was closed, or the call was cancelled while it was on its way.
+    case delivery([String: Any], lost: () -> Void)
     /// The call could not be done. One sentence that says what to do about it.
     case problem(String)
     /// The answer comes later; the server asks `follow` about `payload` until it is there.
@@ -126,6 +129,9 @@ public enum McpTools {
     public static let all: [McpTool] = [
         .limits,
         .wait,
+        .ask,
+        .answers,
+        .progress,
     ]
 }
 

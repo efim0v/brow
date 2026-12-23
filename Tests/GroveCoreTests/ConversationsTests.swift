@@ -75,6 +75,8 @@ final class ConversationsTests: XCTestCase {
         try store.recordMove(from: "A", to: "B", now: at(1.5))
         XCTAssertEqual(lists(), Array(repeating: ["B", "branch"], count: 3))
         XCTAssertNotNil(claude.session(id: "B", cwd: cwd, accounts: all))
+        try store.finishMove(from: "A", to: "B", now: at(2.5))
+        XCTAssertEqual(lists(), Array(repeating: ["B", "branch"], count: 3))
 
         // The old one is opened by hand and asks something: two conversations, and both are listed.
         try write("A", all[0], at: 4)

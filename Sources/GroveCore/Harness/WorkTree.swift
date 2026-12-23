@@ -64,6 +64,14 @@ public struct WorkTree: Sendable, Equatable {
         public var asks = false
     }
 
+    /// The build of an app the user is asked to try things in.
+    public struct Build: Sendable, Equatable {
+        public let number: String
+        public let mode: String?
+        /// In the words of whoever published it.
+        public let when: String?
+    }
+
     public struct Source: Sendable, Equatable {
         public let name: String
         public let title: String
@@ -73,6 +81,7 @@ public struct WorkTree: Sendable, Equatable {
         public let hash: String
         /// The session that keeps it, when `WorkTrees` knows.
         public var session: String?
+        public var build: Build?
     }
 
     public var folder: String
@@ -86,6 +95,9 @@ public struct WorkTree: Sendable, Equatable {
     public var artifacts: [Artifact] = []
     /// The leaves that ask nothing now: work under way or in line, something put aside, or done.
     public var items: [Item] { leaves.filter { !$0.asks } }
+    /// What the user has answered to the leaves that ask, by the question's id: on the page or
+    /// here.
+    public var answers: [String: LeafAnswer] = [:]
     /// Files that could not be read, in words for the user.
     public var problems: [String] = []
 
@@ -153,8 +165,12 @@ public struct WorkTree: Sendable, Equatable {
         for (source, object) in files {
             var content = object
             content["updated"] = nil
-            tree.sources.append(Source(name: source, title: object["title"] as? String ?? source, updated: object["updated"] as? String,
-                                       hash: digest(canonical(content) ?? "")))
+            var entry = Source(name: source, title: object["title"] as? String ?? source, updated: object["updated"] as? String,
+                               hash: digest(canonical(content) ?? ""))
+            if let build = object["build"] as? [String: Any], let number = text(build["n"]) {
+                entry.build = Build(number: number, mode: text(build["mode"]), when: text(build["when"]))
+            }
+            tree.sources.append(entry)
             for branch in object["branches"] as? [[String: Any]] ?? [] {
                 guard let path = branch["path"] as? String, names[path] == nil else { continue }
                 names[path] = branch["name"] as? String ?? path
@@ -165,7 +181,7 @@ public struct WorkTree: Sendable, Equatable {
                 tree.threads.append(Thread(id: id, name: thread["name"] as? String ?? id))
             }
             for artifact in object["artifacts"] as? [[String: Any]] ?? [] {
-                guard let id = artifact["id"] as? String, let url = artifact["url"] as? String else { continue }
+                guard let id = artifact["id"] as? String, let url = artifact["url"] as? String, isPage(url) else { continue }
                 tree.artifacts.append(Artifact(id: id, name: artifact["name"] as? String ?? url, url: url,
                                                branches: artifact["on"] as? [String] ?? [], source: source))
             }
@@ -189,16 +205,29 @@ public struct WorkTree: Sendable, Equatable {
                     question.topic = (1...max(1, steps.count)).map { count in
                         let path = steps.prefix(count).joined(separator: "/")
                         return names[path] ?? path
-                    }.joined(separator: " › ")
-                    if value(answers[id]) != nil { question.state = .answered }
+                    }.joined(separator: Question.pathSeparator)
                     tree.questions.append(question)
                     item.asks = true
                 }
                 tree.leaves.append(item)
             }
         }
+        tree.take(answers)
         return tree
     }
+
+    /// Which of its questions have been answered, and how, by what the answers file holds.
+    mutating func take(_ answers: [String: Any]) {
+        self.answers = [:]
+        for index in questions.indices {
+            let given = LeafAnswer(answers[Self.leaf(of: questions[index].id)], to: questions[index])
+            questions[index].state = given == nil ? .open : .answered
+            self.answers[questions[index].id] = given
+        }
+    }
+
+    /// The leaf's own id, out of its question's.
+    static func leaf(of id: String) -> String { id.hasPrefix(idPrefix) ? String(id.dropFirst(idPrefix.count)) : id }
 
     private static func item(_ leaf: [String: Any], id: String, source: String, branch: String, title: String, state: String,
                              kind: String) -> Item {
@@ -222,7 +251,12 @@ public struct WorkTree: Sendable, Equatable {
     private static func lines(_ value: Any?) -> [String] { (value as? [String]) ?? text(value).map { [$0] } ?? [] }
 
     private static func links(_ value: Any?) -> [Question.Link] {
-        (value as? [[String]] ?? []).filter { $0.count == 2 }.map { Question.Link(name: $0[0], url: $0[1]) }
+        (value as? [[String]] ?? []).filter { $0.count == 2 && isPage($0[1]) }.map { Question.Link(name: $0[0], url: $0[1]) }
+    }
+
+    /// The contract knows only pages: an address that opens something else is not offered.
+    private static func isPage(_ url: String) -> Bool {
+        URL(string: url).map { ["http", "https"].contains($0.scheme?.lowercased()) && $0.host != nil } ?? false
     }
 
     /// Several questions in one leaf: plain words, or with a recommendation each.
@@ -265,7 +299,7 @@ public struct WorkTree: Sendable, Equatable {
         var question = Question(id: idPrefix + id, origin: .tree(folder: folder, source: source, leaf: id), kind: ours, title: title,
                                 parts: parts, revision: "")
         question.why = text(leaf["summary"])
-        question.advice = several.contains(where: { $0.advice != nil }) ? nil : advice
+        if several.contains(where: { $0.advice != nil }) { question.adviceBeside = advice } else { question.advice = advice }
         question.steps = lines(leaf["steps"])
         question.expect = text(leaf["expect"])
         question.build = text(leaf["build"])
@@ -274,6 +308,7 @@ public struct WorkTree: Sendable, Equatable {
         question.minutes = leaf["minutes"] as? Int
         question.silent = text(leaf["silent"])
         question.known = text(leaf["known"])
+        question.note = text(leaf["note"])
         question.revision = digest(question.content)
         return question
     }
@@ -315,7 +350,7 @@ public struct WorkTree: Sendable, Equatable {
         case .no: out["opt"] = "no"
         case .noChanges: out["opt"] = "ok"
         case .hasChanges: out["opt"] = "edits"
-        case .notNeeded: texts.append("Not needed")
+        case .notNeeded: texts.append(Reply.Verdict.notNeeded.plain)
         case .picks(let picks):
             // Several questions, or one of them: the page numbers them as soon as they are
             // `questions`, and then each has a title.

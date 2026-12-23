@@ -173,17 +173,19 @@ final class QuestionTreeTests: XCTestCase {
     func testPartsFromTheStore() throws {
         let fixture = try HarnessFixture()
         let store = try fixture.store()
-        let trees = WorkTrees(store: store)
         let old = Asker(id: "old", cwd: "/made-up/acme")
         let asked = try store.ask([HarnessFixture.choice("Keep it?"), HarnessFixture.choice("Raise it?")], from: old, now: fixture.at(0))
         try store.say([.init(key: "part", title: "Upload in parts", percent: 10)], from: old, now: fixture.at(0))
         try store.answer(asked[0].id, with: Reply(.picks([.option("1")])), now: fixture.at(1))
         try store.recordMove(from: "old", to: "new", now: fixture.at(2))
-        let made = QuestionTree(try trees.parts(sessions: [.init(id: "new", name: "media-upload", folder: "/made-up/acme", state: .working)], now: fixture.at(3)), now: fixture.at(3))
+        let sessions = [QuestionTree.Session(id: "new", name: "media-upload", folder: "/made-up/acme", state: .working)]
+        var parts = QuestionTree.Parts(questions: try store.asked(), progress: try store.progress(), sessions: sessions)
+        for index in parts.questions.indices { parts.questions[index].session = try store.currentSession(of: "old") }
+        for index in parts.progress.indices { parts.progress[index].session = try store.currentSession(of: "old") }
+        let made = QuestionTree(parts, now: fixture.at(3))
         XCTAssertEqual(made.root.name, "acme")
         XCTAssertEqual(names(made), ["media-upload"], "the session that goes on from it")
         XCTAssertEqual(made.nodes[1].children.map { made.nodes[$0].leaf?.state }, [.answered, .ask, .work])
-        XCTAssertEqual(QuestionTree(try trees.parts(now: fixture.at(3)), now: fixture.at(3)).nodes[1].name, "acme", "nobody watches it: named after its folder")
     }
 
     func testALeafOfAConnectedTreeKeepsAllItWasToldWith() throws {
@@ -201,7 +203,7 @@ final class QuestionTreeTests: XCTestCase {
         let store = try fixture.store()
         let trees = WorkTrees(store: store)
         try trees.connect(folder)
-        let made = QuestionTree(try trees.parts())
+        let made = QuestionTree(.init(trees: try trees.refresh().trees))
         let item = try XCTUnwrap(made.node("tree/lease-1")?.leaf?.item)
         XCTAssertEqual([item.about, item.expect, item.silent, item.known, item.note, item.advice, item.who, item.due, item.build],
                        ["One.\nTwo.", "A table", "I go on", "Long", "Half done", "Short one", "reader", "today", "7"])

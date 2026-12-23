@@ -10,7 +10,7 @@ import SwiftUI
 struct QuestionTreeView: View {
     let section: QuestionsSection
     @ObservedObject var model: QuestionsModel
-    /// The question or the branch to show; nil: all of it.
+    /// The question or the branch to move to; nil: it stays where it was left.
     let at: String?
 
     private var canvas: TreeCanvasModel { section.canvas }

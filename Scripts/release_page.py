@@ -96,7 +96,7 @@ def draw(page, lang):
         page = re.sub(rf'<div class="pair[^"]*" data-pair="{key}"[^>]*>',
                       f'<div class="pair{"" if known else " is-null"}" data-pair="{key}"{state}>', page)
     for key, value in shown.items():
-        text = words["null"] if value is None else str(value)
+        text = str(value) if value is not None else words["null"] if key.endswith(".times") else "…"
         page = re.sub(rf'(<(\w+)[^>]*\bdata-n="{re.escape(key)}"[^>]*>).*?(</\2>)', lambda m: m[1] + text + m[3], page)
     released = data["released"]
     page = re.sub(r'(<time data-n="released" datetime=")[^"]*', lambda m: m[1] + (released or ""), page)

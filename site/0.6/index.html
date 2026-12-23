@@ -284,6 +284,8 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 
 /* The drawings: one screen, one black panel under its notch, in the colours of the app.
    They are the same in light and dark, as the pictures on the main page are. */
+.hero .prose { max-width: 52rem; } .hero .lead { max-width: 40rem; }
+.hero .spec > div:last-child { border-bottom: 0; }
 .kicker { margin-bottom: 12px; color: var(--muted); font-size: .9375rem; }
 .preview {
   margin-bottom: 28px; padding: 10px 14px;
@@ -364,14 +366,20 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .win .st::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #e0a100; }
 .win .st .b { display: none; }
 .win.on .got, .win.on .st .b { display: block; }
+.win.free .st::before { background: #2f9e4f; }
 .win.on .st .a { display: none; }
 .win.on .st::before { background: #2f9e4f; }
 @media (max-width: 960px) {
   .screen { padding: 0 14px 40px; }
   .desk { grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 14px; }
   .desk .panel { grid-row: 1; width: 100%; max-width: 27.5rem; }
-  .side, .side.low { width: 100%; max-width: 27.5rem; padding-top: 0; gap: 10px; }
+  .side, .side.low { width: 100%; max-width: 27.5rem; padding-top: 0; gap: 8px; }
+  .desk { gap: 8px; } .desk .panel { margin-bottom: 8px; }
+  /* one line each, so that the panel and the sessions it answers are on one screen */
+  .win { display: flex; align-items: center; justify-content: space-between; } .win header { border: 0; }
+  .win header small, .win .say, .win.on .got { display: none; } .win .st { padding: 8px 11px; font-weight: 400; }
 }
+@media (max-width: 640px) { h1 br, h2 br { display: none; } }
 
 @media (max-width: 420px) { .screen .tabs span { padding-inline: 8px; } }
 
@@ -383,7 +391,8 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .node::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 1px solid rgba(255, 255, 255, .26); }
 .node:last-child::before { bottom: auto; height: 17px; }
 .node::after { content: ""; position: absolute; left: 0; top: 16px; width: 11px; border-top: 1px solid rgba(255, 255, 255, .26); }
-.node .who { color: var(--s); font-size: .8125rem; }
+.node .who { display: flex; justify-content: space-between; gap: 8px; color: var(--s); font-size: .8125rem; }
+.node .who small { font-size: .75rem; } .node[data-needs] .who small { color: var(--need); } .node.done .who small { display: none; }
 .node .qt { font-weight: 600; }
 .node .opts { display: none; overflow: hidden; margin: 7px 0 5px; border: 1px solid rgba(255, 255, 255, .1); border-radius: 11px; background: var(--card); }
 .node.open .opts { display: grid; }
@@ -408,7 +417,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .track { position: relative; height: 14px; margin: 7px 0 6px; border-radius: 4px; background: rgba(255, 255, 255, .07); }
 .track span { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
 .track .one { left: 9%; width: 36%; background: linear-gradient(90deg, #8d8269, var(--cream)); }
-.track .two { left: calc(45% + 2px); width: 24%; border: 1px dashed rgba(255, 237, 200, .8); background: rgba(255, 237, 200, .1); transform-origin: 0 50%; }
+.track .two { left: calc(45% + 2px); width: 32%; border: 1px dashed rgba(255, 237, 200, .8); background: rgba(255, 237, 200, .1); transform-origin: 0 50%; }
 .track i { position: absolute; top: 0; bottom: 0; left: 25%; width: 2px; background: #fff; box-shadow: 0 0 0 1.5px #000; }
 .next { color: var(--s); font-size: .8125rem; } .next b { color: var(--p); font-weight: 600; }
 .mail { margin: 0; padding: 0; list-style: none; }
@@ -421,13 +430,21 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .duo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 30rem); gap: 48px; align-items: center; }
 .duo > .screen { margin-top: 0; }
 .duo .panel { max-width: 26rem; margin: 0 auto; }
-.duo .strap { margin-bottom: 30px; }
-@media (max-width: 960px) { .duo { grid-template-columns: minmax(0, 1fr); gap: 28px; } }
+.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 48px; align-items: stretch; }
+.section + .section > .two::before { grid-column: 1 / -1; }
+.two .col { display: flex; flex-direction: column; }
+.two .screen { flex: 1; margin-top: 28px; padding-bottom: 44px; }
+.two .panel { max-width: 26rem; margin: 0 auto; }
+.two .strap { max-width: 22rem; margin-bottom: 32px; }
+@media (max-width: 960px) {
+  .duo, .two { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+  .two { row-gap: 56px; } .section + .section > .two::before { margin-bottom: 0; }
+}
 .cardtop { display: flex; align-items: center; gap: 8px; }
-.cardtop > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--s); font-size: .8125rem; }
-.cardtop b { color: var(--cream); font-weight: 600; }
+.cardtop > span:nth-child(2) { flex: 1; min-width: 0; }
+.cardtop b { display: block; font-weight: 600; } .cardtop small { display: block; color: var(--s); font-size: .75rem; }
 .strip { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; margin-top: 9px; color: var(--s); font-size: .8125rem; }
-.strip span { display: inline-flex; align-items: center; gap: 5px; } .strip .now { color: var(--p); font-weight: 600; }
+.strip [hidden] { display: none; } .strip span:not([hidden]) { display: inline-flex; align-items: center; gap: 5px; } .strip .now { color: var(--p); font-weight: 600; } .strip span + span::before { content: "›"; color: var(--s); font-weight: 400; }
 .bag { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; padding: 0; list-style: none; }
 .bag li { padding: 3px 9px; border-radius: 9px; background: rgba(255, 255, 255, .1); font-size: .8125rem; }
 .bag li::before { content: "✓ "; color: var(--cream); }
@@ -455,7 +472,6 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .glim[data-m="content"] .f-content, .glim[data-m="ticklish"] .f-ticklish, .glim[data-m="furious"] .f-furious,
 .glim[data-m="sulk"] .f-sulk, .glim[data-m="party"] .f-party, .glim[data-m="tears"] .f-tears { display: inline; }
 .glim .hot { opacity: 0; } .glim[data-m="furious"] .hot { opacity: .55; }
-.glim .wet { opacity: 0; } .glim[data-m="tears"] .wet { opacity: .3; }
 .glim .bod { transform-origin: 30px 49px; }
 .js #rub { cursor: grab; }
 @media (max-width: 640px) {
@@ -478,9 +494,9 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 /* Before and after */
 .charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 48px; max-width: 57rem; margin: 0 auto; padding: 40px 36px 34px; }
 .charts::before, .charts::after { display: block; }
-.pair h3 { font-size: 1rem; }
-.pair > p { margin-top: 4px; color: var(--s); font-size: .875rem; line-height: 1.5; }
-.pair .times { min-height: 1.35em; margin: 8px 0 10px; color: var(--p); font-size: 1.625rem; font-weight: 600; line-height: 1.2; letter-spacing: -.01em; }
+.pair h3 { color: var(--s); font-size: .9375rem; }
+.pair .why { margin-top: 12px; color: var(--s); font-size: .875rem; line-height: 1.5; }
+.pair .times { min-height: 1.35em; margin: 4px 0 12px; color: var(--p); font-size: 1.625rem; font-weight: 600; line-height: 1.2; letter-spacing: -.01em; }
 .bars { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 8px 10px; align-items: center; margin: 0; font-size: .8125rem; }
 .bars dt { color: var(--s); }
 .bars dd { display: contents; }
@@ -499,7 +515,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 
 /* Before a scene is seen: what is still to arrive in it. Only the script sets this. */
 @media (prefers-reduced-motion: no-preference) {
-  .cold .mail li, .cold :is(.two, .next), .cold .tool, .cold .then { visibility: hidden; }
+  .cold .mail li, .cold :is(.two, .next), .cold .term p:nth-child(n + 2) { visibility: hidden; }
   .cold .pair:not(.is-null) .fill { transform: translateX(-100%); }
   .cold .pair:not(.is-null) :is(b, .times) { opacity: 0; }
 }
@@ -508,6 +524,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .gone { display: grid; gap: 28px 48px; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 28px; }
 .gone h3 { margin-bottom: 6px; } .gone p { color: var(--muted); }
 .gone s { text-decoration-thickness: 1.5px; }
+.more { max-width: 40rem; margin-top: 28px; color: var(--muted); }
 @media (max-width: 760px) { .gone { grid-template-columns: minmax(0, 1fr); } }
 .get { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; margin-top: 24px; }
 .get pre { flex: 0 1 auto; }
@@ -523,7 +540,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <symbol id="glim-calm" class="glim" data-m="content" viewBox="0 0 60 56">
               <circle cx="30" cy="30" r="34" fill="url(#glow)"/>
               <g class="bod"><g fill="#cdbc96"><ellipse cx="21" cy="49.5" rx="6" ry="2.9"/><ellipse cx="39" cy="49.5" rx="6" ry="2.9"/></g><g fill="#f0e0ba"><ellipse cx="6" cy="37" rx="3.2" ry="5" transform="rotate(24 6 37)"/><ellipse cx="54" cy="37" rx="3.2" ry="5" transform="rotate(-24 54 37)"/></g>
-              <path fill="url(#body)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/><path class="hot" fill="url(#hot)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/><path class="wet" fill="#8a97a8" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/>
+              <path fill="url(#body)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/><path class="hot" fill="url(#hot)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/>
               <g fill="#ff7f98" opacity=".34"><ellipse cx="14.5" cy="35.5" rx="3.8" ry="2.4"/><ellipse cx="45.5" cy="35.5" rx="3.8" ry="2.4"/></g><g class="f f-content" fill="#2a2218"><path class="ink" stroke-width="3.4" d="M15.5 21.5q5-4 10-1.5M34.5 20q5-2.5 10 1.5"/><ellipse cx="22" cy="30" rx="3.1" ry="4.2"/><ellipse cx="38" cy="30" rx="3.1" ry="4.2"/><g fill="#fff"><circle cx="23.1" cy="28.4" r="1.2"/><circle cx="39.1" cy="28.4" r="1.2"/></g><path class="ink" stroke-width="2" d="M25 37.5q5 4.5 10 0"/></g></g>
             </symbol>
     <radialGradient id="hot" cx=".5" cy=".3" r=".8"><stop offset="0" stop-color="#ff5b45"/><stop offset="1" stop-color="#ffb37a"/></radialGradient>
@@ -548,7 +565,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     </a>
     <nav aria-label="Main">
       <ul>
-        <li class="optional"><a href="#faster">Before and after</a></li>
+        <li class="optional"><a href="#faster">Less waiting</a></li>
         <li><a href="#get">Install</a></li>
         <li><a href="https://github.com/efim0v/brow">GitHub</a></li>
       </ul>
@@ -568,8 +585,8 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <!-- preview --><p class="preview" role="note">Preview. The speed is not measured yet, and the release has no date.</p>
       <div class="prose">
         <p class="kicker">Brow 0.6&nbsp;· <time data-n="released" datetime="">date to be set</time></p>
-        <h1 id="hero-title">Your agents ask in one place, and talk to each other</h1>
-        <p class="lead">Ten Claude Code sessions, ten terminals, and one of them waits for you. Which one? In Brow 0.6 they all leave their questions in one place, in the notch of your MacBook. You answer, and the session goes on.</p>
+        <h1 id="hero-title">Your agents ask in one place,<br> and talk to each other</h1>
+        <p class="lead">Ten Claude Code sessions, ten terminals, and one of them waits for you. Which one? In Brow 0.6 they leave their questions in one place, in the notch of your MacBook. You answer, and the session goes on.</p>
         <p class="actions">
           <a class="button" href="https://github.com/efim0v/brow/releases/latest/download/Brow.zip">Download Brow</a>
           <a href="/brow/">What Brow is</a>
@@ -587,7 +604,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
                 <p class="st"><span class="a">Waits for you</span><span class="b">Working</span></p>
               </div>
               <div class="win" data-win="checkout">
-                <header><i class="d pers"></i>checkout-redesign <small>Personal</small></header>
+                <header><i class="d team"></i>checkout-redesign <small>Team</small></header>
                 <p class="say">● Old orders still use the first address format.</p>
                 <p class="say got">❯ <b>Yes, for old orders</b></p>
                 <p class="st"><span class="a">Waits for you</span><span class="b">Working</span></p>
@@ -597,14 +614,14 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
               <div class="ears"><span><i class="d"></i>58%<svg class="glim" data-m="content" viewBox="0 0 60 56" width="116" height="108" aria-hidden="true" focusable="false">
               <circle cx="30" cy="30" r="34" fill="url(#glow)"/>
               <g class="bod"><g fill="#cdbc96"><ellipse cx="21" cy="49.5" rx="6" ry="2.9"/><ellipse cx="39" cy="49.5" rx="6" ry="2.9"/></g><g fill="#f0e0ba"><ellipse cx="6" cy="37" rx="3.2" ry="5" transform="rotate(24 6 37)"/><ellipse cx="54" cy="37" rx="3.2" ry="5" transform="rotate(-24 54 37)"/></g>
-              <path fill="url(#body)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/><path class="hot" fill="url(#hot)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/><path class="wet" fill="#8a97a8" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/>
+              <path fill="url(#body)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/><path class="hot" fill="url(#hot)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/>
               <g fill="#ff7f98" opacity=".34"><ellipse cx="14.5" cy="35.5" rx="3.8" ry="2.4"/><ellipse cx="45.5" cy="35.5" rx="3.8" ry="2.4"/></g><g class="f f-content" fill="#2a2218"><path class="ink" stroke-width="3.4" d="M15.5 21.5q5-4 10-1.5M34.5 20q5-2.5 10 1.5"/><ellipse cx="22" cy="30" rx="3.1" ry="4.2"/><ellipse cx="38" cy="30" rx="3.1" ry="4.2"/><g fill="#fff"><circle cx="23.1" cy="28.4" r="1.2"/><circle cx="39.1" cy="28.4" r="1.2"/></g><path class="ink" stroke-width="2" d="M25 37.5q5 4.5 10 0"/></g><g class="f f-party" fill="#2a2218"><path class="ink" stroke-width="3.4" d="M15 18.500q5-5 10-2M35 16.500q5-3 10 2"/><path class="ink" stroke-width="2.6" d="M18 31q4-6.5 8 0M34 31q4-6.5 8 0"/><path fill="#4c1a26" d="M22.5 35.500h15q-1 9-7.5 9t-7.5-9z"/><path fill="#ff8c9e" d="M26 42.500q4-3 8 0-2 2-4 2t-4-2z"/></g></g>
             </svg></span><span>72%<i class="d warm"></i></span></div>
-              <div class="tabs"><span>Limits</span><span>Projects</span><span class="on">Questions <b>3</b></span><span>Agents</span></div>
+              <div class="tabs"><span>Limits</span><span>Projects</span><span class="on">Questions <b>2</b></span><span>Agents</span></div>
               <p class="proj">acme-shop <small>2 open</small></p>
               <ul class="tree">
-                <li class="node open" data-q="media">
-                  <div class="who">media-upload</div>
+                <li class="node open" data-q="media" data-needs>
+                  <div class="who">media-upload <small>needs you</small></div>
                   <div class="qt">Keep the 25&nbsp;MB limit, or raise it for video?</div>
                   <div class="opts">
                     <button type="button" class="rec"><i>1</i><span>200 MB, video only</span><small>Claude suggests</small></button>
@@ -612,8 +629,8 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
                   </div>
                   <div class="ans"></div>
                 </li>
-                <li class="node" data-q="checkout">
-                  <div class="who">checkout-redesign</div>
+                <li class="node" data-q="checkout" data-needs>
+                  <div class="who">checkout-redesign <small>needs you</small></div>
                   <div class="qt">Keep the old address format?</div>
                   <div class="opts">
                     <button type="button" class="rec"><i>1</i><span>Yes, for old orders</span><small>Claude suggests</small></button>
@@ -625,7 +642,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
               <p class="proj">field-notes <small>1 open</small></p>
               <ul class="tree">
                 <li class="node" data-q="sync">
-                  <div class="who">offline-sync</div>
+                  <div class="who">offline-sync <small>can wait</small></div>
                   <div class="qt">Two edits of one note. Which one wins?</div>
                   <div class="opts">
                     <button type="button" class="rec"><i>1</i><span>Keep both and ask</span><small>Claude suggests</small></button>
@@ -637,24 +654,23 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
               <p class="quiet">Nothing waits for you.</p>
             </div>
             <div class="side low">
-              <div class="win" data-win="sync">
-                <header><i class="d team"></i>offline-sync <small>Team</small></header>
+              <div class="win free" data-win="sync">
+                <header><i class="d pers"></i>offline-sync <small>Personal</small></header>
                 <p class="say">● One note was edited on two devices.</p>
                 <p class="say got">❯ <b>Keep both and ask</b></p>
-                <p class="st"><span class="a">Waits for you</span><span class="b">Working</span></p>
+                <p class="st"><span class="a">Working on the rest</span><span class="b">Working</span></p>
               </div>
             </div>
           </div>
           <button type="button" class="again">Play it again</button>
         </div>
-        <figcaption>Try it. Pick an answer and watch it go back to the session that asked. <span class="demo-note">All demos show made-up demo data.</span></figcaption>
+        <figcaption>Try it: pick an answer and watch it go back to the session that asked. Everything in these pictures is made up.</figcaption>
       </figure>
 
       <dl class="spec">
-        <div><dt>The agent doesn’t stop</dt><dd>It leaves the question, a few options and its own advice. Then it goes on with whatever doesn’t need the answer.</dd></div>
-        <div><dt>You answer when it suits you</dt><dd>One question at a time. Pick an option or write your own. Sessions that stand still come first.</dd></div>
-        <div><dt>The answer finds its session</dt><dd>Also when the session has moved to another account since. If it is closed, Brow keeps the answer until you resume it.</dd></div>
-        <div><dt>It stays with you</dt><dd>Brow keeps the questions in a file on your Mac, and an answer goes only to the session that asked. All of this is off until you turn it on.</dd></div>
+        <div><dt>The agent keeps working</dt><dd>It leaves the question with its own advice and gets on with the rest. A session that can’t go on without you is at the top of the list.</dd></div>
+        <div><dt>The answer finds its session</dt><dd>Even if you’ve moved the session to another account since. If it’s closed, the answer waits until you resume it.</dd></div>
+        <div><dt>You turn it on once</dt><dd>It’s off until you do. After that, new sessions know how to ask. The questions are kept in a file on your Mac.</dd></div>
       </dl>
     </div>
   </section>
@@ -663,8 +679,8 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <div class="wrap">
       <div class="prose text">
         <h2 id="agents-title">Claude Code sessions on different accounts can talk to each other</h2>
-        <p>Claude Code sessions can write to each other, but only inside one account. Your work session and your personal one are strangers, even on the same Mac. Brow connects them.</p>
-        <p>They also take turns. There is one test server and three agents want it. One takes it until three o’clock, the next one sees that and gets in line. Nobody breaks anybody’s test run. And a message is only a message: it never counts as your yes.</p>
+        <p>Inside one account, a session could already message another. But your work session and your personal one were strangers, even on the same Mac. Brow introduces them.</p>
+        <p>Say there’s one test server and two agents want it. One takes it until three. The other sees that and gets in line. It’s an agreement, not a lock. And a message from another agent never counts as your yes.</p>
       </div>
       <figure>
         <div class="screen" id="scene-messages" data-scene="messages">
@@ -702,7 +718,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
           </div>
           <button type="button" class="again">Play it again</button>
         </div>
-        <figcaption>The new Agents tab: who has what and until when, and who wrote to whom.</figcaption>
+        <figcaption>The new Agents tab: who has what, until when, and who wrote to whom.</figcaption>
       </figure>
     </div>
   </section>
@@ -710,11 +726,11 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
   <section class="section" id="move" aria-labelledby="move-title">
     <div class="wrap"><div class="duo">
       <div class="text">
-        <h2 id="move-title">Move a session to another account of yours in one click</h2>
-        <p>You started on the work account, and it turned into your own project. Before, you had to close the session, wait until Brow noticed, find it again and open it under the other account. Now you press one button.</p>
-        <p>The conversation, the subagents, the goal and the task list go along. The original stays where it was. Work in the background stops for a moment, and Claude is told to pick it up.</p>
-        <p>Each session has its own list of accounts, in your order. You know best how big the job is and where it belongs.</p>
-        <p class="small">Brow is for accounts that are all yours, each with its own sign-in. It doesn’t copy sign-ins, and it doesn’t raise any limit. Anthropic’s <a href="https://www.anthropic.com/legal/consumer-terms">Consumer Terms</a> apply to each of them.</p>
+        <h2 id="move-title">Move a session to another of your accounts in one click</h2>
+        <p>You started on the work account, and it turned into your own project. Before, you closed the session, waited until Brow noticed, found it again and opened it under the other account. Now it’s one button.</p>
+        <p>The conversation, the subagents, the goal and the task list go along. Claude is told to pick up what was running in the background. The original stays where it was.</p>
+        <p>Each session has its own list of accounts, in the order you choose. The button goes to the next one.</p>
+        <p class="small">Brow is for accounts that are all yours. It doesn’t copy sign-ins and doesn’t raise any limit. <a href="https://www.anthropic.com/legal/consumer-terms">Anthropic’s terms</a> apply to each account.</p>
         <p class="small"><a href="/brow/move-session-to-another-account/">Moving a Claude Code session to another account, step by step</a></p>
       </div>
       <div class="screen" id="scene-move" data-scene="move">
@@ -722,12 +738,12 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
           <div class="ears"><span><i class="d"></i>58%<svg class="glim" width="30" height="28" viewBox="0 0 60 56" aria-hidden="true" focusable="false"><use href="#glim-calm"/></svg></span><span>72%<i class="d warm"></i></span></div>
           <div class="tabs"><span>Limits</span><span class="on">Projects</span><span>Questions</span><span>Agents</span></div>
           <div class="pcard">
-            <div class="cardtop"><i class="ring"></i><span><b data-state>Working</b> · field-notes</span><button type="button" class="pbtn" data-move>Switch to Work</button></div>
+            <div class="cardtop"><i class="ring"></i><span><b>field-notes</b><small data-state>Working</small></span><button type="button" class="pbtn" data-move>Switch to Team</button></div>
             <dl class="lines"><dt>you</dt><dd>now add a search over the old notes</dd><dt>claude</dt><dd class="c">Search works. Writing the tests for it.</dd></dl>
-            <div class="strip"><span><i class="d work"></i>Work</span>›<span class="now"><i class="d pers"></i>Personal</span>›<span><i class="d team"></i>Team</span></div>
+            <div class="strip"><span data-a="work"><i class="d work"></i>Work</span><span data-a="pers" class="now"><i class="d pers"></i>Personal</span><span data-a="team"><i class="d team"></i>Team</span></div>
             <ul class="bag"><li>conversation</li><li>3 subagents</li><li>goal</li><li>task list</li></ul>
           </div>
-          <p class="cap">ACCOUNTS FOR THIS SESSION, IN YOUR ORDER</p>
+          <p class="cap">ACCOUNTS FOR THIS SESSION <span>in your order</span></p>
           <div class="queue">
             <button type="button" data-a="work" aria-pressed="true"><i class="n">1</i><i class="d work"></i><span>Work</span><small>week 41%</small></button>
             <button type="button" data-a="pers" aria-pressed="true"><i class="n">2</i><i class="d pers"></i><span>Personal</span><small>week 12%</small></button>
@@ -739,127 +755,125 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     </div></div>
   </section>
 
-  <section class="section" id="limits" aria-labelledby="limits-title">
-    <div class="wrap"><div class="duo">
-      <div class="text">
-        <h2 id="limits-title">Agents see their own limits and slow down</h2>
-        <p>“Keep an eye on the limits and don’t rush.” You could always say that. The agent just had nothing to look at.</p>
-        <p>Now it can ask Brow how much of the week is used and when it resets. If it’s going too fast, it runs fewer agents at once. Under the hood this is a small MCP server that comes with the app.</p>
+  <section class="section" id="faster" aria-labelledby="faster-title">
+    <div class="wrap">
+      <div class="prose text">
+        <h2 id="faster-title">Less waiting</h2>
+        <p>Same Mac, same projects. First 0.5.2, then 0.6. Shorter is better.</p>
       </div>
-      <div class="screen" id="scene-limits" data-scene="limits">
-        <div class="panel strap"><div class="ears"><span><i class="d"></i>58%<svg class="glim" width="30" height="28" viewBox="0 0 60 56" aria-hidden="true" focusable="false"><use href="#glim-calm"/></svg></span><span>72%<i class="d warm"></i></span></div></div>
-        <div class="term">
-          <p class="you">❯ keep an eye on the weekly limit and go evenly</p>
-          <p class="tool">brow · limits<br>week 72%, resets Fri 12:00<br>a bit fast, 4 agents at most</p>
-          <p class="then">● Going on with 4 agents instead of 7. I’ll look again in half an hour.</p>
+      <div class="screen" id="scene-charts" data-scene="charts">
+        <div class="panel charts">
+          <div class="pair is-null" data-pair="sessions_shown">
+            <h3>You open Brow</h3>
+            <p class="times" data-n="sessions_shown.times">to be measured</p>
+            <dl class="bars">
+              <dt>0.5.2</dt><dd class="before"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="sessions_shown.before">…</b></dd>
+              <dt>0.6</dt><dd class="after"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="sessions_shown.after">…</b></dd>
+            </dl>
+            <p class="why">Brow shows the list it had last time and checks for changes in the background.</p>
+          </div>
+          <div class="pair is-null" data-pair="projects_scanned">
+            <h3>All your projects with their branches</h3>
+            <p class="times" data-n="projects_scanned.times">to be measured</p>
+            <dl class="bars">
+              <dt>0.5.2</dt><dd class="before"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="projects_scanned.before">…</b></dd>
+              <dt>0.6</dt><dd class="after"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="projects_scanned.after">…</b></dd>
+            </dl>
+            <p class="why">Brow used to ask git folder by folder. Now it asks once per repository, several at a time.</p>
+          </div>
+          <div class="pair is-null" data-pair="branch_picked">
+            <h3>You pick another branch in Stats</h3>
+            <p class="times" data-n="branch_picked.times">to be measured</p>
+            <dl class="bars">
+              <dt>0.5.2</dt><dd class="before"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="branch_picked.before">…</b></dd>
+              <dt>0.6</dt><dd class="after"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="branch_picked.after">…</b></dd>
+            </dl>
+            <p class="why">The new count starts right away. It used to wait until the old one was done.</p>
+          </div>
+          <div class="pair is-null" data-pair="lines_counted">
+            <h3>Lines of code after a restart</h3>
+            <p class="times" data-n="lines_counted.times">to be measured</p>
+            <dl class="bars">
+              <dt>0.5.2</dt><dd class="before"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="lines_counted.before">…</b></dd>
+              <dt>0.6</dt><dd class="after"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="lines_counted.after">…</b></dd>
+            </dl>
+            <p class="why">What hasn’t changed isn’t read again.</p>
+          </div>
+          <p class="how">Each pair has its own scale. Median of <b data-n="runs">…</b> runs on a <b data-n="mac">…</b>, <b data-n="measured">…</b>, with <b data-n="repositories">…</b> repositories and <b data-n="sessions">…</b> sessions. Yours will differ.</p>
         </div>
         <button type="button" class="again">Play it again</button>
       </div>
-    </div></div>
+    </div>
   </section>
 
-  <section class="section" id="session" aria-labelledby="session-title">
-    <div class="wrap"><div class="duo">
-      <div class="text">
-        <h2 id="session-title">“What was this session about?”</h2>
-        <p>Click its card. Your last questions and Claude’s last answers, the tokens of today and this week, and the subagents at work right now.</p>
-        <p>The card itself is right again too. Sometimes it showed something you had asked long ago. That was a bug.</p>
-      </div>
-      <div class="screen" data-scene="session">
-        <div class="panel">
-          <div class="ears"><span><i class="d"></i>58%<svg class="glim" width="30" height="28" viewBox="0 0 60 56" aria-hidden="true" focusable="false"><use href="#glim-calm"/></svg></span><span>72%<i class="d warm"></i></span></div>
-          <div class="cardtop"><i class="ring"></i><span><b>checkout-redesign</b> · acme-shop</span><span class="pbtn">Go</span></div>
-          <p class="cap">LAST</p>
-          <dl class="lines" style="margin-top:0"><dt>you</dt><dd>make the address step check as I type</dd><dt>claude</dt><dd class="c">9 of 12 checkout tests pass. Fixing the postcode rule.</dd><dt>you</dt><dd>and keep the old error texts</dd><dt>claude</dt><dd class="c">Kept. Two of them were never shown.</dd></dl>
-          <p class="cap">WAITS FOR YOU</p>
-          <div>Keep the old address format?</div>
-          <p class="cap">TOKENS</p>
-          <table class="nums"><thead><tr><th scope="col"></th><th scope="col">today</th><th scope="col">7 days</th></tr></thead><tbody><tr><th scope="row">Written</th><td>1.2M</td><td>9.4M</td></tr><tr><th scope="row">by subagents</th><td>1.1M</td><td>8.8M</td></tr><tr><th scope="row">Read, mostly from cache</th><td>316M</td><td>4.2B</td></tr></tbody></table>
-          <p class="cap">SUBAGENTS</p>
-          <ul class="subs"><li><i class="ring"></i>Fix the postcode rule<small>6 min</small></li><li><i class="ring"></i>Review the validator<small>2 min</small></li></ul>
+  <section class="section">
+    <div class="wrap two">
+      <div class="col" id="limits">
+        <div class="text">
+          <h2>Agents see their own limits</h2>
+          <p>“Keep an eye on the limits” was easy to say, but the agent had nowhere to look. Now it can ask Brow how much is used and when it resets, and it can wait for the reset. It’s a small MCP server that comes with the app.</p>
+        </div>
+        <div class="screen" id="scene-limits" data-scene="limits">
+          <div class="panel strap"><div class="ears"><span><i class="d"></i>58%<svg class="glim" width="30" height="28" viewBox="0 0 60 56" aria-hidden="true" focusable="false"><use href="#glim-calm"/></svg></span><span>72%<i class="d warm"></i></span></div></div>
+          <div class="term">
+            <p class="you">❯ keep an eye on the weekly limit and go evenly</p>
+            <p class="tool">brow · limits<br>week: 72% used<br>resets Fri 12:00, in 2d 4h</p>
+            <p class="then">● 28% left for two days. I’ll go on with 4 agents instead of 7.</p>
+            <p class="you">❯ run the full tests when it has reset</p>
+            <p class="tool">brow · wait<br>until Fri 12:00</p>
+            <p class="then">● Waiting. I’ll start them then.</p>
+          </div>
+          <button type="button" class="again">Play it again</button>
         </div>
       </div>
-    </div></div>
+      <div class="col" id="session">
+        <div class="text">
+          <h2>“What was this session about?”</h2>
+          <p>Click its card. Your last questions, Claude’s last answers, the tokens, and the subagents at work right now. The card itself can be trusted again too: sometimes it showed something you had asked long ago.</p>
+        </div>
+        <div class="screen" data-scene="session">
+          <div class="panel">
+            <div class="ears"><span><i class="d"></i>58%<svg class="glim" width="30" height="28" viewBox="0 0 60 56" aria-hidden="true" focusable="false"><use href="#glim-calm"/></svg></span><span>72%<i class="d warm"></i></span></div>
+            <div class="cardtop"><i class="ring"></i><span><b>checkout-redesign</b><small>acme-shop</small></span><span class="pbtn">Go</span></div>
+            <p class="cap">LAST</p>
+            <dl class="lines" style="margin-top:0"><dt>you</dt><dd>make the address step check as I type</dd><dt>claude</dt><dd class="c">9 of 12 checkout tests pass. Fixing the postcode rule.</dd><dt>you</dt><dd>and keep the old error texts</dd><dt>claude</dt><dd class="c">Kept. Two of them were never shown.</dd></dl>
+            <p class="cap">TOKENS</p>
+            <table class="nums"><thead><tr><th scope="col"></th><th scope="col">today</th><th scope="col">7 days</th></tr></thead><tbody><tr><th scope="row">Written</th><td>1.2M</td><td>9.4M</td></tr><tr><th scope="row">by subagents</th><td>1.1M</td><td>8.8M</td></tr></tbody></table>
+            <p class="cap">SUBAGENTS</p>
+            <ul class="subs"><li><i class="ring"></i>Fix the postcode rule<small>6 min</small></li><li><i class="ring"></i>Review the validator<small>2 min</small></li></ul>
+          </div>
+        </div>
+      </div>
+    </div>
   </section>
 
   <section class="section" id="glim" aria-labelledby="glim-title">
     <div class="wrap">
       <div class="prose text">
         <h2 id="glim-title">Glim has feelings now</h2>
-        <p>Glim, the small pet beside the notch, used to take everything calmly. Not any more. Go on, rub the first one with your pointer. On a phone, tap it a few times.</p>
+        <p>Glim, the small pet by the notch, used to take everything calmly. Go on, rub the first one. On a phone, tap it a few times.</p>
       </div>
       <div class="screen" data-scene="glim">
         <div class="panel moods">
           <div><svg class="glim" data-m="content" viewBox="0 0 60 56" width="116" height="108" id="rub" role="button" tabindex="0" aria-label="Glim. Rub it, or press Enter a few times" aria-describedby="rub-say" data-words="{&quot;content&quot;: [&quot;Content&quot;, &quot;For now.&quot;], &quot;ticklish&quot;: [&quot;Ticklish&quot;, &quot;Hee hee.&quot;], &quot;furious&quot;: [&quot;Furious&quot;, &quot;Hands off!&quot;], &quot;sulk&quot;: [&quot;Sulking&quot;, &quot;Give it a moment.&quot;]}">
               <circle cx="30" cy="30" r="34" fill="url(#glow)"/>
               <g class="bod"><g fill="#cdbc96"><ellipse cx="21" cy="49.5" rx="6" ry="2.9"/><ellipse cx="39" cy="49.5" rx="6" ry="2.9"/></g><g fill="#f0e0ba"><ellipse cx="6" cy="37" rx="3.2" ry="5" transform="rotate(24 6 37)"/><ellipse cx="54" cy="37" rx="3.2" ry="5" transform="rotate(-24 54 37)"/></g>
-              <path fill="url(#body)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/><path class="hot" fill="url(#hot)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/><path class="wet" fill="#8a97a8" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/>
+              <path fill="url(#body)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/><path class="hot" fill="url(#hot)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/>
               <g fill="#ff7f98" opacity=".34"><ellipse cx="14.5" cy="35.5" rx="3.8" ry="2.4"/><ellipse cx="45.5" cy="35.5" rx="3.8" ry="2.4"/></g><g class="f f-content" fill="#2a2218"><path class="ink" stroke-width="3.4" d="M15.5 21.5q5-4 10-1.5M34.5 20q5-2.5 10 1.5"/><ellipse cx="22" cy="30" rx="3.1" ry="4.2"/><ellipse cx="38" cy="30" rx="3.1" ry="4.2"/><g fill="#fff"><circle cx="23.1" cy="28.4" r="1.2"/><circle cx="39.1" cy="28.4" r="1.2"/></g><path class="ink" stroke-width="2" d="M25 37.5q5 4.5 10 0"/></g><g class="f f-ticklish" fill="#2a2218"><path class="ink" stroke-width="3.4" d="M15 19q5-4 10-1.5M35 17.5q5-2.5 10 1.5"/><path class="ink" stroke-width="2.4" d="M19 26.5l5.5 3-5.5 3M41 26.5l-5.5 3 5.5 3"/><path fill="#4c1a26" d="M23 36h14q-1 8-7 8t-7-8z"/><path fill="#ff8c9e" d="M26 42q4-3 8 0-2 2-4 2t-4-2z"/></g><g class="f f-furious" fill="#2a2218"><path class="ink" stroke-width="4" d="M13.5 18.500L26 25.500M46.5 18.500L34 25.5"/><path d="M18.5 27l7 3.500q-1 4-4 4t-3-7.500zM41.5 27l-7 3.500q1 4 4 4t3-7.500z"/><path class="ink" stroke-width="2.4" d="M22 41l4-3.5 4 3.5 4-3.5 4 3.5"/><path class="ink" stroke-width="2" style="stroke:#fff4d8" d="M8 12q-4-2-2-6M52 12q4-2 2-6"/></g><g class="f f-sulk" fill="#2a2218"><path class="ink" stroke-width="3.6" d="M15 23.500l10 1.500M45 23.500L35 25"/><path class="ink" stroke-width="2.4" d="M18.5 30.500h7M34.5 30.500h7"/><path class="ink" stroke-width="2" d="M26 40.500q4-3 8 0"/></g></g>
             </svg><b id="rub-say" role="status">Content</b><small id="rub-sub">For now.</small></div>
           <div><svg class="glim" data-m="party" viewBox="0 0 60 56" width="116" height="108" aria-hidden="true" focusable="false">
               <circle cx="30" cy="30" r="34" fill="url(#glow)"/>
               <g class="bod"><g fill="#cdbc96"><ellipse cx="21" cy="49.5" rx="6" ry="2.9"/><ellipse cx="39" cy="49.5" rx="6" ry="2.9"/></g><g fill="#f0e0ba"><ellipse cx="5.5" cy="22" rx="3.2" ry="5.5" transform="rotate(-28 5.5 22)"/><ellipse cx="54.5" cy="22" rx="3.2" ry="5.5" transform="rotate(28 54.5 22)"/></g>
-              <path fill="url(#body)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/><path class="hot" fill="url(#hot)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/><path class="wet" fill="#8a97a8" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/>
+              <path fill="url(#body)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/><path class="hot" fill="url(#hot)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/>
               <g fill="#ff7f98" opacity=".34"><ellipse cx="14.5" cy="35.5" rx="3.8" ry="2.4"/><ellipse cx="45.5" cy="35.5" rx="3.8" ry="2.4"/></g><g class="f f-party" fill="#2a2218"><path class="ink" stroke-width="3.4" d="M15 18.500q5-5 10-2M35 16.500q5-3 10 2"/><path class="ink" stroke-width="2.6" d="M18 31q4-6.5 8 0M34 31q4-6.5 8 0"/><path fill="#4c1a26" d="M22.5 35.500h15q-1 9-7.5 9t-7.5-9z"/><path fill="#ff8c9e" d="M26 42.500q4-3 8 0-2 2-4 2t-4-2z"/></g></g>
             </svg><b>Celebrating</b><small>A limit has renewed.</small></div>
           <div><svg class="glim" data-m="tears" viewBox="0 0 60 56" width="116" height="108" aria-hidden="true" focusable="false">
               <circle cx="30" cy="30" r="34" fill="url(#glow)"/>
               <g class="bod"><g fill="#cdbc96"><ellipse cx="21" cy="49.5" rx="6" ry="2.9"/><ellipse cx="39" cy="49.5" rx="6" ry="2.9"/></g><g fill="#f0e0ba"><ellipse cx="6" cy="37" rx="3.2" ry="5" transform="rotate(24 6 37)"/><ellipse cx="54" cy="37" rx="3.2" ry="5" transform="rotate(-24 54 37)"/></g>
-              <path fill="url(#body)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/><path class="hot" fill="url(#hot)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/><path class="wet" fill="#8a97a8" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/>
-              <g fill="#ff7f98" opacity=".34"><ellipse cx="14.5" cy="35.5" rx="3.8" ry="2.4"/><ellipse cx="45.5" cy="35.5" rx="3.8" ry="2.4"/></g><g class="f f-tears" fill="#2a2218"><path class="ink" stroke-width="3.4" d="M14.5 23.500q4-5 10.5-5.500M45.5 23.500q-4-5-10.5-5.5"/><ellipse cx="22" cy="30" rx="3.7" ry="4.6"/><ellipse cx="38" cy="30" rx="3.7" ry="4.6"/><g fill="#fff"><circle cx="23.3" cy="28.2" r="1.6"/><circle cx="39.3" cy="28.2" r="1.6"/><circle cx="20.7" cy="31.8" r=".9"/><circle cx="36.7" cy="31.8" r=".9"/></g><path class="ink" stroke-width="2.2" d="M25 41.500q5-5 10 0"/><g fill="#8fd6ff"><path class="drop" d="M19.5 35q3 4.5 0 6-3-1.5 0-6z"/><path class="drop late" d="M41 35q3 4.5 0 6-3-1.5 0-6z"/></g></g></g>
+              <path fill="url(#body)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/><path class="hot" fill="url(#hot)" d="M7 31C7 16 16 8 30 8s23 8 23 23c0 12-8 17-23 17S7 43 7 31z"/>
+              <g fill="#ff7f98" opacity=".34"><ellipse cx="14.5" cy="35.5" rx="3.8" ry="2.4"/><ellipse cx="45.5" cy="35.5" rx="3.8" ry="2.4"/></g><g class="f f-tears" fill="#2a2218"><path class="ink" stroke-width="3.6" d="M15 22q3-5 9-6.500M45 22q-3-5-9-6.5"/><path class="ink" stroke-width="2.4" d="M18.5 27l5.5 1.800M41.5 27l-5.5 1.8"/><g fill="none" stroke-linecap="round"><path stroke="#3f9be0" stroke-width="5.6" d="M20.5 32q-3 7-2.5 14M39.5 32q3 7 2.5 14"/><path stroke="#8fd6ff" stroke-width="3.4" d="M20.5 32q-3 7-2.5 14M39.5 32q3 7 2.5 14"/></g><path fill="#4c1a26" d="M23.5 35h13q1 9.5-6.5 9.500T23.5 35z"/><path fill="#ff8c9e" d="M26.5 42q3.5-3 7 0-1.5 2-3.5 2t-3.5-2z"/><ellipse cx="30" cy="52.5" rx="19" ry="1.7" fill="#5ab4f2"/><g fill="#8fd6ff"><path class="drop" d="M9 17q3 4.5 0 6-3-1.5 0-6z"/><path class="drop late" d="M51 17q3 4.5 0 6-3-1.5 0-6z"/></g></g></g>
             </svg><b>In tears</b><small>Brow was closed for days.</small></div>
         </div>
-      </div>
-    </div>
-  </section>
-
-  <section class="section" id="faster" aria-labelledby="faster-title">
-    <div class="wrap">
-      <div class="prose text">
-        <h2 id="faster-title">Before and after</h2>
-        <p>The same Mac and the same projects, first with 0.5.2, then with 0.6. Shorter is better.</p>
-      </div>
-      <div class="screen" id="scene-charts" data-scene="charts">
-        <div class="panel charts">
-          <div class="pair is-null" data-pair="sessions_shown">
-            <h3>You open Brow and want to go on</h3>
-            <p>The list of your sessions is there at once. Brow checks what changed behind it.</p>
-            <p class="times" data-n="sessions_shown.times">to be measured</p>
-            <dl class="bars">
-              <dt>0.5.2</dt><dd class="before"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="sessions_shown.before">to be measured</b></dd>
-              <dt>0.6</dt><dd class="after"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="sessions_shown.after">to be measured</b></dd>
-            </dl>
-          </div>
-          <div class="pair is-null" data-pair="projects_scanned">
-            <h3>All projects with their branches</h3>
-            <p>Brow used to ask git about every folder, one after another. Now it asks each repository once.</p>
-            <p class="times" data-n="projects_scanned.times">to be measured</p>
-            <dl class="bars">
-              <dt>0.5.2</dt><dd class="before"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="projects_scanned.before">to be measured</b></dd>
-              <dt>0.6</dt><dd class="after"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="projects_scanned.after">to be measured</b></dd>
-            </dl>
-          </div>
-          <div class="pair is-null" data-pair="branch_picked">
-            <h3>You pick another branch in Stats</h3>
-            <p>The new count starts right away and doesn’t queue behind the old one.</p>
-            <p class="times" data-n="branch_picked.times">to be measured</p>
-            <dl class="bars">
-              <dt>0.5.2</dt><dd class="before"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="branch_picked.before">to be measured</b></dd>
-              <dt>0.6</dt><dd class="after"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="branch_picked.after">to be measured</b></dd>
-            </dl>
-          </div>
-          <div class="pair is-null" data-pair="lines_counted">
-            <h3>Lines of code after a restart</h3>
-            <p>What hasn’t changed isn’t read again.</p>
-            <p class="times" data-n="lines_counted.times">to be measured</p>
-            <dl class="bars">
-              <dt>0.5.2</dt><dd class="before"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="lines_counted.before">to be measured</b></dd>
-              <dt>0.6</dt><dd class="after"><span class="rail"><span class="clip"><span class="fill"></span></span></span><b data-n="lines_counted.after">to be measured</b></dd>
-            </dl>
-          </div>
-          <p class="how">Each pair has its own scale. Median of <b data-n="runs">to be measured</b> runs on a <b data-n="mac">to be measured</b>, <b data-n="measured">to be measured</b>, with <b data-n="repositories">to be measured</b> repositories and <b data-n="sessions">to be measured</b> sessions. Yours will differ.</p>
-        </div>
-        <button type="button" class="again">Play it again</button>
       </div>
     </div>
   </section>
@@ -868,14 +882,10 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <div class="wrap">
       <h2 id="gone-title">What’s gone, and why</h2>
       <div class="gone">
-        <div><h3><s>The old Agents tab</s></h3><p>It drew a session and its subagents as a live picture. Pretty, and no use at all. The tab with that name now shows something you couldn’t see before: different sessions talking to each other.</p></div>
-        <div><h3><s>The long session menu</s></h3><p>Resume as, Copy to account, Share with all accounts. Three ways to say “go on over there”. Now there is one button, and Brow works out the rest.</p></div>
+        <div><h3><s>The old Agents tab</s></h3><p>It drew a session and its subagents as a moving picture. Pretty, and no use. The tab that has its name now shows what you couldn’t see before: sessions talking to each other.</p></div>
+        <div><h3><s>The long session menu</s></h3><p>Resume as, Copy to account, Share with all accounts. Three ways to say “go on over there”. Now it’s one button.</p></div>
       </div>
-      <dl class="spec">
-        <div><dt>The panel fits its page</dt><dd>The commit graph and the project settings used to run off the edge. The panel is now as wide as the page needs.</dd></div>
-        <div><dt>No 5-hour limit?</dt><dd>Some plans don’t have one. Brow now says so instead of showing 0%, and puts the week in its place.</dd></div>
-        <div><dt>Models and plans</dt><dd>The model list comes from Claude Code itself, so it’s always the current one. The plans have their current names and sizes.</dd></div>
-      </dl>
+      <p class="more">Smaller things: the panel is as wide as its page, so the commit graph isn’t cut off any more. A plan without a 5-hour limit says so instead of showing 0%. New models show up in the list by themselves.</p>
     </div>
   </section>
 
@@ -952,7 +962,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     let run = 0;
     const count = () => {
       const open = nodes.filter(n => !n.classList.contains('done'));
-      badge.textContent = open.length || '';
+      badge.textContent = open.filter(n => 'needs' in n.dataset).length || '';
       $$('.proj', q).forEach(p => {
         const n = $$('.node:not(.done)', p.nextElementSibling).length;
         $('small', p).textContent = n ? `${n} open` : 'done';
@@ -970,7 +980,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       $('.ans', n).textContent = '✓ ' + text; $('.got b', win(n)).textContent = text;
       const flight = fly(q, b, $('.st', win(n)));
       n.classList.remove('open'); n.classList.add('done'); delete n.dataset.busy;
-      const next = count().find(x => x !== n); if (next && mine === run) { next.classList.add('open'); show($('.opts', next)); }
+      const left = count().filter(x => x !== n), next = left.find(x => 'needs' in x.dataset) || left[0]; if (next && mine === run) { next.classList.add('open'); show($('.opts', next)); }
       await flight; if (n.classList.contains('done')) win(n).classList.add('on');
     };
     nodes.forEach(n => {
@@ -1002,31 +1012,39 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
   // 3. A session goes on under another account of yours
   const v = $('#scene-move');
   if (v) {
-    const go = $('[data-move]', v), st = $('[data-state]', v), items = $$('.bag li', v), names = ['Work', 'Personal'], word = st.textContent;
-    let at = 1, busy = false;
-    const draw = () => { $$('.strip span', v).forEach((e, i) => e.classList.toggle('now', i === at)); go.textContent = `Switch to ${names[1 - at]}`; };
+    const go = $('[data-move]', v), st = $('[data-state]', v), strip = $('.strip', v), items = $$('.bag li', v), rows = $$('.queue button', v), word = st.textContent;
+    const chip = a => $(`[data-a="${a}"]`, strip), name = a => chip(a).textContent;
+    let order = ['work', 'pers', 'team'], at = 'pers', busy = false;
+    const next = () => order[(order.indexOf(at) + 1) % order.length];
+    const draw = () => {
+      order.forEach(a => strip.append(chip(a)));
+      $$('span', strip).forEach(e => { e.hidden = !order.includes(e.dataset.a); e.classList.toggle('now', e.dataset.a === at); });
+      rows.forEach(r => { const i = order.indexOf(r.dataset.a); r.setAttribute('aria-pressed', i >= 0); $('.n', r).textContent = i < 0 ? '' : i + 1; });
+      go.style.visibility = order.length < 2 ? 'hidden' : ''; go.textContent = `Switch to ${name(next())}`;
+    };
     const move = async () => {
       if (busy) return; busy = true;
-      const chips = $$('.strip .d', v), to = 1 - at;
-      st.textContent = `Moving to ${names[to]}…`;
+      const to = next(), dot = a => $('.d', chip(a));
+      st.textContent = `Moving to ${name(to)}…`;
       items.forEach(i => { i.style.visibility = 'hidden'; });
-      for (const i of items) { await fly(v, chips[at], chips[to], 420); i.style.visibility = ''; show(i, 4); }
-      at = to; draw(); st.textContent = word; busy = false;
+      for (const i of items) { await fly(v, dot(at), dot(to), 420); i.style.visibility = ''; show(i, 4); }
+      at = to; st.textContent = word; busy = false; draw();
     };
     go.addEventListener('click', move);
-    plays.move = async () => { if (busy) return; at = 0; draw(); await wait(700); move(); };
-    let order = ['work', 'pers', 'team'];
-    const rows = $$('.queue button', v), number = () => rows.forEach(r => { const i = order.indexOf(r.dataset.a); r.setAttribute('aria-pressed', i >= 0); $('.n', r).textContent = i < 0 ? '' : i + 1; });
-    rows.forEach(r => r.addEventListener('click', () => { const a = r.dataset.a; order = order.includes(a) ? order.filter(x => x !== a) : [...order, a]; number(); }));
+    plays.move = async () => { if (busy) return; order = ['work', 'pers', 'team']; at = 'work'; draw(); await wait(700); move(); };
+    // the account it runs on stays in its list
+    rows.forEach(r => r.addEventListener('click', () => { const a = r.dataset.a; if (busy || a === at) return; order = order.includes(a) ? order.filter(x => x !== a) : [...order, a]; draw(); }));
   }
 
   // 4. An agent reads its own limits
   const l = $('#scene-limits');
   if (l) plays.limits = async () => {
-    const tool = $('.tool', l), then = $('.then', l);
-    [tool, then].forEach(e => { e.style.visibility = 'hidden'; });
-    await wait(500); await fly(l, $('.ears > span:last-child', l), tool, 1100); tool.style.visibility = ''; show(tool);
-    await wait(900); then.style.visibility = ''; show(then);
+    const lines = $$('.term p', l), brow = $('.ears > span:last-child', l);
+    lines.slice(1).forEach(e => { e.style.visibility = 'hidden'; });
+    for (const e of lines.slice(1)) {
+      if (e.className === 'tool') { await wait(450); await fly(l, brow, e, 1000); } else await wait(700);
+      e.style.visibility = ''; show(e);
+    }
   };
 
   // 5. Glim: rub it with the pointer, or tap it

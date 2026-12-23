@@ -90,10 +90,12 @@ final class ProjectsSection: NotchSection {
             search.open()
             return true
         case .up, .down:
+            if case .session = state.route { state.movePageFocus(by: key == .up ? -1 : 1); return true }
             guard state.route == .projects else { return false }
             state.moveKeyboardFocus(by: key == .up ? -1 : 1)
             return true
         case .open:
+            if case .session = state.route { state.openFocusedPageRow(); return true }
             // The launch form's own ↩ (its default button) when it is in front.
             guard state.route == .projects else { return false }
             if let suggestion = state.focusedSuggestion {
@@ -104,6 +106,7 @@ final class ProjectsSection: NotchSection {
             SessionMenu.primary(SessionRef(row: row), state: state)
             return true
         case .openWithOptions:
+            if case .session(let id) = state.route { return state.resumeWithOptions(id) }
             guard state.route == .projects, let row = state.focusedSessionRow, row.state == .closed else { return false }
             state.beginResume(row)
             return true
@@ -117,7 +120,7 @@ final class ProjectsSection: NotchSection {
             state.dismissSuggestion(suggestion)
             state.moveKeyboardFocus(by: 0)
             return true
-        case .tab, .left, .digit, .raise, .lower, .zoomIn, .zoomOut, .zoomToFit:
+        case .tab, .left, .digit, .raise, .lower, .zoomIn, .zoomOut, .zoomToFit, .undo, .text:
             return false
         }
     }
@@ -209,13 +212,11 @@ struct ProjectsAccessory: View {
     @ObservedObject var host: WorkspacesHost
     @ObservedObject var search: ProjectsSearch
     @FocusState private var focused: Bool
-    @Environment(\.isSnapshotRender) private var isSnapshotRender
 
     var body: some View {
         HStack(spacing: 2) {
             if let state = host.state, host.activation == .on {
-                ProjectsAccessoryControls(state: state, host: host, search: search, focused: $focused,
-                                          isSnapshotRender: isSnapshotRender)
+                ProjectsAccessoryControls(state: state, host: host, search: search, focused: $focused)
             }
         }
         .onChange(of: search.focusRequest) { _, _ in focused = true }
@@ -229,7 +230,6 @@ private struct ProjectsAccessoryControls: View {
     let host: WorkspacesHost
     @ObservedObject var search: ProjectsSearch
     var focused: FocusState<Bool>.Binding
-    let isSnapshotRender: Bool
     @Environment(\.switchIsCrowded) private var isCrowded
 
     var body: some View {
@@ -238,7 +238,7 @@ private struct ProjectsAccessoryControls: View {
         } else if let name = state.accountFilter {
             AccountFilterChip(state: state, accountName: name)
         } else {
-            SearchControl(state: state, search: search, focused: focused, isSnapshotRender: isSnapshotRender)
+            SearchControl(words: $state.searchQuery, isOpen: search.isOpen, open: search.open, focused: focused)
             // Four sections and an open search leave no room for it.
             if !(isCrowded && (search.isOpen || !state.searchQuery.isEmpty)) {
                 Button { host.addFolder() } label: { NotchIconLabel(symbol: "plus") }
@@ -277,26 +277,27 @@ struct AccountFilterChip: View {
 
 /// The search: a magnifier, or the field it opens into — 168 pt, or what the switch row
 /// leaves beside the sections' names (never less than `minWidth`).
-private struct SearchControl: View {
-    @ObservedObject var state: AppState
-    @ObservedObject var search: ProjectsSearch
+struct SearchControl: View {
+    @Binding var words: String
+    let isOpen: Bool
+    let open: () -> Void
     var focused: FocusState<Bool>.Binding
-    let isSnapshotRender: Bool
+    @Environment(\.isSnapshotRender) private var isSnapshotRender
     static let width: CGFloat = 168
     static let minWidth: CGFloat = 88
 
     var body: some View {
-        if search.isOpen || !state.searchQuery.isEmpty {
+        if isOpen || !words.isEmpty {
             HStack(spacing: 5) {
                 Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(.secondary)
                 if isSnapshotRender {
-                    Text(state.searchQuery.isEmpty ? "Search" : state.searchQuery)
+                    Text(words.isEmpty ? "Search" : words)
                         .font(.system(size: 12))
-                        .foregroundStyle(state.searchQuery.isEmpty ? Color.secondary : Color.white)
+                        .foregroundStyle(words.isEmpty ? Color.secondary : Color.white)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    TextField("Search", text: $state.searchQuery)
+                    TextField("Search", text: $words)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12))
                         .focused(focused)
@@ -306,7 +307,7 @@ private struct SearchControl: View {
             .frame(minWidth: Self.minWidth, maxWidth: Self.width, minHeight: 24, maxHeight: 24)
             .background(Capsule().fill(Color.white.opacity(0.08)))
         } else {
-            Button { search.open() } label: { NotchIconLabel(symbol: "magnifyingglass") }
+            Button { open() } label: { NotchIconLabel(symbol: "magnifyingglass") }
                 .buttonStyle(.plain)
                 .help("Search (⌘F)")
                 .accessibilityLabel("Search")
@@ -320,7 +321,7 @@ struct ProjectsFooterStatus: View {
 
     var body: some View {
         if let state = host.state, host.activation != .paused {
-            ProjectsFooterLine(host: host, state: state)
+            ProjectsFooterLine(host: host, state: state, page: state.sessionPage)
         } else {
             Self.label(host.activation == .paused ? "Paused while Grove runs" : "")
         }
@@ -337,7 +338,8 @@ struct ProjectsFooterStatus: View {
         switch state.route {
         case .launch: return "↩ start · esc back"
         case .createWorkspace: return "tab next · ↩ create · esc back"
-        case .projectSettings, .statsSettings, .session: return "esc back"
+        case .projectSettings, .statsSettings: return "esc back"
+        case .session(let id): return state.sessionPage.page.flatMap { $0.id == id ? $0.footer(now: now) : nil } ?? "esc back"
         case .queue: return "↩ add or remove · ⌥↑↓ order · for this session only"
         default: break
         }
@@ -382,6 +384,7 @@ struct ProjectsFooterStatus: View {
 private struct ProjectsFooterLine: View {
     @ObservedObject var host: WorkspacesHost
     @ObservedObject var state: AppState
+    @ObservedObject var page: SessionPageModel
     @Environment(\.groveIsShowing) private var isShowing
 
     var body: some View {

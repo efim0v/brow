@@ -208,8 +208,6 @@ public final class AppState: ObservableObject {
     public var launchEnvironment: ((String) -> String)?
     /// The sessions' queues of accounts, and their moves from one to the next.
     public private(set) lazy var queues = SessionQueues(state: self)
-    /// When each session was last asked to open under its own account.
-    var lastLaunches: [String: Date] = [:]
     /// Told when an action hands the user to something else — a terminal, cmux, Finder — so
     /// a host that shows these screens in a panel can close it.
     public var onHandOff: (() -> Void)?
@@ -221,6 +219,8 @@ public final class AppState: ObservableObject {
     /// The session whose page was asked for last, as its card knew it: the page of a session no
     /// list has any more.
     var openedSession: SessionRef?
+    /// What the session page shows (`SessionScreen`).
+    public let sessionPage = SessionPageModel()
     /// When the sessions and the projects were last read again (`refresh`, `refreshTick`);
     /// nil before the first time.
     @Published public internal(set) var lastRefreshAt: Date?
@@ -231,6 +231,12 @@ public final class AppState: ObservableObject {
     @Published public var keyboardFocus: String?
     /// Runs the host's folder picker for "Add a folder…"; nil: an open panel of its own.
     public var addFolder: (() -> Void)?
+    /// The questions sessions left in the host's Questions tab, by session; empty without one.
+    @Published public var questionsBySession: [String: SessionQuestionCount] = [:]
+    /// Opens the cards of a session's questions.
+    public var openQuestions: ((String) -> Void)?
+    /// Lets Claude leave questions here. Set while it may not: `QuestionsIntroCard` offers it.
+    public var turnOnQuestions: (() -> Void)?
     /// The screen in front cannot be left now: a workspace is being created, and leaving would
     /// lose its log. Esc and ‹ wait (`goBackForKey`).
     @Published public var blocksBack = false
@@ -1205,14 +1211,21 @@ extension AppState {
         return retention.resolve(configDir: dir, projectCwds: TranscriptCwds.all(configDir: dir, extraFolders: [mirrored]))
     }
 
-    /// Permanent delete of a session's transcript (mirror + live sides) and all that is the
-    /// session's alone, then
-    /// refreshes the session index. Failures land in actionError.
+    /// Permanent delete of a conversation: the session's transcript (mirror + live sides) and all
+    /// that is the session's alone, and the same of the sessions it was before it changed accounts,
+    /// one of which would take its place in the list otherwise. Then refreshes the session
+    /// index. Failures land in actionError.
     public func purgeTranscript(id: String) {
+        let moved = claude.conversations?() ?? Conversations()
+        func session(_ id: String) -> ClaudeSession? { claude.session(id: id, cwd: nil, accounts: config.accounts) }
+        // One that was opened again after it was moved: the copy is another conversation by now,
+        // and goes on with the same task list.
+        let isContinued = moved.current(of: id) != id && session(moved.current(of: id)) != nil
+        let ids = [id] + (isContinued ? [] : moved.earlier(of: id) { session($0)?.lastActivity })
         // Asked in the row, answered maybe minutes later: a session that started running since
         // would go on writing a file no longer there.
         let live = allLiveProcessesOverride ?? liveService.allLiveProcesses(accounts: config.accounts)
-        if ClaudeService.isSessionLive(among: live, sessionId: id) {
+        if ids.contains(where: { ClaudeService.isSessionLive(among: live, sessionId: $0) }) {
             actionError = "This session is running — close it, then delete its transcript."
             return
         }
@@ -1222,10 +1235,10 @@ extension AppState {
             MirrorAccount(key: accountKey($0), configDir: expandTilde($0))
         }
         do {
-            // A copy of it on another account goes on with the same task list.
-            let isContinued = claude.conversations?().moves[id] != nil
-            try TranscriptMirror().purge(sessionId: id, accounts: accts, canonicalDir: canonicalDir, keepsTasks: isContinued)
-            queues.save(QueueOrder([]), for: id)
+            for id in ids {
+                try TranscriptMirror().purge(sessionId: id, accounts: accts, canonicalDir: canonicalDir, keepsTasks: isContinued)
+                queues.save(QueueOrder([]), for: id)
+            }
         } catch {
             actionError = "Couldn't purge transcript: \(error.localizedDescription)"
         }

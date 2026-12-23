@@ -75,6 +75,8 @@ Folders where Claude Code runs that are no project yet are suggested at the top,
 
 Each session shows under one project, the one whose folder holds it most closely. A folder that keeps many repositories rather than being one project — right in your home folder, such as `~/Projects`, or with more than twelve repositories in it — is not suggested. Sessions a program started, with `claude -p` or the Agent SDK, are not listed. On a project's screen, loose worktrees that no session, process or cmux workspace uses count on one line, "N with no session", which lists them when you open it or a search finds them.
 
+A click on a session's card opens its page: what it does now and on which account, with **Go** or **Resume**; its last messages, each opening in place, and **Earlier** for a few more; the questions it waits on, a permission in its terminal among them; the tokens it has written and read today, in 7 days and in all, with its subagents' part and the share of each model; and the subagents at work, each with its model, its time and its tokens. **Resume and send** starts a closed session with the answers you gave while it was closed. The first count of a very long session takes a while and says how far it is; everything else is there at once. ↑ and ↓ go through the page, ↩ opens a line, or goes to the session when none is chosen.
+
 How Brow knows: Claude Code keeps a small record for each running session in `<account>/sessions/<pid>.json`, its state included, and Brow asks the kernel whether that process still runs. For a session without a record it looks at the running `claude` processes — their command line, their working folder, and from their environment only `CLAUDE_CONFIG_DIR` — and gives each process one session, its newest in that folder. The previews come from each transcript, read from its end back to your newest prompt and Claude's newest reply; when the file has grown, only its end is read again. Settings → Workspaces → **Show message previews** shows titles instead, for sharing your screen.
 
 The list is there as soon as Brow starts: it opens with what it showed last, every session closed, and what runs now follows in a fraction of a second. If a project's folder is gone, its row says **folder is missing** and offers **Remove**, which takes it off the list and touches nothing on disk.
@@ -120,7 +122,7 @@ Each project has a default account, and every launch can pick its own account, m
 
 It ships as `brow-cli.zip` in each release (and `brew install efim0v/tap/brow-cli`), with `grove` as a second name for the same tool, so scripts written for Grove's tool keep working: same subcommands, flags, JSON and exit codes. Run as `grove`, its usage text says `grove`.
 
-`brow mcp` is a server that gives Claude Code sessions tools of Brow's, the account's limits first: see [Brow's tools for Claude Code sessions](mcp.md).
+With **Settings › Claude › Let Claude use Brow**, sessions can look at their limits, ask you questions and show their progress in Brow: see [How Claude uses Brow](mcp.md).
 
 The tool does not read the app's settings: `create` and `workspaces` use the defaults (`~/Workspaces/{project}`, `feat/{name}`) for the path you give, and `sessions` lists the sessions of every account Brow knows in the folder you give.
 

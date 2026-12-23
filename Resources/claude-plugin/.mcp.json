@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "brow": {
+      "command": "${HOME}/Library/Application Support/Brow/bin/brow",
+      "args": ["mcp"]
+    }
+  }
+}

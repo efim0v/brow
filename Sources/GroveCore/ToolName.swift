@@ -22,10 +22,18 @@ public enum ToolName {
     /// The tool's help text, for the name it was run as. Grove's scripts and their readers
     /// know Grove's subcommands: what `brow` has learned since is told under its own name.
     public static func usage(_ name: String) -> String {
-        name == primary ? [groveUsage(name), sessionUsage(name), moveUsage(name), mcpUsage(name)].joined(separator: "\n\n") : groveUsage(name)
+        guard name == primary else { return groveUsage(name) }
+        return [groveUsage(name), sessionUsage(name), sessionsUsage(name), mcpUsage(name), busUsage(name)].joined(separator: "\n\n")
     }
 
-    private static func moveUsage(_ name: String) -> String {
+    private static func sessionUsage(_ name: String) -> String {
+        """
+        one Claude Code session:
+          \(name) session <id> [--json]                   Its tokens (today, 7 days, all), models, context and subagents.
+        """
+    }
+
+    private static func sessionsUsage(_ name: String) -> String {
         """
         moving a Claude Code session to another account, running or closed:
           \(name) move <session> --to <account> [--new-tab] [--continue if-working|always|never] [--dry-run] [--json]
@@ -37,20 +45,22 @@ public enum ToolName {
         """
     }
 
-    private static func sessionUsage(_ name: String) -> String {
+    private static func mcpUsage(_ name: String) -> String {
         """
-        one Claude Code session:
-          \(name) session <id> [--json]                   Its tokens (today, 7 days, all), models, context and subagents.
+        Claude Code (Settings › Claude does this for all accounts):
+          \(name) plugin install <account folder>...    Let the sessions of these accounts use Brow.
+          \(name) plugin remove <account folder>...
+          \(name) plugin status <account folder>... [--json]
+          \(name) mcp | \(name) hook state                The plugin's own: its tools, and what a session is told at its start.
         """
     }
 
-    private static func mcpUsage(_ name: String) -> String {
+    private static func busUsage(_ name: String) -> String {
         """
-        tools for Claude Code sessions:
-          \(name) mcp                                     The server itself. Claude Code starts it.
-          \(name) mcp install <account folder>...         Add it to these accounts.
-          \(name) mcp remove <account folder>...
-          \(name) mcp status <account folder>... [--json]
+        taking turns with what sessions share (a test server, a phone):
+          \(name) bus [--json]                          What is shared, who has it, and who waits.
+          \(name) bus with <thing> --minutes <n> --for <text> [--about <text>] -- <command>
+                                                  Wait for the turn, run the command, give it back.
         """
     }
 

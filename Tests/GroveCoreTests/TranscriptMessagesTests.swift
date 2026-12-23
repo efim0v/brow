@@ -71,9 +71,9 @@ final class TranscriptMessagesTests: XCTestCase {
     func testPastedTextAndImages() throws {
         let image: [String: Any] = ["type": "image", "source": ["type": "base64", "media_type": "image/png", "data": "QUJD"]]
         var b = TranscriptBuilder()
-        b.userEntry("\n\n<pasted_content id=\"p1\">\nError: 502\n</pasted_content>\nWhy does it fail?", origin: "human", at: 0)
+        b.userEntry("\n\n<pasted_content id=\"p1\">\nError: 502\n</pasted_content id=\"p1\">\nWhy does it fail?", origin: "human", at: 0)
         XCTAssertEqual(try prompts(b).first, "Why does it fail?")
-        b.userEntry("<pasted_content id=\"p2\">\nError: 503\n</pasted_content>", at: 1)
+        b.userEntry("<pasted_content id=\"p2\">\nError: 503\n</pasted_content id=\"p2\">", at: 1)
         XCTAssertEqual(try prompts(b).first, "Error: 503")
         b.userEntry([["type": "text", "text": "[Image #1]"], image], origin: "human", at: 2)
         XCTAssertEqual(try prompts(b).first, "image")
@@ -81,6 +81,16 @@ final class TranscriptMessagesTests: XCTestCase {
         XCTAssertEqual(try prompts(b).first, "image")
         b.typedAhead([["type": "text", "text": "[Image #2] [Image #3] Which is better?"], image, image], at: 4)
         XCTAssertEqual(try prompts(b), ["Which is better?", "image", "image", "Error: 503", "Why does it fail?"])
+    }
+
+    /// A paste ends where its own number says so, whatever was pasted.
+    func testAPasteInsideAPaste() throws {
+        var b = TranscriptBuilder()
+        let inner = "<pasted_content id=\"a\">\nlog\n</pasted_content id=\"a\">\nand </pasted_content>, quoted"
+        b.userEntry("<pasted_content id=\"b\">\n\(inner)\n</pasted_content id=\"b\">\nWhat is this?", origin: "human", at: 0)
+        XCTAssertEqual(try prompts(b).first, "What is this?")
+        b.userEntry("Before <pasted_content>\nan older form\n</pasted_content> after", at: 1)
+        XCTAssertEqual(try prompts(b).first, "Before after")
     }
 
     func testWhatIsNoPrompt() throws {

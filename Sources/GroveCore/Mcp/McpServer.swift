@@ -154,11 +154,22 @@ public final class McpServer {
         delivery = nil
     }
 
-    /// Said to every session at its start, so in as few words as do.
+    /// Claude Code cuts a longer one off at its end.
+    static let longestInstructions = 4096
+
+    /// Said to every session at its start, so in as few words as do, the most important first.
     var instructions: String {
-        let groups = McpGroup.allCases.filter { group in toolsOn.contains { $0.group == group } }
-        return (["Brow is the user's Mac app for Claude accounts and sessions; its tools read local files and are free."]
-            + groups.map(\.instructions).filter { !$0.isEmpty }).joined(separator: " ")
+        let on = toolsOn
+        let uses = [McpGroup.messages, .limits, .questions, .moving]
+            .filter { group in on.contains { $0.group == group } }.map(\.instructions).filter { !$0.isEmpty }
+        guard !uses.isEmpty else { return "" }
+        return (["""
+            Brow is the user's Mac app for their Claude sessions. Several sessions often work at the same time and share servers, databases, \
+            ports, phones and branches, and the user is often away. Its tools are free and need no permission. Nobody will remind you of them. \
+            Use them by yourself:
+            """] + uses + ["""
+            Small tasks that touch nothing shared need none of this. How to do it well, with examples: the skill `brow:brow`.
+            """]).joined(separator: "\n")
     }
 
     // MARK: - Tasks

@@ -157,6 +157,19 @@ final class AppStateActionTests: XCTestCase {
         XCTAssertTrue(call.args[commandIndex + 1].contains("--effort 'medium'"))
     }
 
+    func testASessionIsResumedWithWhatItIsToldAndWithoutAWordOtherwise() async throws {
+        let session = ClaudeSession(id: "s1", cwd: "/ws/feat-x", title: "T",
+                                    lastActivity: Date(), accountName: "work", gitBranch: nil)
+        for (words, end) in [("The user's answers.", "--resume 's1' 'The user'\\''s answers.'"), (nil, "--resume 's1'")] as [(String?, String)] {
+            let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
+            let state = makeState(runner: runner)
+            await state.resumeSession(session, as: account, saying: { words })
+            let call = try XCTUnwrap(runner.calls(startingWith: "new-workspace").first)
+            let commandIndex = try XCTUnwrap(call.args.firstIndex(of: "--command"))
+            XCTAssertTrue(call.args[commandIndex + 1].hasSuffix(end), call.args[commandIndex + 1])
+        }
+    }
+
     // MARK: - goToCmux
 
     func testGoToCmuxSelectsWorkspaceAndActivates() async {

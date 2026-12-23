@@ -106,13 +106,20 @@ final class SystemNotifications: NSObject, NotificationPosting, NotificationAnsw
         completionHandler([.banner, .list, .sound])
     }
 
-    /// A click on a session's notice opens its page, its button moves it; a click on a limit's
-    /// does nothing special.
+    /// Opens a question's card.
+    var onOpen: ((String) -> Void)?
+
+    /// A click on a question's notice opens its card. One on a session's notice opens its page,
+    /// and the notice's button moves the session. A click on a limit's does nothing special.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
-        let info = response.notification.request.content.userInfo
-        if let session = info["session"] as? String, let account = info["account"] as? String,
-           response.actionIdentifier != UNNotificationDismissActionIdentifier {
+        let request = response.notification.request, info = request.content.userInfo
+        if request.identifier.hasPrefix(StandstillNotice.prefix) {
+            if response.actionIdentifier == UNNotificationDefaultActionIdentifier, let question = info["question"] as? String {
+                DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.onOpen?(question) } }
+            }
+        } else if let session = info["session"] as? String, let account = info["account"] as? String,
+                  response.actionIdentifier != UNNotificationDismissActionIdentifier {
             let isAction = response.actionIdentifier == Self.button
             Task { @MainActor in
                 early = (session, account, isAction)
@@ -129,12 +136,35 @@ final class SystemNotifications: NSObject, NotificationPosting, NotificationAnsw
     }
 }
 
+/// The questions' notices, through the same center: it has one delegate.
+extension SystemNotifications: QuestionNoticePosting {
+    func post(_ notice: StandstillNotice) {
+        let content = UNMutableNotificationContent()
+        content.title = notice.title
+        content.body = notice.body
+        content.userInfo = ["question": notice.first]
+        content.threadIdentifier = "questions"
+        Task {
+            // Asked the first time there is something to say, not before.
+            var status = await authorization()
+            if status == .notDetermined { status = await requestAuthorization() }
+            guard status == .allowed else { return }
+            do { try await center.add(UNNotificationRequest(identifier: notice.id, content: content, trigger: nil)) }
+            catch { BrowLog.notify.error("a question's notice was not added: \(error.localizedDescription, privacy: .public)") }
+        }
+    }
+
+    func withdraw(_ sessions: [String]) {
+        center.removeDeliveredNotifications(withIdentifiers: sessions.map { StandstillNotice.prefix + $0 })
+    }
+}
+
 /// A bare executable has no Notification Center. Says so once and posts nothing.
 final class UnavailableNotifications: NotificationPosting {
     private static let report = OneShot()
 
-    private func log() {
-        if Self.report.fire() { BrowLog.notify.error("no app bundle; limit warnings cannot be posted") }
+    fileprivate func log() {
+        if Self.report.fire() { BrowLog.notify.error("no app bundle; notifications cannot be posted") }
     }
 
     func authorization() async -> NotificationAuthorization { log(); return .unavailable }
@@ -142,6 +172,13 @@ final class UnavailableNotifications: NotificationPosting {
     func post(_ notice: LimitNotice) async { log() }
     func removePending() {}
     func removePending(ids: [String]) {}
+
+    var onOpen: ((String) -> Void)?
+}
+
+extension UnavailableNotifications: QuestionNoticePosting {
+    func post(_ notice: StandstillNotice) { log() }
+    func withdraw(_ sessions: [String]) {}
 }
 
 /// Watches the store, runs `LimitWarnings` over every change and hands what it finds

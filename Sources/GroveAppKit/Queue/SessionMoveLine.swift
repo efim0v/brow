@@ -6,19 +6,31 @@ import SwiftUI
 
 /// A session's accounts, the same on its card and on its page: the account it runs on and the
 /// ones after it, and below what there is to say about them.
-struct SessionAccounts: View {
+struct SessionAccounts<Trailing: View>: View {
     let state: AppState
     let ref: SessionRef
     /// The model families the session uses.
     let models: Set<ModelFamily>
     /// "add a queue", beside the account of a session that has none.
     var offersQueue = false
+    /// At the end of the accounts' own line: a card's questions.
+    @ViewBuilder let trailing: () -> Trailing
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            AccountQueueStrip(state: state, ref: ref, models: models, offersQueue: offersQueue)
+            HStack(spacing: 8) {
+                AccountQueueStrip(state: state, ref: ref, models: models, offersQueue: offersQueue)
+                Spacer(minLength: 0)
+                trailing()
+            }
             SessionMoveLine(state: state, ref: ref, models: models)
         }
+    }
+}
+
+extension SessionAccounts where Trailing == EmptyView {
+    init(state: AppState, ref: SessionRef, models: Set<ModelFamily>, offersQueue: Bool = false) {
+        self.init(state: state, ref: ref, models: models, offersQueue: offersQueue) { EmptyView() }
     }
 }
 

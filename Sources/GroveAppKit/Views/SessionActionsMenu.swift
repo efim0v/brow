@@ -125,8 +125,9 @@ public enum SessionMenu {
         state.purgeTranscript(id: ref.sessionId)
     }
 
-    /// ↩ on a session: Go to it while it runs, Resume it where its button says when it does not.
-    public static func primary(_ ref: SessionRef, state: AppState) {
+    /// ↩ on a session: Go to it while it runs, Resume it where its button says when it does not;
+    /// `sending`, with the user's answers it has not had.
+    public static func primary(_ ref: SessionRef, state: AppState, sending: Bool = false) {
         if ref.isLive {
             let row = ProjectSessionRow(sessionId: ref.sessionId, title: ref.title, cwd: ref.cwd,
                                         location: (ref.cwd as NSString).lastPathComponent,
@@ -134,7 +135,9 @@ public enum SessionMenu {
                                         state: .working, cmuxWorkspaceId: ref.cmuxWorkspaceId)
             Task { await state.openSession(row) }
         } else {
-            Task { await state.resume(ref) }
+            // What the button says now is what the click was for.
+            let offer = state.queues.offer(for: ref)
+            Task { await state.resume(ref, offered: offer, sending: sending) }
         }
     }
 }

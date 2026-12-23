@@ -129,9 +129,11 @@ final class PanelBackTests: XCTestCase {
     /// left by Back starts at its top the next time.
     func testAListKeepsItsPlace() async throws {
         let (_, panel, questions) = try open(on: .questions)
-        questions.model.open = (1...40).map {
-            MadeUpQuestions.question("q-\($0)", "Question \($0)", session: nil, topic: "upload", options: ["Yes", "No"])
+        var state = QuestionsState()
+        state.asked = (1...40).map {
+            MadeUpQuestions.question("q-\($0)", "Question \($0)", session: "s-\($0)", topic: "upload", options: ["Yes", "No"])
         }
+        questions.model.show(MadeUpQuestions.reading(state, sessions: [], now: now))
         func offset() throws -> CGFloat { try scroll(in: panel).documentVisibleRect.minY }
         func move(to y: CGFloat) async throws {
             let view = try scroll(in: panel)

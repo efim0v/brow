@@ -5,7 +5,8 @@ import Darwin
 import Foundation
 import SQLite3
 
-/// What sessions and the user leave for each other: questions, answers, progress. One
+/// What sessions and the user leave for each other: questions, answers, progress, and whose
+/// turn it is with what sessions share. One
 /// SQLite file in Brow's folder, and an empty file next to it that is touched after every
 /// change, for whoever watches.
 public struct HarnessFolder: Sendable, Equatable {
@@ -54,6 +55,15 @@ enum SQLValue: Equatable, ExpressibleByStringLiteral, ExpressibleByIntegerLitera
     init(_ value: Date?) { self = value.map { .int(Int64(($0.timeIntervalSince1970 * 1000).rounded(.down))) } ?? .null }
 }
 
+extension ProcessIdentity {
+    /// Its two columns: the pid, and when it started, exactly.
+    var columns: [SQLValue] { [.int(Int64(pid)), .int(Int64((startedAt * 1_000_000).rounded()))] }
+}
+
+extension Optional where Wrapped == ProcessIdentity {
+    var columns: [SQLValue] { self?.columns ?? [.null, .null] }
+}
+
 /// One row, by column name. A column that is not there reads as nil.
 struct SQLRow {
     var values: [String: SQLValue] = [:]
@@ -68,6 +78,11 @@ struct SQLRow {
     }
     func bool(_ name: String) -> Bool { int(name) == 1 }
     func date(_ name: String) -> Date? { int(name).map { Date(timeIntervalSince1970: Double($0) / 1000) } }
+    /// A process by the columns of its pid and of when it started.
+    func process(_ pid: String, _ started: String) -> ProcessIdentity? {
+        guard let number = int(pid).flatMap(pid_t.init(exactly:)), let microseconds = int(started) else { return nil }
+        return ProcessIdentity(pid: number, startedAt: Double(microseconds) / 1_000_000)
+    }
 }
 
 public enum HarnessError: Error, Equatable, LocalizedError {
@@ -79,9 +94,9 @@ public enum HarnessError: Error, Equatable, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .busy: return "Another process is writing Brow's questions. Try again."
+        case .busy: return "Another process keeps Brow's store busy. Try again."
         case .damaged(let path): return "\(path) is damaged. Brow left it untouched."
-        case .failed(let why): return "Brow's questions: \(why)"
+        case .failed(let why): return "Brow's store: \(why)"
         }
     }
 }
@@ -92,7 +107,7 @@ public enum HarnessError: Error, Equatable, LocalizedError {
 /// Nothing is lost, because nobody reads, thinks and then writes:
 ///  - every change is one transaction that takes the write lock BEFORE it reads
 ///    (`BEGIN IMMEDIATE`), so two processes never decide on the same old state;
-///  - the others wait for the lock, up to ten seconds;
+///  - the others wait for the lock, up to ten seconds, or as long as the caller has;
 ///  - a commit is on disk when it returns (`synchronous=FULL`), and a process killed in the
 ///    middle leaves nothing of its transaction behind.
 ///
@@ -104,13 +119,19 @@ public final class HarnessDatabase: @unchecked Sendable {
     private let lock = NSRecursiveLock()
     private var depth = 0
 
-    static let version = 1
-    static let wait: TimeInterval = 10
+    static let version = 2
+    public static let wait: TimeInterval = 10
+    private let wait: TimeInterval
 
     /// Table, columns, and what follows the columns. Only ever add to it.
     static let tables: [(name: String, columns: [(name: String, type: String)], rest: String)] = [
+        // `pid_started`, here and below: microseconds since 1970, as the kernel has it.
+        // `moving_awake`: seconds awake in `moving_boot`, on the session that is being started.
         ("session", [("id", "TEXT PRIMARY KEY"), ("moved_to", "TEXT"), ("moved_at", "INTEGER"),
-                     ("config_dir", "TEXT"), ("cwd", "TEXT"), ("seen_at", "INTEGER")], ""),
+                     ("config_dir", "TEXT"), ("cwd", "TEXT"), ("seen_at", "INTEGER"),
+                     ("name", "TEXT"), ("name_given", "TEXT"), ("pid", "INTEGER"), ("pid_started", "INTEGER"),
+                     ("moving_awake", "INTEGER"), ("moving_boot", "TEXT"),
+                     ("mode", "TEXT"), ("waiter_pid", "INTEGER"), ("waiter_started", "INTEGER"), ("has_tools", "INTEGER")], ""),
         ("question", [("id", "TEXT PRIMARY KEY"), ("session", "TEXT"), ("topic", "TEXT"), ("kind", "TEXT"),
                       ("title", "TEXT"), ("why", "TEXT"), ("parts", "TEXT"), ("steps", "TEXT"), ("expect", "TEXT"),
                       ("build", "TEXT"), ("link", "TEXT"), ("holds", "INTEGER"), ("minutes", "INTEGER"),
@@ -133,10 +154,30 @@ public final class HarnessDatabase: @unchecked Sendable {
                          ("release_at", "INTEGER"), ("at", "INTEGER"), ("repairs", "INTEGER")],
          ", PRIMARY KEY(folder, leaf)"),
         ("meta", [("key", "TEXT PRIMARY KEY"), ("value", "INTEGER")], ""),
+        // The bus. The thing is the key of `hold`: two holders cannot be written down.
+        // `…_awake`: whole seconds awake in `boot` (`AwakeTime`).
+        ("thing", [("name", "TEXT PRIMARY KEY"), ("about", "TEXT")], ""),
+        ("hold", [("thing", "TEXT PRIMARY KEY"), ("session", "TEXT"), ("pid", "INTEGER"), ("pid_started", "INTEGER"),
+                  ("command_pid", "INTEGER"), ("command_started", "INTEGER"), ("reserved", "INTEGER"), ("state", "TEXT"),
+                  ("purpose", "TEXT"), ("minutes", "INTEGER"), ("keep", "INTEGER"), ("boot", "TEXT"), ("since_awake", "INTEGER"),
+                  ("ends_awake", "INTEGER"), ("since_at", "INTEGER"), ("closed_awake", "INTEGER"), ("extended", "INTEGER"),
+                  ("told", "INTEGER")], ""),
+        ("queue", [("n", "INTEGER PRIMARY KEY"), ("thing", "TEXT"), ("session", "TEXT"), ("pid", "INTEGER"),
+                   ("pid_started", "INTEGER"), ("minutes", "INTEGER"), ("purpose", "TEXT"), ("keep", "INTEGER"),
+                   ("boot", "TEXT"), ("since_awake", "INTEGER"), ("expected_awake", "INTEGER"), ("closed_awake", "INTEGER"),
+                   ("told", "INTEGER")], ""),
+        ("message", [("id", "TEXT PRIMARY KEY"), ("sender", "TEXT"), ("receiver", "TEXT"), ("text", "TEXT"),
+                     ("asks", "INTEGER"), ("answers", "TEXT"), ("boot", "TEXT"), ("due_awake", "INTEGER"), ("state", "TEXT"),
+                     ("sent_at", "INTEGER"), ("read_at", "INTEGER")], ""),
+        ("past", [("n", "INTEGER PRIMARY KEY"), ("thing", "TEXT"), ("session", "TEXT"), ("purpose", "TEXT"),
+                  ("from_at", "INTEGER"), ("to_at", "INTEGER"), ("how", "TEXT"), ("note", "TEXT"),
+                  ("command_pid", "INTEGER"), ("command_started", "INTEGER"), ("told", "INTEGER")], ""),
     ]
 
-    public init(folder: HarnessFolder) throws {
+    /// `wait`: how long another process may keep the file before a call gives up.
+    public init(folder: HarnessFolder, wait: TimeInterval = HarnessDatabase.wait) throws {
         self.folder = folder
+        self.wait = wait
         let path = folder.database.path
         do {
             try FileManager.default.createDirectory(at: folder.root, withIntermediateDirectories: true,
@@ -157,7 +198,7 @@ public final class HarnessDatabase: @unchecked Sendable {
             sqlite3_close_v2(handle)
             throw error
         }
-        sqlite3_busy_timeout(handle, Int32(Self.wait * 1000))
+        sqlite3_busy_timeout(handle, Int32(wait * 1000))
         do {
             // Changing to WAL needs the file alone for a moment, and SQLite does not always
             // wait for that by itself.
@@ -197,6 +238,7 @@ public final class HarnessDatabase: @unchecked Sendable {
                 }
             }
             try db.run("CREATE INDEX IF NOT EXISTS question_session ON question(session, state)")
+            try db.run("CREATE INDEX IF NOT EXISTS message_receiver ON message(receiver, state)")
             try db.run("PRAGMA user_version=\(Self.version)")
         }
     }
@@ -274,7 +316,7 @@ public final class HarnessDatabase: @unchecked Sendable {
     }
 
     private func retrying(_ body: () throws -> Void) throws {
-        let deadline = Date().addingTimeInterval(Self.wait)
+        let deadline = Date().addingTimeInterval(wait)
         while true {
             do { return try body() } catch HarnessError.busy where Date() < deadline { usleep(20_000) }
         }

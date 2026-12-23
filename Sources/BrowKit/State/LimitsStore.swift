@@ -1138,8 +1138,8 @@ public final class LimitsStore: ObservableObject {
     /// When the sign-in of the first of `dirs` ends that is one of the account's own folders, and
     /// what renews it; nil when Claude Code has not written it down.
     static func signIn(_ dirs: [String], of account: DiscoveredAccount) -> AccountLimits.SignIn? {
-        let ends = Dictionary(account.signInEnds.map { (WorkspacesAccountJoin.normalized($0.key), $0) }) { first, _ in first }
-        return dirs.lazy.compactMap { ends[WorkspacesAccountJoin.normalized($0)] }.first
+        let ends = Dictionary(account.signInEnds.map { (AccountQueue.key($0.key), $0) }) { first, _ in first }
+        return dirs.lazy.compactMap { ends[AccountQueue.key($0)] }.first
             .map { AccountLimits.SignIn(endsAt: $0.value, command: AddAccountFlow.signInCommand(dir: $0.key)) }
     }
 

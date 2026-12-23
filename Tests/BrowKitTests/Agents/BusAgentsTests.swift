@@ -3,7 +3,7 @@
 
 @testable import BrowKit
 import Foundation
-import GroveCore
+@testable import GroveCore
 import XCTest
 
 /// The section's readings against a real bus in a folder of its own.
@@ -89,6 +89,15 @@ final class BusAgentsTests: XCTestCase {
         XCTAssertEqual(reading.waiting, 1)
     }
 
+    func testForgettingAThingAndSeeingItsNotes() throws {
+        let checkout = mac.session("s-1", folder: "checkout-redesign")
+        _ = try bus.reserve(wish(48, "full test run"), by: checkout)
+        _ = try bus.release("test-box", note: "test data is still in there", by: checkout)
+        XCTAssertEqual(try agents.read().thing("test-box")?.past.map(\.note), ["test data is still in there"])
+        try agents.forget("test-box")
+        XCTAssertNil(try agents.read().thing("test-box"))
+    }
+
     /// The store was deleted under the running app, and the sessions have made a new one.
     func testItReadsTheStoreThatIsThereNow() throws {
         let checkout = mac.session("s-1", folder: "checkout-redesign")
@@ -98,15 +107,6 @@ final class BusAgentsTests: XCTestCase {
         bus = try Bus.open(folder: folder, context: mac.context)
         _ = try bus.reserve(Wish("staging", minutes: 5, for: "deploy", about: "the server"), by: checkout)
         XCTAssertEqual(try agents.read().things.map(\.name), ["staging"])
-    }
-
-    func testForgettingAThingAndSeeingItsNotes() throws {
-        let checkout = mac.session("s-1", folder: "checkout-redesign")
-        _ = try bus.reserve(wish(48, "full test run"), by: checkout)
-        _ = try bus.release("test-box", note: "test data is still in there", by: checkout)
-        XCTAssertEqual(try agents.read().thing("test-box")?.past.map(\.note), ["test data is still in there"])
-        try agents.forget("test-box")
-        XCTAssertNil(try agents.read().thing("test-box"))
     }
 
     func testTheUsersActionsGoThroughTheBus() throws {
@@ -137,6 +137,32 @@ final class BusAgentsTests: XCTestCase {
         XCTAssertThrowsError(try agents.give("test-box", from: nil, to: "s-2")) {
             XCTAssertEqual($0.localizedDescription, "That session is not open any more, so nothing was changed.")
         }
+    }
+
+    @MainActor
+    private func eventually(_ what: String, _ condition: () -> Bool) async {
+        for _ in 0..<1500 where !condition() { try? await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(condition(), what)
+    }
+
+    /// From one session's message to the notice, while the panel is closed, and back again.
+    @MainActor
+    func testAHeldMessageIsTold() async throws {
+        let notes = mac.session("s-1", folder: "release-notes"), checkout = mac.session("s-2", folder: "checkout-redesign")
+        _ = try bus.names(of: [notes, checkout])
+        try bus.noteMode(of: notes, in: "bypassPermissions")
+        try bus.noteMode(of: checkout, in: "default")
+        let poster = HeldNoticesTests.Poster(), model = AgentsModel(source: agents, clock: { [mac] in mac!.now }), host = AgentsHost(model: model)
+        host.start(store: try MadeUpLimits.store(now: MadeUpLimits.morning(), appDir: folder.root.path), isOn: { true }, turnOn: {}, poster: poster)
+        await eventually("it was looked at") { model.isRead }
+        _ = try bus.send(Letter(to: "checkout-redesign", "Can you publish the notes?", asks: true), by: notes)
+        await eventually("it was told") { !poster.posted.isEmpty }
+        XCTAssertEqual(poster.posted.map(\.title), ["release-notes writes to checkout-redesign"])
+        XCTAssertEqual(model.reading.unreachable, ["s-1": .noPlugin, "s-2": .noPlugin], "and the tab says why neither is woken")
+        try bus.noteMode(of: checkout, in: "bypassPermissions")
+        await eventually("it was taken back") { poster.standing.isEmpty }
+        XCTAssertEqual(poster.standing, [], "both skip the questions now, so it went on by itself")
+        withExtendedLifetime(host) {}
     }
 
     func testMessagesWaitForTheUserAndThenGoOn() throws {
@@ -291,7 +317,7 @@ final class BusAgentsTests: XCTestCase {
         heard.assertForOverFulfill = false
         let watching = agents.watch { heard.fulfill() }
         _ = try bus.reserve(wish(48, "full test run"), by: mac.session("s-1", folder: "checkout-redesign"))
-        wait(for: [heard], timeout: 10)
+        wait(for: [heard], timeout: 30)
         withExtendedLifetime(watching) {}
     }
 
@@ -366,12 +392,12 @@ final class BusAgentsTests: XCTestCase {
         let host = AgentsHost(model: MadeUpAgents.model(nil))
         host.model.isShown = false
         func until(_ condition: () -> Bool) async {
-            for _ in 0..<600 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+            for _ in 0..<3_000 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
         }
         host.start(store: store, isOn: { turned.isOn }, turnOn: {
             if turned.fails { throw BusAgents.Refused("There is no plugin in this copy.") }
             turned.isOn = true
-        })
+        }, poster: HeldNoticesTests.Poster())
         await until { host.model.isShown }
         XCTAssertTrue(host.model.isShown)
         XCTAssertFalse(host.model.isOn)

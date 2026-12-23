@@ -129,7 +129,15 @@ public final class SessionQueues: ObservableObject {
     /// The card a session is shown on: its own, or the one of the session it was moved from.
     func card(of session: String) -> String { cards[session] ?? session }
 
-    private var names: QueueNames { QueueNames(accounts: state?.config.accounts ?? []) }
+    /// Made anew only when the accounts have changed.
+    var names: QueueNames {
+        let accounts = state?.config.accounts ?? []
+        if let keptNames, keptNames.accounts == accounts { return keptNames }
+        let names = QueueNames(accounts: accounts)
+        keptNames = names
+        return names
+    }
+    private var keptNames: QueueNames?
 
     public func order(of session: String, runningAs account: String?) -> QueueOrder { names.order(queues[session], current: account) }
 
@@ -210,13 +218,13 @@ public final class SessionQueues: ObservableObject {
     /// The other running sessions that use an account: a closed one spends nothing.
     func others(on account: AccountConfig, besides session: String?) -> AccountStanding.Others {
         guard let state else { return .init() }
-        let folders = Set(account.allConfigDirs.map(AccountQueue.key))
+        let names = names
         var others = AccountStanding.Others()
         var seen: Set<String> = []
         for process in state.liveSessions where !process.isAutomated && !process.sessionId.isEmpty
             && process.sessionId != session && seen.insert(process.sessionId).inserted {
             if process.accountName == account.name { others.running += 1 }
-            else if queues[process.sessionId]?.accounts.contains(where: folders.contains) == true { others.queued += 1 }
+            else if queues[process.sessionId]?.accounts.contains(where: { names.name(ofFolder: $0) == account.name }) == true { others.queued += 1 }
         }
         return others
     }

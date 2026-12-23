@@ -48,7 +48,7 @@
       "inLanguage": "en",
       "datePublished": "2026-10-13",
       "dateModified": "2026-12-23",
-      "image": "https://efimov.page/brow/og.png",
+      "image": ["https://efimov.page/brow/media/panel-new-workspace-060.webp"],
       "author": { "@type": "Person", "name": "Artem Efimov", "url": "https://github.com/efim0v" },
       "about": { "@id": "https://efimov.page/brow/#app" }
     },
@@ -217,57 +217,10 @@ figcaption { margin-top: 12px; color: var(--muted); font-size: .875rem; }
 .site-footer a { color: inherit; }
 .site-footer a:hover { color: var(--ink); }
 
-.guide .screen li + li { margin-top: 0; }
-.guide .screen ul { padding: 0; }
-
-/* The drawings: one screen, one black panel under its notch, in the colours of the app.
-   They are the same in light and dark, as the pictures are. Nothing in them moves. */
-.screen {
-  --p: rgba(255, 255, 255, .94); --s: rgba(255, 255, 255, .66); --t: rgba(255, 255, 255, .56);
-  --hair: rgba(255, 255, 255, .12); --card: rgba(255, 255, 255, .065); --line: rgba(255, 255, 255, .28);
-  --cream: #ffedc8; --need: #ffd05c;
-  padding: 0 20px 36px; border-radius: 12px; overflow: hidden;
-  background: linear-gradient(#000 0 10px, #fcf3e5 10px 44px, #f2e8d3 44px);
-}
-.panel {
-  position: relative; max-width: 27.5rem; margin: 0 auto; padding: 13px 16px 16px; border-radius: 0 0 30px 30px;
-  background: #000; color: var(--p); font-size: .875rem; line-height: 1.4;
-}
-.panel::before, .panel::after {
-  content: ""; position: absolute; top: 10px; width: 10px; height: 10px;
-  background: radial-gradient(circle at 0 100%, transparent 9.5px, #000 10px);
-}
-.panel::before { right: 100%; }
-.panel::after { left: 100%; transform: scaleX(-1); }
-.panel p { text-wrap: wrap; }
-.panel ul { margin: 0; padding: 0; list-style: none; }
-.panel li + li { margin: 0; }
-.d { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; }
-.d.work { background: #ff9230; } .d.pers { background: #3cd3fe; } .d.team { background: #30d158; }
-.ears { display: flex; justify-content: space-between; max-width: 25.5rem; margin: 0 auto; padding: 0 22px 12px; font-size: .8125rem; font-weight: 700; }
-.ears .d { margin: 0 6px 1px; background: #30d158; } .ears .d.warm { background: #ff9230; }
-.tabs { display: flex; width: max-content; max-width: 100%; padding: 2px; border-radius: 14px; background: rgba(255, 255, 255, .09); color: var(--s); font-size: .8125rem; font-weight: 600; }
-.tabs span { padding: 4px 10px; border-radius: 12px; white-space: nowrap; }
-.tabs .on { background: rgba(255, 237, 200, .2); color: var(--p); }
-.tabs b { display: inline-block; min-width: 16px; margin-left: 3px; padding: 0 4px; border-radius: 8px; background: var(--need); color: #000; font-size: .6875rem; line-height: 16px; text-align: center; }
-@media (max-width: 420px) { .screen { padding-inline: 14px; } .tabs span { padding-inline: 8px; } }
-.cap { display: flex; flex-wrap: wrap; justify-content: space-between; margin: 16px 2px 6px; color: var(--t); font-size: .75rem; font-weight: 600; letter-spacing: .06em; }
-.cap span { letter-spacing: 0; }
-.pcard { margin-top: 12px; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, .08); border-radius: 11px; background: var(--card); }
-.pbtn { display: inline-block; padding: 4px 13px; border-radius: 14px; background: var(--cream); color: #2a2218; font-size: .8125rem; font-weight: 600; white-space: nowrap; }
-.ring { display: inline-block; flex: none; width: 13px; height: 13px; border: 2px solid rgba(255, 237, 200, .3); border-top-color: var(--cream); border-radius: 50%; }
-.lines { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; margin-top: 6px; color: var(--s); }
-.lines dt { color: var(--t); } .lines dd { margin: 0; overflow-wrap: anywhere; } .lines .c { color: var(--p); }
-.cardtop { display: flex; align-items: center; gap: 8px; }
-.cardtop > span:nth-child(2) { flex: 1; min-width: 0; }
-.cardtop b { display: block; font-weight: 600; } .cardtop small { display: block; color: var(--s); font-size: .75rem; }
-/* The form for a new workspace */
-.head { display: flex; align-items: center; gap: 10px; margin: 14px 2px 10px; } .head b { font-size: 1rem; }
-.field { padding: 5px 12px; border: 1px solid rgba(255, 255, 255, .3); border-radius: 14px; } .field + .field { margin-top: 10px; } .field.m { font-family: var(--mono); font-size: .8125rem; }
-.hint { margin: 5px 4px 12px; color: var(--s); font-size: .75rem; }
-.form li { display: flex; align-items: center; gap: 9px; padding: 5px 2px; } .form li i { flex: none; width: 15px; height: 15px; border-radius: 4px; background: var(--cream); color: #2a2218; font: 700 .6875rem/15px var(--sans); text-align: center; }
-.form li small { margin-left: auto; color: var(--s); font-size: .75rem; } .form li code { padding: 1px 8px; background: rgba(255, 255, 255, .12); font-size: .75rem; }
-.go { display: flex; justify-content: flex-end; margin-top: 14px; }
+/* A picture of the panel is no larger than the panel itself */
+.guide .shot { max-width: 41.25rem; }
+.guide .shot.tall { max-width: 33.25rem; }
+.guide .shot img { border-radius: 12px; }
 </style>
 </head>
 <body>
@@ -360,24 +313,10 @@ claude</code></pre>
             <li>Type a name. The branch comes from the project’s template, <code>feat/{name}</code> by default, and you can change it.</li>
             <li>Every repository is ticked; untick the ones the feature doesn’t touch. Each starts from its own base branch, detected from <code>origin/HEAD</code> or set in the project’s settings, and the <strong>from</strong> menu next to it picks another. <strong>Fork from</strong> can start them from another workspace’s branches instead.</li>
             <li>Press <strong>Create</strong>. Brow runs <code>git worktree add</code> in each repository, then links or copies the project’s seed files, such as <code>CLAUDE.md</code>, and runs the post-create hooks you set.</li>
-            <li>Press <strong>New session</strong> on the workspace, or pick an account from its menu. The form that opens has each account with its 5-hour and weekly use, where the session opens, cmux or Terminal.app, the model and the effort, and <strong>Start session</strong> opens Claude Code in the workspace directory.</li>
+            <li>Press <strong>New session</strong> on the workspace, or pick an account from its menu. The form that opens shows how full each account is. Pick one, choose the model and the effort if you like, and <strong>Start session</strong> opens Claude Code in the workspace directory, in cmux or Terminal.</li>
           </ol>
-          <figure>
-            <div class="screen" role="img" aria-label="The New Workspace form in Brow: the name loyalty-points, the branch feat/loyalty-points from the template feat/{name}, and three repositories ticked, each with its own base branch">
-          <div class="panel" aria-hidden="true">
-            <div class="ears"><span><i class="d"></i>58%</span><span>72%<i class="d warm"></i></span></div>
-            <div class="tabs"><span>Limits</span><span class="on">Projects</span><span>Questions <b>4</b></span><span>Agents</span></div>
-            <div class="head"><b>New Workspace</b></div>
-            <p class="field">loyalty-points</p><p class="field m">feat/loyalty-points</p>
-            <p class="hint">template: feat/{name}</p>
-            <ul class="form">
-              <li><i>✓</i>api-server<small>from</small><code>main</code></li>
-              <li><i>✓</i>web-client<small>from</small><code>develop</code></li>
-              <li><i>✓</i>server-config<small>from</small><code>main</code></li>
-            </ul>
-            <p class="go"><span class="pbtn">Create</span></p>
-          </div>
-        </div>
+          <figure class="shot">
+            <img src="../media/panel-new-workspace-060.webp" width="1320" height="1016" loading="lazy" decoding="async" alt="The New Workspace form in Brow: the name loyalty-points, the branch feat/loyalty-points from the template feat/{name}, and three repositories ticked, each with its own base branch">
             <figcaption>Each repository starts from its own base branch. The names are made up.</figcaption>
           </figure>
 
@@ -423,7 +362,7 @@ claude</code></pre>
             <li>Seed files: <code>CLAUDE.md</code> or any other file in the project folder, linked or copied to the workspace root or into each repository.</li>
             <li>A post-create hook per repository: a shell command that runs in its new worktree.</li>
             <li>When a creation fails partway, the app offers to roll back what that run made: its worktrees and the branches it created.</li>
-            <li>Each workspace’s Claude Code sessions, across accounts, by their state and their last exchange, and every account picker with that account’s 5-hour and weekly use, as Brow’s notch reads it.</li>
+            <li>Each workspace’s Claude Code sessions, across accounts, by their state and their last exchange, and how full each account is when you pick one.</li>
           </ul>
         </section>
 

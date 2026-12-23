@@ -48,7 +48,7 @@
       "inLanguage": "en",
       "datePublished": "2026-10-13",
       "dateModified": "2026-12-23",
-      "image": ["https://efimov.page/brow/media/settings.webp"],
+      "image": ["https://efimov.page/brow/media/settings-060.webp"],
       "author": { "@type": "Person", "name": "Artem Efimov", "url": "https://github.com/efim0v" },
       "about": { "@id": "https://efimov.page/brow/#app" }
     },
@@ -280,7 +280,7 @@ CLAUDE_CONFIG_DIR=~/.claude-accounts/work claude auth login</code></pre>
           <p>Brow also marks Claude Code’s first-run setup as done in the new folder, so the first <code>claude</code> there skips it. The folder’s name doesn’t matter: Brow shows the account’s email, or a name you type in Settings.</p>
           <p>Folders you sign in by hand inside <code>~/.claude-accounts/</code> show up at Brow’s next check; Brow skips names that start with a dot. For a folder anywhere else, use <strong>Existing folder…</strong> in the same tab. Brow tells accounts apart by their organisation, so two folders signed in to the same account show up once, with the other folder listed as an alias.</p>
           <figure class="shot">
-            <img src="../media/settings.webp" width="1108" height="900" loading="lazy" decoding="async" alt="Brow’s Accounts settings: an Add an account row with a Sign in button, then an account card with name, email, tier, folder, token state and launch command">
+            <img src="../media/settings-060.webp" width="1108" height="900" loading="lazy" decoding="async" alt="Brow’s Accounts settings: an Add an account row with a Sign in button, then an account card with name, email, plan, folder, token, launch command and the button Open browser profile">
             <figcaption>Settings → Accounts, with made-up demo data. The demo’s launch command has no <code>BROWSER</code> part; in the installed app it does.</figcaption>
           </figure>
         </section>
@@ -294,7 +294,7 @@ CLAUDE_CONFIG_DIR=~/.claude-accounts/work claude auth login</code></pre>
           <p>To use one account for everything in a terminal window, export the variable there:</p>
           <pre><code>export CLAUDE_CONFIG_DIR=~/.claude-accounts/work</code></pre>
           <p><code>unset CLAUDE_CONFIG_DIR</code> goes back to the default account. Inside a session, <code>/status</code> shows the account it runs as.</p>
-          <p>In Brow, the copy button next to each account in the panel, and <strong>Copy launch command</strong> in Settings → Accounts, copy the whole line. With Brow in <code>/Applications</code>, it looks like this:</p>
+          <p>In Brow, the copy button next to each account in the panel, and the one beside <strong>Launch</strong> in Settings → Accounts, copy the whole line. With Brow in <code>/Applications</code>, it looks like this:</p>
           <pre><code>CLAUDE_CONFIG_DIR='/Users/you/.claude-accounts/account-1' BROWSER='/Applications/Brow.app/Contents/Resources/brow-browser' claude</code></pre>
           <p>For the default account the line starts with <code>env -u CLAUDE_CONFIG_DIR</code> instead, which removes the variable even in a terminal that has one exported:</p>
           <pre><code>env -u CLAUDE_CONFIG_DIR BROWSER='/Applications/Brow.app/Contents/Resources/brow-browser' claude</code></pre>

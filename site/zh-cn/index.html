@@ -63,18 +63,18 @@
         "price": "0",
         "priceCurrency": "USD"
       },
-      "image": "https://efimov.page/brow/media/hero-still-050.webp",
+      "image": "https://efimov.page/brow/media/hero-still-060.webp",
       "screenshot": [
         {
           "@type": "ImageObject",
-          "url": "https://efimov.page/brow/media/hero-still-050.webp",
+          "url": "https://efimov.page/brow/media/hero-still-060.webp",
           "width": 1280,
           "height": 800,
           "caption": "MacBook 刘海下方的 Brow 面板：三个 Claude Code 账号的 5 小时额度和每周额度及各自何时重置，其中一个账号还有 Opus 额度"
         },
         {
           "@type": "ImageObject",
-          "url": "https://efimov.page/brow/media/calendar-still-050.webp",
+          "url": "https://efimov.page/brow/media/calendar-still-060.webp",
           "width": 1280,
           "height": 800,
           "caption": "Brow 的重置日历，标出每周重置日和预计的订阅续费日"
@@ -401,8 +401,10 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .sheet-shot { max-width: 340px; }
 .sheet-shot img { border-radius: 10px; box-shadow: 0 0 0 1px var(--rule); }
 
-/* A drawing in the tour keeps to the size of the panel */
-.tour-row .screen { width: 100%; }
+/* A picture of the panel is no larger than the panel itself */
+.shot { max-width: 41.25rem; }
+.shot.tall { max-width: 33.25rem; }
+.shot img { border-radius: 12px; }
 .wide { margin-top: 40px; }
 .new { margin-top: 14px; font-size: 1rem; }
 
@@ -413,120 +415,6 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .site-footer a { color: inherit; }
 .site-footer a:hover { color: var(--ink); }
 .site-footer .lang { margin-top: 12px; }
-
-/* The drawings: one screen, one black panel under its notch, in the colours of the app.
-   They are the same in light and dark, as the pictures are. Nothing in them moves. */
-.screen {
-  --p: rgba(255, 255, 255, .94); --s: rgba(255, 255, 255, .66); --t: rgba(255, 255, 255, .56);
-  --hair: rgba(255, 255, 255, .12); --card: rgba(255, 255, 255, .065); --line: rgba(255, 255, 255, .28);
-  --cream: #ffedc8; --need: #ffd05c;
-  padding: 0 20px 36px; border-radius: 12px; overflow: hidden;
-  background: linear-gradient(#000 0 10px, #fcf3e5 10px 44px, #f2e8d3 44px);
-}
-.panel {
-  position: relative; max-width: 27.5rem; margin: 0 auto; padding: 13px 16px 16px; border-radius: 0 0 30px 30px;
-  background: #000; color: var(--p); font-size: .875rem; line-height: 1.4;
-}
-.panel::before, .panel::after {
-  content: ""; position: absolute; top: 10px; width: 10px; height: 10px;
-  background: radial-gradient(circle at 0 100%, transparent 9.5px, #000 10px);
-}
-.panel::before { right: 100%; }
-.panel::after { left: 100%; transform: scaleX(-1); }
-.panel p { text-wrap: wrap; }
-.panel ul { margin: 0; padding: 0; list-style: none; }
-.panel li + li { margin: 0; }
-.d { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; }
-.d.work { background: #ff9230; } .d.pers { background: #3cd3fe; } .d.team { background: #30d158; }
-.ears { display: flex; justify-content: space-between; max-width: 25.5rem; margin: 0 auto; padding: 0 22px 12px; font-size: .8125rem; font-weight: 700; }
-.ears .d { margin: 0 6px 1px; background: #30d158; } .ears .d.warm { background: #ff9230; }
-.tabs { display: flex; width: max-content; max-width: 100%; padding: 2px; border-radius: 14px; background: rgba(255, 255, 255, .09); color: var(--s); font-size: .8125rem; font-weight: 600; }
-.tabs span { padding: 4px 10px; border-radius: 12px; white-space: nowrap; }
-.tabs .on { background: rgba(255, 237, 200, .2); color: var(--p); }
-.tabs b { display: inline-block; min-width: 16px; margin-left: 3px; padding: 0 4px; border-radius: 8px; background: var(--need); color: #000; font-size: .6875rem; line-height: 16px; text-align: center; }
-@media (max-width: 420px) { .screen { padding-inline: 14px; } .tabs span { padding-inline: 8px; } }
-.cap { display: flex; flex-wrap: wrap; justify-content: space-between; margin: 16px 2px 6px; color: var(--t); font-size: .75rem; font-weight: 600; letter-spacing: .06em; }
-.cap span { letter-spacing: 0; }
-.pcard { margin-top: 12px; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, .08); border-radius: 11px; background: var(--card); }
-.pbtn { display: inline-block; padding: 4px 13px; border-radius: 14px; background: var(--cream); color: #2a2218; font-size: .8125rem; font-weight: 600; white-space: nowrap; }
-.ring { display: inline-block; flex: none; width: 13px; height: 13px; border: 2px solid rgba(255, 237, 200, .3); border-top-color: var(--cream); border-radius: 50%; }
-.lines { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; margin-top: 6px; color: var(--s); }
-.lines dt { color: var(--t); } .lines dd { margin: 0; overflow-wrap: anywhere; } .lines .c { color: var(--p); }
-.cardtop { display: flex; align-items: center; gap: 8px; }
-.cardtop > span:nth-child(2) { flex: 1; min-width: 0; }
-.cardtop b { display: block; font-weight: 600; } .cardtop small { display: block; color: var(--s); font-size: .75rem; }
-/* The tree of questions: across on a wide screen, an indented list on a narrow one */
-.stage { max-width: none; margin-inline: 6px; padding: 13px 18px 20px; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; font-size: .8125rem; font-weight: 600; }
-.chips span { display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px; border: 1px solid var(--hair); border-radius: 13px; color: var(--p); }
-.chips small { color: var(--s); font-size: inherit; font-weight: 400; }
-.chips i { width: 7px; height: 7px; border-radius: 50%; background: var(--need); } .chips .w { background: #3b93ff; } .chips .o { background: #8b8b8b; } .chips .k { background: #30d158; }
-.map { display: flex; justify-content: center; margin-top: 18px; }
-.map .n { display: flex; flex: none; align-items: center; gap: 8px; width: 8.5rem; padding: 5px 10px; border: 1px solid rgba(255, 255, 255, .1); border-radius: 8px; background: #141414; font-size: .8125rem; font-weight: 600; }
-.map .n b { min-width: 18px; margin-left: auto; padding: 0 4px; border-radius: 9px; background: var(--need); color: #000; font-size: .6875rem; line-height: 18px; text-align: center; }
-.map .n small { margin-left: auto; color: var(--s); font-size: .75rem; font-weight: 400; white-space: nowrap; } .map .n small + b { margin-left: 0; }
-.map .n .d { margin-right: 4px; }
-.map .br { width: 15.25rem; } .map .leaf { width: 19.75rem; font-weight: 400; } .map .leaf.off { color: var(--s); }
-.map .q { flex: none; width: 17px; height: 17px; border: 1.5px solid var(--need); border-radius: 5px; color: var(--need); font: 700 .6875rem/14px var(--sans); text-align: center; }
-.map .q.w { border-color: #3b93ff; color: #3b93ff; } .map .q.o { border-color: #8b8b8b; } .map .q.k { border-color: #30d158; color: #30d158; }
-.map .ask { display: block; } .map .ask > span { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-.map .ask > em { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0 0 25px; padding: 4px 10px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 8px; font-style: normal; }
-.map .ask > em:nth-of-type(1) { border-color: var(--cream); background: rgba(255, 237, 200, .14); }
-.map .ask em small { margin: 0; color: var(--cream); }
-.map li { position: relative; display: flex; align-items: center; padding: 3px 0 3px 18px; }
-.map ul { position: relative; }
-.map li > ul { padding-left: 16px; } .map li > ul::before { content: ""; position: absolute; left: 0; top: 50%; width: 16px; border-top: 1px solid var(--line); }
-.map li::before, .map li::after { content: ""; position: absolute; left: 0; width: 18px; border-left: 1px solid var(--line); }
-.map li::before { top: 0; bottom: 50%; border-bottom: 1px solid var(--line); }
-.map li::after { top: 50%; bottom: 0; border-top: 1px solid var(--line); }
-.map li:first-child::before, .map li:last-child::after { border-left: 0; border-bottom: 0; }
-.map li:last-child::after { border-top: 0; }
-.map li:only-child::after { border-top: 1px solid var(--line); }
-.map li:first-child:not(:only-child)::after { border-top-left-radius: 8px; } .map li:last-child:not(:only-child)::before { border-bottom-left-radius: 8px; }
-.map > ul > li { padding-left: 0; } .map > ul > li::before, .map > ul > li::after { display: none; }
-@media (max-width: 1100px) {
-  .stage { max-width: 34rem; margin-inline: auto; padding-inline: 16px; }
-  .map { display: block; } .map li { display: block; padding: 3px 0 3px 14px; }
-  .map .n, .map .br, .map .leaf { width: auto; }
-  .map li > ul { padding-left: 8px; } .map li > ul::before { display: none; }
-  .map li::before { top: 0; bottom: auto; height: 19px; width: 14px; border-left: 1px solid var(--line) !important; border-bottom: 1px solid var(--line) !important; border-radius: 0 0 0 6px !important; }
-  .map li::after { top: 19px; border-top: 0 !important; border-radius: 0 !important; }
-  .map > ul > li > .n { display: none; } .map > ul > li > ul { padding-left: 0; }
-}
-/* Messages, and who has what */
-.things { border: 1px solid rgba(255, 255, 255, .08); border-radius: 12px; background: var(--card); }
-.things > div { padding: 8px 12px 9px; } .things > div + div { border-top: 1px solid var(--hair); }
-.thing { display: flex; align-items: center; gap: 7px; }
-.thing span { flex: 1; min-width: 0; color: var(--s); font-size: .8125rem; }
-.thing b { font-weight: 600; white-space: nowrap; } .thing .free { color: #30d158; }
-.track { position: relative; height: 14px; margin: 7px 0 6px; border-radius: 4px; background: rgba(255, 255, 255, .07); }
-.track span { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
-.track .one { left: 9%; width: 36%; background: linear-gradient(90deg, #8d8269, var(--cream)); }
-.track .two { left: calc(45% + 2px); width: 32%; border: 1px dashed rgba(255, 237, 200, .8); background: rgba(255, 237, 200, .1); }
-.track i { position: absolute; top: 0; bottom: 0; left: 25%; width: 2px; background: #fff; box-shadow: 0 0 0 1.5px #000; }
-.next { color: var(--s); font-size: .8125rem; } .next b { color: var(--p); font-weight: 600; }
-.panel .mail li { padding: 8px 2px 9px; border-top: 1px solid var(--hair); }
-.mail p { display: flex; align-items: center; gap: 7px; font-size: .8125rem; } .mail p b { font-weight: 600; } .mail p small { color: var(--s); font-size: .75rem; }
-.wire { position: relative; flex: 1; min-width: 14px; height: 1px; background: rgba(255, 237, 200, .4); }
-.wire::after { content: ""; position: absolute; right: 0; top: -2.5px; width: 5px; height: 5px; border: solid rgba(255, 237, 200, .85); border-width: 1.2px 1.2px 0 0; transform: rotate(45deg); }
-/* A session that moves, and the accounts it may move to */
-.strip { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; margin-top: 9px; color: var(--s); font-size: .8125rem; }
-.strip span { display: inline-flex; align-items: center; gap: 5px; } .strip .now { color: var(--p); font-weight: 600; } .strip span + span::before { content: "›"; color: var(--s); font-weight: 400; }
-.queue { border: 1px solid rgba(255, 255, 255, .08); border-radius: 12px; background: var(--card); }
-.queue li { display: grid; grid-template-columns: 24px 9px minmax(0, 1fr) auto; gap: 9px; align-items: center; min-height: 40px; padding: 6px 11px; }
-.queue li + li { border-top: 1px solid var(--hair) !important; }
-.queue i { font-style: normal; }
-.queue .n { width: 22px; height: 22px; border-radius: 50%; background: var(--cream); color: #2a2218; font-size: .75rem; font-weight: 700; line-height: 22px; text-align: center; }
-.queue small { color: var(--s); font-size: .75rem; }
-.go { margin-top: 10px; text-align: right; }
-/* A project with its workspaces */
-.head { display: flex; align-items: center; gap: 12px; margin: 14px 2px 10px; }
-.head b { flex: 1; font-size: 1rem; } .head span { color: var(--s); font-size: .8125rem; } .head .on { color: var(--p); font-weight: 600; box-shadow: 0 5px 0 -3px var(--cream); }
-.wsp { border: 1px solid rgba(255, 255, 255, .08); border-radius: 11px; background: var(--card); padding: 8px 12px; } .wsp + .wsp { margin-top: 8px; }
-.wsp > p { display: flex; align-items: center; gap: 8px; font-weight: 600; } .wsp > p small { margin-left: auto; color: var(--s); font-size: .75rem; font-weight: 400; }
-.repos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
-.repos span { padding: 6px 9px; border: 1px solid var(--hair); border-radius: 8px; font-size: .75rem; font-weight: 600; overflow-wrap: anywhere; } .repos small { display: block; color: var(--s); font-size: .6875rem; font-weight: 400; }
-.asks { margin-top: 8px; padding: 7px 10px; border: 1px solid var(--hair); border-radius: 9px; } .asks b { color: var(--need); font-size: .8125rem; } .asks small { color: var(--s); font-size: .75rem; }
 </style>
 </head>
 <body>
@@ -581,7 +469,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <p class="meta"><span>免费开源</span>&nbsp;· <span>macOS 26 或更高版本</span>&nbsp;· <span>Apple 芯片</span>&nbsp;· <span>版本 0.6（<a href="https://github.com/efim0v/brow/blob/main/CHANGELOG.md">更新日志</a>）</span>&nbsp;· <a href="#install">安装说明</a></p>
 
       <figure class="hero-shot">
-        <img src="../media/hero-still-050.webp" data-loop="../media/hero-050.webp" width="1280" height="800" fetchpriority="high" alt="5 小时额度数字上涨时 Glim 咬了一口；将指针悬停在 MacBook 刘海上，会展开 Brow 的面板，显示每个 Claude Code 账号的 5 小时额度和每周额度，Glim 跳进面板顶部；复制还有余量的账号的启动命令后，Claude Code 以该账号的身份启动">
+        <img src="../media/hero-still-060.webp" data-loop="../media/hero-060.webp" width="1280" height="800" fetchpriority="high" alt="5 小时额度数字上涨时 Glim 咬了一口；将指针悬停在 MacBook 刘海上，会展开 Brow 的面板，显示每个 Claude Code 账号的 5 小时额度和每周额度，Glim 跳进面板顶部；复制还有余量的账号的启动命令后，Claude Code 以该账号的身份启动">
         <figcaption>把指针移到刘海上，各账号的额度就从那里展开。<span class="demo-note">图里的内容都是虚构的。</span></figcaption>
       </figure>
     </div>
@@ -600,16 +488,16 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
           <p>日历上有所有账号的每周重置日，还有预计的续费日。把指针移到某一天，就能看到那天恢复什么。</p>
         </div>
         <figure>
-          <img src="../media/calendar-still-050.webp" data-loop="../media/calendar-050.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Brow 的重置日历：月历上标出每个账号的每周重置日和预计的订阅续费日；指向某一天，即可看到哪项额度在这天重置，或哪个订阅在这天续费">
+          <img src="../media/calendar-still-060.webp" data-loop="../media/calendar-060.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Brow 的重置日历：月历上标出每个账号的每周重置日和预计的订阅续费日；指向某一天，即可看到哪项额度在这天重置，或哪个订阅在这天续费">
         </figure>
       </div>
       <div class="tour-row">
         <div>
           <h3>在对的浏览器里重新登录</h3>
-          <p>登录过期时，在那个账号旁边点一下，就会运行 <code>claude auth login</code>，并打开它自己的浏览器配置文件。其他账号不受影响。</p>
+          <p>登录过期了，或者两天内就要到期，Brow 会告诉你。在那个账号旁边点一下，就会运行 <code>claude auth login</code>，并打开它自己的浏览器配置文件。其他账号不受影响。</p>
         </div>
         <figure>
-          <img src="../media/signin-still-050.webp" data-loop="../media/signin-050.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Claude Code 登录过期：点一下就会为该账号运行 claude auth login，并打开它自己的浏览器配置文件，其中已登录 claude.ai">
+          <img src="../media/signin-still-060.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Claude Code 登录过期：点一下就会为该账号运行 claude auth login，并打开它自己的浏览器配置文件，其中已登录 claude.ai">
         </figure>
       </div>
       <div class="tour-row">
@@ -618,7 +506,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
           <p>平时只看得到这两个数字，指针移上去才展开。到 70% 圆点变橙，到 90% 变红。没有刘海的显示器上，Brow 是屏幕顶部的一个小胶囊。</p>
         </div>
         <figure>
-          <img src="../media/notch-050.webp" width="1280" height="240" loading="lazy" decoding="async" alt="Brow 收起在 MacBook 刘海两侧：左边是所有账号的 5 小时额度合计已用 54%，旁边是 Glim，右边是每周额度已用 72%">
+          <img src="../media/notch-060.webp" width="1280" height="240" loading="lazy" decoding="async" alt="MacBook 刘海旁的 Brow：左边是所有账号合计已用 58% 的 5 小时额度，旁边是 Glim，右边是已用 72% 的每周额度">
         </figure>
       </div>
       <h3 id="features" class="wide">每个账号还有这些</h3>
@@ -641,13 +529,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
           <p>权限确认还是在终端里问，Brow 会告诉你是哪个终端。</p>
       </div>
       <figure class="wide">
-        <div class="screen" role="img" aria-label="Brow 的提问树：三个项目，各个分支和正在工作的会话，每个分支下面是要你回答的问题、带进度的工作和已完成的事项。其中一个问题展开着，有两个答案可选。">
-          <div class="panel stage" aria-hidden="true">
-            <div class="ears"><span><i class="d"></i>58%</span><span>72%<i class="d warm"></i></span></div>
-            <div class="chips"><span><i></i>Questions <small>4</small></span><span><i class="w"></i>In work <small>3</small></span><span><i class="o"></i>Queued <small>1</small></span><span><i class="k"></i>Done <small>1</small></span></div>
-            <div class="map"><ul><li><span class="n">All projects<b>4</b></span><ul><li><span class="n">acme-shop<b>2</b></span><ul><li><span class="n br"><span><i class="d team"></i>checkout-redesign</span><small>working</small><b>1</b></span><ul><li><span class="n leaf"><i class="q a">?</i>旧的地址格式还要保留吗？</span></li><li><span class="n leaf"><i class="q w">↻</i>边输入边检查地址<small>88%</small></span></li></ul></li><li><span class="n br"><span><i class="d work"></i>media-upload</span><small>working</small><b>1</b></span><ul><li><span class="n leaf ask"><span><i class="q">?</i>继续限制 25 MB，还是给视频放宽？</span><em>放宽到 200 MB，仅限视频<small>Claude suggests</small></em><em>保持 25 MB</em></span></li><li><span class="n leaf"><i class="q w">↻</i>分片上传<small>60%</small></span></li></ul></li></ul></li><li><span class="n">field-notes<b>1</b></span><ul><li><span class="n br"><span><i class="d pers"></i>offline-sync</span><small>working</small><b>1</b></span><ul><li><span class="n leaf"><i class="q a">?</i>同一条笔记有两处修改，听谁的？</span></li><li><span class="n leaf"><i class="q w">↻</i>断网时先排队<small>72%</small></span></li></ul></li></ul></li><li><span class="n">trail-guide<b>1</b></span><ul><li><span class="n br"><span><i class="d team"></i>release-notes</span><small>waits</small><b>1</b></span><ul><li><span class="n leaf"><i class="q a">?</i>所有语言用同一份文字？</span></li><li><span class="n leaf off"><i class="q k">✓</i>版本号就叫 2.0</span></li><li><span class="n leaf off"><i class="q o"></i>给说明配图</span></li></ul></li></ul></li></ul></li></ul></div>
-          </div>
-        </div>
+        <img src="../media/question-still-060.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Glim 在招手：有个会话要提问。面板展开，变成一棵包含所有项目的树，旁边打开问题“Keep the 25 MB limit, or raise it for video?”，点一下建议的答案，会话就接着工作">
         <figcaption>Claude Code 自带的 <a href="https://code.claude.com/docs/en/agent-view">agent view</a> 能告诉你哪个后台会话在等你，但一次只看一个账号文件夹。这棵树里是所有账号。<a href="/brow/zh-cn/0.6/">Brow 0.6 里的提问是怎么回事</a>。</figcaption>
       </figure>
     </div>
@@ -660,25 +542,8 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
         <p>Claude Code 会话本来就能跨会话互发消息，前提是在同一个账号里。Brow 把你的几个账号连起来。</p>
           <p>它们可以互相提问，也可以轮流使用共用的服务器。现在谁在用、用到几点，你都看得到。</p>
       </div>
-      <figure class="wide">
-        <div class="screen" role="img" aria-label="Brow 的 Agents 页：Work 账号的 media-upload 还要用 test-box 25 分钟，下一个是 Personal 账号的 offline-sync，两边为此互发了消息。">
-          <div class="panel" aria-hidden="true">
-            <div class="ears"><span><i class="d"></i>58%</span><span>72%<i class="d warm"></i></span></div>
-            <div class="tabs"><span>Limits</span><span>Projects</span><span>Questions</span><span class="on">Agents</span></div>
-            <p class="cap">SHARED <span>who has what, and until when</span></p>
-            <div class="things">
-              <div><p class="thing"><b>test-box</b><i class="d work"></i><span>media-upload · 上传测试</span><b>25 min left</b></p>
-                <div class="track"><span class="one"></span><span class="two"></span><i></i></div>
-                <p class="next"><b>offline-sync</b> is next, about 15:00</p></div>
-              <div><p class="thing"><b>staging</b><span></span><b class="free">Free</b></p></div>
-            </div>
-            <p class="cap">MESSAGES <span>between sessions, on any account</span></p>
-            <ul class="mail">
-              <li><p><i class="d pers"></i><b>offline-sync</b><i class="wire"></i><i class="d work"></i><b>media-upload</b></p>我要用 test-box 40 分钟，你什么时候结束？</li>
-              <li><p><i class="d work"></i><b>media-upload</b><i class="wire"></i><i class="d pers"></i><b>offline-sync</b></p>15:00 结束，下一个就是你。</li>
-            </ul>
-          </div>
-        </div>
+      <figure class="wide shot">
+        <img src="../media/panel-agents-060.webp" width="1320" height="1016" loading="lazy" decoding="async" alt="Brow 的 Agents 页：checkout-redesign 还要用 test-box 24 分钟，下一个是 media-upload；offline-maps 还要用 staging 11 分钟。下面是不同账号的会话之间的两条消息">
         <figcaption><a href="/brow/claude-code-sessions-different-accounts/">不用 Brow，两个账号的会话能互相发消息吗？</a>我试过了（英文）。</figcaption>
       </figure>
     </div>
@@ -697,20 +562,8 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
           <p>输入名字，按 Create。Brow 建好 worktree 和分支，带上你的 <code>CLAUDE.md</code>，再运行你的初始化命令。</p>
           <p><a href="/brow/multiple-repositories/">在多个仓库上使用 Claude Code</a>：分步说明，也有只用 git 的做法（英文）。</p>
         </div>
-        <figure>
-          <div class="screen" role="img" aria-label="Brow 里的项目 acme-shop：工作区 media-upload 包含 web-client 和 api-server 的 worktree，都在 feat/media-upload 分支上，还有一个正在提问的会话。">
-          <div class="panel" aria-hidden="true">
-            <div class="ears"><span><i class="d"></i>58%</span><span>72%<i class="d warm"></i></span></div>
-            <div class="tabs"><span>Limits</span><span class="on">Projects</span><span>Questions <b>4</b></span><span>Agents</span></div>
-            <div class="head"><b>acme-shop</b><span class="on">Workspaces</span><span>Graph</span><span>Stats</span></div>
-            <div class="wsp"><p>checkout-redesign<small>working</small></p></div>
-            <div class="wsp"><p>media-upload<small>2 repos</small></p>
-              <div class="repos"><span>web-client<small>feat/media-upload</small></span><span>api-server<small>feat/media-upload</small></span></div>
-              <div class="asks"><b>Asks you</b> <small>· Work · 2m</small>
-                <dl class="lines"><dt>you</dt><dd>/media 要能接收大文件</dd><dt>claude</dt><dd class="c">继续限制 25 MB，还是给视频放宽？</dd></dl></div></div>
-            <div class="wsp"><p>loyalty-points<small>closed</small></p></div>
-          </div>
-        </div>
+        <figure class="shot">
+          <img src="../media/panel-project-060.webp" width="1320" height="1416" loading="lazy" decoding="async" alt="Brow 里的项目 acme-shop 和它的工作区。media-upload 里有 acme_client 和 acme_server 的 worktree，都在 feat/media-upload 分支上，还有一个留了两个问题的会话">
         </figure>
       </div>
       <div class="tour-row" id="move">
@@ -720,25 +573,8 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
           <p>也可以给会话排好账号的顺序，之后按一下就迁移到下一个。你不按，什么都不会动。</p>
           <p><a href="/brow/move-session-to-another-account/">怎样迁移会话</a>，附一张表：哪些会一起过去（英文）。</p>
         </div>
-        <figure>
-          <div class="screen" role="img" aria-label="Brow 里的一个会话，带有 Move to Team 按钮，下面依次是这个会话的账号：Work、Personal、Team，各自显示每周用量。">
-          <div class="panel" aria-hidden="true">
-            <div class="ears"><span><i class="d"></i>58%</span><span>72%<i class="d warm"></i></span></div>
-            <div class="tabs"><span>Limits</span><span class="on">Projects</span><span>Questions <b>4</b></span><span>Agents</span></div>
-            <div class="pcard">
-              <div class="cardtop"><i class="ring"></i><span><b>field-notes</b><small>Working · Personal</small></span></div>
-              <dl class="lines"><dt>you</dt><dd>再加一个搜索旧笔记的功能</dd><dt>claude</dt><dd class="c">搜索已经能用了，正在写测试。</dd></dl>
-              <div class="strip"><span><i class="d work"></i>Work</span><span class="now"><i class="d pers"></i>Personal</span><span><i class="d team"></i>Team</span></div>
-            </div>
-            <p class="cap">ACCOUNTS FOR THIS SESSION <span>in your order</span></p>
-            <ul class="queue">
-              <li><i class="n">1</i><i class="d work"></i><span>Work</span><small>week 41%</small></li>
-              <li><i class="n">2</i><i class="d pers"></i><span>Personal</span><small>week 12%</small></li>
-              <li><i class="n">3</i><i class="d team"></i><span>Team</span><small>week 30%</small></li>
-            </ul>
-            <p class="go"><span class="pbtn">Move to Team</span></p>
-          </div>
-        </div>
+        <figure class="shot tall">
+          <img src="../media/panel-moving-060.webp" width="1064" height="1416" loading="lazy" decoding="async" alt="一个会话正从已用 96% 的 Work 账号迁移到 Personal：Brow 检查完毕，在 Work 上结束了它，正在 Personal 上启动">
         </figure>
       </div>
       <dl class="spec">
@@ -757,7 +593,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
         <p>Glim 住在刘海旁边的那片黑色里。数字一涨，就蹦出一粒光珠，被它吃掉。额度用完了，它就睡到重置。用指针蹭它太久，它会生气。它从不挡住数字，也不出声，不想要的话可以在设置里关掉。</p>
       </div>
       <figure class="wide">
-        <img src="../media/glim-still-050.webp" data-loop="../media/glim-050.webp" width="1280" height="305" loading="lazy" decoding="async" alt="MacBook 刘海旁的 Glim：5 小时额度数字上涨时吃了两次，5 小时额度到 100 % 时睡着，重置后醒来，每周额度到 100 % 时躲到摄像头后面，每周重置后又出来">
+        <img src="../media/glim-still-060.webp" data-loop="../media/glim-060.webp" width="1280" height="305" loading="lazy" decoding="async" alt="MacBook 刘海旁的 Glim：5 小时额度数字上涨时吃了两次，5 小时额度到 100 % 时睡着，重置后醒来，每周额度到 100 % 时躲到摄像头后面，每周重置后又出来">
       </figure>
     </div>
   </section>

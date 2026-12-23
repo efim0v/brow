@@ -63,18 +63,18 @@
         "price": "0",
         "priceCurrency": "USD"
       },
-      "image": "https://efimov.page/brow/media/hero-still-050.webp",
+      "image": "https://efimov.page/brow/media/hero-still-060.webp",
       "screenshot": [
         {
           "@type": "ImageObject",
-          "url": "https://efimov.page/brow/media/hero-still-050.webp",
+          "url": "https://efimov.page/brow/media/hero-still-060.webp",
           "width": 1280,
           "height": 800,
           "caption": "Brow’s panel under the MacBook notch with the 5-hour and weekly limits of three Claude Code accounts, one with an Opus limit, and when each resets"
         },
         {
           "@type": "ImageObject",
-          "url": "https://efimov.page/brow/media/calendar-still-050.webp",
+          "url": "https://efimov.page/brow/media/calendar-still-060.webp",
           "width": 1280,
           "height": 800,
           "caption": "Brow’s reset calendar with weekly resets and estimated subscription renewals"
@@ -387,8 +387,10 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .faq h3 + p { margin-top: 4px; }
 .faq p + p { margin-top: 10px; }
 
-/* A drawing in the tour keeps to the size of the panel */
-.tour-row .screen { width: 100%; }
+/* A picture of the panel is no larger than the panel itself */
+.shot { max-width: 41.25rem; }
+.shot.tall { max-width: 33.25rem; }
+.shot img { border-radius: 12px; }
 .wide { margin-top: 40px; }
 .new { margin-top: 14px; font-size: 1rem; }
 
@@ -399,120 +401,6 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .site-footer a { color: inherit; }
 .site-footer a:hover { color: var(--ink); }
 .site-footer .lang { margin-top: 12px; }
-
-/* The drawings: one screen, one black panel under its notch, in the colours of the app.
-   They are the same in light and dark, as the pictures are. Nothing in them moves. */
-.screen {
-  --p: rgba(255, 255, 255, .94); --s: rgba(255, 255, 255, .66); --t: rgba(255, 255, 255, .56);
-  --hair: rgba(255, 255, 255, .12); --card: rgba(255, 255, 255, .065); --line: rgba(255, 255, 255, .28);
-  --cream: #ffedc8; --need: #ffd05c;
-  padding: 0 20px 36px; border-radius: 12px; overflow: hidden;
-  background: linear-gradient(#000 0 10px, #fcf3e5 10px 44px, #f2e8d3 44px);
-}
-.panel {
-  position: relative; max-width: 27.5rem; margin: 0 auto; padding: 13px 16px 16px; border-radius: 0 0 30px 30px;
-  background: #000; color: var(--p); font-size: .875rem; line-height: 1.4;
-}
-.panel::before, .panel::after {
-  content: ""; position: absolute; top: 10px; width: 10px; height: 10px;
-  background: radial-gradient(circle at 0 100%, transparent 9.5px, #000 10px);
-}
-.panel::before { right: 100%; }
-.panel::after { left: 100%; transform: scaleX(-1); }
-.panel p { text-wrap: wrap; }
-.panel ul { margin: 0; padding: 0; list-style: none; }
-.panel li + li { margin: 0; }
-.d { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; }
-.d.work { background: #ff9230; } .d.pers { background: #3cd3fe; } .d.team { background: #30d158; }
-.ears { display: flex; justify-content: space-between; max-width: 25.5rem; margin: 0 auto; padding: 0 22px 12px; font-size: .8125rem; font-weight: 700; }
-.ears .d { margin: 0 6px 1px; background: #30d158; } .ears .d.warm { background: #ff9230; }
-.tabs { display: flex; width: max-content; max-width: 100%; padding: 2px; border-radius: 14px; background: rgba(255, 255, 255, .09); color: var(--s); font-size: .8125rem; font-weight: 600; }
-.tabs span { padding: 4px 10px; border-radius: 12px; white-space: nowrap; }
-.tabs .on { background: rgba(255, 237, 200, .2); color: var(--p); }
-.tabs b { display: inline-block; min-width: 16px; margin-left: 3px; padding: 0 4px; border-radius: 8px; background: var(--need); color: #000; font-size: .6875rem; line-height: 16px; text-align: center; }
-@media (max-width: 420px) { .screen { padding-inline: 14px; } .tabs span { padding-inline: 8px; } }
-.cap { display: flex; flex-wrap: wrap; justify-content: space-between; margin: 16px 2px 6px; color: var(--t); font-size: .75rem; font-weight: 600; letter-spacing: .06em; }
-.cap span { letter-spacing: 0; }
-.pcard { margin-top: 12px; padding: 10px 12px; border: 1px solid rgba(255, 255, 255, .08); border-radius: 11px; background: var(--card); }
-.pbtn { display: inline-block; padding: 4px 13px; border-radius: 14px; background: var(--cream); color: #2a2218; font-size: .8125rem; font-weight: 600; white-space: nowrap; }
-.ring { display: inline-block; flex: none; width: 13px; height: 13px; border: 2px solid rgba(255, 237, 200, .3); border-top-color: var(--cream); border-radius: 50%; }
-.lines { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; margin-top: 6px; color: var(--s); }
-.lines dt { color: var(--t); } .lines dd { margin: 0; overflow-wrap: anywhere; } .lines .c { color: var(--p); }
-.cardtop { display: flex; align-items: center; gap: 8px; }
-.cardtop > span:nth-child(2) { flex: 1; min-width: 0; }
-.cardtop b { display: block; font-weight: 600; } .cardtop small { display: block; color: var(--s); font-size: .75rem; }
-/* The tree of questions: across on a wide screen, an indented list on a narrow one */
-.stage { max-width: none; margin-inline: 6px; padding: 13px 18px 20px; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; font-size: .8125rem; font-weight: 600; }
-.chips span { display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px; border: 1px solid var(--hair); border-radius: 13px; color: var(--p); }
-.chips small { color: var(--s); font-size: inherit; font-weight: 400; }
-.chips i { width: 7px; height: 7px; border-radius: 50%; background: var(--need); } .chips .w { background: #3b93ff; } .chips .o { background: #8b8b8b; } .chips .k { background: #30d158; }
-.map { display: flex; justify-content: center; margin-top: 18px; }
-.map .n { display: flex; flex: none; align-items: center; gap: 8px; width: 8.5rem; padding: 5px 10px; border: 1px solid rgba(255, 255, 255, .1); border-radius: 8px; background: #141414; font-size: .8125rem; font-weight: 600; }
-.map .n b { min-width: 18px; margin-left: auto; padding: 0 4px; border-radius: 9px; background: var(--need); color: #000; font-size: .6875rem; line-height: 18px; text-align: center; }
-.map .n small { margin-left: auto; color: var(--s); font-size: .75rem; font-weight: 400; white-space: nowrap; } .map .n small + b { margin-left: 0; }
-.map .n .d { margin-right: 4px; }
-.map .br { width: 15.25rem; } .map .leaf { width: 19.75rem; font-weight: 400; } .map .leaf.off { color: var(--s); }
-.map .q { flex: none; width: 17px; height: 17px; border: 1.5px solid var(--need); border-radius: 5px; color: var(--need); font: 700 .6875rem/14px var(--sans); text-align: center; }
-.map .q.w { border-color: #3b93ff; color: #3b93ff; } .map .q.o { border-color: #8b8b8b; } .map .q.k { border-color: #30d158; color: #30d158; }
-.map .ask { display: block; } .map .ask > span { display: flex; align-items: center; gap: 8px; font-weight: 600; }
-.map .ask > em { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0 0 25px; padding: 4px 10px; border: 1px solid rgba(255, 255, 255, .12); border-radius: 8px; font-style: normal; }
-.map .ask > em:nth-of-type(1) { border-color: var(--cream); background: rgba(255, 237, 200, .14); }
-.map .ask em small { margin: 0; color: var(--cream); }
-.map li { position: relative; display: flex; align-items: center; padding: 3px 0 3px 18px; }
-.map ul { position: relative; }
-.map li > ul { padding-left: 16px; } .map li > ul::before { content: ""; position: absolute; left: 0; top: 50%; width: 16px; border-top: 1px solid var(--line); }
-.map li::before, .map li::after { content: ""; position: absolute; left: 0; width: 18px; border-left: 1px solid var(--line); }
-.map li::before { top: 0; bottom: 50%; border-bottom: 1px solid var(--line); }
-.map li::after { top: 50%; bottom: 0; border-top: 1px solid var(--line); }
-.map li:first-child::before, .map li:last-child::after { border-left: 0; border-bottom: 0; }
-.map li:last-child::after { border-top: 0; }
-.map li:only-child::after { border-top: 1px solid var(--line); }
-.map li:first-child:not(:only-child)::after { border-top-left-radius: 8px; } .map li:last-child:not(:only-child)::before { border-bottom-left-radius: 8px; }
-.map > ul > li { padding-left: 0; } .map > ul > li::before, .map > ul > li::after { display: none; }
-@media (max-width: 1100px) {
-  .stage { max-width: 34rem; margin-inline: auto; padding-inline: 16px; }
-  .map { display: block; } .map li { display: block; padding: 3px 0 3px 14px; }
-  .map .n, .map .br, .map .leaf { width: auto; }
-  .map li > ul { padding-left: 8px; } .map li > ul::before { display: none; }
-  .map li::before { top: 0; bottom: auto; height: 19px; width: 14px; border-left: 1px solid var(--line) !important; border-bottom: 1px solid var(--line) !important; border-radius: 0 0 0 6px !important; }
-  .map li::after { top: 19px; border-top: 0 !important; border-radius: 0 !important; }
-  .map > ul > li > .n { display: none; } .map > ul > li > ul { padding-left: 0; }
-}
-/* Messages, and who has what */
-.things { border: 1px solid rgba(255, 255, 255, .08); border-radius: 12px; background: var(--card); }
-.things > div { padding: 8px 12px 9px; } .things > div + div { border-top: 1px solid var(--hair); }
-.thing { display: flex; align-items: center; gap: 7px; }
-.thing span { flex: 1; min-width: 0; color: var(--s); font-size: .8125rem; }
-.thing b { font-weight: 600; white-space: nowrap; } .thing .free { color: #30d158; }
-.track { position: relative; height: 14px; margin: 7px 0 6px; border-radius: 4px; background: rgba(255, 255, 255, .07); }
-.track span { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
-.track .one { left: 9%; width: 36%; background: linear-gradient(90deg, #8d8269, var(--cream)); }
-.track .two { left: calc(45% + 2px); width: 32%; border: 1px dashed rgba(255, 237, 200, .8); background: rgba(255, 237, 200, .1); }
-.track i { position: absolute; top: 0; bottom: 0; left: 25%; width: 2px; background: #fff; box-shadow: 0 0 0 1.5px #000; }
-.next { color: var(--s); font-size: .8125rem; } .next b { color: var(--p); font-weight: 600; }
-.panel .mail li { padding: 8px 2px 9px; border-top: 1px solid var(--hair); }
-.mail p { display: flex; align-items: center; gap: 7px; font-size: .8125rem; } .mail p b { font-weight: 600; } .mail p small { color: var(--s); font-size: .75rem; }
-.wire { position: relative; flex: 1; min-width: 14px; height: 1px; background: rgba(255, 237, 200, .4); }
-.wire::after { content: ""; position: absolute; right: 0; top: -2.5px; width: 5px; height: 5px; border: solid rgba(255, 237, 200, .85); border-width: 1.2px 1.2px 0 0; transform: rotate(45deg); }
-/* A session that moves, and the accounts it may move to */
-.strip { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; margin-top: 9px; color: var(--s); font-size: .8125rem; }
-.strip span { display: inline-flex; align-items: center; gap: 5px; } .strip .now { color: var(--p); font-weight: 600; } .strip span + span::before { content: "›"; color: var(--s); font-weight: 400; }
-.queue { border: 1px solid rgba(255, 255, 255, .08); border-radius: 12px; background: var(--card); }
-.queue li { display: grid; grid-template-columns: 24px 9px minmax(0, 1fr) auto; gap: 9px; align-items: center; min-height: 40px; padding: 6px 11px; }
-.queue li + li { border-top: 1px solid var(--hair) !important; }
-.queue i { font-style: normal; }
-.queue .n { width: 22px; height: 22px; border-radius: 50%; background: var(--cream); color: #2a2218; font-size: .75rem; font-weight: 700; line-height: 22px; text-align: center; }
-.queue small { color: var(--s); font-size: .75rem; }
-.go { margin-top: 10px; text-align: right; }
-/* A project with its workspaces */
-.head { display: flex; align-items: center; gap: 12px; margin: 14px 2px 10px; }
-.head b { flex: 1; font-size: 1rem; } .head span { color: var(--s); font-size: .8125rem; } .head .on { color: var(--p); font-weight: 600; box-shadow: 0 5px 0 -3px var(--cream); }
-.wsp { border: 1px solid rgba(255, 255, 255, .08); border-radius: 11px; background: var(--card); padding: 8px 12px; } .wsp + .wsp { margin-top: 8px; }
-.wsp > p { display: flex; align-items: center; gap: 8px; font-weight: 600; } .wsp > p small { margin-left: auto; color: var(--s); font-size: .75rem; font-weight: 400; }
-.repos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
-.repos span { padding: 6px 9px; border: 1px solid var(--hair); border-radius: 8px; font-size: .75rem; font-weight: 600; overflow-wrap: anywhere; } .repos small { display: block; color: var(--s); font-size: .6875rem; font-weight: 400; }
-.asks { margin-top: 8px; padding: 7px 10px; border: 1px solid var(--hair); border-radius: 9px; } .asks b { color: var(--need); font-size: .8125rem; } .asks small { color: var(--s); font-size: .75rem; }
 </style>
 </head>
 <body>
@@ -567,7 +455,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <p class="meta"><span>Free and open source</span>&nbsp;· <span>macOS 26 or later</span>&nbsp;· <span>Apple silicon</span>&nbsp;· <span>Version 0.6 (<a href="https://github.com/efim0v/brow/blob/main/CHANGELOG.md">changelog</a>)</span>&nbsp;· <a href="#install">Install notes</a></p>
 
       <figure class="hero-shot">
-        <img src="media/hero-still-050.webp" data-loop="media/hero-050.webp" width="1280" height="800" fetchpriority="high" alt="Glim takes a bite as the 5-hour number goes up; hovering the MacBook notch opens Brow’s panel with each Claude Code account’s 5-hour and weekly limits and Glim hops into its header; the launch command of the account with room is copied and Claude Code starts as that account">
+        <img src="media/hero-still-060.webp" data-loop="media/hero-060.webp" width="1280" height="800" fetchpriority="high" alt="Glim takes a bite as the 5-hour number goes up; hovering the MacBook notch opens Brow’s panel with each Claude Code account’s 5-hour and weekly limits and Glim hops into its header; the launch command of the account with room is copied and Claude Code starts as that account">
         <figcaption>Hover the notch and the limits open out of it. <span class="demo-note">Everything in these pictures is made up.</span></figcaption>
       </figure>
     </div>
@@ -586,16 +474,16 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
           <p>The calendar has the weekly resets of all accounts and the likely renewal dates. Point at a day to see what frees up.</p>
         </div>
         <figure>
-          <img src="media/calendar-still-050.webp" data-loop="media/calendar-050.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Brow’s reset calendar: each account’s weekly resets and estimated subscription renewals on a month grid; pointing at a day shows which limit resets or which subscription renews">
+          <img src="media/calendar-still-060.webp" data-loop="media/calendar-060.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Brow’s reset calendar: each account’s weekly resets and estimated subscription renewals on a month grid; pointing at a day shows which limit resets or which subscription renews">
         </figure>
       </div>
       <div class="tour-row">
         <div>
           <h3>Sign in again, in the right browser</h3>
-          <p>When a sign-in expires, one click next to that account runs <code>claude auth login</code> and opens the account’s own browser profile. The other accounts stay signed in.</p>
+          <p>When a sign-in has expired, or ends within two days, Brow says so. One click next to the account runs <code>claude auth login</code> and opens its own browser profile. The other accounts stay signed in.</p>
         </div>
         <figure>
-          <img src="media/signin-still-050.webp" data-loop="media/signin-050.webp" width="1280" height="800" loading="lazy" decoding="async" alt="An expired Claude Code sign-in: one click runs claude auth login for that account and opens its own browser profile, already signed in to claude.ai">
+          <img src="media/signin-still-060.webp" width="1280" height="800" loading="lazy" decoding="async" alt="An expired Claude Code sign-in: one click runs claude auth login for that account and opens its own browser profile, already signed in to claude.ai">
         </figure>
       </div>
       <div class="tour-row">
@@ -604,7 +492,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
           <p>That’s all you see until you hover. The dots turn orange at 70% and red at 90%. On a display without a notch, Brow is a small pill at the top.</p>
         </div>
         <figure>
-          <img src="media/notch-050.webp" width="1280" height="240" loading="lazy" decoding="async" alt="Brow collapsed beside the MacBook notch: 54% of the 5-hour limit used across all accounts on the left with Glim beside it, 72% of the weekly limit on the right">
+          <img src="media/notch-060.webp" width="1280" height="240" loading="lazy" decoding="async" alt="Brow beside the MacBook notch: 58% of the 5-hour limit on the left with Glim next to it, 72% of the weekly limit on the right, across all accounts">
         </figure>
       </div>
       <h3 id="features" class="wide">And for each account</h3>
@@ -627,13 +515,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
           <p>Permission prompts stay in the terminal. Brow shows you which one.</p>
       </div>
       <figure class="wide">
-        <div class="screen" role="img" aria-label="Brow’s tree of questions: three projects, their branches with the sessions at work, and under each branch the questions for you, the work with its progress and what is done. One question is open, with two answers to choose from.">
-          <div class="panel stage" aria-hidden="true">
-            <div class="ears"><span><i class="d"></i>58%</span><span>72%<i class="d warm"></i></span></div>
-            <div class="chips"><span><i></i>Questions <small>4</small></span><span><i class="w"></i>In work <small>3</small></span><span><i class="o"></i>Queued <small>1</small></span><span><i class="k"></i>Done <small>1</small></span></div>
-            <div class="map"><ul><li><span class="n">All projects<b>4</b></span><ul><li><span class="n">acme-shop<b>2</b></span><ul><li><span class="n br"><span><i class="d team"></i>checkout-redesign</span><small>working</small><b>1</b></span><ul><li><span class="n leaf"><i class="q a">?</i>Keep the old address format?</span></li><li><span class="n leaf"><i class="q w">↻</i>Check the address while typing<small>88%</small></span></li></ul></li><li><span class="n br"><span><i class="d work"></i>media-upload</span><small>working</small><b>1</b></span><ul><li><span class="n leaf ask"><span><i class="q">?</i>Keep the 25 MB limit, or raise it for video?</span><em>200 MB, video only<small>Claude suggests</small></em><em>Keep 25 MB</em></span></li><li><span class="n leaf"><i class="q w">↻</i>Upload in parts<small>60%</small></span></li></ul></li></ul></li><li><span class="n">field-notes<b>1</b></span><ul><li><span class="n br"><span><i class="d pers"></i>offline-sync</span><small>working</small><b>1</b></span><ul><li><span class="n leaf"><i class="q a">?</i>Two edits of one note. Which one wins?</span></li><li><span class="n leaf"><i class="q w">↻</i>Queue without network<small>72%</small></span></li></ul></li></ul></li><li><span class="n">trail-guide<b>1</b></span><ul><li><span class="n br"><span><i class="d team"></i>release-notes</span><small>waits</small><b>1</b></span><ul><li><span class="n leaf"><i class="q a">?</i>One text for all languages?</span></li><li><span class="n leaf off"><i class="q k">✓</i>Call it 2.0</span></li><li><span class="n leaf off"><i class="q o"></i>Pictures for the notes</span></li></ul></li></ul></li></ul></li></ul></div>
-          </div>
-        </div>
+        <img src="media/question-still-060.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Glim waves: a session has a question. The panel opens and grows into the tree of all projects. The question “Keep the 25 MB limit, or raise it for video?” opens beside it, the suggested answer is clicked, and the session goes back to work">
         <figcaption>Claude Code’s own <a href="https://code.claude.com/docs/en/agent-view">agent view</a> shows which of your background sessions needs you, for one account folder at a time. This tree has all accounts in it. <a href="/brow/0.6/">See how questions work in Brow 0.6</a>.</figcaption>
       </figure>
     </div>
@@ -646,25 +528,8 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
         <p>Claude Code sessions can already write to each other, as long as they run on the same account. Brow connects your accounts.</p>
           <p>They can ask each other things and take turns on a shared server. You see who has it and until when.</p>
       </div>
-      <figure class="wide">
-        <div class="screen" role="img" aria-label="Agents in Brow: media-upload on the Work account has the server test-box for 25 more minutes, offline-sync on the Personal account is next, and the two have written to each other about it.">
-          <div class="panel" aria-hidden="true">
-            <div class="ears"><span><i class="d"></i>58%</span><span>72%<i class="d warm"></i></span></div>
-            <div class="tabs"><span>Limits</span><span>Projects</span><span>Questions</span><span class="on">Agents</span></div>
-            <p class="cap">SHARED <span>who has what, and until when</span></p>
-            <div class="things">
-              <div><p class="thing"><b>test-box</b><i class="d work"></i><span>media-upload · upload tests</span><b>25 min left</b></p>
-                <div class="track"><span class="one"></span><span class="two"></span><i></i></div>
-                <p class="next"><b>offline-sync</b> is next, about 15:00</p></div>
-              <div><p class="thing"><b>staging</b><span></span><b class="free">Free</b></p></div>
-            </div>
-            <p class="cap">MESSAGES <span>between sessions, on any account</span></p>
-            <ul class="mail">
-              <li><p><i class="d pers"></i><b>offline-sync</b><i class="wire"></i><i class="d work"></i><b>media-upload</b></p>I need test-box for 40 minutes. When are you done?</li>
-              <li><p><i class="d work"></i><b>media-upload</b><i class="wire"></i><i class="d pers"></i><b>offline-sync</b></p>At 15:00. You’re next in line.</li>
-            </ul>
-          </div>
-        </div>
+      <figure class="wide shot">
+        <img src="media/panel-agents-060.webp" width="1320" height="1016" loading="lazy" decoding="async" alt="The Agents tab in Brow: checkout-redesign has the server test-box for 24 more minutes and media-upload is next, offline-maps has staging for 11. Below, two messages between sessions on different accounts">
         <figcaption><a href="/brow/claude-code-sessions-different-accounts/">Can Claude Code sessions on two accounts talk to each other?</a> I tried it without Brow.</figcaption>
       </figure>
     </div>
@@ -683,20 +548,8 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
           <p>Type a name, press Create. Brow makes the worktrees and the branch, brings your <code>CLAUDE.md</code> along and runs your setup script.</p>
           <p><a href="/brow/multiple-repositories/">Run Claude Code across multiple repositories</a>, step by step, also with plain git.</p>
         </div>
-        <figure>
-          <div class="screen" role="img" aria-label="The project acme-shop in Brow: the workspace media-upload with a worktree of web-client and of api-server, both on feat/media-upload, and its session with a question.">
-          <div class="panel" aria-hidden="true">
-            <div class="ears"><span><i class="d"></i>58%</span><span>72%<i class="d warm"></i></span></div>
-            <div class="tabs"><span>Limits</span><span class="on">Projects</span><span>Questions <b>4</b></span><span>Agents</span></div>
-            <div class="head"><b>acme-shop</b><span class="on">Workspaces</span><span>Graph</span><span>Stats</span></div>
-            <div class="wsp"><p>checkout-redesign<small>working</small></p></div>
-            <div class="wsp"><p>media-upload<small>2 repos</small></p>
-              <div class="repos"><span>web-client<small>feat/media-upload</small></span><span>api-server<small>feat/media-upload</small></span></div>
-              <div class="asks"><b>Asks you</b> <small>· Work · 2m</small>
-                <dl class="lines"><dt>you</dt><dd>accept large files on /media</dd><dt>claude</dt><dd class="c">Keep the 25 MB limit, or raise it for video?</dd></dl></div></div>
-            <div class="wsp"><p>loyalty-points<small>closed</small></p></div>
-          </div>
-        </div>
+        <figure class="shot">
+          <img src="media/panel-project-060.webp" width="1320" height="1416" loading="lazy" decoding="async" alt="The project acme-shop in Brow with its workspaces. In media-upload there is a worktree of acme_client and one of acme_server, both on feat/media-upload, and a session with two questions">
         </figure>
       </div>
       <div class="tour-row" id="move">
@@ -706,25 +559,8 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
           <p>You can also list the accounts for a session, in your order. Then one button takes it to the next. Nothing moves until you click.</p>
           <p><a href="/brow/move-session-to-another-account/">Move a session to another account</a>, with a table of what goes along.</p>
         </div>
-        <figure>
-          <div class="screen" role="img" aria-label="A session in Brow with the button Move to Team, and the accounts for this session in order: Work, Personal, Team, each with its weekly use.">
-          <div class="panel" aria-hidden="true">
-            <div class="ears"><span><i class="d"></i>58%</span><span>72%<i class="d warm"></i></span></div>
-            <div class="tabs"><span>Limits</span><span class="on">Projects</span><span>Questions <b>4</b></span><span>Agents</span></div>
-            <div class="pcard">
-              <div class="cardtop"><i class="ring"></i><span><b>field-notes</b><small>Working · Personal</small></span></div>
-              <dl class="lines"><dt>you</dt><dd>now add a search over the old notes</dd><dt>claude</dt><dd class="c">Search works. Writing the tests for it.</dd></dl>
-              <div class="strip"><span><i class="d work"></i>Work</span><span class="now"><i class="d pers"></i>Personal</span><span><i class="d team"></i>Team</span></div>
-            </div>
-            <p class="cap">ACCOUNTS FOR THIS SESSION <span>in your order</span></p>
-            <ul class="queue">
-              <li><i class="n">1</i><i class="d work"></i><span>Work</span><small>week 41%</small></li>
-              <li><i class="n">2</i><i class="d pers"></i><span>Personal</span><small>week 12%</small></li>
-              <li><i class="n">3</i><i class="d team"></i><span>Team</span><small>week 30%</small></li>
-            </ul>
-            <p class="go"><span class="pbtn">Move to Team</span></p>
-          </div>
-        </div>
+        <figure class="shot tall">
+          <img src="media/panel-moving-060.webp" width="1064" height="1416" loading="lazy" decoding="async" alt="A session moves from the Work account, 96% used, to Personal: Brow has checked it, ended it on Work and is starting it on Personal">
         </figure>
       </div>
       <dl class="spec">
@@ -743,7 +579,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
         <p>Glim lives in the black beside the notch. When the number goes up, a bead of light pops out, and Glim eats it. A used-up limit is a nap until the reset. Rub it too long and it gets angry. It never covers a number and makes no sound, and Settings can send it away.</p>
       </div>
       <figure class="wide">
-        <img src="media/glim-still-050.webp" data-loop="media/glim-050.webp" width="1280" height="305" loading="lazy" decoding="async" alt="Glim beside the MacBook notch eats twice as the 5-hour number goes up, falls asleep when the 5-hour limit reaches 100 %, wakes at the reset, hides behind the camera when the weekly limit reaches 100 % and comes back out at the weekly reset">
+        <img src="media/glim-still-060.webp" data-loop="media/glim-060.webp" width="1280" height="305" loading="lazy" decoding="async" alt="Glim beside the MacBook notch eats twice as the 5-hour number goes up, falls asleep when the 5-hour limit reaches 100 %, wakes at the reset, hides behind the camera when the weekly limit reaches 100 % and comes back out at the weekly reset">
       </figure>
     </div>
   </section>

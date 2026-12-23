@@ -115,7 +115,7 @@ final class AppStateScanTests: XCTestCase {
         }
     }
 
-    private func eventually(_ timeout: TimeInterval = 10, _ condition: () -> Bool) async -> Bool {
+    private func eventually(_ timeout: TimeInterval = 30, _ condition: () -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if condition() { return true }

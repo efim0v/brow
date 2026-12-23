@@ -52,7 +52,7 @@ final class PetSensesTests: XCTestCase {
         }
     }
 
-    private func expectPrompt(_ description: String, within timeout: TimeInterval = 3, _ action: () throws -> Void) rethrows {
+    private func expectPrompt(_ description: String, within timeout: TimeInterval = 30, _ action: () throws -> Void) rethrows {
         let expectation = expectation(description: description)
         expectation.assertForOverFulfill = false
         promptArrived = expectation

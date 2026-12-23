@@ -25,6 +25,9 @@ public final class ProcessLimiter: @unchecked Sendable {
 
     public init(limit: Int) { free = max(1, limit) }
 
+    /// How many wait for a slot now.
+    var waiting: Int { lock.withLock { waiters.count } }
+
     /// Runs `work` once a slot is free. Throws `CancellationError`, having taken none, when
     /// the task is cancelled while it waits.
     public func withSlot<T: Sendable>(_ work: () async throws -> T) async throws -> T {

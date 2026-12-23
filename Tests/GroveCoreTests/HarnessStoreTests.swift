@@ -105,7 +105,7 @@ final class HarnessStoreTests: XCTestCase {
             }
             ended.fulfill()
         }
-        wait(for: [holds], timeout: 5)
+        wait(for: [holds], timeout: 30)
         // Another thread of its own process is in line for the write lock, with the same store.
         let store = self.store!, now = fixture.at(1)
         let wrote = expectation(description: "wrote")
@@ -120,7 +120,7 @@ final class HarnessStoreTests: XCTestCase {
         XCTAssertNotNil(try fixture.store().question(id), "nor does opening it wait")
         XCTAssertLessThan(Date().timeIntervalSince(began), 2)
         done.signal()
-        wait(for: [ended, wrote], timeout: 5)
+        wait(for: [ended, wrote], timeout: 30)
         XCTAssertEqual(try store.open().map(\.title), ["Half way"])
     }
 

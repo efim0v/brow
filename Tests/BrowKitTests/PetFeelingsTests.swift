@@ -85,6 +85,7 @@ final class PetFeelingsTests: XCTestCase {
         stroke(&pet, from: 18.5, to: 20)
         let again = feelings(pet, 17...20)
         XCTAssertEqual(again.map(\.feeling), [.rubbed(.annoyed), .rubbed(.furious)])
+        guard again.count > 1 else { return }
         XCTAssertGreaterThan(again[1].at - again[0].at, 0.3)
     }
 
@@ -97,6 +98,7 @@ final class PetFeelingsTests: XCTestCase {
         stroke(&pet, from: 0.5, to: 8)
         let played = feelings(pet, 0...8)
         XCTAssertEqual(played.prefix(4).map(\.feeling), [.missedYou, .relieved, .rubbed(.ticklish), .rubbed(.annoyed)])
+        guard played.count > 3 else { return }
         XCTAssertEqual(played[1].at, PetTuning.Missed.atLeast, accuracy: 0.01)
         XCTAssertGreaterThan(played[3].at - played[2].at, 0.6)
 

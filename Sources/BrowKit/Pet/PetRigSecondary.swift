@@ -66,13 +66,15 @@ enum PetRigSecondary {
         let sp = springs(probe)
         // The breath scales y by A·b(t), b = sin(wt + φ) + 0.22 sin(2wt + 2φ − 0.6); its second derivative
         // is the force on the jelly, as an authored squash's is in a transient.
-        for (k, amplitude, phase) in [(1.0, 1.0, 0.0), (2.0, 0.22, -0.6)] {
+        func breathe(_ k: Double, _ amplitude: Double, _ phase: Double) {
             let w = k * idle.breathW
             let force = 0.30 * idle.breathAmp * amplitude * w * w
             x[Spring.jiggle.rawValue] += sp[0].steadyState(amplitude: force, w: w, phase: k * idle.breathPhase + phase, at: scene.t)
             x[Spring.belly.rawValue] += sp[7].steadyState(amplitude: 0.35 * force, w: w, phase: k * idle.breathPhase + phase,
                                                           at: scene.t)
         }
+        breathe(1, 1, 0)
+        breathe(2, 0.22, -0.6)
         // The weight shift moves the root by ±0.4 pt; its acceleration leans the top back and tilts the light.
         let w = idle.shiftW
         let accel = idle.shiftAmp * w * w
@@ -202,8 +204,9 @@ final class PetRigMemo {
     private struct Track {
         /// Spring positions and velocities, `count` per step.
         var states: [Double]
-        /// The root's last two samples, to continue the backward differences.
-        var roots: [(dx: Double, lift: Double, squash: Double)]
+        /// The root's last sample and the one before it, to continue the backward differences.
+        var root: (dx: Double, lift: Double, squash: Double)
+        var rootBefore: (dx: Double, lift: Double, squash: Double)
         var steps: Int
         var springs: [PetSpring]
         var impulses: [(Double, PetRigSecondary.Spring, Double)]
@@ -225,16 +228,19 @@ final class PetRigMemo {
         let horizon = source.length + PetRigSecondary.tail
         guard tau < horizon else { return [Double](repeating: 0, count: Self.count) }
         let k = Int((tau / dt).rounded(.down))
-        if tracks[source] == nil { forget(before: source.start + tau - Self.forgetAfter) }
-        var track = tracks[source] ?? Self.begin(source)
-        extend(&track, source: source, through: k + 1)
-        tracks[source] = track
+        if tracks[source] == nil {
+            forget(before: source.start + tau - Self.forgetAfter)
+            tracks[source] = Self.begin(source)
+        }
+        // In place: a track taken out into a variable would be copied whole for every new step.
+        extend(&tracks[source]!, source: source, through: k + 1)
+        let states = tracks[source]!.states
         touch(source)
         let frac = tau / dt - Double(k)
         var out = [Double](repeating: 0, count: Self.count)
         let base = k * 2 * Self.count, next = (k + 1) * 2 * Self.count
         for i in 0..<Self.count {
-            let a = track.states[base + 2 * i], b = track.states[next + 2 * i]
+            let a = states[base + 2 * i], b = states[next + 2 * i]
             out[i] = a + (b - a) * frac
         }
         // Fade the last half second of the tail to exactly zero, so dropping it never pops.
@@ -245,7 +251,7 @@ final class PetRigMemo {
 
     private static func begin(_ source: PetRigSource) -> Track {
         let r = source.root(0)
-        return Track(states: [Double](repeating: 0, count: 2 * count), roots: [r, r], steps: 0,
+        return Track(states: [Double](repeating: 0, count: 2 * count), root: r, rootBefore: r, steps: 0,
                      springs: PetRigSecondary.springs(source), impulses: source.impulses.sorted { $0.0 < $1.0 })
     }
 
@@ -256,43 +262,56 @@ final class PetRigMemo {
         let n = Self.count
         let s = max(source.scale, 0.1)
         let h = PetBodyGeometry.restHeight * s
-        track.states.reserveCapacity((k + 1) * 2 * n)
-        var x = [Double](repeating: 0, count: n), v = [Double](repeating: 0, count: n)
-        let last = track.steps * 2 * n
-        for i in 0..<n { x[i] = track.states[last + 2 * i]; v[i] = track.states[last + 2 * i + 1] }
-        while track.steps < k {
-            let step = track.steps + 1
-            let tau = Double(step) * dt
-            let r = source.root(tau)
-            let r1 = track.roots[1], r0 = track.roots[0]
-            // Backward differences of the source's own movement: the accelerations the body feels.
-            let ax = (r.dx - 2 * r1.dx + r0.dx) / (dt * dt) / s
-            let ay = (r.lift - 2 * r1.lift + r0.lift) / (dt * dt) / s
-            let asq = (r.squash - 2 * r1.squash + r0.squash) / (dt * dt)
-            track.roots = [r1, r]
-            var force = [Double](repeating: 0, count: n)
-            force[PetRigSecondary.Spring.jiggle.rawValue] = -0.30 * asq
-            force[PetRigSecondary.Spring.leanLag.rawValue] = -0.30 * ax / (h / s)
-            force[PetRigSecondary.Spring.slosh.rawValue] = -0.034 * ax
-            force[PetRigSecondary.Spring.wave.rawValue] = -0.012 * ay
-            force[PetRigSecondary.Spring.brows.rawValue] = -0.45 * ay / (h / s) * 20
-            force[PetRigSecondary.Spring.armsUp.rawValue] = -0.07 * ay / (h / s) * 20
-            force[PetRigSecondary.Spring.armsSide.rawValue] = -0.005 * ax
-            // Kicks that land in this step.
-            let from = tau - dt
-            for (at, spring, amount) in track.impulses where at > from && at <= tau {
-                v[spring.rawValue] += amount
+        let springs = track.springs, impulses = track.impulses
+        var force = [Double](repeating: 0, count: n)
+        var step = track.steps
+        var r1 = track.root, r0 = track.rootBefore
+        track.states += [Double](repeating: 0, count: (k - step) * 2 * n)
+        track.states.withUnsafeMutableBufferPointer { states in
+            // The spring positions and velocities of the last step; each new one starts as a copy of it.
+            var last = states.baseAddress! + step * 2 * n
+            while step < k {
+                step += 1
+                let tau = Double(step) * dt
+                let r = source.root(tau)
+                // Backward differences of the source's own movement: the accelerations the body feels.
+                let ax = (r.dx - 2 * r1.dx + r0.dx) / (dt * dt) / s
+                let ay = (r.lift - 2 * r1.lift + r0.lift) / (dt * dt) / s
+                let asq = (r.squash - 2 * r1.squash + r0.squash) / (dt * dt)
+                r0 = r1
+                r1 = r
+                force[PetRigSecondary.Spring.jiggle.rawValue] = -0.30 * asq
+                force[PetRigSecondary.Spring.leanLag.rawValue] = -0.30 * ax / (h / s)
+                force[PetRigSecondary.Spring.slosh.rawValue] = -0.034 * ax
+                force[PetRigSecondary.Spring.wave.rawValue] = -0.012 * ay
+                force[PetRigSecondary.Spring.brows.rawValue] = -0.45 * ay / (h / s) * 20
+                force[PetRigSecondary.Spring.armsUp.rawValue] = -0.07 * ay / (h / s) * 20
+                force[PetRigSecondary.Spring.armsSide.rawValue] = -0.005 * ax
+                // Kicks that land in this step.
+                let from = tau - dt
+                let now = last + 2 * n
+                now.update(from: last, count: 2 * n)
+                var kick = 0
+                while kick < impulses.count {
+                    let (at, spring, amount) = impulses[kick]
+                    if at > from && at <= tau { now[2 * spring.rawValue + 1] += amount }
+                    kick += 1
+                }
+                var i = 0
+                while i < n {
+                    springs[i].step(&now[2 * i], &now[2 * i + 1], force: force[i], dt: dt)
+                    i += 1
+                }
+                last = now
             }
-            for i in 0..<n { track.springs[i].step(&x[i], &v[i], force: force[i], dt: dt) }
-            for i in 0..<n {
-                track.states.append(x[i])
-                track.states.append(v[i])
-            }
-            track.steps = step
         }
+        track.steps = step
+        track.root = r1
+        track.rootBefore = r0
     }
 
     private func touch(_ source: PetRigSource) {
+        guard recent.last != source else { return }
         if let i = recent.firstIndex(of: source) { recent.remove(at: i) }
         recent.append(source)
         if recent.count > Self.keep {

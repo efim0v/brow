@@ -11,6 +11,7 @@ import Foundation
 /// between `denWait`s.
 struct PetReelScript {
     var timeline = PetTimeline()
+    /// In time order.
     var pointer: [PetPointerSample] = []
     var dock: [PetDockChange] = []
 
@@ -61,15 +62,22 @@ struct PetReelScript {
 
     /// What the controller hands the rig at `t`: the samples of the last 2 s and the one before them.
     func pointerTrack(at t: Double) -> PetPointerTrack {
-        let past = pointer.filter { $0.t <= t }
-        let recent = past.filter { $0.t > t - PetPointerTrack.history }
-        var samples = recent
-        if let before = past.last(where: { $0.t <= t - PetPointerTrack.history }) { samples.insert(before, at: 0) }
-        return PetPointerTrack(samples: samples)
+        // Found by halving: a long script's path is thousands of samples, and it is asked at every pose.
+        func after(_ time: Double) -> Int {
+            var low = 0, high = pointer.count
+            while low < high {
+                let middle = (low + high) / 2
+                if pointer[middle].t <= time { low = middle + 1 } else { high = middle }
+            }
+            return low
+        }
+        let recent = after(t - PetPointerTrack.history)
+        return PetPointerTrack(samples: Array(pointer[max(recent - 1, 0)..<after(t)]))
     }
 
     /// The last expand or collapse however old, and every change of the last 2 s.
     func dockTrack(at t: Double) -> PetDockTrack {
+        guard !dock.isEmpty else { return PetDockTrack() }
         let past = dock.filter { $0.t <= t }
         var keep = past.filter { $0.t > t - PetDockTrack.history }
         if let last = past.last(where: { $0.kind == .expand || $0.kind == .collapse }), !keep.contains(last) {
@@ -80,6 +88,21 @@ struct PetReelScript {
 
     func pose(_ rig: PetRig, at t: Double, zones: PetZones, seed: UInt64 = 7, motion: PetMotion = PetMotion()) -> PetFrame {
         rig.pose(timeline, at: t, pointer: pointerTrack(at: t), dock: dockTrack(at: t), zones: zones, seed: seed, motion: motion)
+    }
+
+    /// The pet of `pose` and its box, without the particles, the food and the canvas: for the scans that read
+    /// tens of thousands of poses and nothing but the body. `testThePetAloneIsTheFramesPet` holds the two to
+    /// the same bits.
+    func pet(_ rig: PetRig, at t: Double, zones: PetZones, seed: UInt64 = 7) -> (body: PetBody, box: CGRect) {
+        let motion = PetMotion()
+        let placement = PetRigDock.placement(at: t, timeline: timeline, dock: dockTrack(at: t), zones: zones, motion: motion)
+        let poser = PetRigPoser(timeline: timeline, t: t, pointer: pointerTrack(at: t), zone: placement.zone ?? zones.panel,
+                                seed: seed, motion: motion, memo: rig.memo, flight: placement.flight,
+                                flightSource: placement.source, lookAt: placement.lookAt)
+        let (pet, box) = poser.pet(PetRigBeat(segments: timeline.segments, index: poser.segmentIndex, t: t))
+        var body = pet
+        body.opacity *= placement.opacity
+        return (body, body.opacity > 0.001 ? box ?? PetBodyGeometry(body).box() : .null)
     }
 
     static func meal(_ size: PetMeal.Size, chews: Int, feast: Bool = false, points: Double = 3,

@@ -50,11 +50,14 @@ final class UsageWorld {
 
     // MARK: - records
 
-    static func time(_ date: Date) -> String {
+    /// One for all records: making it costs more than a record does.
+    private static let iso: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return formatter.string(from: date)
-    }
+        return formatter
+    }()
+
+    static func time(_ date: Date) -> String { iso.string(from: date) }
 
     static func json(_ object: [String: Any]) -> String {
         String(decoding: try! JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes]), as: UTF8.self)

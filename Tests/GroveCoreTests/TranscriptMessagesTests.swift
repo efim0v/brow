@@ -383,7 +383,9 @@ final class TranscriptMessagesTests: XCTestCase {
         b.prompt("Before it", at: 0)
         b.reply("Seen", at: 1)
         for more in [100, 5 << 20] {
-            b.raw(#"{"type":"user","message":{"role":"user","content":""# + String(repeating: "x", count: TranscriptMessages.longestLine + more) + "\"}}")
+            // From bytes: `String(repeating:)` adds the millions of them one by one.
+            let long = String(decoding: Data(repeating: UInt8(ascii: "x"), count: TranscriptMessages.longestLine + more), as: UTF8.self)
+            b.raw(#"{"type":"user","message":{"role":"user","content":""# + long + "\"}}")
         }
         b.toolResult(bytes: 200, at: 2)
         try b.write(to: url)

@@ -312,7 +312,8 @@ public struct SessionMover: Sendable {
             // The account has not been asked yet, and the question would stand in the way.
             arguments.append("--no-chrome")
         }
-        if plan.isQueued, let added = try? LaunchSettings.adding(LaunchSettings.whenQueued, to: arguments, file: runs.settingsFile(run)) {
+        if plan.isQueued, let added = try? LaunchSettings.adding(LaunchSettings.whenQueued, to: arguments, in: plan.cwd,
+                                                                 file: runs.settingsFile(run)) {
             arguments = added
         }
         var set = plan.carried.merging(setup.environment(account)) { $1 }

@@ -171,18 +171,34 @@ public enum NotchGeometry {
     /// the panel never leaves the notch's axis to fit. Whole and even, so half of it is whole
     /// and the notch keeps its pixels at every width.
     public static func panelWidth(content: CGFloat, screen: ScreenMetrics) -> CGFloat {
-        let axis: CGFloat, flares: CGFloat
-        if let left = screen.topLeftArea, let right = screen.topRightArea {
-            axis = (left.maxX + right.minX) / 2
-            flares = 2 * flare
-        } else {
-            axis = screen.frame.midX
-            flares = 0
-        }
+        let axis = Self.axis(of: screen)
+        let flares: CGFloat = screen.topLeftArea != nil && screen.topRightArea != nil ? 2 * flare : 0
         let side = min(axis - screen.frame.minX, screen.frame.maxX - axis) - sideMargin
         let room = 2 * (side - flares / 2).rounded(.down)
         let wanted = 2 * ((content + 2 * NotchShellLayout.side) / 2).rounded(.up)
         return max(expandedWidth, min(wanted, room))
+    }
+
+    // MARK: - The stage
+
+    /// How far from the screen's side edges, or from a Dock at the side, a page that takes the
+    /// stage stops.
+    public static let stageMargin: CGFloat = 24
+
+    /// The open panel for a page that wants nearly the whole screen: from the top edge down to
+    /// `heightCap`, `stageMargin` from both sides, still centred on the notch. The visible black:
+    /// the flares lie outside it, as at every width. Never smaller than the panel is anyway.
+    public static func stage(on screen: ScreenMetrics) -> CGSize {
+        let visible = screen.visibleFrame ?? screen.frame
+        let axis = Self.axis(of: screen)
+        let side = min(axis - visible.minX, visible.maxX - axis) - stageMargin
+        return CGSize(width: max(expandedWidth, 2 * side.rounded(.down)), height: heightCap(for: screen))
+    }
+
+    /// Where the notch is, or would be: the middle of everything the panel draws.
+    static func axis(of screen: ScreenMetrics) -> CGFloat {
+        guard let left = screen.topLeftArea, let right = screen.topRightArea else { return screen.frame.midX }
+        return (left.maxX + right.minX) / 2
     }
 
     // MARK: - The open panel's height

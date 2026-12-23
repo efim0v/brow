@@ -18,6 +18,11 @@ public enum Route: Hashable {
     /// Sessions discovered disk-wide that don't match any configured project.
     /// Shown as a sibling entry in the projects navigation (footer or cards area).
     case otherSessions
+    /// One session, by its id: its last messages, what it has used, its agents. Opened by a click
+    /// on its card, and from other sections (`PanelPlace`).
+    case session(String)
+    /// The accounts a session moves through, by its id.
+    case queue(String)
     /// New session / Resume with options: `AppState.launchRequest`, pushed over the screen
     /// it was asked from (`AppState.launchOrigin`), which it goes back to.
     case launch
@@ -28,18 +33,20 @@ public enum Route: Hashable {
         switch self {
         case .projects: return 0
         case .project, .otherSessions: return 1
-        case .projectSettings, .createWorkspace, .statsSettings: return 2
-        case .launch: return 3
+        case .projectSettings, .createWorkspace, .statsSettings, .session: return 2
+        case .launch, .queue: return 3
         }
     }
 
     /// Explicit back-map: createWorkspace/projectSettings/statsSettings -> their
     /// project; project/otherSessions -> projects; projects -> itself (root). The launch
-    /// form goes back to the screen it was opened from (`AppState.cancelLaunch`).
+    /// form goes back to the screen it was opened from (`AppState.cancelLaunch`), and a page the
+    /// host opened to where it was asked for (`AppState.goBackToPlace`), this map aside.
     public var backRoute: Route {
         switch self {
         case .projects: return .projects
-        case .project, .otherSessions, .launch: return .projects
+        case .project, .otherSessions, .launch, .session: return .projects
+        case .queue(let id): return .session(id)
         case .projectSettings(let id), .createWorkspace(let id), .statsSettings(let id):
             return .project(id)
         }
@@ -55,8 +62,8 @@ extension Route {
     /// they can use. Never less than `narrow`, so a page fits a host that has no more.
     public func preferredContentWidth(tab: MainTab, graph: [CommitNode]) -> CGFloat {
         switch self {
-        case .projects, .launch, .statsSettings: return PageWidth.narrow
-        case .otherSessions, .projectSettings, .createWorkspace: return PageWidth.form
+        case .projects, .launch, .statsSettings, .queue: return PageWidth.narrow
+        case .otherSessions, .projectSettings, .createWorkspace, .session: return PageWidth.form
         case .project:
             switch tab {
             case .workspaces: return PageWidth.form

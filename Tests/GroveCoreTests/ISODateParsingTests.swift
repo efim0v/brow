@@ -83,11 +83,12 @@ final class ISODateParsingTests: XCTestCase {
         // this batch, an order of magnitude over budget.
         let n = 100_000
         var sink = 0.0
-        let start = Date()
+        // This thread's processor time: a busy Mac makes the wall clock say anything.
+        let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         for i in 0..<n {
             if let d = gitISODate(samples[i % samples.count]) { sink += d.timeIntervalSince1970 }
         }
-        let elapsed = Date().timeIntervalSince(start)
+        let elapsed = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e9
         XCTAssertGreaterThan(sink, 0)   // guard against dead-code elimination
         XCTAssertLessThan(elapsed, 1.0,
             "gitISODate too slow: \(Int(elapsed * 1000))ms for \(n) parses — the slow ISO8601DateFormatter path is back")

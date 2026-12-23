@@ -10,13 +10,13 @@ import Foundation
 public enum BusRules {
     static let mostMinutes = 360
     /// How long a free thing is kept for the next in line.
-    static let offer = 10 * 60
+    public static let offer = 10 * 60
     /// How long a session may be closed before its things go on to the next one.
-    static let grace = 5 * 60
+    public static let grace = 5 * 60
     /// How long a move by Brow stops the clock, at most.
     static let longestMove = 10 * 60
     /// More time while others wait: once, and this much.
-    static let extraMinutes = 30
+    public static let extraMinutes = 30
     /// This long before the end the session is told, when somebody waits.
     static let warning = 5 * 60
     /// This much later than announced, one who waits is told to do something else.
@@ -213,12 +213,50 @@ extension BusBoard {
 
     // MARK: - What the user does
 
+    /// The thing is as the user saw it when they decided. Without this a click a moment after a
+    /// handover would throw out the session whose turn has just begun.
+    func isStill(_ thing: String, _ seen: Seen) -> Bool {
+        switch (seen, holds[thing]) {
+        case (.free, nil): return true
+        case (.turn(let session, let state, let since), let hold?):
+            return hold.state == state && hold.session.map(current) == session.map(current) && (since == nil || since == hold.sinceDate)
+        default: return false
+        }
+    }
+
     /// The thing is free, whoever had it, and goes to the next in line. A command that uses it
-    /// is not ended.
+    /// is not ended. Nobody loses a turn that has not begun: see `skip`.
     mutating func takeBack(_ thing: String, _ facts: BusFacts) {
         guard let hold = holds[thing] else { return }
+        if hold.state == .offered { return skip(hold, facts) }
         end(hold, .taken, facts)
         settle(facts)
+    }
+
+    /// The next one in line goes before the one who has not come. That one keeps its place
+    /// behind it, and is offered the thing again. With nobody else there, nothing changes.
+    private mutating func skip(_ hold: Hold, _ facts: BusFacts) {
+        guard let next = line.first(where: { $0.thing == hold.thing && isThere($0, facts) }) else { return }
+        withdraw(hold, facts)
+        offer(next, facts)
+    }
+
+    /// The user has other plans for a thing that was offered and not taken yet: whoever asked
+    /// for it is first in line again. One that got it unasked has no place to go back to, and is told.
+    private mutating func withdraw(_ hold: Hold, _ facts: BusFacts) {
+        guard !hold.purpose.isEmpty else { return end(hold, .missed, facts) }
+        holds[hold.thing] = nil
+        line.insert(Place(n: front, thing: hold.thing, session: hold.session, run: hold.run?.brow, minutes: hold.minutes, purpose: hold.purpose,
+                          keep: hold.keep, boot: facts.now.boot, since: facts.second), at: 0)
+    }
+
+    /// The number of a place before all others.
+    private var front: Int { (line.map(\.n).min() ?? 1) - 1 }
+
+    /// The user takes the thing from whoever has it or was offered it.
+    private mutating func clear(_ thing: String, _ facts: BusFacts) {
+        guard let hold = holds[thing] else { return }
+        if hold.state == .offered { withdraw(hold, facts) } else { end(hold, .taken, facts) }
     }
 
     /// Offers the thing to `session` before everyone else. False when it is not open.
@@ -227,12 +265,10 @@ extension BusBoard {
         guard things[thing] != nil else { return false }
         look(at: id, facts)
         guard isOpen(id, facts) else { return false }
-        if let hold = holds[thing] {
-            if hold.state != .user, isOwn(hold.session, id) { return true }
-            end(hold, .taken, facts)
-        }
+        if let hold = holds[thing], hold.state != .user, isOwn(hold.session, id) { return true }
+        clear(thing, facts)
         let place = line.first { $0.thing == thing && isOwn($0.session, id) && isThere($0, facts) }
-        offer(place ?? Place(n: 0, thing: thing, session: id, run: nil, minutes: BusRules.extraMinutes, purpose: "", keep: false,
+        offer(place ?? Place(n: front, thing: thing, session: id, run: nil, minutes: BusRules.extraMinutes, purpose: "", keep: false,
                              boot: facts.now.boot, since: facts.second), facts)
         return true
     }
@@ -240,7 +276,7 @@ extension BusBoard {
     /// The user keeps the thing, without an end. The line stays as it is.
     mutating func keepForUser(_ thing: String, _ facts: BusFacts) {
         guard things[thing] != nil, holds[thing]?.state != .user else { return }
-        if let hold = holds[thing] { end(hold, .taken, facts) }
+        clear(thing, facts)
         holds[thing] = Hold(thing: thing, session: nil, run: nil, isReserved: true, state: .user, purpose: "", minutes: 0, keep: true,
                             boot: facts.now.boot, since: facts.second, ends: nil, sinceDate: facts.date)
     }

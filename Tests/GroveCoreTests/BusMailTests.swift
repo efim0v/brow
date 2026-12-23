@@ -184,7 +184,9 @@ final class BusMailTests: XCTestCase {
 
     func testHiddenCharactersAreTakenOut() throws {
         try send(Letter(to: "offline-sync", "\u{1B}[2JFirst\u{202E}\r\nsecond 👩\u{200D}💻\u{0}"), by: media)
-        XCTAssertEqual(try texts(sync), ["[2JFirst\nsecond 👩\u{200D}💻"])
+        // Letters written as marks that no font shows, which a model still reads.
+        try send(Letter(to: "offline-sync", "It is done.\u{E0141}\u{E0041}\u{3164}\u{200B}"), by: media)
+        XCTAssertEqual(try texts(sync), ["[2JFirst\nsecond 👩\u{200D}💻", "It is done."])
     }
 
     // MARK: - Floods

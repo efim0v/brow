@@ -73,7 +73,7 @@ final class BusTests: XCTestCase {
     func testLengthAndPurposeAreRequired() throws {
         assertRefused("1 to 360", try bus.reserve(staging(0), by: media))
         assertRefused("1 to 360", try bus.reserve(staging(361), by: media))
-        assertRefused("need staging for", try bus.reserve(staging(for: " \n"), by: media))
+        for nothing in [" \n", "\u{3164}\u{E0041}\u{202E}"] { assertRefused("need staging for", try bus.reserve(staging(for: nothing), by: media)) }
         assertRefused("a-z", try bus.reserve(Wish("…", minutes: 5, for: "e2e", about: "x"), by: media))
         XCTAssertNil(try holder())
     }
@@ -516,7 +516,7 @@ final class BusTests: XCTestCase {
         XCTAssertEqual(BusName.of("Test Phone (2)"), "test-phone-2")
         XCTAssertEqual(BusName.of("Тест"), "test")
         XCTAssertEqual(BusName.of("a very long name for one small thing"), "a-very-long-name-for-one")
-        XCTAssertEqual(["Me", "user", "Brow", "claude", "  ", "…"].map(BusName.of), [nil, nil, nil, nil, nil, nil])
+        for name in ["Me", "user", "Brow", "claude", "Human", "System", "Claude Code", "the user!", "Anthropic", "  ", "…"] { XCTAssertNil(BusName.of(name), name) }
         XCTAssertEqual(BusName.free("docs", among: ["docs", "docs-2"]), "docs-3")
         XCTAssertEqual(BusName.free("a-very-long-name-for-one", among: ["a-very-long-name-for-one"]), "a-very-long-name-for-o-2")
     }

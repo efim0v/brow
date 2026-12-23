@@ -61,7 +61,7 @@ final class PathsTests: XCTestCase {
 
     func testWhatNobodySeesGoesAndTheRestStays() {
         XCTAssertEqual("Publish \u{202E}ton od\u{202C} it?\u{1B}]52;c;cm0=\u{07}\r".withoutHidden, "Publish ton od it?]52;c;cm0=")
-        XCTAssertEqual("a\u{200B}\u{00AD}\u{3164}b\u{FE00}\u{E0101}\u{E0102}\u{E0041}c\u{85}d".withoutHidden, "ab\u{FE00}cd", "one selector for one letter")
+        XCTAssertEqual("a\u{200B}\u{00AD}\u{3164}b\u{FE0F}\u{E0101}\u{E0102}\u{E0041}c\u{85}d".withoutHidden, "ab\u{FE0F}cd", "an emoji may need the one selector")
         for text in ["plain", "two\nlines\tand a tab", "Größe, выложить, 重要, سلام", "می\u{200C}خواهم", "❤️‍🔥 👨‍👩‍👧 1️⃣ 🇪🇺 👍🏽"] {
             XCTAssertEqual(text.withoutHidden, text)
         }

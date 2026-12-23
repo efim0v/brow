@@ -45,14 +45,14 @@ extension String {
     /// Without what nobody sees: the characters a terminal obeys, the ones that turn the direction
     /// of writing round, and the ones that only hide something between the letters. For words that
     /// come from an agent and are read by the user, or by another agent. A line break and a tab
-    /// stay, and so do a joiner and a variation selector where they make an emoji.
+    /// stay, and so do a joiner and the two selectors of an emoji's look, where they can mean one.
     public var withoutHidden: String {
         guard unicodeScalars.contains(where: { $0.value > 0x7E || $0.value < 0x20 }) else { return self }
         var seen = UnicodeScalarView()
         // Whether a letter stands before it, or a letter and its selector.
         var (followsLetter, followsSelector) = (false, false)
         for scalar in unicodeScalars {
-            let isSelector = scalar.properties.isVariationSelector && followsLetter
+            let isSelector = (scalar == "\u{FE0E}" || scalar == "\u{FE0F}") && followsLetter
             let isJoiner = (scalar == "\u{200D}" || scalar == "\u{200C}") && (followsLetter || followsSelector)
             let isHidden = scalar.properties.isDefaultIgnorableCodePoint
                 || scalar.properties.generalCategory == .control && scalar != "\n" && scalar != "\t"

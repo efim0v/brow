@@ -265,6 +265,25 @@ final class SessionMoverTests: XCTestCase {
         XCTAssertNil(journal.notes)
     }
 
+    /// Seen with real sessions: told to call `wait` again by us and not to call it by Claude Code, which
+    /// had found the note of the old one, a copy did nothing, and its limit began anew without it.
+    func testTheNoteOfAWaitThatIsGoneStaysBehind() async throws {
+        let terminal = try start()
+        _ = try current()
+        try add([#"{"type":"assistant","timestamp":"\#(now)","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"mcp__plugin_brow_brow__wait","input":{"until":"reset"}}]}}"#,
+                 #"{"type":"user","timestamp":"\#(now)","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"Started server-side task w1. It keeps running on the server."}]}}"#],
+                to: session, first)
+        let notes = "\(project(first))/\(session)/mcp-tasks"
+        try FileManager.default.createDirectory(atPath: notes, withIntermediateDirectories: true)
+        try write(["taskId": "w1", "serverName": "plugin:brow:brow"], to: notes + "/mcp-task-w1.meta.json")
+        try write(["taskId": "d1", "serverName": "deployer"], to: notes + "/mcp-task-d1.meta.json")
+        let journal = try await move(mover(terminal))
+        terminal.wait(for: "call `limits` first, and `wait` again")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: "\(project(second))/\(journal.newSession)/mcp-tasks"), ["mcp-task-d1.meta.json"],
+                       "another server's task may go on")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: notes).count, 2, "the original loses nothing")
+    }
+
     // MARK: - What the session works with
 
     private func add(_ lines: String...) throws {

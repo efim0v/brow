@@ -556,6 +556,7 @@ public struct SessionMover: Sendable {
         }
         stopped.moved = true
         look(at: &journal, telling: &stopped)
+        if isToGoOn, stopped.work.hasWait { forgetWaits(journal) }
         if !dropped.isEmpty { journal.notes = (journal.notes ?? []) + dropped }
         if let failure = await start(Self.prompted(journal.copy!, isToGoOn ? stopped.text : nil), session: newSession, in: journal.to, run: run) {
             return try await goBack(&journal, original, because: failure, notes: dropped, progress)
@@ -956,6 +957,19 @@ public struct SessionMover: Sendable {
         if !mine.contains("/") { add("\(journal.from)/tasks/\(mine)", to: "\(journal.to)/tasks/\(theirs)", "tasks", &added) }
         journal.notes = notes.isEmpty ? nil : notes
         journal.added = added.isEmpty ? nil : added
+    }
+
+    /// For a copy that is told to call `wait` again. From its note of the old one Claude Code would go
+    /// on with that, take Brow's server for another one under another account, and tell the copy not
+    /// to call the tool again.
+    func forgetWaits(_ journal: MoveJournal) {
+        let folder = filesFolder(journal) + "/mcp-tasks", fm = FileManager.default
+        for name in (try? fm.contentsOfDirectory(atPath: folder)) ?? [] {
+            guard let data = fm.contents(atPath: "\(folder)/\(name)"),
+                  let note = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  note["serverName"] as? String == "plugin:\(ClaudePlugin.name):brow" else { continue }
+            try? fm.removeItem(atPath: "\(folder)/\(name)")
+        }
     }
 
     /// Copies into `target` whatever `source` has and it has not (clones, on APFS), and never

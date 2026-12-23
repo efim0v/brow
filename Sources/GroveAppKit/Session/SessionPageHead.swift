@@ -53,7 +53,9 @@ extension AppState {
         }
         guard let opened = openedSession, opened.sessionId == id else { return nil }
         // Its card may have seen it run; nothing does any more.
-        return SessionPageHead(ref: SessionRef(session: opened.session, isLive: false), state: .closed, project: (opened.cwd as NSString).lastPathComponent)
+        let ref = SessionRef(sessionId: id, cwd: opened.cwd, accountName: opened.accountName, title: opened.title, isLive: false,
+                             lastActivity: opened.lastActivity)
+        return SessionPageHead(ref: ref, state: .closed, project: (opened.cwd as NSString).lastPathComponent)
     }
 
     /// The reader of a session's page.
@@ -94,7 +96,7 @@ extension AppState {
     /// ⌘↩ on the page: Resume with options; false while the session runs.
     public func resumeWithOptions(_ id: String) -> Bool {
         guard let ref = session(id: id), !ref.isLive else { return false }
-        beginConfigure(session: ref.session)
+        beginResume(ref)
         return true
     }
 

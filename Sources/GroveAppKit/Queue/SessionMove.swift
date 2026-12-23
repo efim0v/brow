@@ -36,7 +36,12 @@ public struct SessionMove: Equatable, Sendable {
     public let to: String
     public let title: String
     public let cwd: String
+    /// It was not running: there is nothing to end.
+    public var wasClosed = false
     public var phase: Phase
+
+    /// The steps there are.
+    var steps: [Step] { wasClosed ? Step.allCases.filter { $0 != .ending } : Step.allCases }
 
     public var isUnderWay: Bool {
         switch phase {
@@ -129,6 +134,10 @@ public protocol SessionMoving: Sendable {
     /// `accounts`: all there are, to find the session under.
     func move(_ session: String, to account: AccountConfig, accounts: [AccountConfig], newTab: Bool,
               news: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd
+    /// Opens a closed session as `account`: a copy of it, unless it is that account's own.
+    /// `opening`: runs a line in a new place of a terminal.
+    func resume(_ session: String, cwd: String, on account: AccountConfig, accounts: [AccountConfig], options: ResumeOptions,
+                opening: @escaping SessionMover.Opening, news: @escaping @Sendable (MoveNews) -> Void) async -> MoveEnd
     /// Settles what a quit in the middle of a move left behind: the session it was, and the end.
     func recover() async -> [(session: String, from: String, to: String, cwd: String, end: MoveEnd)]
 }

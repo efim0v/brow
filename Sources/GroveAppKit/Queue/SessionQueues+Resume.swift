@@ -74,7 +74,7 @@ extension SessionQueues {
         switch await mover.resume(ref.sessionId, cwd: ref.cwd, on: account, accounts: state.config.accounts, options: options, saying: saying,
                                   opening: opening, news: { _ in }) {
         case .moved: return nil
-        case .kept(let reason), .keptUnlessInNewTab(let reason), .returned(let reason), .lost(let reason): return reason
+        case .kept(let reason), .keptUnlessInNewTab(let reason), .returned(let reason, _), .lost(let reason): return reason
         }
     }
 }

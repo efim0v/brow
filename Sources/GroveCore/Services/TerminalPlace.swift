@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Artem Efimov
 
+import CoreServices
 import Darwin
 import Foundation
 
@@ -124,8 +125,14 @@ public protocol TerminalTyping: Sendable {
     func canReach(_ place: TerminalPlace) async -> Bool
     /// Types `line` and Return where the shell is. Selects nothing and activates nothing.
     func type(_ line: String, in place: TerminalPlace) async throws
+    /// The text the terminal shows. nil: there is no way to it, or macOS would ask its user first.
+    func screen(of place: TerminalPlace) async -> String?
     /// Runs `line` in a new tab of the same app, in the background.
     func openTab(running line: String, title: String, cwd: String, app: TerminalPlace.App?) async throws
+}
+
+extension TerminalTyping {
+    public func screen(of place: TerminalPlace) async -> String? { nil }
 }
 
 public struct TerminalApps: TerminalTyping {
@@ -155,6 +162,25 @@ public struct TerminalApps: TerminalTyping {
                 throw GroveError.io("\(place.app.name) did not take a command on \(place.tty)")
             }
         }
+    }
+
+    public func screen(of place: TerminalPlace) async -> String? {
+        switch place.app {
+        case .cmux:
+            guard let surface = try? await cmux.surface(tty: place.tty, hint: place.surfaceHint) else { return nil }
+            return try? await cmux.screen(of: surface)
+        case .terminal, .iTerm:
+            guard Self.mayTell(place.app), let script = Self.screenScript(for: place.app, tty: place.tty) else { return nil }
+            let text = await Self.run(script)
+            return text.isEmpty ? nil : text
+        }
+    }
+
+    /// Whether macOS lets Brow send the app events. A session that runs under Brow's supervisor is
+    /// moved without any, and must not be the first to ask for it.
+    private static func mayTell(_ app: TerminalPlace.App) -> Bool {
+        let target = NSAppleEventDescriptor(bundleIdentifier: app == .iTerm ? "com.googlecode.iterm2" : "com.apple.Terminal")
+        return AEDeterminePermissionToAutomateTarget(target.aeDesc, typeWildCard, typeWildCard, false) == noErr
     }
 
     public func openTab(running line: String, title: String, cwd: String, app: TerminalPlace.App?) async throws {
@@ -214,6 +240,41 @@ public struct TerminalApps: TerminalTyping {
               end repeat
             end tell
             return "no"
+            """
+        }
+    }
+
+    /// Finds the tab whose terminal is `tty` and answers with what it shows.
+    static func screenScript(for app: TerminalPlace.App, tty: String) -> String? {
+        guard TerminalFocus.isTTY(tty) else { return nil }
+        let device = CmuxAppleScript.appleScriptLiteral(tty)
+        switch app {
+        case .cmux:
+            return nil
+        case .terminal:
+            // By its number: of a loop's own variable `contents` is the tab, not its text.
+            return """
+            tell application "Terminal"
+              repeat with w in windows
+                repeat with i from 1 to count of tabs of w
+                  if tty of tab i of w is \(device) then return contents of tab i of w
+                end repeat
+              end repeat
+            end tell
+            return ""
+            """
+        case .iTerm:
+            return """
+            tell application "iTerm2"
+              repeat with w in windows
+                repeat with t in tabs of w
+                  repeat with s in sessions of t
+                    if tty of s is \(device) then return text of s
+                  end repeat
+                end repeat
+              end repeat
+            end tell
+            return ""
             """
         }
     }

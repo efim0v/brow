@@ -94,6 +94,46 @@ final class SessionSupervisorTests: XCTestCase {
         terminal.wait(for: "code:5")
     }
 
+    /// Signals that come while the numbers they go by are being set: they end the run as signals do.
+    func testASignalAtTheWorstMomentIsStillOnlyASignal() throws {
+        for _ in 0..<12 {
+            let terminal = try supervise("exec sleep 20")
+            eventually { runs.live().first?.child != nil }
+            // Until it has ended and not beyond: its number is nobody else's before `waitForEnd`.
+            var info = siginfo_t()
+            while waitid(P_PID, id_t(terminal.pid), &info, WEXITED | WNOHANG | WNOWAIT) == 0, info.si_pid == 0 {
+                for _ in 0..<50 { kill(terminal.pid, SIGTERM); kill(terminal.pid, SIGHUP) }
+            }
+            let status = try XCTUnwrap(terminal.waitForEnd())
+            XCTAssertTrue([SIGTERM, SIGHUP].contains(status & 0x7F), "it ended with \(status): \(terminal.output.suffix(300))")
+        }
+    }
+
+    /// A session that ends, or stops, before it has read what its user had typed: the shell reads
+    /// next, and would run every line.
+    func testADraftTheSessionHasNotReadNeverReachesTheShell() throws {
+        let session = "aaaaaaaa-0000-4000-8000-000000000001", account = folder.appendingPathComponent("plum").path
+        try FileManager.default.createDirectory(atPath: account + "/sessions", withIntermediateDirectories: true)
+        for end in ["exit 5", "kill -STOP $$; exit 5"] {
+            let record = #"{\"pid\":$$,\"sessionId\":\"\#(session)\",\"cwd\":\"/\",\"kind\":\"interactive\",\"startedAt\":$(date +%s)000,\"status\":\"idle\"}"#
+            var command = shell("stty -icanon -echo; echo \"\(record)\" > $CLAUDE_CONFIG_DIR/sessions/$$.json; echo up; sleep 1; stty icanon echo; \(end)")
+            command.arguments += ["--resume", session]
+            command.set = ["CLAUDE_CONFIG_DIR": account]
+            command.draft = "echo ran:$((2 * 3))\necho ran:$((3 * 3))"
+            try runs.setNext(command, for: "ab12")
+            let terminal = try PtySession("/bin/zsh", ["-f", "-i"], environment: environment)
+            terminal.wait(for: "% ")
+            terminal.send("\(try browTool().path) run ab12\r")
+            terminal.wait(for: "up\r\n")
+            if end.hasPrefix("kill") { terminal.wait(for: "suspended") } else { eventually { runs.live().isEmpty } }
+            terminal.send("echo here:$((6 * 7))\r")
+            terminal.wait(for: "here:42")
+            XCTAssertFalse(terminal.output.contains("ran:6") || terminal.output.contains("ran:9"), terminal.output)
+            terminal.send("fg\r")
+            eventually { runs.live().isEmpty }
+        }
+    }
+
     func testAMissingCommandIsSaidAndCountsAsNotFound() throws {
         let terminal = try PtySession(browTool().path, ["run", "--", "/no/such/program"], environment: environment)
         XCTAssertEqual(try XCTUnwrap(terminal.waitForEnd()) >> 8, 127)

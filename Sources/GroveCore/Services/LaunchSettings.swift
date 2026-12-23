@@ -21,7 +21,7 @@ public enum LaunchSettings {
     /// The arguments come back as they were when their settings cannot be read: Claude Code has
     /// its own word on that.
     public static func adding(_ settings: [String: Any], to arguments: [String], in folder: String, file: URL) throws -> [String] {
-        guard let index = arguments.lastIndex(where: isFlag) else { return arguments + [flag, try json(settings)] }
+        guard let index = arguments.lastIndex(where: isFlag) else { return try arguments + self.arguments(settings) }
         let isInline = arguments[index] != flag
         guard let own = given(in: arguments, folder: folder) else { return arguments }
         var result = arguments
@@ -35,6 +35,9 @@ public enum LaunchSettings {
         result.replaceSubrange(index...(isInline ? index : index + 1), with: [flag, text])
         return result
     }
+
+    /// `settings` for a start that has no others.
+    static func arguments(_ settings: [String: Any]) throws -> [String] { [flag, try json(settings)] }
 
     /// What the last `--settings` among `arguments` holds. nil when there is none, or none that
     /// can be read.

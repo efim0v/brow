@@ -52,13 +52,14 @@ enum QueueSpeech {
 
     static func line(for ref: SessionRef, state: AppState, models: Set<ModelFamily>) -> String? {
         func name(_ account: String) -> String { state.displayName(forAccountNamed: account) }
-        let queues = state.queues
-        if let move = queues.moves[queues.card(of: ref.sessionId)] {
+        let queues = state.queues, card = queues.card(of: ref.sessionId)
+        if let move = queues.moves[card] {
             switch move.phase {
             case .asking(let question): return question
             case .running(let step): return SessionMove.words(step, from: name(move.from), to: name(move.to))
             case .returning: return "Going back to \(name(move.from))"
             case .failed(let reason, _), .lost(let reason): return reason
+            case .moved(_, _, let note?) where !queues.hiddenNotes.contains(card): return note
             case .arrived, .moved: break
             }
         }
@@ -81,6 +82,7 @@ enum QueueSpeech {
             case .asking: return [Action(title: "Move to \(name(move.to))") { queues.confirm(card) }, Action(title: "Cancel") { queues.dismiss(card) }] + accounts
             case .running, .returning, .arrived: return []
             case .failed, .lost: return [Action(title: "Dismiss") { queues.dismiss(card) }] + accounts
+            case .moved(_, _, .some) where !queues.hiddenNotes.contains(card): return [Action(title: "Dismiss") { queues.dismiss(card) }] + accounts
             case .moved: break
             }
         }

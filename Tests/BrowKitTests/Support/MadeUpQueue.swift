@@ -102,7 +102,10 @@ final class StillEngine: SessionMoving, @unchecked Sendable {
     private var tell: ((MoveNews) -> Void)?
     private var done: CheckedContinuation<MoveEnd, Never>?
     private var moves: [(session: String, account: String)] = []
+    /// What only its user could bring back after a move.
+    var losses: [String] = []
 
+    func losses(_ session: String, to account: AccountConfig, accounts: [AccountConfig]) async -> [String] { losses }
     var asked: [(session: String, account: String)] { lock.withLock { moves } }
     func say(_ news: MoveNews) { lock.withLock { tell }?(news) }
     func finish(_ end: MoveEnd) { lock.withLock { defer { done = nil }; return done }?.resume(returning: end) }

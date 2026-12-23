@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Your Claude Code sessions ask you in one place and talk to each other, on every account you let in. A session goes on under another account with one click and takes along what it had, and each session can look at its own limits.
+
+### Added
+
+- **Every question in one place.** Claude can leave a question in Brow and get on with the rest of its work. The new section **Questions** (⌘3) lists them by session, those that stand still first. Pick an answer, write your own or take what Claude suggests, with the number keys and ↩; the next question comes by itself. You can take an answer back for ten seconds; then it goes to the session that asked, on whichever account that is, and waits if the session is closed. For a small matter Claude can say what it will do if you have not answered by a certain time, but never for publishing, paying or deleting.
+- **The tree.** The same questions, and the work your sessions report, as one tree over nearly the whole screen: your projects, their branches, and which session is at work on each. Drag it, zoom it, fold it, search it, and answer beside it. It opens as you left it.
+- **Sessions that talk to each other, across accounts.** They can write to one another and take turns with what they share, such as a test server. The new section **Agents** (⌘4) shows who has what, until when, who is next, and what they wrote. You can free a thing, give it to another session or keep it for yourself. No message counts as your permission, and one between a session that asks you before it acts and one that doesn't waits for your click.
+- **Sessions know their limits.** They can look at them before a big job, use fewer agents when little is left, or wait for a reset and go on by themselves; waiting uses no tokens.
+- **Let Claude use Brow** (Settings → Claude) switches these three on. Nothing has to be explained in a prompt or a `CLAUDE.md`: Brow adds one plugin to the accounts you choose, with Claude Code's own command, and takes it out again when you switch it off. It is off until you turn it on, and needs Claude Code 2.1.292 or later.
+- **Move to another account.** **Move to** in a session's menu ends it and starts it again under the other account, in the same place in cmux, Terminal or iTerm2, and one that was working goes on. The conversation goes along with its subagents, goal, tasks, scheduled jobs, `/rewind` points, model and effort, the messages Claude had not read yet and, where Brow can read it off the terminal, what you had typed and not sent. If something would stop, such as a running command, Brow names it and asks first; if the session does not open there, it comes back under its old account. The original stays where it was.
+- **Accounts for a session.** Each session can have its own list of accounts, in your order. At 95 % of a limit Brow tells you, and one click moves the session to the next one; when all are full, it tells you at the first reset. The list can end on usage credits: Brow says that this costs money, and never turns credits on.
+- **A session's page.** Click a session: its last messages, what waits for you, the tokens it used today, in seven days and in all, and the subagents at work. **Resume and send** opens a closed session with the answers you gave meanwhile.
+- **Glim has feelings.** Rub it with the pointer and it is ticklish, then annoyed, then furious, and soon forgives you. It celebrates when a limit renews, in that account's colour, and cries if Brow was closed for a day or more, until you notice it. It also tells you when a session waits, a long task is done or an account is used up.
+- A notification when a session has stood still on a question for two minutes: its name and how many questions, never what they say. Settings → General turns it off.
+- An account whose sign-in ends within two days says so, with the command for a new one to copy.
+- The `brow` command: `session` (what one session has used), `move`, `queue`, `ask`, `questions`, `bus` (take turns with something from a script) and `plugin`.
+
+### Changed
+
+- **Resume takes one click.** A closed session opens on its own account while that has room, otherwise on the next one of its list, or on the one with the most room. The button says which, and how full it is. Opened elsewhere, it takes the same things along as a move.
+- **Much less waiting.** The list of projects is there as soon as Brow starts, with what it showed last, and what runs now follows. That list, the scan of your projects, the branch picker in Stats and the lines of code are several times faster than in 0.5. A new branch or commit shows up by itself while the panel is open.
+- **Stats** opens with its last numbers and counts only what changed. The branch picker has a search and works during a count, and picking another branch stops the count before it. A partial clone shows its lines, and its history only once you press **Download**: Brow fetches nothing by itself.
+- **The panel is as wide as its page needs.** The commit graph stays readable with dozens of branches, and long branch names no longer push project settings and forms out of the panel.
+- The model pickers show the models Claude Code offers, by name, and only the effort levels the chosen one takes. A default you saved stays; when there is a newer model, a line under it says so.
+- Plans have the names Anthropic gives them now, and the overall numbers weigh each account by its plan's present size.
+- An account without a 5-hour limit has no empty bar for one, and no longer pulls the 5-hour number down. If none of your accounts has that limit, the number beside Glim is the weekly one.
+- **Delete transcript** also deletes the session's agents, tasks and file history, and says so first.
+- **Share sessions** joins folders both accounts have and says what it set aside. Settings finds a broken link and repairs it on a click.
+- A project whose folder is gone says so and can be removed from the list. Nothing on disk is touched.
+
+### Removed
+
+- The old Agents section, which drew sessions and their subagents as a moving picture. The new one shows what goes on between sessions.
+- **Resume as**, **Copy to account** and **Share with all accounts** in a session's menu: **Resume** and **Move to** do it now, without a choice between three ways.
+
+### Fixed
+
+- A session's card shows your newest message and Claude's newest reply. It could show an old one when you had typed while Claude was working, or when the session was long.
+- Opened right after a start, the list could leave running sessions out until you closed and opened it again, and a scan that was cut short could show a project as empty.
+- Resume could start a second Claude on a session that was already running.
+- An open session's status line could make old limits look new and hide a fresher reading, or show the numbers of the account a folder was signed in to before.
+- No scroll bar lies over a page of the panel, and with a mouse the right edge is no longer cut off.
+- Stats keeps its last whole numbers when git fails and says what went wrong. Files with non-English names count in the history, and a symbolic link is no longer counted as a second copy of its file.
+- Brow's own short runs of Claude Code no longer run your hooks.
+
 ## [0.5.2] - 2026-12-22
 
 Brow follows how current Claude Code versions keep sessions.
@@ -171,7 +216,8 @@ First public release: the usage and rate limits of every Claude Code account, in
 - Background token refresh for idle accounts. If it stops working, Brow falls back to a tiny `claude -p` request, which spends a little limit and starts that account's 5-hour window. The fallback is on by default; turn it off in Settings → Accounts.
 - A prebuilt `Brow.zip` for macOS 26 or later on Apple silicon, signed ad hoc and not notarized, with `SHA256SUMS.txt` to verify it.
 
-[Unreleased]: https://github.com/efim0v/brow/compare/0.5.1...HEAD
+[Unreleased]: https://github.com/efim0v/brow/compare/0.5.2...HEAD
+[0.5.2]: https://github.com/efim0v/brow/compare/0.5.1...0.5.2
 [0.5.1]: https://github.com/efim0v/brow/compare/0.5.0...0.5.1
 [0.5.0]: https://github.com/efim0v/brow/compare/0.4.0...0.5.0
 [0.4.0]: https://github.com/efim0v/brow/compare/0.3.1...0.4.0

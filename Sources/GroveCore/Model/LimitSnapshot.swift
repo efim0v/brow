@@ -36,10 +36,12 @@ public struct LimitSnapshot: Codable, Sendable, Equatable {
     /// refreshes the 5h and weekly windows but carries no model-scoped one, so the
     /// Fable bar keeps the API reading and its own, older, age.
     public let scopedFetchedAt: Date?
+    /// The account's usage credits; nil when no reply has said. Only the usage endpoint does.
+    public let credits: UsageCredits?
 
     public init(organizationUuid: String, fetchedAt: Date, fiveHour: CapturedWindow?,
                 sevenDay: CapturedWindow?, scoped: [ScopedLimit], scopedFetchedAt: Date? = nil,
-                noFiveHourLimit: Bool = false) {
+                noFiveHourLimit: Bool = false, credits: UsageCredits? = nil) {
         self.organizationUuid = organizationUuid
         self.fetchedAt = fetchedAt
         self.fiveHour = fiveHour
@@ -47,6 +49,7 @@ public struct LimitSnapshot: Codable, Sendable, Equatable {
         self.scoped = scoped
         self.scopedFetchedAt = scopedFetchedAt
         self.noFiveHourLimit = noFiveHourLimit && fiveHour == nil
+        self.credits = credits
     }
 
     /// With one model's window at most.
@@ -85,7 +88,7 @@ public struct LimitSnapshot: Codable, Sendable, Equatable {
                              fiveHour: settle(capture.fiveHour, over: fiveHour),
                              sevenDay: settle(capture.sevenDay, over: sevenDay),
                              scoped: scoped, scopedFetchedAt: scoped.isEmpty ? nil : (scopedFetchedAt ?? fetchedAt),
-                             noFiveHourLimit: noFiveHourLimit)
+                             noFiveHourLimit: noFiveHourLimit, credits: credits)
     }
 
     /// A reading with nothing but a statusline capture behind it.
@@ -111,7 +114,7 @@ public struct LimitSnapshot: Codable, Sendable, Equatable {
         guard five != nil || seven != nil || !scoped.isEmpty else { return nil }
         self.init(organizationUuid: organizationUuid, fetchedAt: usage.fetchedAt ?? now,
                   fiveHour: five, sevenDay: seven, scoped: scoped,
-                  noFiveHourLimit: usage.noFiveHourLimit ?? false)
+                  noFiveHourLimit: usage.noFiveHourLimit ?? false, credits: usage.credits)
     }
 
     public func isStale(now: Date) -> Bool { now.timeIntervalSince(fetchedAt) > Self.staleAfter }
@@ -120,7 +123,7 @@ public struct LimitSnapshot: Codable, Sendable, Equatable {
     // than widen a type other modules own.
     private enum CodingKeys: String, CodingKey { 
         case organizationUuid, fetchedAt, fiveHour, sevenDay, weeklyScoped, weeklyScopedModel, scopedFetchedAt
-        case otherScoped, noFiveHourLimit
+        case otherScoped, noFiveHourLimit, credits
     }
     private struct Window: Codable {
         let usedPercentage: Double
@@ -146,7 +149,8 @@ public struct LimitSnapshot: Codable, Sendable, Equatable {
                   fiveHour: try window(.fiveHour), sevenDay: try window(.sevenDay),
                   scoped: [active].compactMap { $0 } + others.map { ScopedLimit(model: $0.model, window: $0.captured) },
                   scopedFetchedAt: try c.decodeIfPresent(Date.self, forKey: .scopedFetchedAt),
-                  noFiveHourLimit: try c.decodeIfPresent(Bool.self, forKey: .noFiveHourLimit) ?? false)
+                  noFiveHourLimit: try c.decodeIfPresent(Bool.self, forKey: .noFiveHourLimit) ?? false,
+                  credits: try c.decodeIfPresent(UsageCredits.self, forKey: .credits))
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -163,5 +167,6 @@ public struct LimitSnapshot: Codable, Sendable, Equatable {
             try c.encode(scoped.dropFirst().map { Window($0.window, model: $0.model) }, forKey: .otherScoped)
         }
         if noFiveHourLimit { try c.encode(true, forKey: .noFiveHourLimit) }
+        try c.encodeIfPresent(credits, forKey: .credits)
     }
 }

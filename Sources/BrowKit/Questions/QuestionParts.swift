@@ -5,13 +5,15 @@ import AppKit
 import GroveAppKit
 import SwiftUI
 
-/// The buttons of the question pages: cream for the one that answers, white at 11 % for the rest.
+/// The buttons of Questions and Agents: cream for the one that is meant, white at 11 % for the rest.
 struct QuestionButtonStyle: ButtonStyle {
     var main = false
     /// 22 pt high, for a row.
     var small = false
     /// Looks as if it would do nothing, and can be pressed: it says what is missing.
     var dimmed = false
+    /// The keys are on it.
+    var isFocused = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
@@ -31,6 +33,7 @@ struct QuestionButtonStyle: ButtonStyle {
                 .padding(.horizontal, style.small ? 10 : 13)
                 .frame(height: style.small ? 22 : 28)
                 .background(Capsule().fill(style.main && !style.dimmed ? NotchTheme.cream : Color.white.opacity(configuration.isPressed ? 0.17 : 0.11)))
+                .overlay(Capsule().strokeBorder(style.main ? Color.white : NotchTheme.cream, lineWidth: 1.5).opacity(style.isFocused ? 1 : 0))
                 .contentShape(Capsule())
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
                 .animation(.easeOut(duration: 0.1), value: configuration.isPressed)

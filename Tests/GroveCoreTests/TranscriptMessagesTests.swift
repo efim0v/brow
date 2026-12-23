@@ -156,6 +156,7 @@ final class TranscriptMessagesTests: XCTestCase {
             $0.prompt("Second\nThird", at: 6)
         }, ["Second Third", "First"], "handed over as one")
         XCTAssertEqual(try waiting { $0.meta("Second", at: 6) }, ["First"], "it was Claude Code's own")
+        XCTAssertEqual(try waiting { $0.queue("enqueue", "/rename Second try", at: 5) }, ["Second", "First"], "a name is no prompt")
     }
 
     /// Two typed ahead and the first handed over: the second still waits, and its record lies

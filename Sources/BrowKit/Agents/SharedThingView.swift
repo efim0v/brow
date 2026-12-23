@@ -69,6 +69,7 @@ struct SharedThingView: View {
             }
             Spacer(minLength: 0)
         }
+        .environment(\.unreachable, model.reading.unreachable)
     }
 
     private func page(_ rows: SharedThingRows) -> some View {
@@ -111,15 +112,15 @@ struct SharedThingView: View {
                     Spacer(minLength: 4)
                     if let hold = thing.hold, rows.canFree {
                         Button(hold.who == .you ? "Give it back" : hold.state == .offered ? "Skip it" : "Free it") { section.press(.free) }
-                            .buttonStyle(AgentButtonStyle(isFocused: section.focus == .free)).fixedSize().id(AgentsSpot.free)
+                            .buttonStyle(QuestionButtonStyle(isFocused: section.focus == .free)).fixedSize().id(AgentsSpot.free)
                     }
                     if thing.canForget {
                         Button("Forget it") { section.press(.forget) }
-                            .buttonStyle(AgentButtonStyle(isFocused: section.focus == .forget)).fixedSize().id(AgentsSpot.forget)
+                            .buttonStyle(QuestionButtonStyle(isFocused: section.focus == .forget)).fixedSize().id(AgentsSpot.forget)
                             .help("Whoever wants it next says anew what it is")
                     }
                     Button("Give it to…") { section.press(.give) }
-                        .buttonStyle(AgentButtonStyle(isFocused: section.focus == .give)).fixedSize().id(AgentsSpot.give)
+                        .buttonStyle(QuestionButtonStyle(isFocused: section.focus == .give)).fixedSize().id(AgentsSpot.give)
                         .accessibilityValue(section.isGiving ? "Unfolded" : "Folded")
                 }
                 .padding(.top, 10)
@@ -137,6 +138,7 @@ struct SharedThingView: View {
                         AccountDot(session)
                         SessionName(session: session, isFocused: section.focus == .holder(session)) { section.press(.holder(session)) }
                             .id(AgentsSpot.holder(session)).layoutPriority(1)
+                        ReachWord(session)
                     } else {
                         Text(hold.who == .you ? "You" : "A terminal").font(.system(size: 13.5, weight: .bold)).foregroundStyle(NotchTheme.primary())
                     }
@@ -150,7 +152,7 @@ struct SharedThingView: View {
                 let isWords = hold.state == .offered || hold.isMoving
                 Text(isWords ? end.text : AgentsWords.range(hold.from, hold.until)).font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
                     .foregroundStyle(end.tone == .soon ? AgentMotion.warn : NotchTheme.primary())
-                    .contentTransition(reduceMotion ? .opacity : .numericText()).help(end.text)
+                    .contentTransition(reduceMotion ? .opacity : .changes).help(end.text)
                     .id(isWords).transition(AgentMotion.trades(reduceMotion)).layoutPriority(1)
             } else {
                 Text("Free").fontWeight(.semibold).foregroundStyle(ThingEnd.free)
@@ -200,19 +202,20 @@ struct SharedThingView: View {
                             HStack(spacing: 6) {
                                 AccountDot(session)
                                 Text(session.name)
+                                ReachWord(session)
                             }
                         }
-                        .buttonStyle(AgentButtonStyle(isFocused: section.focus == .receiver(session)))
+                        .buttonStyle(QuestionButtonStyle(isFocused: section.focus == .receiver(session)))
                         .help(session.account?.title ?? "")
                         .id(AgentsSpot.receiver(session))
                     }
                     if rows.hiddenReceivers > 0 {
                         Button(section.unfolded.contains(.receivers) ? "Fewer" : "\(rows.hiddenReceivers) more") { section.press(.more(.receivers)) }
-                            .buttonStyle(AgentButtonStyle(isFocused: section.focus == .more(.receivers)))
+                            .buttonStyle(QuestionButtonStyle(isFocused: section.focus == .more(.receivers)))
                     }
                     if rows.thing.hold?.who != .you {
                         Button("Keep it for me") { section.press(.keep) }
-                            .buttonStyle(AgentButtonStyle(isFocused: section.focus == .keep))
+                            .buttonStyle(QuestionButtonStyle(isFocused: section.focus == .keep))
                             .help("No session gets it until you give it back")
                             .id(AgentsSpot.keep)
                     }
@@ -282,18 +285,21 @@ private struct TurnRow: View {
         Button(action: perform) {
             HStack(spacing: 9) {
                 Text("\(number)").font(.system(size: 11, weight: .bold)).monospacedDigit().foregroundStyle(NotchTheme.ink)
-                    .contentTransition(reduceMotion ? .opacity : .numericText(countsDown: true))
+                    .contentTransition(reduceMotion ? .opacity : .changes)
                     .frame(width: 20, height: 20).background(Circle().fill(NotchTheme.cream))
                 AccountDot(turn.who.session)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(turn.who.name).font(.system(size: 12.5, weight: .bold)).foregroundStyle(NotchTheme.primary())
+                    HStack(spacing: 6) {
+                        Text(turn.who.name).font(.system(size: 12.5, weight: .bold)).foregroundStyle(NotchTheme.primary())
+                        ReachWord(turn.who.session)
+                    }
                     let detail = ["\(turn.purpose.isEmpty ? "" : turn.purpose + ", ")\(AgentsWords.minutes(turn.minutes))",
                                   turn.who.session?.account?.title].compactMap { $0 }.joined(separator: " · ")
                     Text(detail).font(.system(size: 11)).foregroundStyle(NotchTheme.secondary()).help(detail)
                 }
                 Spacer(minLength: 8)
                 Text(start).font(.system(size: 11.5)).monospacedDigit().foregroundStyle(NotchTheme.secondary())
-                    .contentTransition(reduceMotion ? .opacity : .numericText()).layoutPriority(1)
+                    .contentTransition(reduceMotion ? .opacity : .changes).layoutPriority(1)
             }
             .lineLimit(1).padding(.horizontal, 11).padding(.vertical, 7)
             .agentRow("agents \(turn.block)", isFocused: isFocused)
@@ -329,8 +335,7 @@ private struct PastRow: View {
     private func turn(_ detail: String) -> some View {
         HStack(spacing: 9) {
             Text(AgentsWords.range(past.from, past.to, at: now)).monospacedDigit().foregroundStyle(NotchTheme.secondary()).frame(minWidth: 86, alignment: .leading).layoutPriority(2)
-            (Text(past.who.name == "you" ? "You" : past.who.name).fontWeight(.semibold).foregroundStyle(NotchTheme.primary())
-                + Text(detail).foregroundStyle(NotchTheme.secondary())).help(past.who.name + detail)
+            Text.named(past.who.name == "you" ? "You" : past.who.name, detail).help(past.who.name + detail)
             Spacer(minLength: 8)
             Text(AgentsWords.how(past)).font(.system(size: 11.5)).foregroundStyle(NotchTheme.secondary()).layoutPriority(1)
         }

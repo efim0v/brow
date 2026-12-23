@@ -26,7 +26,9 @@ final class MadeUpQueue: AccountLimitsProviding {
         /// Hours from `now`.
         var resets: Double
         var isSignedOut = false
-        var credits: AccountQueue.Reading.Credits?
+        var credits: UsageCredits?
+        /// Hours from `now` to the end of its sign-in.
+        var signInEnds: Double?
         /// A model's own week.
         var scoped: [AccountLimits.Scoped] = []
     }
@@ -41,14 +43,18 @@ final class MadeUpQueue: AccountLimitsProviding {
     private func account(_ dirs: [String]) -> Account? { accounts.first { dirs.contains("/made-up/" + $0.key) } }
 
     func limits(forConfigDirs dirs: [String]) -> AccountLimits? {
-        account(dirs).map { AccountLimits(fiveHour: 5, weekly: $0.week, stale: false, fiveHourResetsAt: Self.now.addingTimeInterval(4 * 3600),
-                                          weeklyResetsAt: Self.now.addingTimeInterval($0.resets * 3600), scoped: $0.scoped) }
+        account(dirs).map { account in
+            AccountLimits(fiveHour: 5, weekly: account.week, stale: false, fiveHourResetsAt: Self.now.addingTimeInterval(4 * 3600),
+                          weeklyResetsAt: Self.now.addingTimeInterval(account.resets * 3600), scoped: account.scoped, credits: account.credits,
+                          signIn: account.signInEnds.map {
+                              .init(endsAt: Self.now.addingTimeInterval($0 * 3600), command: "CLAUDE_CONFIG_DIR=~/.claude-accounts/\(account.key) claude auth login")
+                          })
+        }
     }
     func label(forConfigDirs dirs: [String]) -> AccountLabel? {
         account(dirs).map { AccountLabel(name: $0.name, plan: $0.plan) }
     }
     func isSignedOut(forConfigDirs dirs: [String]) -> Bool { account(dirs)?.isSignedOut ?? false }
-    func credits(forConfigDirs dirs: [String]) -> AccountQueue.Reading.Credits? { account(dirs)?.credits }
 
     /// Gives `state` the accounts, their limits, the session's queue, and an engine.
     func fill(_ state: AppState, queue: [String] = ["default", "work", "team"], mover: any SessionMoving = StillEngine()) {
@@ -86,13 +92,20 @@ final class MadeUpQueue: AccountLimitsProviding {
     }
 }
 
+extension UsageCredits {
+    static let on = UsageCredits(isOn: true), off = UsageCredits(isOn: false)
+}
+
 /// An engine told from outside what to say.
 final class StillEngine: SessionMoving, @unchecked Sendable {
     private let lock = NSLock()
     private var tell: ((MoveNews) -> Void)?
     private var done: CheckedContinuation<MoveEnd, Never>?
     private var moves: [(session: String, account: String)] = []
+    /// What only its user could bring back after a move.
+    var losses: [String] = []
 
+    func losses(_ session: String, to account: AccountConfig, accounts: [AccountConfig]) async -> [String] { losses }
     var asked: [(session: String, account: String)] { lock.withLock { moves } }
     func say(_ news: MoveNews) { lock.withLock { tell }?(news) }
     func finish(_ end: MoveEnd) { lock.withLock { defer { done = nil }; return done }?.resume(returning: end) }

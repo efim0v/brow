@@ -37,6 +37,33 @@ final class QuietMotionTests: XCTestCase {
         XCTAssertNil(view.arc.animation(forKey: "turn"), "nothing turns that nobody can see")
     }
 
+    /// The page says something new all day. In a real window, which stands beside every screen.
+    func testALineThatChangesLeavesNothingBehind() throws {
+        final class Line: ObservableObject { @Published var number = 10 }
+        struct Page: View {
+            @ObservedObject var line: Line
+            var body: some View {
+                Text("sync is next, about 10:\(line.number), then \(line.number % 9) more").font(.system(size: 11.5)).foregroundStyle(.white)
+                    .contentTransition(.changes).animation(.easeOut(duration: 0.2), value: line.number)
+            }
+        }
+        _ = NSApplication.shared
+        let line = Line()
+        let window = NSWindow(contentRect: CGRect(x: -4000, y: -4000, width: 400, height: 40), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: Page(line: line))
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        func change() {
+            line.number += 1
+            RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        }
+        for _ in 0..<2 { change() }
+        let before = mstats().bytes_used
+        for _ in 0..<8 { change() }
+        XCTAssertLessThan(Double(mstats().bytes_used) - Double(before), 20_000_000)
+    }
+
     /// Six sessions at work in an open panel: the window hosting them is laid out when something
     /// changes and not for the turning arcs. In a real, transparent window in a corner of the screen.
     func testTheWindowDoesNotWakeForTheArcs() throws {

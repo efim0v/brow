@@ -89,7 +89,7 @@ public final class SessionUsageCounter: @unchecked Sendable {
     public func count(runningSince: Date? = nil, now: Date = Date(), calendar: Calendar = .current,
                       progress: (@Sendable (SessionUsageProgress) -> Void)? = nil,
                       outline: (@Sendable (SessionOutline) -> Void)? = nil) async throws -> SessionUsage {
-        let stop = StopFlag()
+        let stop = Cancellation()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 queue.async {
@@ -99,7 +99,7 @@ public final class SessionUsageCounter: @unchecked Sendable {
                     })
                 }
             }
-        } onCancel: { stop.set() }
+        } onCancel: { stop.cancel() }
     }
 
     /// Writes the count to disk if it has moved on since it was: for a page that closes.
@@ -146,9 +146,9 @@ public final class SessionUsageCounter: @unchecked Sendable {
         }
     }
 
-    private func run(runningSince: Date?, now: Date, calendar: Calendar, stop: StopFlag, outline: (@Sendable (SessionOutline) -> Void)?,
+    private func run(runningSince: Date?, now: Date, calendar: Calendar, stop: Cancellation, outline: (@Sendable (SessionOutline) -> Void)?,
                      progress: (@Sendable (SessionUsageProgress) -> Void)?) throws -> SessionUsage {
-        if stop.isSet { throw CancellationError() }
+        if stop.isCancelled { throw CancellationError() }
         guard let own = transcripts.session(sessionId) else {
             throw GroveError.io("no transcript of session \(sessionId)")
         }
@@ -168,7 +168,7 @@ public final class SessionUsageCounter: @unchecked Sendable {
             let ancestors = ledger?.ancestors ?? []
             members = self.members(own: own, ancestors: ancestors)
             subagents = self.subagents(of: members)
-            if let outline, !stop.isSet {
+            if let outline, !stop.isCancelled {
                 outline(self.outline(members: members, subagents: subagents, runningSince: runningSince, now: now))
             }
             // The copy that goes on comes last: its context is the conversation's.
@@ -189,7 +189,7 @@ public final class SessionUsageCounter: @unchecked Sendable {
                 return sum + (!isDue(file) ? file.stat.size : offset <= file.stat.size ? offset : 0)
             }, of: files.reduce(0) { $0 + $1.stat.size })
             read(mains.filter(isDue), then: others.filter(isDue).sorted { $0.stat.size > $1.stat.size }, meter: meter, stop: stop)
-            if stop.isSet {
+            if stop.isCancelled {
                 write(at: now, always: true)
                 throw CancellationError()
             }
@@ -271,23 +271,23 @@ public final class SessionUsageCounter: @unchecked Sendable {
     /// The transcripts of the sessions one after the other, the first session's first; then
     /// the subagents', several at a time. So a message that both a session and a fork of it
     /// hold is the session's.
-    private func read(_ mains: [Source], then others: [Source], meter: Meter, stop: StopFlag) {
+    private func read(_ mains: [Source], then others: [Source], meter: Meter, stop: Cancellation) {
         let pieces = TranscriptPieces()
-        for source in mains where !stop.isSet { read(source, with: pieces, meter: meter, stop: stop) }
+        for source in mains where !stop.isCancelled { read(source, with: pieces, meter: meter, stop: stop) }
         guard others.count > 1 else {
-            if let only = others.first, !stop.isSet { read(only, with: pieces, meter: meter, stop: stop) }
+            if let only = others.first, !stop.isCancelled { read(only, with: pieces, meter: meter, stop: stop) }
             return
         }
         let next = Counter()
         DispatchQueue.concurrentPerform(iterations: min(Self.threads, others.count)) { _ in
             let pieces = TranscriptPieces()
-            while !stop.isSet, let source = others[safe: next.take()] {
+            while !stop.isCancelled, let source = others[safe: next.take()] {
                 read(source, with: pieces, meter: meter, stop: stop)
             }
         }
     }
 
-    private func read(_ source: Source, with pieces: TranscriptPieces, meter: Meter, stop: StopFlag) {
+    private func read(_ source: Source, with pieces: TranscriptPieces, meter: Meter, stop: Cancellation) {
         let descriptor = open(source.path, O_RDONLY | O_CLOEXEC)
         guard descriptor >= 0 else { return }
         defer { close(descriptor) }
@@ -306,7 +306,7 @@ public final class SessionUsageCounter: @unchecked Sendable {
         let from = file.offset
         file.offset = pieces.read(descriptor, from: file.offset, to: source.stat.size) { bytes in
             meter.add(bytes)
-            return !stop.isSet
+            return !stop.isCancelled
         } line: { bytes, at, isWhole in
             guard let line = UsageLine(bytes, needsTime: file.first == 0) else { return }
             if file.first == 0, line.kind != .reply, let time = line.time { file.first = Int(time) }
@@ -361,7 +361,7 @@ public final class SessionUsageCounter: @unchecked Sendable {
             }
         }
         // Stopped half way, the file is due again.
-        (file.size, file.modified) = stop.isSet ? (-1, 0) : (source.stat.size, source.stat.modified)
+        (file.size, file.modified) = stop.isCancelled ? (-1, 0) : (source.stat.size, source.stat.modified)
         file.mark = TranscriptPieces.mark(descriptor, before: file.offset)
 
         lock.withLock {
@@ -621,11 +621,7 @@ public final class SessionUsageCounter: @unchecked Sendable {
     private func write(at now: Date, always: Bool) {
         guard hasUnsaved, let folder, let url = file(of: sessionId), let ledger,
               always || savedAt.map({ now.timeIntervalSince($0) >= Self.saveInterval }) ?? true else { return }
-        let fm = FileManager.default
-        try? fm.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let draft = folder.appendingPathComponent(".\(sessionId).\(getpid())-\(UUID().uuidString.prefix(8))")
-        guard fm.createFile(atPath: draft.path, contents: ledger.encoded(), attributes: [.posixPermissions: 0o600]) else { return }
-        guard rename(draft.path, url.path) == 0 else { unlink(draft.path); return }
+        do { try PrivateFile.write(ledger.encoded(), to: url) } catch { return }
         if savedAt == nil { Self.sweep(folder, now: now) }
         savedAt = now
         hasUnsaved = false
@@ -642,14 +638,7 @@ public final class SessionUsageCounter: @unchecked Sendable {
 
 // MARK: - helpers of the reading threads
 
-/// Set from the task that cancels, read by the threads that read.
-private final class StopFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = false
-    var isSet: Bool { lock.withLock { value } }
-    func set() { lock.withLock { value = true } }
-}
-
+/// Gives each reading thread the next number.
 private final class Counter: @unchecked Sendable {
     private let lock = NSLock()
     private var value = 0

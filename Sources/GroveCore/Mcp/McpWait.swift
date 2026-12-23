@@ -66,7 +66,7 @@ extension McpTool {
     private static let longestStandstill: TimeInterval = 10 * 60
 
     private static func hold(_ wait: McpWait, _ context: McpContext) -> McpOutcome {
-        guard context.canBeWoken || wait.date.timeIntervalSince(context.now()) <= longestStandstill else {
+        guard context.afterTurn != .over || wait.date.timeIntervalSince(context.now()) <= longestStandstill else {
             return .problem("This run ends with its turn: nobody can wake it, and it would stand still until \(McpText.time(wait.date, in: context.timeZone)). "
                 + "Do now what still fits, and say at the end what is left and from when on it can be done.")
         }

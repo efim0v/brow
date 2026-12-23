@@ -16,10 +16,17 @@ import os
 public struct ClaudeToken: Sendable, Equatable {
     public let value: String
     public let expiresAt: Date?
-    public init(value: String, expiresAt: Date?) {
+    /// Until when Claude Code can renew it. After that the account has to sign in again, and a
+    /// session on it stops where it is. nil: not written down.
+    public let signInEndsAt: Date?
+    public init(value: String, expiresAt: Date?, signInEndsAt: Date? = nil) {
         self.value = value
         self.expiresAt = expiresAt
+        self.signInEndsAt = signInEndsAt
     }
+
+    /// This long before a sign-in ends it is said.
+    public static let signInNotice: TimeInterval = 2 * 86_400
 }
 
 /// What a credentials read came back with. Three answers, not an optional: "there
@@ -158,19 +165,18 @@ public struct KeychainCredentialsReader: CredentialsReading {
         parseClaudeToken(data)?.value
     }
 
-    /// Pulls the bearer AND its expiry. Claude Code writes `expiresAt` as epoch
-    /// MILLISECONDS; a missing or unusable value yields a nil expiry rather than a
-    /// nil token, so an old credential file still authenticates.
+    /// Pulls the bearer AND its expiry, and the day its sign-in ends. Claude Code writes
+    /// `expiresAt` and `refreshTokenExpiresAt` as epoch MILLISECONDS; a missing or unusable
+    /// value yields a nil expiry rather than a nil token, so an old credential file still
+    /// authenticates.
     static func parseClaudeToken(_ data: Data) -> ClaudeToken? {
         guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         let container = (json["claudeAiOauth"] as? [String: Any]) ?? json
         guard let value = container["accessToken"] as? String, !value.isEmpty else { return nil }
-        let millis: Double?
-        if let n = container["expiresAt"] as? Double { millis = n }
-        else if let n = container["expiresAt"] as? Int { millis = Double(n) }
-        else { millis = nil }
-        return ClaudeToken(value: value,
-                           expiresAt: millis.map { Date(timeIntervalSince1970: $0 / 1000) })
+        func date(_ key: String) -> Date? {
+            (container[key] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) }
+        }
+        return ClaudeToken(value: value, expiresAt: date("expiresAt"), signInEndsAt: date("refreshTokenExpiresAt"))
     }
 
     private static func expandedDir(_ configDir: String) -> String {
@@ -349,6 +355,9 @@ public final class CachingCredentialsReader: CredentialsReading, @unchecked Send
     /// short enough that a credential appearing on its own is picked up unprompted;
     /// `invalidate(configDir:)` bypasses it entirely.
     public static let nilReadFloor: TimeInterval = 600
+    /// Floor between two reads of a good token whose sign-in ends soon. It would be kept for the
+    /// hours it lives, and an account that has signed in again be told all that time to do it.
+    static let signInFloor: TimeInterval = 600
 
     private struct Entry { let token: ClaudeToken; let readAt: Date }
 
@@ -378,12 +387,19 @@ public final class CachingCredentialsReader: CredentialsReading, @unchecked Send
 
     public func access(configDir: String) -> CredentialsAccess {
         let at = now()
+        /// Good, and read again all the same: its sign-in may be a new one by now.
+        var good: ClaudeToken?
         gate.lock()
         while true {
             if let cached = cache[configDir],
                Self.isLive(cached.token, at: at) || Self.withinExpiredFloor(cached, at: at) {
-                gate.unlock()
-                return .token(cached.token)
+                // Nobody waits for that: whoever comes meanwhile gets the good one.
+                guard Self.mayHaveSignedInAgain(cached, at: at), !inFlight.contains(configDir) else {
+                    gate.unlock()
+                    return .token(cached.token)
+                }
+                good = cached.token
+                break
             }
             if let failedAt = nilReadAt[configDir], at.timeIntervalSince(failedAt) < Self.nilReadFloor {
                 let answer: CredentialsAccess = locked.contains(configDir) ? .locked : .missing
@@ -399,7 +415,9 @@ public final class CachingCredentialsReader: CredentialsReading, @unchecked Send
         inFlight.insert(configDir)
         gate.unlock()
 
-        let fresh = base.access(configDir: configDir)
+        var fresh = base.access(configDir: configDir)
+        // A read that gives nothing takes no good token away.
+        if let good, fresh == .missing || fresh == .locked { fresh = .token(good) }
         // Stamped when the read RETURNED, not when it started. A read parked on a modal
         // prompt can sit for minutes, and dating the floor from the start of it burns
         // part of the window on the wait — the opposite of what the floor is for.
@@ -455,6 +473,11 @@ public final class CachingCredentialsReader: CredentialsReading, @unchecked Send
     private static func isLive(_ token: ClaudeToken, at instant: Date) -> Bool {
         guard let expiresAt = token.expiresAt else { return true }
         return instant.addingTimeInterval(skew) < expiresAt
+    }
+
+    private static func mayHaveSignedInAgain(_ entry: Entry, at instant: Date) -> Bool {
+        guard let ends = entry.token.signInEndsAt, ends < instant.addingTimeInterval(ClaudeToken.signInNotice) else { return false }
+        return instant.timeIntervalSince(entry.readAt) >= signInFloor
     }
 
     /// Applies ONLY once the token is past its own expiry — a token merely inside the

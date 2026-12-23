@@ -122,6 +122,12 @@ public final class HarnessDatabase: @unchecked Sendable {
     private let reader: Connection
 
     public static let wait: TimeInterval = 10
+    /// How long the file of the last changes (`-wal`) may become. SQLite begins it anew by itself,
+    /// but only while nobody reads: with the waiters of many sessions that moment may not come, and
+    /// the file would keep the length it had once.
+    private static let longestLog = 4 << 20
+    /// How long a change then waits for those who read. They are quick; if not, the next one tries.
+    private static let waitForReaders: TimeInterval = 0.1
 
     /// Table, columns, and what follows the columns. Only ever add to it: what a file lacks is
     /// added when it is opened (`prepareTables`), there is no version to raise.
@@ -201,9 +207,7 @@ public final class HarnessDatabase: @unchecked Sendable {
         try Self.makePrivate(path)
         try Self.makePrivate(folder.signal.path)
         // NOFOLLOW refuses a link anywhere in the path, and a home folder may well be one.
-        guard let resolved = realpath(folder.root.resolvingSymlinksInPath().path, nil) else { throw HarnessError.failed("cannot open \(path)") }
-        defer { free(resolved) }
-        let file = String(cString: resolved) + "/harness.db"
+        guard let file = resolvedPath(folder.root.path).map({ $0 + "/harness.db" }) else { throw HarnessError.failed("cannot open \(path)") }
         writer = try Connection(file, named: path, wait: wait)
         // Changing to WAL needs the file alone for a moment, and SQLite does not always
         // wait for that by itself.
@@ -275,7 +279,11 @@ public final class HarnessDatabase: @unchecked Sendable {
     /// One change, whole or not at all. The write lock is held from the first read on.
     func write<T>(_ body: (HarnessDatabase) throws -> T) throws -> T {
         let result = try writer.transaction("BEGIN IMMEDIATE") { try body(self) }
-        if result.changed { utimes(folder.signal.path, nil) }
+        if result.changed {
+            // Before the others are called to read.
+            if logLength > Self.longestLog { writer.waiting(Self.waitForReaders) { emptyLog() } }
+            utimes(folder.signal.path, nil)
+        }
         return result.value
     }
 
@@ -291,6 +299,15 @@ public final class HarnessDatabase: @unchecked Sendable {
     /// the database. Not inside a change. Another process that reads just now keeps it there.
     func emptyLog() { _ = try? writer.rows("PRAGMA wal_checkpoint(TRUNCATE)") }
 
+    private var logLength: Int {
+        var info = stat()
+        return stat(folder.database.path + "-wal", &info) == 0 ? Int(info.st_size) : 0
+    }
+
+    /// The file was deleted, or another is in its place: what is read here is of the past, and what
+    /// is written here nobody will ever see. Whoever keeps a store open asks before using it.
+    public var isGone: Bool { reader.isGone }
+
     /// What a query finds. Inside a change it sees the change, else the last commit.
     func rows(_ sql: String, _ arguments: [SQLValue] = []) throws -> [SQLRow] {
         try (writer.isMine ? writer : reader).rows(sql, arguments)
@@ -304,12 +321,33 @@ private final class Connection {
     private var depth = 0
     /// The file as the user knows it, for what is said about it.
     private let name: String
+    private let wait: TimeInterval
 
     init(_ file: String, named name: String, wait: TimeInterval) throws {
         self.name = name
+        self.wait = wait
         let opened = sqlite3_open_v2(file, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX | SQLITE_OPEN_NOFOLLOW, nil)
         guard opened == SQLITE_OK else { throw problem(opened) }
-        sqlite3_busy_timeout(handle, Int32(wait * 1000))
+        setWait(wait)
+    }
+
+    private func setWait(_ seconds: TimeInterval) { sqlite3_busy_timeout(handle, Int32(seconds * 1000)) }
+
+    /// Runs `body` with another patience for the file.
+    func waiting(_ seconds: TimeInterval, _ body: () -> Void) {
+        lock.lock()
+        defer { lock.unlock() }
+        setWait(min(seconds, wait))
+        defer { setWait(wait) }
+        body()
+    }
+
+    var isGone: Bool {
+        var moved: Int32 = 0
+        let said = sqlite3_file_control(handle, "main", SQLITE_FCNTL_HAS_MOVED, &moved)
+        // The Mac's own SQLite sees a deletion by itself a moment later, and from then on refuses
+        // every call with this code (SQLITE_IOERR_VNODE).
+        return said == SQLITE_OK ? moved != 0 : said == SQLITE_IOERR | 27 << 8
     }
 
     deinit { sqlite3_close_v2(handle) }

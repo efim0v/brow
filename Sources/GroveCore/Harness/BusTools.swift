@@ -34,6 +34,8 @@ struct BusTools {
     /// One of the session's agents calls, and not its main conversation. What there is for the
     /// session is not for it: handed to an agent it would be lost for the one that waits for it.
     var isAgent = false
+    /// What Brow can do for the session once its turn is over: `McpContext.afterTurn`.
+    var afterTurn = AfterTurn.woken
     /// Told which messages a call hands out: `Bus.giveBack` when it does not arrive.
     var onTaken: ((BusMail) -> Void)?
 
@@ -176,10 +178,7 @@ struct BusTools {
                 else { output["read"] = message.startsATurn || other.status == .busy ? "now" : "when it is woken for something else, or calls a tool of Brow" }
                 if message.asks, !message.wakes { output["why"] = "It has been asked so often that it is not woken for this one." }
             } else { output["read"] = "when it opens" }
-            if message.asks {
-                output["say"] = try hears() ? "You are woken by the answer, or when there is none in time. Go on, or end your turn. Do not poll."
-                    : "Brow cannot wake this session until it is restarted. Go on, and look with `around` later."
-            }
+            if message.asks { output["say"] = try untilTheAnswer() }
             return try with(bus.takeNews(for: asker), Self.filled(output))
         }
     }
@@ -206,8 +205,7 @@ struct BusTools {
         case .waiting(let waiting):
             output = Self.filled(["held": false, "place": waiting.place, "held_by": waiting.holder, "for": waiting.purpose, "until": waiting.until.map(clock),
                                   "your_turn_about": waiting.expected.map(clock), "rule": waiting.purpose == nil ? nil : Self.rule,
-                                  "say": try hears() ? "The main conversation is woken when it is your turn. Do other work or end your turn. Do not poll."
-                                      : "Brow cannot wake this session until it is restarted. Do other work, and call `reserve` again after that time."])
+                                  "say": try untilTheTurn()])
         }
         return try with(bus.takeNews(for: asker), output)
     }
@@ -238,10 +236,27 @@ struct BusTools {
                             "check": before.wasNeverGivenBack ? "It never gave it back: see that nothing of it still runs there." : nil])
     }
 
-    /// Whether the calling session can be woken.
-    private func hears() throws -> Bool { try asker.process.map(bus.store.hearing().contains) ?? false }
-
     // MARK: - Words
+
+    /// What a session does while it waits for an answer.
+    private func untilTheAnswer() throws -> String {
+        switch try bus.store.afterTurn(of: asker, afterTurn) {
+        case .woken: return "You are woken by the answer, or when there is none in time. Go on, or end your turn. Do not poll."
+        case .open: return "Brow cannot wake this session. Go on, and look once with `around` before you end your turn. "
+            + "If there is no answer yet, tell the user what you wait for."
+        case .over: return "This run ends with its turn. Look once with `around` before that, and name in your report what was not answered."
+        }
+    }
+
+    /// What it does while it waits for its turn with a thing.
+    private func untilTheTurn() throws -> String {
+        switch try bus.store.afterTurn(of: asker, afterTurn) {
+        case .woken: return "The main conversation is woken when it is your turn. Do other work or end your turn. Do not poll."
+        case .open: return "Brow cannot wake this session. Do other work, and call `reserve` once more when that is done. "
+            + "If it is still taken then, tell the user what was not run."
+        case .over: return "This run ends with its turn. Do other work, call `reserve` once more at the end, and say in your report what was not run."
+        }
+    }
 
     private func clock(_ date: Date) -> String { BusCommand.clock(date, in: timeZone) }
 

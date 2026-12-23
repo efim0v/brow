@@ -46,12 +46,7 @@ public enum PanelText {
     public static func accountTag(plan: String? = nil, tier: String?, snapshot: LimitSnapshot?,
                                   status: AccountStatus, renewsAt: Date?, now: Date) -> String {
         var label = planLabel(plan, tier: tier)
-        if let renewsAt {
-            let f = DateFormatter()
-            f.dateFormat = "d MMM"
-            f.locale = Locale(identifier: "en_US_POSIX")
-            label += " · renews ~\(f.string(from: renewsAt))"
-        }
+        if let renewsAt { label += " · renews ~\(DateFormats.text(renewsAt, "d MMM"))" }
         // "no data" rather than an invented age: nothing was ever captured for this one.
         let age = snapshot.map { Formatting.age($0.fetchedAt, now: now) } ?? "no data"
         switch status {

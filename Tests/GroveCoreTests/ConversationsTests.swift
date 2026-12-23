@@ -22,7 +22,6 @@ final class ConversationsTests: XCTestCase {
         let all = moves(("A", "B", 1), ("B", "C", 2))
         XCTAssertEqual(["A", "B", "C", "D"].map(all.root), ["A", "A", "A", "D"])
         XCTAssertEqual(["A", "B", "C", "D"].map(all.current), ["C", "C", "C", "D"])
-        XCTAssertEqual(all.grouped(["A", "B", "C", "D"]), ["A": ["A", "B", "C"], "D": ["D"]], "one in the statistics")
         XCTAssertEqual(["A", "B", "C", "D"].map(all.isCopy), [false, true, true, false])
     }
 
@@ -90,6 +89,16 @@ final class ConversationsTests: XCTestCase {
         let folder = HarnessFolder(root: root.appendingPathComponent("nowhere"))
         XCTAssertEqual(Conversations.reader(folder: folder)(), Conversations())
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.root.path))
+    }
+
+    func testTheRecordIsTheOneThatIsThereNow() throws {
+        let folder = HarnessFolder(root: root.appendingPathComponent("state")), read = Conversations.reader(folder: folder)
+        try HarnessStore(folder: folder).recordMove(from: "A", to: "B", now: now)
+        XCTAssertEqual(read().root(of: "B"), "A")
+        try FileManager.default.removeItem(at: folder.root)
+        XCTAssertEqual(read(), Conversations(), "deleted under the running app")
+        try HarnessStore(folder: folder).recordMove(from: "C", to: "D", now: now)
+        XCTAssertEqual(read().root(of: "D"), "C")
     }
 
     func testAMoveIsRememberedLongerThanQuestions() throws {

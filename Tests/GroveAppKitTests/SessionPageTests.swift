@@ -58,7 +58,7 @@ final class SessionPageTests: XCTestCase {
 
     func testTokensHaveThreeFiguresAtMost() {
         let words = [0, 7, 938, 999, 1_000, 1_249, 9_940, 9_960, 41_200, 999_499, 999_600, 1_200_000, 270_000_000, 999_700_000, 88_000_000_000]
-            .map(SessionPageText.tokens)
+            .map(TokenCount.short)
         XCTAssertEqual(words, ["0", "7", "938", "999", "1K", "1.2K", "9.9K", "10K", "41K", "999K", "1M", "1.2M", "270M", "1B", "88B"])
     }
 

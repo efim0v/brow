@@ -23,7 +23,6 @@ struct ProjectsTab: View {
     @Environment(\.colorSchemeContrast) private var systemContrast
     @Environment(\.renderContrast) private var renderContrast
     private var increased: Bool { (renderContrast ?? systemContrast) == .increased }
-    @Environment(\.groveAccent) private var accent
 
     var body: some View {
         if state.config.projects.isEmpty {
@@ -286,8 +285,8 @@ struct SuggestionRow: View {
         return Text.joined(parts)
     }
 
-    /// "~/Code/harbor-api · 2 claude sessions · 1 needs you": the path in the middle cut
-    /// short when it is long, the rest whole.
+    /// "~/Code/harbor-api · 2 sessions · 1 needs you": the path in the middle cut short when it
+    /// is long, the rest whole. That Claude runs there the caption above has said.
     private var place: some View {
         let quiet = PanelWhite.tertiary(increased)
         let count = suggestion.pids.count
@@ -295,8 +294,7 @@ struct SuggestionRow: View {
         return HStack(spacing: 0) {
             Text(state.displayPath(suggestion.path))
                 .lineLimit(1).truncationMode(.middle)
-            Text(" · " + (count == 1 ? "claude running" : "\(count) claude sessions"))
-                .lineLimit(1).fixedSize()
+            if count > 1 { Text(" · \(count) sessions").lineLimit(1).fixedSize() }
             if waiting > 0 {
                 Text(" · ").lineLimit(1).fixedSize()
                 Text("\(waiting) need\(waiting == 1 ? "s" : "") you")
@@ -555,21 +553,6 @@ struct SessionCardBackground: View {
         shape.fill(.white.opacity(hovered ? 0.085 : increased ? 0.09 : 0.055))
             .overlay(shape.strokeBorder(.white.opacity(increased ? 0.25 : 0.07), lineWidth: 1))
             .overlay { if focused { shape.strokeBorder(accent, lineWidth: 2) } }
-    }
-}
-
-/// An account where a row names it: its host colour as a dot, then its name.
-struct AccountTag: View {
-    @ObservedObject var state: AppState
-    let accountName: String
-
-    var body: some View {
-        HStack(spacing: 4) {
-            if let dot = state.dot(forAccountNamed: accountName) {
-                Circle().fill(dot).frame(width: 5, height: 5)
-            }
-            Text(state.displayName(forAccountNamed: accountName)).foregroundStyle(.secondary).lineLimit(1)
-        }
     }
 }
 

@@ -87,14 +87,18 @@ public enum McpGroup: String, CaseIterable, Sendable {
     /// What the model is told about the group before it has looked at any tool: when to use
     /// what. Said only while the group is on and has tools. Paid for in every session, used or
     /// not; how to use a tool well stands in the plugin's skill, which is read when needed.
-    /// `canBeWoken`: see `McpContext`.
-    func instructions(canBeWoken: Bool) -> String {
+    func instructions(_ afterTurn: AfterTurn) -> String {
         switch self {
         case .messages:
+            let turn = switch afterTurn {
+            case .woken: ": you are woken when it is your turn"
+            case .open: ", then call `reserve` again. Still taken at the end: tell the user what was not run"
+            case .over: ", and say in your report what was not run"
+            }
             return """
                 - BEFORE you run a script or command that works on something shared (end-to-end tests, a deploy, a migration, a test server \
                 or database, a port, a phone, a simulator, a branch others push to): call `reserve`, also when the user asked for that very run. \
-                Call `release` right after it. If the thing is taken, do other work\(canBeWoken ? ": you are woken when it is your turn" : ", and say in your report what was not run").
+                Call `release` right after it. If the thing is taken, do other work\(turn).
                 - Another session may be working on the same files, or the user asks who does what: `around`. Looking is enough for that. \
                 `send` interrupts the other session: only for what it has to know because you changed it, or what the user wants passed on.
                 """
@@ -104,14 +108,20 @@ public enum McpGroup: String, CaseIterable, Sendable {
                 "while I am away"): call `limits`, also when the user asked for the agents, and again about every half hour. \
                 An account that runs dry in the middle stops everything. Plan so that the work fits. A limit near its end is no reason \
                 to leave undone what you were asked for: do it with fewer agents.\
-                \(canBeWoken ? " `wait` for a reset or a time instead of sleeping or polling." : "")
+                \(afterTurn == .over ? "" : " `wait` for a reset or a time instead of sleeping or polling.")
                 """
         case .questions:
+            let answer = switch afterTurn {
+            case .woken: "The answer comes back by itself. If they are here and nothing else is left to do, ask in the chat."
+            case .open:
+                "Look with `answers` when the rest is done; without an answer say at the end that the question waits in Brow. "
+                    + "If they are here and nothing else is left to do, ask in the chat."
+            case .over: "This run ends with its turn: go on with your recommendation where it can be taken back, and name the question in your report."
+            }
             return """
                 - The user has to decide something, and there is other work to do or they are away: `ask`, with your recommendation \
                 and what you will do without an answer. Do not decide it silently, and do not stop everything for it. \
-                \(canBeWoken ? "The answer comes back by itself. If they are here and nothing else is left to do, ask in the chat."
-                    : "This run ends with its turn: go on with your recommendation where it can be taken back, and name the question in your report.")
+                \(answer)
                 - Work in several parts, or for more than about ten minutes: `progress` at the start and after each part.
                 """
         case .moving:
@@ -246,10 +256,5 @@ enum McpFiles {
             }
         }
         throw HotJSONFile.Failure.unparseable(path)
-    }
-
-    /// Where Claude Code keeps an account's login and servers.
-    static func account(configDir: String, home: String) -> String {
-        (isDefaultClaudeDir(configDir, home: home) ? home : configDir) + "/.claude.json"
     }
 }

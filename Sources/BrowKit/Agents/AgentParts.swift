@@ -35,27 +35,6 @@ enum AgentMotion {
     static func strip(_ reduceMotion: Bool) -> Animation? { reduceMotion ? nil : Animation.smooth(duration: 0.7).speed(1 / pace) }
 }
 
-/// The section's buttons: cream for the one that is meant, white at 12 % for the rest.
-struct AgentButtonStyle: ButtonStyle {
-    var main = false
-    var isFocused = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12, weight: .semibold))
-            .lineLimit(1)
-            .foregroundStyle(main ? NotchTheme.ink : NotchTheme.primary())
-            .padding(.horizontal, 13)
-            .frame(height: 26)
-            .background(Capsule().fill(main ? NotchTheme.cream : Color.white.opacity(configuration.isPressed ? 0.19 : 0.12)))
-            .overlay(Capsule().strokeBorder(main ? Color.white : NotchTheme.cream, lineWidth: 1.5).opacity(isFocused ? 1 : 0))
-            .contentShape(Capsule())
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
-    }
-}
-
 /// SHARED and what it means, over a group of rows.
 struct AgentCaption: View {
     let title: String
@@ -66,23 +45,46 @@ struct AgentCaption: View {
             SectionCaption(title: title)
             Spacer(minLength: 0)
             if let detail {
-                Text(detail).font(.system(size: 11, weight: .medium)).foregroundStyle(NotchTheme.secondary()).lineLimit(1)
+                Text(detail).font(.system(size: 11, weight: .medium)).foregroundStyle(NotchTheme.tertiary()).lineLimit(1)
             }
         }
         .padding(.horizontal, 2).padding(.top, 10).padding(.bottom, 5)
     }
 }
 
-/// The account's colour before a session's name; nothing for the user and a terminal.
-struct AccountDot: View {
-    let account: AgentSession.Account?
+extension AccountDot {
+    /// Before a session's name; the quiet one for the user and a terminal.
+    init(_ session: AgentSession?) { self.init(session?.account.map { NotchTheme.account($0.colorIndex) }) }
+}
 
-    init(_ session: AgentSession?) { account = session?.account }
+private struct UnreachableKey: EnvironmentKey {
+    static let defaultValue: [String: AgentReach] = [:]
+}
+
+extension EnvironmentValues {
+    /// Why nobody can wake a session, by its id: for the word beside its name, wherever that stands.
+    var unreachable: [String: AgentReach] {
+        get { self[UnreachableKey.self] }
+        set { self[UnreachableKey.self] = newValue }
+    }
+}
+
+/// Beside the name of a session nobody can wake: one word, and the reason under the pointer.
+struct ReachWord: View {
+    let session: AgentSession?
+    @Environment(\.unreachable) private var unreachable
+
+    init(_ session: AgentSession?) { self.session = session }
 
     var body: some View {
-        Circle().fill(account.map { NotchTheme.account($0.colorIndex) } ?? Color.white.opacity(0.4))
-            .frame(width: 7, height: 7)
-            .accessibilityHidden(true)
+        if let reach = session.flatMap({ unreachable[$0.id] }) {
+            Text(AgentsWords.word(reach)).font(.system(size: 10, weight: .medium)).foregroundStyle(NotchTheme.secondary())
+                .lineLimit(1).fixedSize()
+                .padding(.horizontal, 5).frame(height: 14)
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
+                .help(AgentsWords.why(reach))
+                .accessibilityHint(AgentsWords.why(reach))
+        }
     }
 }
 
@@ -110,6 +112,13 @@ extension View {
     }
 }
 
+extension Text {
+    /// A name, bright, and quiet words after it.
+    static func named(_ name: String, _ rest: String) -> Text {
+        Text("\(Text(name).fontWeight(.semibold).foregroundStyle(NotchTheme.primary()))\(Text(rest).foregroundStyle(NotchTheme.secondary()))")
+    }
+}
+
 /// Quiet words with the names in them bright: what stands between `**`.
 struct MarkedText: View {
     let words: String
@@ -125,10 +134,11 @@ struct MarkedText: View {
     var plain: String { [warning, words.replacingOccurrences(of: "**", with: "")].compactMap { $0 }.joined(separator: " · ") }
 
     var body: some View {
-        let start = warning.map { Text($0).fontWeight(.medium).foregroundStyle(AgentMotion.warn) + Text(" · ").foregroundStyle(NotchTheme.secondary()) }
+        let quiet = NotchTheme.secondary()
+        let start = warning.map { Text("\(Text($0).fontWeight(.medium).foregroundStyle(AgentMotion.warn))\(Text(" · ").foregroundStyle(quiet))") }
         return words.components(separatedBy: "**").enumerated().reduce(start ?? Text("")) { text, part in
-            text + (part.offset % 2 == 1 ? Text(part.element).fontWeight(.semibold).foregroundStyle(NotchTheme.primary())
-                    : Text(part.element).foregroundStyle(NotchTheme.secondary()))
+            let isName = part.offset % 2 == 1
+            return Text("\(text)\(Text(part.element).fontWeight(isName ? .semibold : nil).foregroundStyle(isName ? NotchTheme.primary() : quiet))")
         }
     }
 }
@@ -188,7 +198,7 @@ struct AgentPagePlain<Extra: View>: View {
                     .frame(maxWidth: 450, alignment: .leading).fixedSize(horizontal: false, vertical: true)
             }
             extra()
-            Button(button, action: perform).buttonStyle(AgentButtonStyle(main: true, isFocused: isFocused))
+            Button(button, action: perform).buttonStyle(QuestionButtonStyle(main: true, isFocused: isFocused))
         }
         .padding(.top, 44).padding(.horizontal, 40)
         .frame(maxWidth: .infinity, alignment: .topLeading)

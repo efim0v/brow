@@ -13,6 +13,8 @@ public struct AgentTools {
     public let asker: Asker
     let now: () -> Date
     let timeZone: TimeZone
+    /// How the session began, which says whether the answer comes to it.
+    public var afterTurn = AfterTurn.woken
     /// Told which answers a call takes, so that they can be given back (`HarnessStore.giveBack`)
     /// when its output does not arrive.
     public var onTaken: (([DeliveredAnswer]) -> Void)?
@@ -56,7 +58,19 @@ public struct AgentTools {
             if item.changed { out["changed"] = true }
             return out
         }, "open": open,
-        "next": "Go on with work that does not depend on this, or end your turn. The answer arrives by itself."]
+        "next": try next()]
+    }
+
+    private func next() throws -> String {
+        switch try store.afterTurn(of: asker, afterTurn) {
+        case .woken: "Go on with work that does not depend on this, or end your turn. The answer arrives by itself."
+        case .open:
+            "Go on with work that does not depend on this. Brow cannot wake this session for the answer: call `answers` once before you end your turn. "
+                + "If there is none yet, tell the user that the question waits in Brow, and that you go on when they write to you here."
+        case .over:
+            "This run ends with its turn, so the answer will not reach it. Where it can be taken back, go on with your advice; "
+                + "leave the rest undone. Name the question in your report."
+        }
     }
 
     static func question(_ object: [String: Any]) throws -> NewQuestion {
@@ -202,23 +216,24 @@ struct Fields {
 
     private func isBool(_ value: Any) -> Bool { (value as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() } ?? false }
 
+    /// Without what the user would not see: they must read what the agent wrote, all of it.
     func text(_ key: String) throws -> String? {
         guard let value = values[key] else { return nil }
         guard let text = value as? String else { throw QuestionError.refused("`\(key)` is a text.") }
-        return text
+        return text.withoutHidden
     }
 
     func texts(_ key: String) throws -> [String]? {
         guard let value = values[key] else { return nil }
         guard let texts = value as? [String] else { throw QuestionError.refused("`\(key)` is a list of texts.") }
-        return texts
+        return texts.map(\.withoutHidden)
     }
 
     /// One text, or the levels of a path.
     func path(_ key: String) throws -> String? {
         guard let value = values[key], !(value is String) else { return try text(key) }
         guard let texts = value as? [String] else { throw QuestionError.refused("`\(key)` is a text or a list of texts.") }
-        return texts.joined(separator: Question.pathSeparator)
+        return texts.map(\.withoutHidden).joined(separator: Question.pathSeparator)
     }
 
     func bool(_ key: String) throws -> Bool? {

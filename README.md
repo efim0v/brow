@@ -1,28 +1,69 @@
 English · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
-Website: [efimov.page/brow](https://efimov.page/brow/)
+Website: [efimov.page/brow](https://efimov.page/brow/) · [What is new in 0.6](https://efimov.page/brow/0.6/)
 
-# Brow — Claude Code usage limits in the MacBook notch, and workspaces for parallel sessions
+# Brow — your Claude Code sessions and their usage limits, in the MacBook notch
 
 [![CI](https://github.com/efim0v/brow/actions/workflows/ci.yml/badge.svg)](https://github.com/efim0v/brow/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/efim0v/brow)](https://github.com/efim0v/brow/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/github/license/efim0v/brow)](LICENSE)
 [![Platform: macOS 26+ · Apple silicon](https://img.shields.io/badge/platform-macOS%2026%2B%20%C2%B7%20Apple%20silicon-lightgrey)](#requirements)
 
-A macOS app for people who run [Claude Code](https://claude.com/claude-code) on several accounts at once. It does two things:
+A free macOS app for people who run several [Claude Code](https://claude.com/claude-code) sessions at once, on one account or on many.
 
-- **The notch shows the usage and rate limits of every account**: the 5-hour limit, the weekly limit, and when each resets. One click signs you in to an account in a browser profile that belongs to that account alone.
-- **Workspaces, in the same notch panel, runs parallel Claude Code sessions on a product split across several repositories**: one folder of git worktrees per feature, all on one branch, and a session moves to the account that still has room.
-
-The notch is for looking, Workspaces is for working. Brow works with a single account too: it picks up `~/.claude` by itself and shows that account's limits, and Workspaces stays off until you use it.
+- **Every question in one tree.** Your sessions leave their questions in the notch and go on working. You answer there.
+- **Sessions that talk to each other**, on different accounts too, and take turns with what they share.
+- **One click to another account.** A session moves with its conversation, subagents, goal and tasks.
+- **Limits your sessions know.** They look at what is left before a big job, and can wait for a reset.
+- **Limits you see.** Every account's 5-hour and weekly limit, and when each one resets.
+- **Glim**, a small creature that eats what you use.
 
 **[Download Brow for macOS](https://github.com/efim0v/brow/releases/latest/download/Brow.zip)** or `brew install --cask efim0v/tap/brow` · macOS 26 or later, Apple silicon · [install notes](#install)
 
-> **Coming from Grove?** Grove is now part of Brow. Brow finds your Grove projects and accounts and runs them in Workspaces; [here is what changes](#coming-from-grove).
+## What it does
+
+### Every question in one tree
+
+Ten sessions, ten terminals, and one of them waits for you. With Brow, Claude leaves its question in the notch, says what it would do, and gets on with the rest. You see all questions in one place: as a list, the sessions that stand still first, or as a tree of your projects over nearly the whole screen, with the session at work on each branch.
+
+Answer there, and the answer finds its session, also on another account. If the session is closed, the answer waits. Permission prompts stay in the terminal; Brow shows you which one.
+
+<p align="center">
+  <img alt="The question tree over nearly the whole screen: three projects with their branches, the open questions, the work in progress and the session on each branch; one question is open beside the tree, with its answers and the one Claude suggests" src="docs/screenshots/brow-panel-tree-060.png" width="840" />
+</p>
+
+### Sessions that talk to each other, across accounts
+
+Claude Code sessions of one account can already write to each other. Those of two accounts don't see each other, even on the same Mac. Through Brow they do: they ask each other things and take turns with what they share, such as a test server. The Agents section shows who has it, until when, and who is next.
+
+A message from another session is never your permission. Brow keeps the agreement between sessions, it does not lock the server.
+
+<p align="center">
+  <img alt="Agents in the notch panel: a test server in use with the time left and the session that is next, and the messages between sessions of two accounts" src="docs/screenshots/brow-panel-agents-060.png" width="420" />
+</p>
+
+### Move a session to another account
+
+**Move to** in a session's menu takes it to another of your accounts, in the same place in its terminal. The conversation goes along with its subagents, goal, tasks and scheduled jobs, and Claude is told to take up again what was stopped. The original stays where it was.
+
+A session can have its own list of accounts, in your order. When one is nearly full, Brow tells you, and one click takes the session to the next. Nothing moves until you click. A closed session opens the same way: **Resume** picks the account with room and names it first.
+
+Brow is for accounts that are all yours. It raises no limit, and [Anthropic's terms](https://www.anthropic.com/legal/consumer-terms) apply to each of them.
+
+<p align="center">
+  <img alt="The accounts for one session, in order, each with how much is used and when it resets" src="docs/screenshots/brow-panel-accounts-060.png" width="420" />
+  <img alt="A session's card in the middle of a move to another account, with each step" src="docs/screenshots/brow-panel-moving-060.png" width="420" />
+</p>
+
+### Sessions that know their limits
+
+Tell Claude "go evenly, don't run into the weekly limit". It looks at how much is left, starts fewer agents when it is little, and can wait for a reset without using a token.
+
+One switch lets your sessions do all this: **Settings → Claude → Let Claude use Brow**. It is off until you turn it on, and after that nothing has to be explained to them. [How it works](docs/mcp.md).
 
 ### Which account still has room
 
-Hover the notch: every account's 5-hour and weekly limits open out of it. Copy an account's launch command and Claude Code starts as that account.
+Every account's 5-hour and weekly limits open out of the notch, with the time until each resets. Copy an account's launch command and Claude Code starts as that account.
 
 <p align="center"><picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-hero-v3.png">
@@ -30,19 +71,7 @@ Hover the notch: every account's 5-hour and weekly limits open out of it. Copy a
   <img src="docs/media/brow-hero-v3.png" width="840" alt="Glim takes a bite as the 5-hour number goes up; hovering the notch opens the limits of every account and Glim hops into the panel; the launch command of the account with room is copied and Claude Code starts as that account">
 </picture></p>
 
-### Glim, a pet that eats your limits
-
-A small creature lives beside the 5-hour readout. Each time the number goes up it takes a bite, and its glow is its hunger meter. At the 5-hour limit it falls asleep full, at the weekly limit it hides in its den behind the camera, and it comes back out at the reset. Settings → General → **Show the pet** turns it off.
-
-<p align="center"><picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-glim-v2.png">
-  <source type="image/webp" srcset="docs/media/brow-glim-v2.webp">
-  <img src="docs/media/brow-glim-v2.png" width="840" alt="Glim beside the notch eats twice as the 5-hour number goes up, falls asleep when the 5-hour limit reaches 100 %, wakes at the reset, hides behind the camera when the weekly limit reaches 100 % and comes back out at the weekly reset">
-</picture></p>
-
-### When each limit resets
-
-The calendar marks every account's weekly resets and subscription renewals. Point at a day to see what frees up.
+The calendar has every account's weekly resets and likely renewals. Point at a day to see what frees up.
 
 <p align="center"><picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-calendar-v3.png">
@@ -52,7 +81,7 @@ The calendar marks every account's weekly resets and subscription renewals. Poin
 
 ### Sign in again in one click
 
-When an account's sign-in expires, the key next to it starts `claude auth login` for that account and opens the browser profile that belongs to it, already signed in to that account. Other accounts stay signed in.
+When a sign-in expires, the key next to the account starts `claude auth login` and opens the browser profile that belongs to that account alone. The other accounts stay signed in.
 
 <p align="center"><picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-signin-v3.png">
@@ -62,56 +91,34 @@ When an account's sign-in expires, the key next to it starts `claude auth login`
 
 ### One branch across every repository
 
-Workspaces gives each feature of a multi-repo product its own folder, with a git worktree of each repository on the same branch. Claude Code starts there and sees the whole product; ten features in flight are ten folders, and no session can change another's branch. When an account runs out, a session's menu continues it under another one, and every account picker shows each account's limits.
+For a product in several repositories, Workspaces gives each feature its own folder: a git worktree of each repository, all on one branch. Claude Code starts there and sees the whole product, and no session can change another's branch.
+
+The same section, **Projects**, lists every session with your last question and Claude's last answer, what needs you first. Click one for its last messages, its tokens and its subagents. Each project also has its commit graph and its lines of code over time. [More on Workspaces](docs/workspaces.md).
 
 <p align="center">
-  <img alt="A project in the notch panel: its workspaces as a tree, one open with a worktree of each repository on the same branch and the Claude Code sessions in it" src="docs/screenshots/brow-panel-project-050.png" width="420" />
-  <img alt="Resume with options in the notch panel: each account with its 5-hour and weekly use, where the session opens, the model and the effort" src="docs/screenshots/brow-panel-resume-050.png" width="420" />
+  <img alt="Projects in the notch panel: each project's sessions with their state, your newest prompt and Claude's newest line, the ones that need you first" src="docs/screenshots/brow-panel-projects-060.png" width="420" />
+  <img alt="A project in the notch panel: its workspaces as a tree, one open with a worktree of each repository on the same branch and the Claude Code sessions in it" src="docs/screenshots/brow-panel-project-060.png" width="420" />
 </p>
 
-### What each session said last
+### Glim, a pet that eats your limits
 
-While Workspaces is on, a switch at the top of the notch panel goes between **Limits** and **Projects**. Projects shows every Claude Code session by its state and its last exchange, what needs you first, and suggests the folders where Claude Code runs.
+Glim lives beside the 5-hour number and takes a bite each time it goes up. A used-up limit is a nap until the reset. Rub it too long and it gets angry; when a limit renews, it celebrates. Settings → General → **Show the pet** sends it away.
 
-<p align="center">
-  <img alt="Projects in the notch panel: two suggested folders, then each project's sessions with their state, your newest prompt and Claude's newest line, the ones that need you first" src="docs/screenshots/brow-panel-projects-050.png" width="420" />
-</p>
+<p align="center"><picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-glim-v2.png">
+  <source type="image/webp" srcset="docs/media/brow-glim-v2.webp">
+  <img src="docs/media/brow-glim-v2.png" width="840" alt="Glim beside the notch eats twice as the 5-hour number goes up, falls asleep when the 5-hour limit reaches 100 %, wakes at the reset, hides behind the camera when the weekly limit reaches 100 % and comes back out at the weekly reset">
+</picture></p>
 
-All demos and screenshots show made-up demo data.
+### And also
 
-## What it does
+- **Limit warnings**, if you want them: a notification at 80 % and 95 % of a limit.
+- **Add an account in one click.** Brow makes the folder and opens Anthropic's own sign-in.
+- **Copy my week**: a picture of your limits for a chat or a post. Names only if you say so, emails never.
+- **Tokens kept fresh**, so that the numbers stay current without you.
+- **The [`brow` command](docs/workspaces.md#the-command-line-tool)** for scripts: sessions, moves, questions, turns with a shared server.
 
-In the notch:
-
-- **Every account at a glance.** For each account: the 5-hour limit, the weekly limit and any model-specific weekly limit, as percent used, with the time until each resets.
-- **A reset calendar.** Weekly resets and estimated subscription renewals on a month grid, so you can see which account frees up when.
-- **Limit warnings.** Off by default. Turn them on and Brow posts a macOS notification when an account passes 80 % and 95 % of a limit, once per level until it resets.
-- **Glim, a pet that eats your limits.** A small creature lives beside the notch and eats what your accounts use: when the 5-hour number goes up, it takes a bite. Hours at the Mac without Claude Code make it hungry, then famished, hopeful and never sad; it never gets hungry while you are away. Fed far past the brim, it is stuffed. When the 5-hour limit is used up it falls asleep full, with a small smile, until the window resets, and when the weekly limit is used up it hibernates until the weekly reset. On by default; Settings → General → **Show the pet** turns it off.
-- **Copy my week.** One button copies a picture of your limits, ready to paste into a chat or a post. Accounts are numbered unless you choose to show their names, and emails never appear.
-- **Copy the launch command.** One button copies the command that starts Claude Code as that account.
-- **Sign in again, in that account's own browser.** Each account gets a separate browser profile — its own cookies, history and saved logins — so signing in to one never disturbs another. A second button opens that profile directly.
-- **Add an account in one click.** Brow creates the account folder and opens Anthropic's own sign-in flow.
-- **Tokens kept fresh.** Brow renews each account's token in the background, so the numbers do not go stale, also while Claude Code sessions sit open in that account. A session at work gets the first go.
-
-In Workspaces, the **Projects** side of the same panel (the switch at its top; with Workspaces off the panel is the limits alone):
-
-- **A workspace per feature.** One folder holding a git worktree of each repository you pick, all on one branch from your template. Shared files such as `CLAUDE.md` are seeded, each repository can run a post-create hook, and a workspace can fork from another one.
-- **Sessions across accounts.** When one account runs out, the session goes on under another. **Resume** on a closed session picks the account with room by itself and names it before you click; **Move to** takes a running one over in the same place in its terminal. The agents, tasks, goal and scheduled jobs come along. The accounts are the notch's own, in its order and under the names you gave them in Settings → Accounts, each with its limits.
-- **What each session said last.** Projects shows every session by its state and its last exchange, what needs you first, and suggests the folders where Claude Code runs.
-- **Graph and statistics.** The commit graph of each repository, and lines of code across the project over time.
-- **The `brow` command-line tool**, with `scan`, `workspaces`, `sessions`, `create`, `graph` and `doctor`, each with `--json`.
-
-Separate browser profiles need Google Chrome, Chromium, Brave or Edge. Without one of them links open in your default browser, with no isolation. More on the notch is in [`docs/brow.md`](docs/brow.md), on Workspaces in [`docs/workspaces.md`](docs/workspaces.md).
-
-<p align="center">
-  <img alt="Brow settings: accounts" src="docs/screenshots/brow-settings-accounts.png" width="420" />
-</p>
-
-Collapsed, Brow shows two numbers beside the notch: how much of the 5-hour limit and of the weekly limit is used across your accounts. Hover and it opens into the panel above. The readouts can also sit in a strip below the notch:
-
-<p align="center">
-  <img alt="Readouts below the notch" src="docs/screenshots/brow-notch-collapsed-below-050.png" width="640" />
-</p>
+The pictures show made-up data. More on the notch is in [`docs/brow.md`](docs/brow.md).
 
 ## What Brow does on your machine
 
@@ -124,19 +131,25 @@ Worth knowing before you run it. The notch:
 - **Signing in opens Terminal** with `claude auth login`; macOS asks once for permission to control Terminal.
 - **Brow marks Claude Code's first-run setup as done** in account folders other than `~/.claude` before it starts Claude Code in one: it sets `hasCompletedOnboarding` in that folder's `.claude.json` (and copies your theme if the folder has none), so the session doesn't open the onboarding wizard.
 - **With the pet on, Brow asks macOS to tell it when each account's `history.jsonl` is written**, so the pet can perk up when you start Claude Code. It never reads the file. The pet's own state (its hunger, the last readings it has seen, the days it was fed) is in `~/Library/Application Support/Brow/pet.json`.
-- **If you turn on Let Claude use Brow** (Settings → Claude), Brow adds one plugin to the accounts you tick, by running Claude Code's own `claude plugin install`. The plugin starts Brow's tool with each session. It works on files on your Mac only and never reads a login. Turning it off takes the plugin out again. [Details](docs/mcp.md).
+- **It keeps two weeks of limit readings**, to say how fast a limit is being used: percentages and times in `~/Library/Application Support/Brow/limits-history.jsonl`, under the organization's id, without a name or a mail address.
+- **Notifications** name a session, an account and numbers, not what a question or a conversation says. One shows words: a message between two sessions that waits for your click.
+- **If you turn on Let Claude use Brow** (Settings → Claude), Brow adds one plugin to your accounts, except those you take the tick from, by running Claude Code's own `claude plugin install`. The plugin starts Brow's tool with each session: one process that offers its tools and, in a terminal, two that sleep until something comes for the session. A call of one of Brow's tools starts it once more for a moment, to note how the session asks for permission. All of them end with the session, open no network connection and never read the Keychain. Brow's own tools run without a permission question; your `deny` and `ask` rules still count. None of them can answer a question in your place, run a command, or move a session. Turning it off takes the plugin out again. [Details](docs/mcp.md).
+- **What sessions ask you and what they write to each other stays on this Mac**, in `~/Library/Application Support/Brow/harness.db`, readable by your user only and left out of Time Machine's backups. In it are the questions with your answers and what you have begun to type, what sessions say of their progress, their messages to each other, who had which shared thing and what for, and which session goes on as which after a move. Messages are deleted after 7 days, or at once with **Delete now** in Settings → Claude; everything else that is over goes after 30 days, or 90 when an answer was never read or a piece of work never finished, and the ids of moved sessions after 400. A question that is open stays until it is answered or taken back, or until you press **Clear all** on a closed session. To delete everything, quit Brow and delete the files that start with `harness.db`. An answer goes to the session that asked, and so into its conversation.
+- **A message from one session to another is never your permission.** It is handed over as what a session wrote. Between a session that asks for permission and one that skips it, it waits for your click, unless you switch that off.
+- **If you connect a folder of work trees** (`brow questions connect <folder>`), Brow reads the files in its `sources/` and writes your answers into `checklist/answers/answers.json` beside the folder, where its own page puts them too. It writes nothing else there.
 
 Workspaces, only once you turn it on (or Brow finds Grove's settings):
 
 - **It edits an account's `settings.json` only if you turn on Capture the status line** for that account in Settings → Accounts (accounts Grove already captured stay captured). It points `statusLine.command` at Brow's wrapper, which records each session's model, context use and limits, then passes the same input on to the command you had, so your own status line keeps working. Turning it off puts your command back. Claude Code keeps running the wrapper while Workspaces is off, so the switch stays in Settings → Accounts until you do.
 - **Sharing an account moves its session files into `~/.claude`.** Anything that would be overwritten is backed up under `<account>/grove-backup/` first.
 - **The transcript safety net is off unless you turn it on** (a Grove setup keeps its setting). When it is on, Brow keeps a hard link to every transcript under `~/.claude/grove/transcripts/`. A transcript that vanishes is listed in Settings → Workspaces and comes back only when you press **Restore**. Nothing is kept longer than Claude Code keeps it: [`cleanupPeriodDays`](https://code.claude.com/docs/en/settings-reference#cleanupperioddays), the shortest that your organization's managed settings, the account's settings or the project settings of any folder its sessions ran in set — for a workspace shared between accounts, the shortest of all of theirs — and nothing within a day of that is offered back. The one period Brow cannot see is one passed to `claude` with `--settings`.
-- **It runs git in your repositories.** To list your workspaces it only reads: which worktrees there are, how far their branches are from the base, how many files changed. It does so when Brow starts, when git's own files change while the panel is open (macOS tells Brow about each project repository's `.git` folder), and every five minutes while the panel stays open. It writes when you create a workspace: `git worktree add` and a branch per repository, and the post-create hooks you configured. It never deletes a worktree or a branch on its own.
+- **It runs git in your repositories.** To list your workspaces it only reads: which worktrees there are, how far their branches are from the base, how many files changed. It does so when Brow starts, when git's own files change while the panel is open (macOS tells Brow about each project repository's `.git` folder), and every five minutes while the panel stays open. For the numbers of the **Stats** tab it reads their history too, and keeps line counts, without any text, in `~/Library/Application Support/Grove/stats/`. It writes when you create a workspace: `git worktree add` and a branch per repository, and the post-create hooks you configured. It never deletes a worktree or a branch on its own.
 - **It drives cmux**: through cmux's socket, with the password from `~/.config/cmux/cmux.json` when cmux asks for one, and through AppleScript, which macOS asks you to allow once.
 - **`--dangerously-skip-permissions` only when you ask**, per project or per launch.
 - **It reads which folders Claude Code runs in, and how each session's conversation ends.** When Brow starts, when the panel opens, every few seconds while the Projects list is in view and every minute and a half while it is not, Brow reads the session records Claude Code keeps in each account's `sessions/` folder and looks at the running `claude` processes: their command line, their working folder, and from their environment only `CLAUDE_CONFIG_DIR`. That gives each session its state, and the folders Claude runs in that are no project yet are offered as suggestions. For the previews it reads a session's transcript from its end, back to your newest prompt and Claude's newest reply; as the file grows, only its end again. Settings → Workspaces → **Show message previews** turns them off. None of it is sent anywhere.
 - **It keeps the last list on disk**, so the projects and sessions are there the moment Brow starts: `~/Library/Application Support/Brow/workspaces-cache.json`, readable by your user only. It holds the sessions' names and folders, the lines their previews show, and the worktrees with their branches; with **Show message previews** off, no line of a conversation is in it. It never says what is running, and nothing is done on its word: Go, Resume and the rest look again when you click.
-- **`brow move` ends the session you name and starts a copy of it under another account**, in the same terminal. It signals no other process, reads the session's command line and, from its environment, the switches of Claude Code it was started with (never a key or a token), and types one line into the terminal the session was in. Into the other account it copies the conversation with what lies beside it, and replaces nothing there; the notes of the project's memory stay where they are, and the session goes on using them there. It writes nothing into an account's settings: a folder the other account does not trust yet is one you open there yourself. What it keeps is in `~/Library/Application Support/Brow/sessions/`, readable by you alone: the queues you set, a week of journals of what was moved (ids and folders, no text), and the copy of the `brow` tool sessions run under. Nothing is moved unless you run it.
+- **A session's page reads its whole transcript**, and those of its agents, when you open it, to count what the session has used. The last messages it shows are not kept. The counts are, in `~/Library/Application Support/Brow/usage/`: numbers and ids, no text, gone after 60 days.
+- **Moving a session to another account ends it and starts a copy of it there**, in the same terminal. Nothing is moved unless you say so: with **Move to…** or **Resume** in the panel, with the button of a notification, or with `brow move`, which does nothing when an agent runs it. The same goes for the queue of accounts a session has, and Brow never switches usage credits on. It signals no other process, reads the session's command line and, from its environment, the switches of Claude Code it was started with (never a key or a token), and types one line into the terminal the session was in. What you have typed there and not sent it reads off the terminal's text and types into the new session, unsent. Claude Code makes the copy itself, without a request to a model; meanwhile the conversation has a second name in the other account's folder. Brow adds what lies beside the conversation and its list of tasks, and replaces nothing there; the notes of the project's memory stay where they are, and the session goes on using them there. The old conversation stays in its account. It writes nothing into an account's settings: a folder the other account does not trust yet is one you open there yourself. What it keeps is in `~/Library/Application Support/Brow/sessions/`, readable by you alone: the queues you set, a week of journals of what was moved (ids and folders, no text), the copy of the `brow` tool sessions run under and, while such a session is open, how to start it again, with what you had typed.
 
 [Uninstall](#uninstall) shows how to reverse all of it.
 
@@ -146,9 +159,9 @@ This is an independent tool, not affiliated with or endorsed by Anthropic.
 
 - macOS 26 or later; the prebuilt app is Apple silicon only. The notch layout is for MacBooks with a notch; on other displays Brow shows a pill.
 - Xcode with Swift 6.4 or later, to build (Swift 6.2 cannot compile BrowKit).
-- [Claude Code](https://claude.com/claude-code).
-- For separate browser profiles: Chrome, Chromium, Brave or Edge.
-- For Workspaces: git, and a terminal for the sessions — [cmux](https://cmux.dev), recommended, or Terminal.app ([the difference](docs/workspaces.md#cmux-or-terminalapp)). Cross-account resume and the transcript safety net need an account signed in at the default `~/.claude`.
+- [Claude Code](https://claude.com/claude-code); 2.1.292 or later for **Let Claude use Brow**.
+- For a browser profile per account: Chrome, Chromium, Brave or Edge. Without one of them links open in your default browser.
+- For Workspaces: git, and a terminal for the sessions — [cmux](https://cmux.dev), recommended, or Terminal.app ([the difference](docs/workspaces.md#cmux-or-terminalapp)). The transcript safety net needs an account signed in at the default `~/.claude`.
 
 ## Install
 
@@ -171,30 +184,31 @@ The `brow` tool from `brow-cli.zip` carries the same flag when you download it i
 
 If macOS withholds an account's Keychain item from Brow, that account shows an orange key and Settings → Accounts lists its token as *Keychain access needed*: press the key, or **Grant Keychain access** there, and choose **Always Allow**. Because the build is signed ad hoc, the key can come back after you update to a newer build.
 
-Brow has no Dock icon: it lives in the notch, and its settings and Quit open from the ⚙ at the bottom of the panel. Turn on **Launch at login** in Settings → General to start it when you log in. To start using Workspaces, open **Settings → Workspaces**, turn it on and add a project; the panel then has **Projects** beside **Limits**.
+Brow has no Dock icon: it lives in the notch, and its settings and Quit open from the ⚙ at the bottom of the panel. Turn on **Launch at login** in Settings → General to start it when you log in. Two things are off until you turn them on: **Workspaces**, with your projects and sessions (Settings → Workspaces), and **Let Claude use Brow**, for questions, messages and limits (Settings → Claude).
 
 ## Coming from Grove
 
-Grove's Workspaces engine is part of Brow from 0.4.0, merged with its history; the [grove repository](https://github.com/efim0v/grove) stays up, read-only, for older builds.
+Grove became part of Brow in 0.4. Quit `Grove.app` first: while it runs, Workspaces waits and offers **Quit Grove**.
 
-- **Your setup comes along untouched.** Brow finds `~/Library/Application Support/Grove/config.json` and turns Workspaces on with your projects, accounts, captured status lines and safety-net settings. Nothing moves: the status-line wrappers stay in `Grove/bin`, where every captured account's `settings.json` points.
-- **The notch reads every account, Workspaces' too.** Grove never read the Keychain or called Anthropic; the notch does, for every account it finds, the ones Workspaces knows included. It reads each account's sign-in from the Keychain (an account whose item macOS withholds shows an orange key: press it and choose **Always Allow**), asks Anthropic's usage endpoint for its limits, and keeps idle accounts' tokens fresh with `claude doctor`. If that fails, it falls back to a one-turn `claude -p` request, which spends a little of that account's limit and starts its 5-hour window; Settings → Accounts → **Allow `claude -p` fallback** turns that off. [What Brow does on your machine](#what-brow-does-on-your-machine) has the rest.
-- **Quit Grove.app first.** While it runs, Workspaces waits and offers **Quit Grove**, so the two never write the same files. Then delete `Grove.app` (or `brew uninstall --cask grove`), and if you had added it to Login Items, remove it there and turn on **Launch at login** in Brow instead.
-- **Where things went.** Grove's panel is the **Projects** side of the notch panel: hover the notch and pick **Projects** on the switch at its top. Brow has no item in the menu bar; **Show Projects** in Brow's menu and opening Brow again from Finder or Spotlight open the panel on Projects. The panel's settings screen moved to **Settings → Workspaces**; adding, sharing and capturing accounts moved to **Settings → Accounts**, where adding an account is Brow's one-click **Sign in…**. Per-project settings stay with the project. The project's **Claude** tab is gone: what it did is on each session's own menu.
-- **The command-line tool is `brow`.** `brow-cli.zip` installs `brow` with `grove` as a second name, so your scripts keep working unchanged. If you installed Grove's tool with Homebrew, run `brew uninstall grove-cli` before `brew install efim0v/tap/brow-cli`: both install a `grove`.
-- **The transcript safety net no longer puts transcripts back by itself.** It used to restore any transcript under 90 days old on its own, including ones Claude Code's own clean-up had removed. Now it keeps nothing past Claude Code's retention, and Settings → Workspaces lists the transcripts that vanished, with **Restore**. So the transcripts older than `cleanupPeriodDays` (30 days unless you set it) that Grove kept putting back go at Claude Code's next clean-up, and the safety net drops its copies of them. To keep older sessions, raise `cleanupPeriodDays` in each account's `settings.json` before you switch.
+- **Your setup comes along.** Brow finds Grove's projects, accounts and settings and turns Workspaces on. Nothing on disk moves.
+- **What was Grove's panel is Projects** in the notch panel. Its settings are in **Settings → Workspaces** and **Settings → Accounts**.
+- **Brow reads every account's sign-in and limits**, which Grove never did, and keeps the tokens fresh: see [What Brow does on your machine](#what-brow-does-on-your-machine).
+- **The command-line tool is `brow`**, with `grove` as a second name, so your scripts keep working. With Homebrew, run `brew uninstall grove-cli` before you install `brow-cli`.
+- **The transcript safety net puts nothing back by itself any more**, and keeps nothing longer than Claude Code does. The old transcripts Grove kept restoring go at Claude Code's next clean-up: to keep them, raise `cleanupPeriodDays` in each account's `settings.json` before you switch.
 
 ## FAQ
 
 ### Does Brow use up my limits?
 
-Only through the fallback token refresh, and you can turn that off. Reading the limits is a request to Anthropic's usage endpoint, not to a model, and an idle account's token is kept fresh with `claude doctor`, which makes no model call.
+Almost never. Reading the limits is a request to Anthropic's usage endpoint, not to a model, and `claude doctor`, which keeps an idle account's token fresh, calls no model either.
 
-The fallback is on by default. When `claude doctor` did not renew an account's token in the token's last 4½ minutes, Brow runs a one-turn `claude -p` request on Haiku in that account. That spends a sliver of the account's limit and starts its 5-hour window. Brow skips it when Anthropic has rejected the token, when `claude doctor` timed out or could not start, or when it said the login is dead. Brow runs it at most once every 30 minutes per account, and stops using it for an account after three attempts in a row that did not help. Settings → Accounts → **Allow `claude -p` fallback** turns it off.
+Only when `claude doctor` did not renew a token does Brow run one tiny `claude -p` request on Haiku. That spends a sliver of the limit and starts the account's 5-hour window. It happens at most once in 30 minutes per account and stops after three attempts that did not help. Settings → Accounts → **Allow `claude -p` fallback** turns it off.
+
+With **Let Claude use Brow** on, a session that is woken by an answer or a message takes a turn, and that counts like any other.
 
 ### Does Brow refresh a token Claude Code is using?
 
-Only when the session will not. A session renews its own token when it sends a request in the token's last five minutes, so one you are using gets there before Brow. While the token has more than two minutes left, Brow leaves any account with a running `claude` process for its folder (no `CLAUDE_CONFIG_DIR` means `~/.claude`), or with a prompt typed in the last 15 minutes, to that session, and Settings → Accounts lists the token as *in use by Claude Code, waiting for it to refresh*. After that, after Anthropic rejects the token, and when you press ⟳, Brow runs `claude doctor` in that account itself: an idle session renews nothing. Claude Code takes a lock around each renewal and re-reads the token under it, so a renewal by Brow and one by the session do not collide. A session busy at that very moment may see one rejected request, which it recovers from by itself. Brow 0.3.1 left such accounts alone however long the session had sat idle, and their tokens ran out.
+Only when the session will not. A session renews its own token when it sends a request in the token's last five minutes, so one at work gets there first. An idle one renews nothing: when two minutes are left, Brow runs `claude doctor` in that account itself. Claude Code takes a lock around each renewal, so the two do not collide. [The details](docs/brow.md).
 
 ### Where does Brow read my token, and does anything leave my Mac?
 
@@ -202,9 +216,13 @@ From the Keychain item Claude Code keeps for each account: `Claude Code-credenti
 
 Brow's own network requests go to two Anthropic endpoints and nowhere else: `api.anthropic.com/api/oauth/usage` for the numbers and, about once a day per account, `api.anthropic.com/api/oauth/profile` for the renewal estimate in the calendar. Brow has no analytics and no update check. Workspaces makes no network requests of its own; the `claude` and `git` commands it runs make their usual connections, and the per-account browser profiles open claude.ai.
 
-### Which Macs does it run on, and where does it sit?
+### What about displays without a notch?
 
-macOS 26 or later; the prebuilt app is Apple silicon only. Brow sits at the top of the main display. If that display has a notch, the two readouts sit beside it (the default) or in a strip below it: Settings → General → **Ears**. Turn off **Show readouts next to the notch** in the same tab and nothing is drawn until the pointer reaches the notch. When the main display has no notch, an external display for instance, Brow shows a pill at the top centre instead, and with the readouts off, nothing until the pointer reaches the top centre. If you use Brow for Workspaces only, turn off **Show Brow in the notch** and it draws nothing at the top of the screen at all; limit warnings still arrive, and Projects opens as [the next answer](#how-do-i-open-projects) says.
+There Brow is a small pill at the top centre of the main display. On a MacBook, Settings → General chooses whether the two numbers sit beside the notch or below it, or are not shown until you hover. With **Show Brow in the notch** off it draws nothing at all; limit warnings still arrive.
+
+<p align="center">
+  <img alt="The two numbers in a strip below the notch" src="docs/screenshots/brow-notch-collapsed-below-060.png" width="640" />
+</p>
 
 ### Does the pet cost battery?
 
@@ -212,11 +230,11 @@ It draws only while the screen is on and you are at the Mac: 30 frames a second 
 
 ### How do I open Projects?
 
-Hover the notch and pick **Projects** on the switch at the top of the panel; it is there while Workspaces is on. **Show Projects** in Brow's menu, which the menu bar shows while Brow's Settings window is in front, and opening Brow again from Finder or Spotlight open the panel on Projects, pinned. With **Show Brow in the notch** off, those two are the way in. Brow has no item in the menu bar.
+Hover the notch and pick **Projects** at the top of the panel, or press ⌘2 there; it is there while Workspaces is on. Opening Brow again from Finder or Spotlight opens it too, also with **Show Brow in the notch** off. Brow has no item in the menu bar.
 
 ### Why not Claude Code's built-in worktrees?
 
-`claude --worktree` gives one session a worktree of the repository you run it in, which may be all you need for a single repository. Workspaces are for a product split across repositories: one branch across all of them under one folder, your own branch names and start points, files and hooks set up on creation, and sessions that move between accounts. [The longer answer](docs/workspaces.md#why-not-claude-codes-built-in-worktrees).
+`claude --worktree` gives one session a worktree of the repository you run it in, which may be all you need for a single repository. Workspaces are for a product split across repositories: one branch across all of them under one folder, your own branch names and start points, files and hooks set up on creation. [The longer answer](docs/workspaces.md#why-not-claude-codes-built-in-worktrees).
 
 ## Uninstall
 
@@ -269,14 +287,14 @@ The app is signed ad hoc by default. macOS then forgets the Keychain and Automat
 
 | Path | What it is |
 |---|---|
-| `Sources/GroveCore` | Accounts, credentials, usage and token refresh; git, worktrees, cmux, Claude Code sessions, the shared store, the transcript safety net, moving sessions, code statistics |
+| `Sources/GroveCore` | Accounts, credentials, usage and token refresh; git, worktrees, cmux, Claude Code sessions, moving them between accounts, their questions and messages, the transcript safety net, code statistics |
 | `Sources/GroveAppKit` | Workspaces' screens and their state |
-| `Sources/BrowKit` | The notch, the limits, the pet, Settings, and Brow's side of Workspaces |
+| `Sources/BrowKit` | The notch, the limits, questions and agents, the pet, Settings |
 | `Sources/BrowApp` | Entry point |
 | `Sources/brow-cli` | The `brow` command-line tool |
 | `Resources` | The app icon, the per-account browser router, the Info.plist template |
-| `Tests` | About 1,800 tests |
-| `docs` | [The notch in detail](docs/brow.md), [Workspaces](docs/workspaces.md), [architecture](docs/architecture.md), [troubleshooting](docs/troubleshooting.md) |
+| `Tests` | About 2,800 tests |
+| `docs` | [The notch in detail](docs/brow.md), [Workspaces](docs/workspaces.md), [how Claude uses Brow](docs/mcp.md), [turns and messages](docs/bus.md), [architecture](docs/architecture.md), [troubleshooting](docs/troubleshooting.md) |
 
 There are no third-party dependencies. The module names `GroveCore` and `GroveAppKit` come from Grove, whose history this repository includes.
 

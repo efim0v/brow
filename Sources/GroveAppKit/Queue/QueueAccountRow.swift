@@ -36,7 +36,7 @@ struct QueueAccountRow<Grip: View>: View {
                     if isCredits {
                         Image(systemName: "creditcard").font(.system(size: 10)).foregroundStyle(PanelWhite.secondary(increased)).frame(width: 7)
                     } else {
-                        Circle().fill(dot ?? .white.opacity(0.5)).frame(width: 7, height: 7)
+                        AccountDot(dot)
                     }
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 6) {
@@ -57,7 +57,7 @@ struct QueueAccountRow<Grip: View>: View {
                         }
                     }
                     Spacer(minLength: 8)
-                    if let meter { QueueMeter(meter: meter) }
+                    if let meter { QueueMeter(meter: meter, increased: increased) }
                 }
                 .padding(.leading, 10)
                 .frame(maxHeight: .infinity)
@@ -84,7 +84,7 @@ struct QueueAccountRow<Grip: View>: View {
             if let position {
                 Text("\(position)").font(.system(size: 11.5, weight: .bold)).monospacedDigit()
                     .foregroundStyle(SessionColors.ink)
-                    .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(position)))
+                    .contentTransition(reduceMotion ? .opacity : .changes)
                     .transition(.opacity)
             }
         }
@@ -96,16 +96,18 @@ struct QueueAccountRow<Grip: View>: View {
 /// "week 88%" over a bar that fills to it.
 struct QueueMeter: View {
     let meter: AccountStanding.Meter
+    /// The display's contrast is increased.
+    let increased: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let used = Int(meter.used.rounded())
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 3) {
-                Text(meter.label).font(.system(size: 11)).foregroundStyle(.tertiary).lineLimit(1).truncationMode(.tail)
+                Text(meter.label).font(.system(size: 11)).foregroundStyle(PanelWhite.tertiary(increased)).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 2)
                 Text("\(used)%").font(.system(size: 11, weight: .semibold)).monospacedDigit().fixedSize()
-                    .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(used)))
+                    .contentTransition(reduceMotion ? .opacity : .changes)
             }
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.12))

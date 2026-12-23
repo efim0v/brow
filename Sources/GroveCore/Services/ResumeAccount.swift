@@ -35,13 +35,14 @@ extension AccountQueue {
 
     private static func mostRoom(_ offered: [String], but own: String, _ readings: [String: Reading], models: Set<ModelFamily>, now: Date,
                                  threshold: Double) -> String? {
-        let ready = offered.map(key).compactMap { account -> (account: String, used: Double)? in
+        let ready = offered.map(key).compactMap { account -> (account: String, order: (Int, Double))? in
             guard account != own, let reading = readings[account], reading.isSignedIn, !reading.windows.isEmpty,
                   !reading.isFull(for: models, now: now, threshold: threshold) else { return nil }
-            return (account, reading.tightest(for: models, now: now))
+            // One that has to sign in again tonight only when there is no other (`signInMargin`).
+            return (account, (reading.signInEndsSoon(now) ? 1 : 0, reading.tightest(for: models, now: now)))
         }
         // `min` keeps the first of equals.
-        return ready.min { $0.used < $1.used }?.account
+        return ready.min { $0.order < $1.order }?.account
     }
 }
 

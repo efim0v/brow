@@ -9,7 +9,7 @@ import GroveCore
 /// Who is told what when a session's account is nearly full, and when its queue waits.
 @MainActor
 final class QueueWatchTests: XCTestCase {
-    private final class Poster: NotificationPosting, NotificationAnswering {
+    private final class Poster: @MainActor NotificationPosting, NotificationAnswering {
         var onAnswer: ((QueueNotice, Bool) -> Void)? { didSet { if let early { onAnswer?(early.0, early.1) }; early = nil } }
         /// The click that started Brow.
         var early: (QueueNotice, Bool)?
@@ -61,6 +61,26 @@ final class QueueWatchTests: XCTestCase {
                                                    deliverAt: nil, action: "Move to Personal")])
         XCTAssertTrue(engine.asked.isEmpty, "Brow tells; the user moves")
         XCTAssertTrue(state.queues.moves.isEmpty)
+    }
+
+    /// A session without a title is listed by what was last typed into it.
+    func testANotificationNeverShowsWhatWasTyped() async throws {
+        start()
+        for (project, rows) in state.recentSessionsByProject {
+            state.recentSessionsByProject[project] = rows.map { row in
+                guard row.sessionId == MadeUpQueue.session else { return row }
+                let typed = ["The key is under the mat", "The offer is 40 thousand"]
+                    .map { SessionPreview(prompt: $0, reply: nil, tool: nil, title: nil, turn: .unknown, at: nil) }
+                let untitled = ProjectSessionRow(sessionId: row.sessionId, title: "The key is under the mat", cwd: row.cwd, location: row.location,
+                                                 accountName: row.accountName, lastActivity: row.lastActivity, state: row.state, cmuxWorkspaceId: nil,
+                                                 preview: typed[0])
+                return untitled.with(state: row.state, preview: typed[1], lastActivity: row.lastActivity)
+            }
+        }
+        let ref = try XCTUnwrap(state.session(id: MadeUpQueue.session))
+        XCTAssertEqual(ref.title, "The offer is 40 thousand")
+        await look()
+        XCTAssertEqual(poster.posted.map(\.title), [(ref.cwd as NSString).lastPathComponent])
     }
 
     func testBelowTheLineOrWithoutAQueueNothingIsSaid() async {

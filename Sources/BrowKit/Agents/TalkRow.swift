@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Artem Efimov
 
+import GroveAppKit
 import SwiftUI
 
 /// Two sessions, the thread between them and the last thing said; unfolded, all of it.
@@ -12,13 +13,14 @@ struct TalkRow: View {
     let isFocused: Bool
     @ObservedObject var section: AgentsSection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.unreachable) private var unreachable
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { section.press(.talk(talk.id)) } label: { head }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(AgentsWords.spoken(talk, at: now))
+                .accessibilityLabel(AgentsWords.spoken(talk, at: now, unreachable: unreachable))
                 .accessibilityValue(isOpen ? "Unfolded" : "Folded")
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction(.default) { section.press(.talk(talk.id)) }
@@ -46,7 +48,7 @@ struct TalkRow: View {
                 }
                 if let last {
                     Text(AgentsWords.age(last.at, at: now)).font(.system(size: 11)).monospacedDigit().foregroundStyle(NotchTheme.secondary())
-                        .contentTransition(reduceMotion ? .opacity : .numericText())
+                        .contentTransition(reduceMotion ? .opacity : .changes)
                 }
             }
             .lineLimit(1)
@@ -63,6 +65,7 @@ struct TalkRow: View {
         AccountDot(session)
         ReceiverName(name: session.name, flight: gets ? flight : nil)
             .underline(section.focus == .session(session, row: talk.id), color: NotchTheme.cream).layoutPriority(2)
+        ReachWord(session).layoutPriority(2)
         if let account = session.account {
             Text(account.name).font(.system(size: 11)).foregroundStyle(NotchTheme.secondary()).lineLimit(1)
                 .layoutPriority(1).help(account.title)

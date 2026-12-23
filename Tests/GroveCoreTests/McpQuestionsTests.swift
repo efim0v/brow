@@ -44,11 +44,23 @@ final class McpQuestionsTests: XCTestCase {
         XCTAssertTrue(server.call("ask", ["questions": []]).text.contains("empty"))
     }
 
-    func testARunThatNobodyWakesIsNotPromisedTheAnswer() throws {
-        XCTAssertTrue((McpServer(context: home.context).call("ask", video).structured["next"] as? String)?.contains("arrives by itself") ?? false)
-        home.environment["CLAUDE_CODE_ENTRYPOINT"] = "sdk-cli"
-        let next = try XCTUnwrap(McpServer(context: home.context).call("ask", video).structured["next"] as? String)
-        XCTAssertTrue(next.contains("the answer will not reach it") && next.contains("in your report"), next)
+    /// It is promised only where somebody sits by the session who can wake it.
+    func testWhatIsSaidOfTheAnswerIsTrueForTheSession() throws {
+        func next(in entry: String) throws -> String {
+            home.environment["CLAUDE_CODE_ENTRYPOINT"] = entry
+            return try XCTUnwrap(McpServer(context: home.context).call("ask", video).structured["next"] as? String)
+        }
+        home.parent = getpid()
+        try home.session(in: dir, pid: getpid())
+        for entry in ["cli", "claude-vscode", "claude-desktop"] {
+            let next = try next(in: entry)
+            XCTAssertTrue(next.contains("Brow cannot wake this session") && next.contains("call `answers` once") && next.contains("tell the user"), next)
+        }
+        let bus = try Bus.open(folder: .standard(home: home.home), context: .live(home: home.home))
+        _ = try bus.takePost(by: XCTUnwrap(ProcessIdentity(pid: getpid())), as: XCTUnwrap(ProcessIdentity(pid: getppid())))
+        XCTAssertTrue(try next(in: "cli").contains("arrives by itself"))
+        let ends = try next(in: "sdk-cli")
+        XCTAssertTrue(ends.contains("the answer will not reach it") && ends.contains("in your report"), ends)
     }
 
     /// An answer goes back to whoever asked, so a guess is not enough.

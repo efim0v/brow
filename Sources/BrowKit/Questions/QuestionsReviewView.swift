@@ -25,8 +25,8 @@ struct QuestionsReviewView: View {
         let questions = groups.flatMap(\.questions)
         let taken = questions.filter { choice?.takes($0) == true }.count
         VStack(alignment: .leading, spacing: 0) {
-            QuestionPageHead(title: "Claude’s suggestions",
-                             subtitle: [choice?.name, "untick what you don’t want"].compactMap { $0 }.joined(separator: " · "), onBack: { section.goBack() }) { EmptyView() }
+            QuestionPageHead(title: "Claude's suggestions",
+                             subtitle: [choice?.name, "untick what you don't want"].compactMap { $0 }.joined(separator: " · "), onBack: { section.goBack() }) { EmptyView() }
             FocusedScroll(focus: focus.id) {
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach(groups, id: \.topic) { group in
@@ -55,7 +55,7 @@ struct QuestionsReviewView: View {
                     .buttonStyle(.plain)
                 }
                 Spacer(minLength: 8)
-                Button { accept() } label: { KeyedLabel(text: "Accept \(taken)").contentTransition(.numericText()) }
+                Button { accept() } label: { KeyedLabel(text: "Accept \(taken)").contentTransition(.changes) }
                     .buttonStyle(QuestionButtonStyle(main: true, dimmed: taken == 0))
                     .animation(.easeOut(duration: 0.2), value: taken)
             }

@@ -30,8 +30,9 @@ final class BusToolsTests: XCTestCase {
         return asker
     }
 
-    private func call(_ tool: BusTools.Tool, _ input: [String: Any] = [:], by asker: Asker, isAgent: Bool = false) throws -> [String: Any] {
-        let tools = BusTools(bus: bus, asker: asker, timeZone: TimeZone(secondsFromGMT: 0)!, neighbours: { [open] in open }, isAgent: isAgent)
+    private func call(_ tool: BusTools.Tool, _ input: [String: Any] = [:], by asker: Asker, isAgent: Bool = false,
+                      afterTurn: AfterTurn = .woken) throws -> [String: Any] {
+        let tools = BusTools(bus: bus, asker: asker, timeZone: TimeZone(secondsFromGMT: 0)!, neighbours: { [open] in open }, isAgent: isAgent, afterTurn: afterTurn)
         return try tools.call(tool, XCTUnwrap(JSONSerialization.jsonObject(with: JSONSerialization.data(withJSONObject: input)) as? [String: Any]))
     }
 
@@ -183,6 +184,23 @@ final class BusToolsTests: XCTestCase {
                                                     "1 message from offline-sync waits. Call \"around\"."])
         _ = try call(.reserve, staging, by: sync)
         XCTAssertTrue((try call(.reserve, staging, by: media)["say"] as? String ?? "").contains("cannot wake this session"))
+    }
+
+    /// Nobody may be told that it is woken who is not: it would end its turn and wait for nothing.
+    func testWhoIsNotWokenIsToldWhereToLook() throws {
+        let shop = try session("shop-1", folder: "checkout-redesign")
+        let editor = try session("media-1", folder: "media-upload", hears: false, isInTerminal: false)
+        let hooksOff = try session("docs-1", folder: "docs", hears: false)
+        let run = try session("nightly-1", folder: "nightly", hears: false)
+        _ = try call(.reserve, staging, by: shop)
+        for (asker, began, afterwards) in [(editor, AfterTurn.open, "tell the user"), (hooksOff, .woken, "tell the user"), (run, .over, "in your report")] {
+            let turn = try XCTUnwrap(call(.reserve, ["thing": "staging", "minutes": 5, "for": "deploy"], by: asker, afterTurn: began)["say"] as? String)
+            let answer = try XCTUnwrap(call(.send, ["to": "checkout-redesign", "text": "Is it \(asker.id)?", "asks": true], by: asker, afterTurn: began)["say"] as? String)
+            for (say, tool) in [(turn, "`reserve` once"), (answer, "once with `around`")] {
+                XCTAssertFalse(say.contains("is woken") || say.contains("are woken"), say)
+                XCTAssertTrue(say.contains(tool) && say.contains(afterwards), say)
+            }
+        }
     }
 
     /// An agent does its own work and reports. What there is for the session waits for the session.

@@ -393,8 +393,6 @@ enum PetRigMoodBeats {
         /// How long a tap takes to go up, and as long again to come down.
         var tapTime = 0.12
 
-        var end: Double { leave + settle }
-
         /// Up quick off the belly, and down again gathering speed, so that it lands rather than settles.
         func offset(_ tau: Double, lag: Double = 0) -> Double {
             var x = -depth * PetCurve.envelope(tau - lag, arrive, arrive + settle, leave, leave + settle,

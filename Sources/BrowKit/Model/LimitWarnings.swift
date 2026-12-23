@@ -69,9 +69,6 @@ public struct LimitWarnings: Sendable {
 
     public init() {}
 
-    /// The next fresh reading of every window is a baseline.
-    public mutating func reset() { seen.removeAll() }
-
     public mutating func evaluate(rows: [AccountRow], settings: BrowSettings,
                                   now: Date, timeZone: TimeZone = .current) -> [LimitNotice] {
         let levels = Self.sanitized(settings.notifyThresholds)
@@ -156,12 +153,8 @@ public enum NoticeText {
                             now: Date, timeZone: TimeZone) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = timeZone
         let sameDay = calendar.isDate(reset, inSameDayAs: now)
-        f.dateFormat = sameDay ? "HH:mm" : "d MMM HH:mm"
-        let when = sameDay ? "at \(f.string(from: reset))" : f.string(from: reset)
+        let when = (sameDay ? "at " : "") + DateFormats.text(reset, sameDay ? "HH:mm" : "d MMM HH:mm", timeZone: timeZone)
         return "\(Formatting.percent(used)) of the \(windowName(kind, model: model)) used. Resets \(when)."
     }
 

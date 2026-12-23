@@ -113,6 +113,8 @@ public struct SessionMover: Sendable {
         /// What the session's process was started with, by the user or by an earlier move. nil for
         /// a session without a process: `flags` say all there is to know.
         var given: SessionSettings.Given?
+        /// The terminal its input box is on, to read it there.
+        var screen: TerminalPlace?
     }
 
     /// Checks everything a move of `session` to `target` depends on, without touching the
@@ -120,6 +122,22 @@ public struct SessionMover: Sendable {
     /// `newTab`: a session whose place Brow cannot type into opens in a new tab instead.
     public func plan(_ session: RegisteredSession, to target: AccountConfig, accounts: [AccountConfig],
                      newTab: Bool = false) async throws -> Plan {
+        let plan = try await check(session, for: target, accounts: accounts, newTab: newTab)
+        async let login = signedIn(target)
+        async let rehearsal = copy(plan, as: nil)
+        guard try await login else { throw MoveProblem.signedOut(target.name) }
+        if let failure = await rehearsal { throw MoveProblem.cannotCopy(failure) }
+        return plan
+    }
+
+    /// `Plan.losses` for the question before a move, without the seconds Claude Code takes to
+    /// rehearse the copy. Nothing for a session that cannot be moved: the move says why.
+    public func losses(_ session: RegisteredSession, to target: AccountConfig, accounts: [AccountConfig]) async -> [String] {
+        (try? await check(session, for: target, accounts: accounts, newTab: true))?.losses ?? []
+    }
+
+    /// The checks of `plan` that Brow makes itself.
+    private func check(_ session: RegisteredSession, for target: AccountConfig, accounts: [AccountConfig], newTab: Bool) async throws -> Plan {
         guard session.kind == nil || session.kind == "interactive" else { throw MoveProblem.notInTerminal }
         guard !session.hasBackgroundTwin, !Self.wentToBackground(session.sessionId, configDir: session.configDir) else {
             throw MoveProblem.halfInBackground
@@ -163,12 +181,14 @@ public struct SessionMover: Sendable {
         if let gone = gone.first { throw MoveProblem.fileGone(gone) }
 
         let run = runs.supervising(session.pid)
+        let surface = arguments.environment[Self.surfaceVariable]
+        var screen = run.flatMap { try? setup.place($0.supervisor.pid, surface) }
         var place: TerminalPlace?
         var app: TerminalPlace.App?
         if run == nil {
             do {
-                let found = try setup.place(session.pid, arguments.environment[Self.surfaceVariable])
-                app = found.app
+                let found = try setup.place(session.pid, surface)
+                (app, screen) = (found.app, found)
                 if await setup.terminals.canReach(found) { place = found }
                 else if !newTab { throw TerminalPlace.Obstacle.unknownTerminal(name: found.app.name) }
             } catch let obstacle as TerminalPlace.Obstacle {
@@ -189,13 +209,10 @@ public struct SessionMover: Sendable {
                         place: place, run: run, carried: arguments.environment.filter { Self.goesAlong($0.key) },
                         hasCmuxHooks: hasCmuxHooks, asksAboutChrome: readiness.asksAboutChrome,
                         isQueued: queues.queue(for: session.sessionId) != nil, app: app,
-                        given: SessionSettings.Given(arguments: own, folder: cwd))
-        plan.losses = Self.losses(of: process, transcript: transcript) + readiness.questions.map { $0.words(as: target.name) }
-        let checked = plan
-        async let login = signedIn(target)
-        async let rehearsal = copy(checked, as: nil)
-        guard try await login else { throw MoveProblem.signedOut(target.name) }
-        if let failure = await rehearsal { throw MoveProblem.cannotCopy(failure) }
+                        given: SessionSettings.Given(arguments: own, folder: cwd), screen: screen)
+        plan.losses = Self.losses(of: process, transcript: transcript)
+        if await draft(of: plan) == .unknown { plan.losses.append("Anything typed and not sent is lost. Send it or copy it first.") }
+        plan.losses += readiness.questions.map { $0.words(as: target.name) }
         return plan
     }
 
@@ -258,12 +275,16 @@ public struct SessionMover: Sendable {
         let cut = CutOff.read(transcript: transcript, since: process.startDate, ending: nil, shells: shells(under: process.pid),
                               hasOthers: !work.agents.isEmpty || work.hasWorkflows || isInTool)
         for command in cut.usersCommands {
-            losses.append("Your command `\(ContinuePrompt.line(command, 60))` stops. Start it again yourself.")
-        }
-        if mayHaveDraft(process.pid, transcript: transcript) {
-            losses.append("Anything typed and not sent is lost. Send it or copy it first.")
+            losses.append("Your command “\(ContinuePrompt.line(command, 60))” stops. Start it again yourself.")
         }
         return losses
+    }
+
+    /// What stands in the session's input box. Its terminal is only read when it may be anything.
+    private func draft(of plan: Plan) async -> SessionDraft {
+        guard Self.mayHaveDraft(plan.process.pid, transcript: plan.transcript) else { return .nothing }
+        guard let screen = plan.screen, let text = await setup.terminals.screen(of: screen) else { return .unknown }
+        return SessionDraft(screen: text)
     }
 
     /// Whether there may be text in the session's input box: a key was read from its terminal
@@ -428,10 +449,12 @@ public struct SessionMover: Sendable {
         return command
     }
 
-    /// The command with the session's next prompt, right behind the session's id.
-    static func prompted(_ command: SupervisedCommand, _ prompt: String?) -> SupervisedCommand {
-        guard let prompt, let index = command.arguments.firstIndex(of: "--resume"), index + 1 < command.arguments.count else { return command }
+    /// The command with the session's next prompt, right behind the session's id, and what its
+    /// user had begun to type.
+    static func prompted(_ command: SupervisedCommand, _ prompt: String?, draft: String? = nil) -> SupervisedCommand {
         var command = command
+        command.draft = draft
+        guard let prompt, let index = command.arguments.firstIndex(of: "--resume"), index + 1 < command.arguments.count else { return command }
         command.arguments.insert(prompt, at: index + 2)
         return command
     }
@@ -499,8 +522,10 @@ public struct SessionMover: Sendable {
             ContinuePrompt(moved: false, work: work, stoppedCommands: cut.commands, usersCommands: cut.usersCommands,
                            messages: cut.messages, images: images, isWorking: hasTurn || !cut.commands.isEmpty)
         }
+        // At the last moment: its user may be typing.
+        let draft = await draft(of: plan).text
         do {
-            try hold(run, message, fallback: Self.prompted(journal.original!, wasWorking ? prompt(cutBefore, work: openWork).text : nil))
+            try hold(run, message, fallback: Self.prompted(journal.original!, wasWorking ? prompt(cutBefore, work: openWork).text : nil, draft: draft))
             try enter(.ending, &journal, progress)
         } catch {
             // It goes on running. Held, it would come back when its user leaves it.
@@ -525,7 +550,7 @@ public struct SessionMover: Sendable {
         journal.original = command(plan, sessionId: session.sessionId, as: plan.from, run: run, now: after.now)
         journal.copy = command(plan, sessionId: newSession, as: plan.to, run: run, now: after.now)
         let isToGoOn = goesOn(cut)
-        var original = Self.prompted(journal.original!, isToGoOn ? stopped.text : nil)
+        var original = Self.prompted(journal.original!, isToGoOn ? stopped.text : nil, draft: draft)
         try? hold(run, message, fallback: original)
 
         async let seat = seat(run, in: plan.run == nil ? plan.place : nil, isSeated: plan.run != nil,
@@ -535,7 +560,7 @@ public struct SessionMover: Sendable {
         if isToGoOn {
             // Not sooner: servers of the session's own take a moment to follow it.
             stopped.leftRunning = Self.leftRunning(by: session.sessionId)
-            original = Self.prompted(journal.original!, stopped.text)
+            original = Self.prompted(journal.original!, stopped.text, draft: draft)
         }
         let isSeated = await seat
         guard isSeated else { throw lose(&journal, "There was no terminal to start the session in.", progress) }
@@ -558,7 +583,8 @@ public struct SessionMover: Sendable {
         look(at: &journal, telling: &stopped)
         if isToGoOn, stopped.work.hasWait { forgetWaits(journal) }
         if !dropped.isEmpty { journal.notes = (journal.notes ?? []) + dropped }
-        if let failure = await start(Self.prompted(journal.copy!, isToGoOn ? stopped.text : nil), session: newSession, in: journal.to, run: run) {
+        let next = Self.prompted(journal.copy!, isToGoOn ? stopped.text : nil, draft: draft)
+        if let failure = await start(next, session: newSession, in: journal.to, run: run) {
             return try await goBack(&journal, original, because: failure, notes: dropped, progress)
         }
         finish(.moved, &journal, progress)
@@ -721,11 +747,13 @@ public struct SessionMover: Sendable {
             let prompt = { (moved: Bool) in
                 wasWorking ? ContinuePrompt(moved: moved, work: work, stoppedCommands: cut.commands, messages: cut.messages, images: images).text : nil
             }
-            let back = Self.prompted(original, prompt(false))
+            // The hold of the move that was cut off, unless its supervisor has gone with it.
+            let draft = runs.hold(id)?.fallback.draft
+            let back = Self.prompted(original, prompt(false), draft: draft)
             try? hold(journal.run, "Starting this session again…", fallback: back)
             if await seat(journal.run, in: place, isSeated: false, title: "", cwd: journal.cwd, app: nil, inNewTab: false) {
                 if hasCopy, (try? record(journal)) != nil,
-                   await start(Self.prompted(copy, prompt(true)), session: newSession, in: to, run: id) == nil {
+                   await start(Self.prompted(copy, prompt(true), draft: draft), session: newSession, in: to, run: id) == nil {
                     return finish(.moved, &journal, quiet)
                 }
                 let reason = "Brow was closed in the middle of the move."

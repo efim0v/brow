@@ -33,6 +33,8 @@ public struct ClaudePlugin: Sendable {
         case tooOld(String)
         case unreadable(String)
         case refused(String)
+        /// The app has never run here, or is gone: it puts the plugin's folder there.
+        case notOpenedYet
 
         public var errorDescription: String? {
             switch self {
@@ -42,6 +44,7 @@ public struct ClaudePlugin: Sendable {
                 return "Claude Code \(version) is too old for this. Run `claude update`: it needs \(ClaudePlugin.oldestClaude) or later."
             case .unreadable(let path): return "\(path) cannot be read, or is not valid JSON. Nothing was changed."
             case .refused(let text): return text
+            case .notOpenedYet: return "Open Brow once first: the plugin comes with the app."
             }
         }
     }
@@ -86,6 +89,7 @@ public struct ClaudePlugin: Sendable {
     @discardableResult
     public func install(configDir: String) async throws -> State {
         let before = try await state(configDir: configDir)
+        guard before == .switchedOff || FileManager.default.fileExists(atPath: folder) else { throw Failure.notOpenedYet }
         try await checkVersion(configDir)
         try await removeOldServer(configDir)
         switch before {
@@ -150,7 +154,7 @@ public struct ClaudePlugin: Sendable {
     /// `claude mcp add` was how a Brow before this one reached a session. With both, Claude Code
     /// drops the plugin's server, and the tools have names its hook does not know.
     private func removeOldServer(_ configDir: String) async throws {
-        let path = McpFiles.account(configDir: configDir, home: home)
+        let path = claudeJSONPath(configDir: configDir, home: home)
         try check(path)
         func isThere() -> Bool {
             let entry = (McpFiles.object(path)["mcpServers"] as? [String: Any])?[Self.name] as? [String: Any]

@@ -68,7 +68,17 @@ final class ClaudeCodeFoldersTests: XCTestCase {
 
     /// The look, kept to this test's stand-ins: any other process has no path here, so
     /// only its kernel name is seen, and that never passes `candidate`.
+    /// Until all the stand-ins are there: what was just started is the test runner's image a moment later.
     private func folders() throws -> [RunningClaude] {
+        let deadline = Date().addingTimeInterval(30)
+        while true {
+            let found = try look()
+            if found.count >= mine.count || Date() > deadline { return found }
+            usleep(20_000)
+        }
+    }
+
+    private func look() throws -> [RunningClaude] {
         let runner = try XCTUnwrap(ProcessTable.executablePath(of: getpid()))
         let mine = self.mine
         return ProcessTable.claudeCodeFolders(excludingChildrenOf: -1, candidate: { $0 == runner },
@@ -88,7 +98,6 @@ final class ClaudeCodeFoldersTests: XCTestCase {
         let viaLink = try standIn(in: lab.appendingPathComponent("Code/harbor-link"))
         let inWorktree = try standIn(in: worktree)
         let inFleet = try standIn(in: lab.appendingPathComponent("Code/fleet"))
-        Thread.sleep(forTimeInterval: 0.3)
 
         let found = try folders()
         let byPid = Dictionary(uniqueKeysWithValues: found.map { ($0.pid, $0.cwd) })
@@ -115,7 +124,6 @@ final class ClaudeCodeFoldersTests: XCTestCase {
         let work = try standIn(in: repo, configDir: lab.path + "/.claude-accounts/work/")
         let relative = try standIn(in: repo, configDir: ".claude-accounts/b")
         let plain = try standIn(in: repo)
-        Thread.sleep(forTimeInterval: 0.3)
         let byPid = Dictionary(uniqueKeysWithValues: try folders().map { ($0.pid, $0) })
         XCTAssertEqual(byPid[work.processIdentifier]?.configDir, lab.path + "/.claude-accounts/work", "no trailing slash")
         XCTAssertEqual(byPid[relative.processIdentifier]?.configDir,
@@ -179,7 +187,7 @@ final class ClaudeCodeFoldersTests: XCTestCase {
         let repo = try makeRepo("Code/harbor")
         var children: [Process] = []
         for _ in 0..<8 { children.append(try standIn(in: repo)) }
-        Thread.sleep(forTimeInterval: 0.3)
+        _ = try folders()
         func median(_ runs: Int, _ body: () -> Void) -> Double {
             var times: [Double] = []
             for _ in 0..<runs {

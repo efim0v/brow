@@ -88,7 +88,7 @@ public enum HookState {
     /// a reset within `worthWaiting` is one to wait for, and only where somebody wakes it.
     private static func advice(_ limit: McpReading.Limit, _ context: McpContext) -> String {
         let work = "Do what you were asked to do, with few agents."
-        guard context.canBeWoken, let reset = limit.resetsAt, reset.timeIntervalSince(context.now()) <= worthWaiting else { return work }
+        guard context.afterTurn != .over, let reset = limit.resetsAt, reset.timeIntervalSince(context.now()) <= worthWaiting else { return work }
         return work + " For what does not fit, `wait` with {\"until\":\"reset\",\"limit\":\"\(limit.name)\"} wakes you after the reset."
     }
 
@@ -129,8 +129,12 @@ public enum HookState {
             hold.state == .offered ? "- `\(hold.thing)` is free and kept for you\(until(hold)). Call `reserve`."
                 : "- You have `\(hold.thing)`\(until(hold)), for: \(hold.purpose). Call `release` when you are done with it."
         }
-        lines += board.line.filter { board.isOwn($0.session, board.current(session)) && $0.run == nil }
-            .map { "- You wait for `\($0.thing)`\(context.canBeWoken ? ", and are woken when it is your turn" : "")." }
+        let turn = switch context.afterTurn {
+        case .woken: ", and are woken when it is your turn."
+        case .open: ". Nobody wakes you for it here: call `reserve` again when you have the time."
+        case .over: "."
+        }
+        lines += board.line.filter { board.isOwn($0.session, board.current(session)) && $0.run == nil }.map { "- You wait for `\($0.thing)`\(turn)" }
         let unread = board.unread(by: board.current(session)).count
         if unread > 0 { lines.append("- \(unread == 1 ? "A message" : "\(unread) messages") from other sessions wait\(unread == 1 ? "s" : ""). Call `around`.") }
         return lines

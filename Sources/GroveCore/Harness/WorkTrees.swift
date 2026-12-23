@@ -28,7 +28,7 @@ public final class WorkTrees: @unchecked Sendable {
     /// Remembers the folder. It may also be the one the tree's folder lies in.
     @discardableResult
     public func connect(_ path: String, now: Date = Date()) throws -> String {
-        let given = URL(fileURLWithPath: expandTilde(path)).resolvingSymlinksInPath().path
+        let given = canonicalPath(path)
         guard let folder = [given, given + "/tree"].first(where: { FileManager.default.fileExists(atPath: WorkTree.sourcesFolder($0)) }) else {
             throw QuestionError.refused("\(given) has no folder `sources` with published trees in it.")
         }
@@ -44,7 +44,7 @@ public final class WorkTrees: @unchecked Sendable {
     /// Forgets the folder and what Brow kept about it. Answers already in its file stay; one
     /// that had not left yet is dropped, and stays a draft nowhere.
     public func disconnect(_ path: String) throws {
-        let given = URL(fileURLWithPath: expandTilde(path)).resolvingSymlinksInPath().path
+        let given = canonicalPath(path)
         guard let folder = try folders().first(where: { $0 == given || $0 == given + "/tree" }) else {
             throw QuestionError.refused("\(given) is not connected.")
         }
@@ -548,13 +548,5 @@ public final class WorkTrees: @unchecked Sendable {
             return (question, folder, source, leaf)
         }
         throw QuestionError.notFound(id)
-    }
-
-    /// The prompt for a session that keeps a source and has none of Brow's tools: where its
-    /// answers are, in the words of the tool it knows.
-    public static func startPrompt(source: String, folder: String, answers: Int) -> String {
-        "The user has answered \(answers == 1 ? "1 question" : "\(answers) questions") in the work tree. "
-            + "Read \(answers == 1 ? "it" : "them") with: python3 '\(folder.replacingOccurrences(of: "'", with: "'\\''"))/tool/tree.py' answers \(source)\n"
-            + "Then go on with the work."
     }
 }

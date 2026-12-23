@@ -417,15 +417,15 @@ extension AppState {
         guard let accountFilter, let account = config.accounts.first(where: { $0.name == accountFilter }) else {
             return suggestions
         }
-        let dirs = Set(account.allConfigDirs.map(Self.normalizedDir))
-        return suggestions.filter { !dirs.isDisjoint(with: $0.configDirs.map(Self.normalizedDir)) }
+        let dirs = Set(account.allConfigDirs.map(AccountQueue.key))
+        return suggestions.filter { !dirs.isDisjoint(with: $0.configDirs.map(AccountQueue.key)) }
     }
 
     /// The account a suggestion's sessions run as, as a picker names it; nil when it is no
     /// account Workspaces knows.
     public func account(ofConfigDir dir: String) -> WorkspacesAccount? {
-        let normalized = Self.normalizedDir(dir)
-        guard let config = config.accounts.first(where: { $0.allConfigDirs.map(Self.normalizedDir).contains(normalized) })
+        let normalized = AccountQueue.key(dir)
+        guard let config = config.accounts.first(where: { $0.allConfigDirs.map(AccountQueue.key).contains(normalized) })
         else { return nil }
         return workspacesAccount(named: config.name)
     }

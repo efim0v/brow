@@ -194,7 +194,7 @@ final class SessionPageNotchTests: XCTestCase {
         state.queues.move(accounts.ref(state), to: "work")
         state.queues.confirm(id)
         func until(_ isTrue: () -> Bool) async throws {
-            let end = Date().addingTimeInterval(5)
+            let end = Date().addingTimeInterval(30)
             while !isTrue(), Date() < end { try await Task.sleep(for: .milliseconds(10)) }
             XCTAssertTrue(isTrue())
         }

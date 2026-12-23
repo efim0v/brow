@@ -25,9 +25,11 @@ public struct AccountRow: Sendable, Equatable, Identifiable {
     /// The login is dead and only a new sign-in brings it back: the panel's sign-in
     /// button turns orange. See `LimitsStore.needsSignIn`.
     public let needsSignIn: Bool
+    /// Set in the last two days of its sign-in, which the panel then says.
+    public let signIn: AccountLimits.SignIn?
 
     public init(account: DiscoveredAccount, name: String, snapshot: LimitSnapshot?, status: AccountStatus,
-                tokenStatus: String, renewsAt: Date? = nil, needsSignIn: Bool = false) {
+                tokenStatus: String, renewsAt: Date? = nil, needsSignIn: Bool = false, signIn: AccountLimits.SignIn? = nil) {
         self.account = account
         self.name = name
         self.snapshot = snapshot
@@ -35,6 +37,7 @@ public struct AccountRow: Sendable, Equatable, Identifiable {
         self.tokenStatus = tokenStatus
         self.renewsAt = renewsAt
         self.needsSignIn = needsSignIn
+        self.signIn = signIn
     }
 }
 
@@ -1119,6 +1122,8 @@ public final class LimitsStore: ObservableObject {
         if let err = lastError[account.organizationUuid] { status = .error(err) }
         else if let snap, !snap.isStale(now: now) { status = .ok }
         else { status = .stale }
+        let isSignedOut = Self.needsSignIn(account, outcome: tokenOutcome[account.organizationUuid], keychain: keychainState)
+        let signIn = isSignedOut ? nil : Self.signIn([account.configDir], of: account)
         return AccountRow(account: account, name: settings.displayName(for: account),
                           snapshot: snap, status: status,
                           tokenStatus: Self.tokenStatus(account, outcome: tokenOutcome[account.organizationUuid],
@@ -1126,8 +1131,16 @@ public final class LimitsStore: ObservableObject {
                                                         postponed: postponed.contains(account.organizationUuid),
                                                         now: now),
                           renewsAt: subscriptions[account.organizationUuid]?.nextRenewal(after: now),
-                          needsSignIn: Self.needsSignIn(account, outcome: tokenOutcome[account.organizationUuid],
-                                                        keychain: keychainState))
+                          needsSignIn: isSignedOut,
+                          signIn: signIn.flatMap { $0.words(now: now) == nil ? nil : $0 })
+    }
+
+    /// When the sign-in of the first of `dirs` ends that is one of the account's own folders, and
+    /// what renews it; nil when Claude Code has not written it down.
+    static func signIn(_ dirs: [String], of account: DiscoveredAccount) -> AccountLimits.SignIn? {
+        let ends = Dictionary(account.signInEnds.map { (AccountQueue.key($0.key), $0) }) { first, _ in first }
+        return dirs.lazy.compactMap { ends[AccountQueue.key($0)] }.first
+            .map { AccountLimits.SignIn(endsAt: $0.value, command: AddAccountFlow.signInCommand(dir: $0.key)) }
     }
 
     /// Only a login that is really dead lights the sign-in button: the keeper's word for it
@@ -1219,7 +1232,7 @@ public final class LimitsStore: ObservableObject {
 /// account that owns any of the folders asked about, hidden ones included.
 extension LimitsStore: AccountLimitsProviding {
     public func limits(forConfigDirs dirs: [String]) -> AccountLimits? {
-        guard let snapshot = row(forConfigDirs: dirs)?.snapshot else { return nil }
+        guard let row = row(forConfigDirs: dirs), let snapshot = row.snapshot else { return nil }
         return AccountLimits(
             fiveHour: snapshot.fiveHour?.usedPercentage, weekly: snapshot.sevenDay?.usedPercentage,
             stale: snapshot.isStale(now: deps.now()),
@@ -1231,7 +1244,7 @@ extension LimitsStore: AccountLimitsProviding {
                                      resetsAt: RateLimitModel.resetInstant($0.window.resetsAt),
                                      readAt: snapshot.scopedFetchedAt ?? snapshot.fetchedAt)
             },
-            readAt: snapshot.fetchedAt)
+            readAt: snapshot.fetchedAt, credits: snapshot.credits, signIn: Self.signIn(dirs, of: row.account))
     }
 
     /// The name from Settings › Accounts (else the email or the folder, as the panel has
@@ -1244,9 +1257,9 @@ extension LimitsStore: AccountLimitsProviding {
     public func isSignedOut(forConfigDirs dirs: [String]) -> Bool { row(forConfigDirs: dirs)?.needsSignIn ?? false }
 
     private func row(forConfigDirs dirs: [String]) -> AccountRow? {
-        let wanted = Set(dirs.map(WorkspacesAccountJoin.normalized))
+        let wanted = Set(dirs.map(AccountQueue.key))
         return allRows.first { row in
-            !wanted.isDisjoint(with: ([row.account.configDir] + row.account.aliasDirs).map(WorkspacesAccountJoin.normalized))
+            !wanted.isDisjoint(with: ([row.account.configDir] + row.account.aliasDirs).map(AccountQueue.key))
         }
     }
 }

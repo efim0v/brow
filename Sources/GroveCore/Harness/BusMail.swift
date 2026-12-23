@@ -283,8 +283,7 @@ extension BusBoard {
 
     /// Without what cannot be seen: such characters only serve to hide something.
     private static func readable(_ text: String) -> String? {
-        let hidden = CharacterSet.controlCharacters.subtracting(CharacterSet(charactersIn: "\n\t\u{200D}"))
-        let seen = String(String.UnicodeScalarView(text.unicodeScalars.filter { !hidden.contains($0) })).trimmingCharacters(in: .whitespacesAndNewlines)
+        let seen = text.withoutHidden.trimmingCharacters(in: .whitespacesAndNewlines)
         return seen.isEmpty ? nil : seen
     }
 

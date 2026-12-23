@@ -9,7 +9,7 @@ import SwiftUI
 
 /// The canvas on the screen: takes the pointer, the trackpad and the keys, and draws a frame for
 /// each refresh of the display as long as something moves. When nothing does, nothing runs.
-final class TreeCanvasView: NSView, TreeCanvas, @preconcurrency CAMetalDisplayLinkDelegate {
+final class TreeCanvasView: NSView, TreeCanvas, CAMetalDisplayLinkDelegate {
     private let model: TreeCanvasModel
     private(set) var motion: TreeMotion
     private let sheet = CAMetalLayer()

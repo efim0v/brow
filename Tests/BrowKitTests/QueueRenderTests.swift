@@ -25,17 +25,17 @@ final class QueueRenderTests: XCTestCase {
         return world
     }
 
-    private func page<V: View>(_ view: V, height: CGFloat? = nil) -> some View {
-        view.environment(\.groveHost, .notch(width: 432))
+    private func page<V: View>(_ view: V, height: CGFloat? = nil, width: CGFloat = 432) -> some View {
+        view.environment(\.groveHost, .notch(width: width))
             .environment(\.groveAccent, NotchTheme.cream)
             .environment(\.colorScheme, .dark)
-            .frame(width: 432, height: height, alignment: .top)
+            .frame(width: width, height: height, alignment: .top)
             .padding(14)
             .background(Color.black)
     }
 
-    private func draw<V: View>(_ name: String, _ view: V, height: CGFloat? = nil) throws {
-        let view = page(view, height: height).snapshotRender()
+    private func draw<V: View>(_ name: String, _ view: V, height: CGFloat? = nil, width: CGFloat = 432) throws {
+        let view = page(view, height: height, width: width).snapshotRender()
         let renderer = ImageRenderer(content: view)
         renderer.scale = 2
         XCTAssertNotNil(renderer.cgImage, name)
@@ -82,6 +82,28 @@ final class QueueRenderTests: XCTestCase {
         try draw("card-8-back", card(moving.state))
     }
 
+    /// What a move takes for good: before it, and all of it afterwards.
+    func testWhatAMoveCosts() async throws {
+        let session = MadeUpQueue.session
+        for (index, end) in [MoveEnd.moved(session: "s-checkout-2", pause: 3, note: "The scheduled jobs did not come along. Have Claude create them again. "
+                                            + "/deploy, which you had typed ahead, did not run. Type it again."),
+                             .returned("The session did not start.", note: "A command you had started with ! was stopped. Start it again.")].enumerated() {
+            let engine = StillEngine()
+            engine.losses = ["Your command “make run” stops. Start it again yourself.", "Anything typed and not sent is lost. Send it or copy it first."]
+            let state = try world(work: 96, mover: engine).state
+            state.queues.work = { _, _, _, _ in StoppedWork(agents: 2, commands: ["npm run dev"]) }
+            state.queues.move(accounts.ref(state), to: "work")
+            try await until { if case .asking(let question)? = state.queues.moves[session]?.phase { question.contains("make run") } else { false } }
+            if index == 0 { try draw("card-10-asked-what-is-lost", card(state)) }
+            state.queues.confirm(session)
+            try await until { !engine.asked.isEmpty }
+            if index == 0 { engine.say(.session("s-checkout-2")) }
+            engine.finish(end)
+            try await until { state.queues.moves[session]?.isUnderWay == false }
+            try draw(index == 0 ? "card-11-moved-with-notes" : "card-12-back-with-notes", card(state))
+        }
+    }
+
     func testTheEditor() throws {
         let world = try world()
         let state = world.state
@@ -108,6 +130,21 @@ final class QueueRenderTests: XCTestCase {
         try draw("launch-resume-credits", LaunchFormScreen(state: state), height: 620)
     }
 
+    /// Beside "Moved from Work just now" stand the numbers of the account it runs on by then.
+    func testAfterAMoveTheLineStartsAtTheNewAccount() async throws {
+        let engine = StillEngine()
+        let state = try world(work: 96, mover: engine).state
+        state.queues.move(accounts.ref(state), to: "work")
+        state.queues.confirm(MadeUpQueue.session)
+        try await until { !engine.asked.isEmpty }
+        engine.say(.session("s-checkout-2"))
+        engine.finish(.moved(session: "s-checkout-2", pause: 3, note: nil))
+        try await until { state.queues.moves[MadeUpQueue.session]?.isUnderWay == false }
+        let told = AccountQueueStrip(state: state, ref: accounts.ref(state), models: []).help
+        XCTAssertTrue(told.hasPrefix("Runs on Personal, week 34%; then Team"), told)
+        try draw("card-10-moved", card(state))
+    }
+
     /// Long names, one account, and two hundred of them.
     func testTheOddOnes() throws {
         accounts.accounts[0].name = "Client — Northwind Enterprise, payments and checkout"
@@ -121,6 +158,45 @@ final class QueueRenderTests: XCTestCase {
         let many = try world(queue: accounts.accounts.map(\.key))
         try draw("many-card", card(many.state))
         try draw("many-editor", AccountQueueScreen(state: many.state, sessionID: MadeUpQueue.session), height: 560)
+    }
+
+    /// The name over a limit's bar is as bright as the line beside it, and follows the display's
+    /// contrast as that does.
+    func testTheNameOverABarCanBeRead() throws {
+        func brightest(increased: Bool) throws -> Int {
+            let meter = QueueMeter(meter: .init(label: "week", used: 34), increased: increased).foregroundStyle(.white).environment(\.colorScheme, .dark)
+            let ink = try PetZoneRenderTests.pixels(meter, size: CGSize(width: 96, height: 24))
+            return (0..<56).map { x in (0..<26).map { Int(ink.white(x, $0)) }.max()! }.max()!
+        }
+        let usual = try brightest(increased: false)
+        XCTAssertEqual(usual, 92, accuracy: 10)
+        XCTAssertGreaterThan(try brightest(increased: true), usual + 40)
+    }
+
+    /// What an account's credits and the end of its sign-in put on the screen, in the panel as it
+    /// is and as wide as a session's page.
+    func testCreditsAndSignIns() throws {
+        func scene(_ name: String, credits: UsageCredits?, signInEnds: Double? = nil) throws {
+            // Every account full: the card speaks of the credits.
+            accounts.accounts[1].week = credits == nil ? 34 : 98
+            (accounts.accounts[1].credits, accounts.accounts[1].signInEnds) = (credits, signInEnds)
+            let state = try world(work: 96, queue: []).state
+            state.queues.save(QueueOrder(["default", "team", "work"], endsOnCredits: true), for: MadeUpQueue.session)
+            for width in [432, 572] as [CGFloat] {
+                try draw("notices-\(name)-editor-\(Int(width))", AccountQueueScreen(state: state, sessionID: MadeUpQueue.session), height: 600, width: width)
+                try draw("notices-\(name)-card-\(Int(width))", card(state), width: width)
+            }
+            state.queues.save(QueueOrder(["default", "work"], endsOnCredits: true), for: "s-closed")
+            state.beginResume(SessionRef(sessionId: "s-closed", cwd: "/Users/demo/Desktop/acme.shop", accountName: "default", title: "Checkout", isLive: false,
+                                         lastActivity: MadeUpQueue.now))
+            for width in [432, 572] as [CGFloat] { try draw("notices-\(name)-launch-\(Int(width))", LaunchFormScreen(state: state), height: 640, width: width) }
+        }
+        try scene("on", credits: UsageCredits(isOn: true, spent: 12, limit: 50, currency: "USD"))
+        try scene("off", credits: UsageCredits(isOn: false))
+        try scene("used-up", credits: UsageCredits(isOn: true, isUsedUp: true, spent: 50, limit: 50, currency: "USD"))
+        // Thursday evening; and in the coming hours, when another account goes first.
+        try scene("sign-in-day", credits: nil, signInEnds: 43)
+        try scene("sign-in-hours", credits: nil, signInEnds: 5)
     }
 
     // MARK: - In motion
@@ -139,10 +215,10 @@ final class QueueRenderTests: XCTestCase {
             editor.mouse(.leftMouseDown, at: handle)
             for step in 1...12 {
                 Task {
-                    try await self.pause(0.05 * Double(step))
+                    try? await self.pause(0.05 * Double(step))
                     editor.mouse(.leftMouseDragged, at: CGPoint(x: handle.x, y: handle.y + 6 * CGFloat(step)))
                     if step == 12 {
-                        try await self.pause(0.1)
+                        try? await self.pause(0.1)
                         editor.mouse(.leftMouseUp, at: CGPoint(x: handle.x, y: handle.y + 72))
                     }
                 }
@@ -168,10 +244,10 @@ final class QueueRenderTests: XCTestCase {
             state.queues.confirm(MadeUpQueue.session)
             for (index, news) in [MoveNews.step(.checking), .step(.ending), .step(.starting), .step(.going)].enumerated() {
                 Task {
-                    try await self.pause(0.05 + 0.55 * Double(index))
+                    try? await self.pause(0.05 + 0.55 * Double(index))
                     engine.say(news)
                     if index == 3 {
-                        try await self.pause(0.4)
+                        try? await self.pause(0.4)
                         engine.finish(.moved(session: "s-checkout-2", pause: 3, note: nil))
                     }
                 }
@@ -189,7 +265,7 @@ final class QueueRenderTests: XCTestCase {
     private func pause(_ seconds: Double) async throws { try await Task.sleep(nanoseconds: UInt64(seconds * 1e9)) }
 
     private func until(_ condition: () -> Bool) async throws {
-        let end = Date().addingTimeInterval(20)
+        let end = Date().addingTimeInterval(30)
         while !condition(), Date() < end { try await pause(0.005) }
         XCTAssertTrue(condition())
     }

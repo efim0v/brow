@@ -21,6 +21,7 @@ struct AgentsHomeView: View {
         .transition(.opacity)
         .animation(.easeOut(duration: 0.2), value: model.isOn)
         .animation(.easeOut(duration: 0.2), value: model.reading.isEmpty)
+        .environment(\.unreachable, model.reading.unreachable)
     }
 
     // MARK: - The list
@@ -166,7 +167,7 @@ struct OldReadingNotice: View {
             Text("Brow cannot read this right now." + (model.readAt.map { " What you see is from \(AgentsWords.moment($0, at: model.now))." } ?? ""))
                 .font(.system(size: 12)).foregroundStyle(AgentMotion.warn).lineLimit(1).help(problem)
             Spacer(minLength: 0)
-            Button("Try again", action: retry).buttonStyle(AgentButtonStyle(isFocused: isFocused)).id(AgentsSpot.retry)
+            Button("Try again", action: retry).buttonStyle(QuestionButtonStyle(isFocused: isFocused)).id(AgentsSpot.retry)
         }
         .padding(.leading, 2).padding(.top, 2).padding(.bottom, 4)
         .transition(.opacity)
@@ -189,9 +190,11 @@ private struct HeldMessageCard: View {
                 Text("Waits for you").foregroundStyle(NotchTheme.needsYou)
                 AccountDot(message.from)
                 Text(message.from.name).fontWeight(.bold)
+                ReachWord(message.from)
                 Text("to").fontWeight(.regular).foregroundStyle(NotchTheme.secondary())
                 AccountDot(message.to)
                 Text(message.to.name).fontWeight(.bold)
+                ReachWord(message.to)
                 Spacer(minLength: 0)
             }
             .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(NotchTheme.primary()).lineLimit(1)
@@ -211,9 +214,9 @@ private struct HeldMessageCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Button("Deliver") { section.press(.deliver(message.id)) }
-                    .buttonStyle(AgentButtonStyle(main: true, isFocused: section.focus == .deliver(message.id)))
+                    .buttonStyle(QuestionButtonStyle(main: true, isFocused: section.focus == .deliver(message.id)))
                 Button("Drop") { section.press(.drop(message.id)) }
-                    .buttonStyle(AgentButtonStyle(isFocused: section.focus == .drop(message.id)))
+                    .buttonStyle(QuestionButtonStyle(isFocused: section.focus == .drop(message.id)))
                     .help("\(message.to.name) never sees it")
                 if let refusal { RefusalText(text: refusal).padding(.leading, 4) }
             }
@@ -246,8 +249,7 @@ private struct ThingRow: View {
                     if let hold {
                         HStack(spacing: 7) {
                             if let session = hold.who.session { AccountDot(session) }
-                            (Text(hold.who.name).fontWeight(.semibold).foregroundStyle(NotchTheme.primary())
-                                + Text(hold.purpose.isEmpty ? "" : " · \(hold.purpose)").foregroundStyle(NotchTheme.secondary()))
+                            Text.named(hold.who.name, hold.purpose.isEmpty ? "" : " · \(hold.purpose)")
                                 .truncationMode(.tail).help(hold.purpose)
                         }
                         .id(hold.who.key)
@@ -288,7 +290,7 @@ struct ThingEnd: View {
         let end = AgentsWords.trailing(thing, at: now)
         Text(end.text).font(.system(size: 12.5, weight: .semibold)).monospacedDigit().lineLimit(1)
             .foregroundStyle(end.tone == .free ? Self.free : end.tone == .soon ? AgentMotion.warn : NotchTheme.primary())
-            .contentTransition(reduceMotion ? .opacity : .numericText(countsDown: true))
+            .contentTransition(reduceMotion ? .opacity : .changes)
             .animation(.easeOut(duration: 0.3), value: end.text)
     }
 

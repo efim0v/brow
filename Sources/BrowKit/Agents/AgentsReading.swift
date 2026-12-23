@@ -32,6 +32,17 @@ public struct AgentSession: Sendable, Hashable, Identifiable {
     }
 }
 
+/// Why nobody can wake a session: what is written to it waits until it looks by itself.
+public enum AgentReach: Sendable, Hashable, CaseIterable {
+    /// Brow's plugin is not in its account.
+    case noPlugin
+    case editor, desktopApp
+    /// `claude -p`, or a program that uses Claude Code.
+    case script
+    /// Open since before Brow was let in.
+    case restart
+}
+
 /// Who has a thing, had it or waits for it.
 public enum AgentParty: Sendable, Hashable {
     case session(AgentSession)
@@ -341,14 +352,17 @@ public struct AgentsReading: Sendable, Equatable {
     public var sessions: [AgentSession]
     /// Open since before Brow was let in: they neither hear nor take turns until they are restarted.
     public var needRestart: [AgentSession]
+    /// All open sessions nobody can wake, by id.
+    public var unreachable: [String: AgentReach]
 
     public init(things: [SharedThing] = [], talks: [AgentTalk] = [], held: [HeldMessage] = [], sessions: [AgentSession] = [],
-                needRestart: [AgentSession] = []) {
+                needRestart: [AgentSession] = [], unreachable: [String: AgentReach] = [:]) {
         self.things = things
         self.talks = talks
         self.held = held
         self.sessions = sessions
         self.needRestart = needRestart
+        self.unreachable = unreachable
     }
 
     var inUse: Int { things.filter(\.isInUse).count }

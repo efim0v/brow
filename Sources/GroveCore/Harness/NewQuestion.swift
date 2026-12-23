@@ -133,80 +133,10 @@ public struct NewQuestion: Sendable, Equatable {
             return "\(name): only what the user can take back afterwards happens without an answer. If that is so, say `can_be_undone`: true. "
                 + "If not, leave out `without_answer`, or ask it as an approval."
         }
-        if NeedsAYes.isNamed(in: [title, why] + NeedsAYes.texts(of: parts), action: withoutAnswer.action) {
+        if NeedsAYes.isNamed(asked: [title] + parts.compactMap(\.title), rest: [why] + NeedsAYes.texts(of: parts), action: withoutAnswer.action) {
             return "\(name) is about publishing, paying or deleting, and that never happens without the user's yes. "
-                + "Ask it as an approval, or leave out `without_answer`."
+                + "Ask it as an approval, or leave out `without_answer`. If you would do none of that, say in `do` what you would do."
         }
         return nil
-    }
-}
-
-/// Publishing, paying and deleting, in the words people use for them. A question that names
-/// one of them never goes on by itself, whatever kind its agent gave it.
-///
-/// It is a net under two rules, not a rule: those are `kind: approval`, and `can_be_undone` for
-/// a default. It catches too much rather than too little, because the price of a wrong catch
-/// is one question that waits.
-enum NeedsAYes {
-    /// Beginnings of words; with a bar at the end, the whole word.
-    private static let words = [
-        // Publishing: to other people, or to a place others use.
-        "publish", "unpublish", "deploy", "redeploy", "releas", "rollout", "roll out", "push to", "force-push", "force push", "go live", "ship it",
-        "submit", "send|", "sending", "merg", "announce", "tweet", "testflight", "app store", "to production", "to prod|",
-        // Paying.
-        "pay|", "paying", "payment", "paid|", "purchas", "buy|", "buying", "charge", "subscri", "refund", "invoice", "billing", "spend",
-        "yearly plan", "monthly plan", "paid plan",
-        // Deleting.
-        "delet", "remov", "eras", "wipe", "purge", "destroy", "truncat", "discard", "prune", "pruning", "rm -", "drop table", "drop database",
-        "reset --hard", "git clean", "overwrit", "revoke", "uninstall",
-        // The same in Russian: questions are asked in the user's language.
-        "опубл", "публик", "выкат", "выклад", "выложи", "релиз", "выпуст", "выпуск", "отправ", "разосл", "рассыл", "запост", "деплой", "задепло",
-        "пушить", "пушь", "пушим", "пушн", "запуш", "смерж", "смёрж", "мерж", "мёрж", "вмерж", "слить", "сольё", "солью", "слей", "влить", "волью", "влей",
-        "залить", "залей", "залью", "выгруз", "загрузить в", "загрузить на", "загрузи в", "загрузи на",
-        "оплат", "заплат", "плати", "платёж", "платеж", "купи", "покуп", "подписк", "списа", "закажи", "закажу", "закажем", "заказать", "тариф",
-        "удал", "стере", "стира", "сотри", "сотрём", "сотрем", "очист", "почист", "вычист", "зачист", "подчист", "снести", "снос", "уничтож", "отозва",
-        "сброс", "сбрас", "сбрось", "обнул", "дропн", "выпил",
-    ]
-
-    /// Words that do such a thing to something, and are harmless names otherwise: "Reset the
-    /// database" and "the reset button", "Post it" and "Post layout". After an article it is a
-    /// thing: "an upload that breaks off".
-    private static let verbs = try! NSRegularExpression(pattern: #"""
-        (?<![\p{L}-])(?<!(?<!\p{L})(?: a|an|the|this|that|each|every|one|first|last )\s)(?:
-          (?: push|upload|reset|clear|drop|post|e-?mail|mail|order|upgrade|ship|transfer|clean\ up|clean\ out|empty )(?:e?s|p?ed|p?ing)?
-            \s+(?: the|a|an|all|it|its|them|this|that|these|those|my|our|your|their|his|her|every\w*|each|any|both|old|new|unused|\d+
-                 | customers?|users?|people|commits?|tags?|backups?|images?|data|files? )(?!\p{L})
-          | (?: push|upload|post|e-?mail|mail|upgrade)(?:s|ed|ing)?\s+to(?!\p{L})
-          | ^\s*(?: push|upload|reset|clear|drop|post|order|upgrade|ship)\s*[?.!]?\s*$
-        )
-        """#, options: [.caseInsensitive, .allowCommentsAndWhitespace, .anchorsMatchLines])
-
-    /// `action`: what would be done. `texts`: what the user reads before they answer, all of it:
-    /// what the action comes to may stand in the reason only.
-    static func isNamed(in texts: [String], action: String) -> Bool { (texts + [action]).contains(where: isNamed) }
-
-    static func isNamed(in question: Question, action: String) -> Bool {
-        isNamed(in: [question.title, question.why, question.advice].compactMap { $0 } + texts(of: question.parts), action: action)
-    }
-
-    static func texts(of parts: [Question.Part]) -> [String] {
-        parts.flatMap { part in [part.title, part.adviceText].compactMap { $0 } + part.options.map(\.text) }
-    }
-
-    static func isNamed(_ text: String) -> Bool {
-        if verbs.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil { return true }
-        let text = " " + text.lowercased()
-        return words.contains { entry in
-            let whole = entry.hasSuffix("|")
-            let word = whole ? String(entry.dropLast()) : entry
-            var from = text.startIndex
-            while let hit = text.range(of: word, range: from..<text.endIndex) {
-                let startsHere = !text[text.index(before: hit.lowerBound)].isLetter
-                let endsHere = hit.upperBound == text.endIndex || !text[hit.upperBound].isLetter
-                if startsHere, endsHere || !whole { return true }
-                from = hit.upperBound
-            }
-            return false
-        }
     }
 }

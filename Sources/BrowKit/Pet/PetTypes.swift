@@ -30,7 +30,7 @@ public struct PetTime: Sendable, Equatable {
 
 // MARK: - What the brain hears
 
-/// Everything the brain is told: by `PetController` in the app, by a `PetScript` in tests. The
+/// Everything the brain is told: by `PetController` in the app, by a list of events in tests. The
 /// controller sends the whole state once at start (`showPet`, `motion`, `timeZone`, `presence`,
 /// `visible`, `readings`) and then each change, every event with its own `PetTime`.
 public enum PetEvent: Sendable, Equatable {
@@ -305,7 +305,7 @@ public struct PetMeal: Sendable, Hashable {
     public var chews: Int
     /// The plate held 8 points or more: always full, a longer swallow, a round belly for 20 minutes.
     public var feast: Bool
-    /// What the plate held, in food points: the panel's "Ate 3 %".
+    /// What the plate held, in food points: the panel's "Ate 3%".
     public var points: Double
     /// Planned as Reduce Motion's meal: a crossfade to a chewing pose, the chews, a crossfade back.
     /// Stamped when it is planned, so a setting changed mid-meal cannot change its length.
@@ -478,15 +478,4 @@ public struct PetTimeline: Sendable, Equatable {
     /// How much of the past the brain keeps: a past segment still shapes the pose for
     /// `PetTuning.Secondary.tail` of follow-through after it ends, and a feast's belly for 20 minutes.
     public static let memory: TimeInterval = PetTuning.Meal.feastBellyDecay
-}
-
-/// Events with their times, for the brain: the brain tests, and any render that wants the brain to
-/// decide what plays.
-public struct PetScript: Sendable, Equatable {
-    public struct Step: Sendable, Equatable {
-        public var time: PetTime
-        public var event: PetEvent
-    }
-
-    public var steps: [Step] = []
 }

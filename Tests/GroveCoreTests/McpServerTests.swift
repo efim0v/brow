@@ -144,6 +144,19 @@ final class McpServerTests: XCTestCase {
         XCTAssertTrue(instructions.contains("This run ends with its turn"))
     }
 
+    /// An editor and the desktop app keep a session open, and Brow has no way to wake it there: it
+    /// is told where to look instead.
+    func testASessionNobodyWakesIsToldWhereToLook() throws {
+        let home = try McpHome()
+        for entry in ["claude-vscode", "claude-desktop"] {
+            home.environment["CLAUDE_CODE_ENTRYPOINT"] = entry
+            let instructions = McpServer(context: home.context, tools: McpTools.all).instructions
+            for promise in ["by itself.", "woken", "wakes", "This run ends"] { XCTAssertFalse(instructions.contains(promise), promise) }
+            for way in ["Brow cannot wake you here", "call `reserve` again", "Look with `answers`", "`wait` for a reset"] { XCTAssertTrue(instructions.contains(way), way) }
+            XCTAssertLessThan(instructions.count, 2250)
+        }
+    }
+
     /// Every session pays for these before it has done anything.
     func testWhatEverySessionPaysStaysSmall() throws {
         let server = McpServer(context: try McpHome().context)

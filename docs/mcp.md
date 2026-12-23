@@ -48,7 +48,7 @@ A session that starts while Brow.app is being replaced waits up to five seconds 
 
 ### What a session is told
 
-1. The server's instructions: when to use which tool, in a few sentences, at the start of every session. Only about what is switched on, and that it was you who set Brow up.
+1. The server's instructions: when to use which tool, in a few sentences, at the start of every session. Only about what is switched on, and that it was you who set Brow up. A session that nobody can wake once its turn is over, in an editor, in the desktop app or under `claude -p`, is told where to look instead (`AfterTurn`); the answers of `ask`, `send` and `reserve` say it again, also to a session in a terminal by which no waiter sits.
 2. The skill `brow:brow`: how to do it well, with an example of each. Claude reads it when it needs it.
 3. The state right now, at the start and after the conversation was compacted (`brow hook state`): answers of yours that wait, and limits from 90 % on, those of a single model only in a session on that model. As a rule there is nothing to say, and nothing is said. It takes a few hundredths of a second, never more than one, and whatever goes wrong the session starts without it.
 
@@ -72,7 +72,7 @@ Waiting wakes an idle session in Claude Code 2.1.304 or later. In an older versi
 
 `ask` puts a question on a list in Brow, with what it depends on, the options and the agent's recommendation. No tool can give an answer: only you do, in Brow. An answer can be undone for ten seconds before it leaves.
 
-An agent may say what it will do when nobody answers by a time (`without_answer`). It has to state that you can take it back afterwards (`can_be_undone`), and a question that names publishing, paying or deleting anywhere in its text is refused with such a default. While you have begun to answer, the clock stands still. What was decided without you is listed for a week.
+An agent may say what it will do when nobody answers by a time (`without_answer`). It has to state that you can take it back afterwards (`can_be_undone`), and it is refused when what it would then do needs your yes: publishing, sending, paying or deleting. The rule (`NeedsAYes`) reads what would be done and the question's title, in English, German and Russian. What the explanation only speaks of refuses nothing: "Nothing is deployed before you look" may stand there. An action that says no more than "go on" is judged by the whole question. While you have begun to answer, the clock stands still. What was decided without you is listed for a week.
 
 Your answer wakes a session that is idle: see [Waking](bus.md#waking-a-session). An answer that does not reach the session, because the call was cancelled or the session ended, waits again. A session gets only the answers to its own questions; when Brow moves it to another account, the questions go along.
 

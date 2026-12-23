@@ -730,7 +730,7 @@ final class SessionUsageCounterTests: XCTestCase {
         let session = session, noon = noon
         let half = world.counter(session)
         box.task = Task {
-            try await half.count(now: noon, calendar: UsageWorld.utc) { _ in box.task?.cancel() }
+            try await half.count(now: noon, calendar: UsageWorld.utc, outline: { _ in box.task?.cancel() })
         }
         _ = try? await box.task?.value
         let next = world.counter(session)

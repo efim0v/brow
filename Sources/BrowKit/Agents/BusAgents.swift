@@ -41,7 +41,10 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
 
     /// The bus, opened once. After an error it is opened anew: the file may have been put right.
     private func ask<T>(_ body: (Bus) throws -> T) throws -> T {
-        let (kept, dirs) = lock.withLock { (opened, accounts.keys.sorted()) }
+        let (kept, dirs) = lock.withLock {
+            if opened?.store.isGone == true { opened = nil }
+            return (opened, accounts.keys.sorted())
+        }
         let bus = try kept ?? Bus.open(folder: folder, context: context ?? .live(configDirs: dirs))
         do {
             let answer = try body(bus)
@@ -82,7 +85,8 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
                     HeldMessage(id: message.id, from: names.session(message.from), to: names.session(message.to), text: message.text,
                                 at: message.sentAt, why: Self.why(message.why))
                 },
-                sessions: names.open, needRestart: reading.unreachable.map(names.session))
+                sessions: names.open, needRestart: reading.unreachable.filter { $0.value == .restart }.keys.sorted().map(names.session),
+                unreachable: reading.unreachable.mapValues(Self.reach))
         }
     }
 
@@ -98,7 +102,7 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
             // One the bus has not met has no name there yet.
             let name = board.members[id] == nil ? record.flatMap { BusName.of($0.isNamedByUser ? $0.name : ($0.cwd as NSString).lastPathComponent) } : nil
             let dir = record?.configDir ?? board.members[id]?.configDir
-            return AgentSession(id: id, name: name ?? board.name(of: id), account: dir.flatMap { accounts[NotchBadges.key($0)] })
+            return AgentSession(id: id, name: name ?? board.name(of: id), account: dir.flatMap { accounts[AccountQueue.key($0)] })
         }
 
         func party(_ session: String?) -> AgentParty { session.map { .session(self.session($0)) } ?? .terminal }
@@ -146,6 +150,16 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
         case .read: return .read
         case .delivered: return .unread
         case .unanswered: return .unanswered
+        }
+    }
+
+    private static func reach(_ why: BusReading.Unreachable) -> AgentReach {
+        switch why {
+        case .noPlugin: return .noPlugin
+        case .editor: return .editor
+        case .desktopApp: return .desktopApp
+        case .script: return .script
+        case .restart: return .restart
         }
     }
 

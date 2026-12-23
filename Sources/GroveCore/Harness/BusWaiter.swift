@@ -114,7 +114,8 @@ public struct BusWaiter {
             // Being written just now.
             return .sleep(until: Int(now.seconds) + 5, now: now, watching: [])
         }
-        guard isWanted(record.configDir) else { return .end(0) }
+        // The next turn has one that sits by the new store.
+        guard isWanted(record.configDir), !bus.store.isGone else { return .end(0) }
         switch try patiently(claude, { try bus.takePost(by: claude, as: me) }) {
         case .none: return .end(0)
         case .reserve(let active): return .sleep(until: nil, now: now, watching: [active])

@@ -295,6 +295,10 @@ public final class HarnessDatabase: @unchecked Sendable {
         return stat(folder.database.path + "-wal", &info) == 0 ? Int(info.st_size) : 0
     }
 
+    /// The file was deleted, or another is in its place: what is read here is of the past, and what
+    /// is written here nobody will ever see. Whoever keeps a store open asks before using it.
+    public var isGone: Bool { reader.isGone }
+
     /// What a query finds. Inside a change it sees the change, else the last commit.
     func rows(_ sql: String, _ arguments: [SQLValue] = []) throws -> [SQLRow] {
         try (writer.isMine ? writer : reader).rows(sql, arguments)
@@ -327,6 +331,11 @@ private final class Connection {
         setWait(min(seconds, wait))
         defer { setWait(wait) }
         body()
+    }
+
+    var isGone: Bool {
+        var moved: Int32 = 0
+        return sqlite3_file_control(handle, "main", SQLITE_FCNTL_HAS_MOVED, &moved) == SQLITE_OK && moved != 0
     }
 
     deinit { sqlite3_close_v2(handle) }

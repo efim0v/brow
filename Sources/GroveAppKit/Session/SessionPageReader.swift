@@ -184,7 +184,8 @@ final class SessionPageReader: SessionPageReading, @unchecked Sendable {
 
     private func openStore() throws -> HarnessStore? {
         try storeLock.withLock {
-            if let store { return store }
+            if let store, !store.isGone { return store }
+            store = nil
             guard FileManager.default.fileExists(atPath: folder.database.path) else { return nil }
             store = try HarnessStore(folder: folder)
             return store

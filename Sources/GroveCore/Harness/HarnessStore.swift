@@ -60,6 +60,7 @@ public struct DeliveredAnswer: Sendable, Equatable {
 /// What is closed is deleted after 30 days.
 public final class HarnessStore: @unchecked Sendable {
     public let db: HarnessDatabase
+    public var isGone: Bool { db.isGone }
 
     /// How long an answer can be undone, and how long when the panel has been closed.
     public static let pause: TimeInterval = 10

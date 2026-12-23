@@ -158,6 +158,18 @@ final class HarnessStoreTests: XCTestCase {
         XCTAssertEqual(try reader.db.rows("SELECT COUNT(*) AS n FROM progress").first?.int("n"), 2002)
     }
 
+    func testAStoreKnowsThatItsFileIsGone() throws {
+        let files = FileManager.default, path = fixture.folder.database.path
+        _ = try ask()
+        XCTAssertFalse(store.isGone)
+        try files.moveItem(atPath: path, toPath: path + ".old")
+        XCTAssertTrue(store.isGone)
+        for name in try files.contentsOfDirectory(atPath: fixture.folder.root.path) { try files.removeItem(atPath: fixture.folder.root.path + "/" + name) }
+        let new = try fixture.store()
+        XCTAssertTrue(store.isGone, "another file is there now")
+        XCTAssertFalse(new.isGone)
+    }
+
     // MARK: - Asking
 
     func testTheSameQuestionTwiceIsOneQuestion() throws {

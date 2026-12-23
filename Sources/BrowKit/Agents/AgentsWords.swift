@@ -73,9 +73,9 @@ enum AgentsWords {
     static func under(_ thing: SharedThing, at now: Date) -> String {
         let isOffered = thing.hold?.state == .offered
         guard let first = thing.line.first else {
-            return thing.hold == nil ? "the next session that asks gets it" : isOffered ? "its turn, not started yet" : "nobody waits"
+            return thing.hold == nil ? "the next session that asks gets it" : isOffered ? "not started yet" : "nobody waits"
         }
-        var words = isOffered ? "its turn, not started yet · then **\(first.who.name)**" : "**\(first.who.name)** is next"
+        var words = isOffered ? "not started yet · then **\(first.who.name)**" : "**\(first.who.name)** is next"
         if !isOffered, let start = thing.turns(at: now)?.first, thing.hold?.isOver(at: now) != true { words += ", about \(time(start))" }
         let more = thing.line.count - 1
         if more > 0 { words += isOffered ? " and \(more) more" : more == 1 ? " · then **\(thing.line[1].who.name)**" : " · then \(more) more" }
@@ -88,9 +88,10 @@ enum AgentsWords {
     }
 
     /// When a place in line gets its turn.
-    static func start(_ date: Date?, in thing: SharedThing, at now: Date) -> String {
-        guard let date else { return "waits for you" }
-        return thing.hold?.isOver(at: now) == true ? "when it ends" : "about \(time(date))"
+    static func start(_ date: Date?, isNext: Bool, in thing: SharedThing, at now: Date) -> String {
+        guard let date else { return isNext ? "waits for you" : "after that" }
+        guard thing.hold?.isOver(at: now) == true else { return "about \(time(date))" }
+        return isNext ? "when it ends" : "after that"
     }
 
     /// The turn before this one, while what it started may still be going on.
@@ -114,12 +115,12 @@ enum AgentsWords {
             return thing.line.first.map { "\($0.who.name) is next, as soon as you give it back." } ?? "Nobody gets it until you give it back."
         }
         if hold.state == .offered {
-            let who = hold.isCommand || hold.who == .terminal ? "The command" : "It"
+            let who = hold.isCommand || hold.who == .terminal ? "The command" : hold.who.name
             if let first = thing.line.first { return "\(who) has not started yet. Skip it, and \(first.who.name) goes first." }
             return "\(who) has not started yet. If it does not, the next session that asks gets it."
         }
-        if hold.isCommand { return "The command is not stopped. It may still be running there." }
-        return "\(hold.who.name) is told. What it already started may still be running."
+        if hold.isCommand || hold.who == .terminal { return "Free it, and its command goes on: Brow does not stop it." }
+        return "Free it, and \(hold.who.name) is told. What it already started may still run."
     }
 
     static func spoken(_ thing: SharedThing, at now: Date) -> String {

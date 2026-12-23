@@ -223,7 +223,7 @@ struct SharedThingView: View {
             ForEach(Array(thing.line.enumerated()), id: \.element.block) { index, turn in
                 VStack(spacing: 0) {
                     if index > 0 { AgentDivider() }
-                    TurnRow(turn: turn, number: index + 1, start: AgentsWords.start(starts.map { $0[index] }, in: thing, at: model.now),
+                    TurnRow(turn: turn, number: index + 1, start: AgentsWords.start(starts.map { $0[index] }, isNext: index == 0, in: thing, at: model.now),
                             isFocused: turn.who.session.map { section.focus == .session($0, row: turn.block) } ?? false) {
                         if let session = turn.who.session { section.press(.session(session, row: turn.block)) }
                     }

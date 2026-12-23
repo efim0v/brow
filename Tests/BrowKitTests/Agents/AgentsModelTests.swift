@@ -76,6 +76,62 @@ final class AgentsModelTests: XCTestCase {
         XCTAssertEqual(model.flights, [reading.talks[1].id: .init(message: "m-9", fromA: false)])
     }
 
+    /// It was done; only the look after it failed. Shown undone, it would be done a second time.
+    func testAnActionStaysDoneWhenTheLookAfterItFails() async {
+        let bus = MadeUpBus()
+        let model = await open(bus)
+        bus.failingReads = 1
+        model.perform(.free("test-box", model.reading.things[0].hold!))
+        await settle(until: { model.problem != nil })
+        XCTAssertNil(model.refusal)
+        XCTAssertEqual(model.reading.things[0].hold?.who, .session(M.media))
+        XCTAssertEqual(model.reading.things[0].past.first?.how, .taken)
+    }
+
+    /// Every write of every session is a look. Nothing moves for it unless something is new: the
+    /// strips step with the minute, and a time reckoned anew is the same time.
+    func testALookThatBringsNothingNewMovesNothing() async {
+        var clock = M.now.addingTimeInterval(5)
+        let bus = MadeUpBus()
+        let model = M.model(nil, source: bus) { clock }
+        model.panelChanged(open: true)
+        await settle(until: { model.isRead })
+        XCTAssertEqual(model.now, M.now)
+        var published = 0
+        let watch = model.objectWillChange.sink { published += 1 }
+        for step in 1...3 {
+            clock += 9
+            var again = M.evening
+            let hold = again.things[0].hold!
+            again.things[0].hold = .init(who: hold.who, purpose: hold.purpose, from: hold.from, until: hold.until! + Double(step) * 0.004)
+            let reads = bus.reads
+            bus.set(again)
+            await settle(until: { bus.reads > reads })
+            await settle(until: { false }, within: 0.05)
+        }
+        XCTAssertEqual(published, 0)
+        clock = M.at(19, 11).addingTimeInterval(1)
+        model.refresh()
+        XCTAssertEqual(model.now, M.at(19, 11))
+        withExtendedLifetime(watch) {}
+    }
+
+    /// The timer counts the minutes of a Mac that is awake. After sleep the clock is looked at again.
+    func testAfterSleepItIsTheRightTimeAtOnce() async {
+        var clock = M.now
+        let model = M.model(source: MadeUpBus()) { clock }
+        model.isInView(true)
+        clock = M.at(23, 40)
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didWakeNotification, object: nil)
+        await settle(until: { model.now == M.at(23, 40) })
+        XCTAssertEqual(model.now, M.at(23, 40))
+        model.isInView(false)
+        clock = M.at(23, 50)
+        NotificationCenter.default.post(name: .NSSystemClockDidChange, object: nil)
+        await settle(until: { model.now == clock }, within: 0.1)
+        XCTAssertEqual(model.now, M.at(23, 40), "nobody looks")
+    }
+
     func testAStoreThatCannotBeReadKeepsWhatWasShown() async {
         let bus = MadeUpBus()
         let model = await open(bus)

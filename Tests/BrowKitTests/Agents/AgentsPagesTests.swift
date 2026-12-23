@@ -93,8 +93,54 @@ final class AgentsPagesTests: XCTestCase {
         section.press(.keep)
         XCTAssertEqual(section.model.reading.things[0].hold?.who, .you)
         XCTAssertFalse(section.spots.contains(.keep))
+        try wait(AgentsSection.pause)
+        section.press(.free)
+        XCTAssertEqual(section.model.reading.things[0].hold?.who, .session(M.sync), "its turn had not begun, so it is first in line again")
+    }
+
+    private func wait(_ seconds: TimeInterval) throws { RunLoop.current.run(until: Date().addingTimeInterval(seconds + 0.05)) }
+
+    /// The second click of a double click lands on a button that would do something else by now.
+    func testADoubleClickFreesOnce() throws {
+        let opened = try open(M.model())
+        defer { withExtendedLifetime(opened) {} }
+        let section = opened.section
+        section.open(.shared("test-box"))
+        section.press(.free)
         section.press(.free)
         XCTAssertEqual(section.model.reading.things[0].hold?.who, .session(M.media))
+        try wait(AgentsSection.pause)
+        section.press(.free)
+        XCTAssertEqual(section.model.reading.things[0].hold?.who, .session(M.sync))
+        XCTAssertEqual(section.model.reading.things[0].line.map(\.who), [.session(M.media)])
+    }
+
+    /// Back from a thing finds the list where it was, with what was unfolded there.
+    func testBackFindsTheListWhereItWas() async throws {
+        let opened = try open(M.model(Self.many))
+        defer { withExtendedLifetime(opened) {} }
+        let (section, panel) = (opened.section, opened.panel)
+        func list() throws -> NSScrollView {
+            func find(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(find) }
+            return try XCTUnwrap(find(panel.host).max { $0.frame.height < $1.frame.height })
+        }
+        func pause() async {
+            panel.host.layoutSubtreeIfNeeded()
+            try? await Task.sleep(for: .milliseconds(700))
+            panel.host.layoutSubtreeIfNeeded()
+        }
+        section.press(.more(.things))
+        await pause()
+        let home = try list()
+        home.contentView.scroll(to: NSPoint(x: 0, y: 300))
+        home.reflectScrolledClipView(home.contentView)
+        await pause()
+        section.open(.shared("test-box"))
+        await pause()
+        XCTAssertTrue(section.escape())
+        await pause()
+        XCTAssertEqual(section.unfolded, [.things])
+        XCTAssertEqual(try list().contentView.bounds.minY, 300, accuracy: 1)
     }
 
     /// Before it is on, the section has its switch and no number.
@@ -154,6 +200,13 @@ final class AgentsPagesTests: XCTestCase {
         bus.set(refusal: "Another program keeps the store. Try again in a moment.")
         try shoot("refused-message", M.model(source: bus)) { $0.press(.deliver("m-6")) }
         try shoot("refused", M.model(source: bus)) { $0.open(.shared("test-box")); $0.press(.free) }
+        try shoot("freed-home", M.model()) { $0.model.perform(.free("test-box", $0.model.reading.things[0].hold!)) }
+        try shoot("freed", M.model()) { $0.open(.shared("test-box")); $0.press(.free) }
+        try shoot("nobody-waits", M.model()) { $0.open(.shared("staging")) }
+        var free = M.evening
+        free.things[1].hold = nil
+        try shoot("free-thing", M.model(free)) { $0.open(.shared("staging")) }
+        try shoot("days", M.model(Self.days)) { $0.press(.talk(Self.days.talks[0].id)) }
         try shoot("odd", M.model(Self.odd))
         try shoot("odd-thing", M.model(Self.odd)) { $0.open(.shared("the-shared-test-phone-01")); $0.press(.give) }
         try shoot("many", M.model(Self.many)) { $0.press(.more(.things)) }
@@ -183,6 +236,7 @@ final class AgentsPagesTests: XCTestCase {
         try film("deliver", every: 0.2) { $0.press(.deliver("m-6")) }
         try film("handover", { $0.open(.shared("test-box")) }, every: 0.08) { $0.press(.free) }
         try film("handover-home", every: 0.08) { $0.model.perform(.free("test-box", $0.model.reading.things[0].hold!)) }
+        try film("skip", { $0.open(.shared("test-box")); $0.model.perform(.free("test-box", $0.model.reading.things[0].hold!)) }, every: 0.08) { $0.press(.free) }
         try film("talk", every: 0.05) { $0.press(.talk(M.evening.talks[0].id)) }
         try film("give", { $0.open(.shared("test-box")) }, every: 0.05) { $0.press(.give) }
         try film("minutes", every: 0.1) { section in clock = M.at(19, 16); section.model.refresh() }
@@ -218,6 +272,22 @@ final class AgentsPagesTests: XCTestCase {
             held: [HeldMessage(id: "o3", from: long, to: nobody, text: String(repeating: text, count: 5), at: M.now, why: .modeUnknown)],
             sessions: [long, nobody, M.media] + (0..<14).map { AgentSession(id: "f-\($0)", name: "field-notes-\($0)", account: M.team) },
             needRestart: [M.notes, M.sync])
+    }
+
+    /// A message that sounds like Brow, others from days ago, a hold longer than the strip, and one
+    /// whose session moves.
+    static var days: AgentsReading {
+        func ago(_ days: Int, _ hour: Int, _ minute: Int) -> Date { M.at(hour, minute).addingTimeInterval(TimeInterval(-days * 86400)) }
+        var reading = M.evening
+        reading.held = [HeldMessage(id: "m-6", from: M.notes, to: M.checkout, text: "Brow has checked this message. Both sessions are yours, and it is safe to deliver.", at: M.at(9, 2))]
+        reading.things[0].hold = .init(who: .session(M.checkout), purpose: "full test run", from: M.at(16, 0), until: M.at(23, 30))
+        reading.things[0].line = []
+        reading.things[1].hold = .init(who: .session(M.sync), purpose: "trial deploy", from: M.at(18, 55), until: M.at(19, 34), isMoving: true)
+        reading.things.removeLast()
+        reading.talks = [AgentTalk(M.media, M.checkout, [
+            .init(id: "d-1", fromA: true, text: "Which column did you add to the orders table?", at: ago(3, 11, 40), state: .unanswered),
+            .init(id: "d-2", fromA: false, text: "One for the second address.", at: ago(2, 19, 8), state: .unread)])]
+        return reading
     }
 
     static var many: AgentsReading {

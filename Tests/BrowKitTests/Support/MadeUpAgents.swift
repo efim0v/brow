@@ -36,7 +36,7 @@ enum MadeUpAgents {
         box.past = [.init(who: .session(sync), purpose: "merge tests", from: at(18, 18), to: at(18, 41), how: .returned),
                     .init(who: .session(media), purpose: "load test", from: at(15, 10), to: at(16, 10), how: .ranOut),
                     .init(who: .session(checkout), purpose: "quick check", from: at(11, 2), to: at(11, 40), how: .taken)]
-        let staging = SharedThing(name: "staging", about: "the staging stand, one deploy at a time",
+        let staging = SharedThing(name: "staging", about: "the staging server, one deploy at a time",
                                   hold: .init(who: .session(sync), purpose: "trial deploy", from: at(18, 55), until: at(19, 14)),
                                   past: [.init(who: .session(checkout), purpose: "deploy", from: at(17, 20), to: at(17, 42), how: .returned)])
         let builds = SharedThing(name: "mac-builds", about: "heavy builds on this Mac, one at a time",
@@ -73,6 +73,8 @@ final class MadeUpBus: AgentsSource, @unchecked Sendable {
     private var reading: AgentsReading
     private var refusal: String?
     private var problem: String?
+    /// The next looks fail, the actions do not.
+    var failingReads = 0
     private var changed: (@Sendable () -> Void)?
     private(set) var reads = 0
     private(set) var calls: [String] = []
@@ -95,6 +97,10 @@ final class MadeUpBus: AgentsSource, @unchecked Sendable {
         try lock.withLock {
             reads += 1
             if let problem { throw Refused(errorDescription: problem) }
+            if failingReads > 0 {
+                failingReads -= 1
+                throw Refused(errorDescription: "Another program keeps the store.")
+            }
             return reading
         }
     }
@@ -127,18 +133,16 @@ final class MadeUpBus: AgentsSource, @unchecked Sendable {
         }
     }
     func drop(_ message: String) throws { try act("drop \(message)") { $0.held.removeAll { $0.id == message } } }
-    func takeBack(_ thing: String) throws {
-        try act("takeBack \(thing)") { reading in
-            if let hold = reading.thing(thing)?.hold { AgentsChange.free(thing, hold).apply(to: &reading, at: MadeUpAgents.now) }
-        }
+    func takeBack(_ thing: String, from hold: SharedThing.Hold) throws {
+        try act("takeBack \(thing)") { AgentsChange.free(thing, hold).apply(to: &$0, at: MadeUpAgents.now) }
     }
-    func give(_ thing: String, to session: String) throws {
+    func give(_ thing: String, from hold: SharedThing.Hold?, to session: String) throws {
         try act("give \(thing) \(session)") { reading in
             guard let session = reading.sessions.first(where: { $0.id == session }) else { return }
-            AgentsChange.give(thing, reading.thing(thing)?.hold, to: session).apply(to: &reading, at: MadeUpAgents.now)
+            AgentsChange.give(thing, hold, to: session).apply(to: &reading, at: MadeUpAgents.now)
         }
     }
-    func keepForUser(_ thing: String) throws {
-        try act("keep \(thing)") { reading in AgentsChange.keep(thing, reading.thing(thing)?.hold).apply(to: &reading, at: MadeUpAgents.now) }
+    func keepForUser(_ thing: String, from hold: SharedThing.Hold?) throws {
+        try act("keep \(thing)") { AgentsChange.keep(thing, hold).apply(to: &$0, at: MadeUpAgents.now) }
     }
 }

@@ -95,7 +95,8 @@ final class BusAgentsTests: XCTestCase {
         _ = try bus.takeNews(for: media)
         mac.pass(minutes: 5)
 
-        try agents.give("test-box", to: "s-2")
+        func hold() throws -> SharedThing.Hold? { try agents.read().thing("test-box")?.hold }
+        try agents.give("test-box", from: hold(), to: "s-2")
         var thing = try XCTUnwrap(try agents.read().thing("test-box"))
         XCTAssertEqual(thing.hold?.state, .offered)
         XCTAssertEqual(thing.hold?.who.name, "media-upload")
@@ -103,17 +104,17 @@ final class BusAgentsTests: XCTestCase {
         XCTAssertEqual(thing.past.first?.who.name, "checkout-redesign")
         XCTAssertEqual(thing.past.first?.mayStillRun, true)
 
-        try agents.keepForUser("test-box")
+        try agents.keepForUser("test-box", from: hold())
         thing = try XCTUnwrap(try agents.read().thing("test-box"))
         XCTAssertEqual(thing.hold?.who, .you)
         XCTAssertNil(thing.hold?.until)
 
-        try agents.takeBack("test-box")
+        try agents.takeBack("test-box", from: XCTUnwrap(hold()))
         XCTAssertNil(try agents.read().thing("test-box")?.hold)
 
         mac.close("s-2")
-        XCTAssertThrowsError(try agents.give("test-box", to: "s-2")) {
-            XCTAssertEqual($0.localizedDescription, "That session is not open any more, so nothing changed.")
+        XCTAssertThrowsError(try agents.give("test-box", from: nil, to: "s-2")) {
+            XCTAssertEqual($0.localizedDescription, "That session is not open any more, so nothing was changed.")
         }
     }
 
@@ -134,6 +135,78 @@ final class BusAgentsTests: XCTestCase {
             XCTAssertEqual(thing.line.map(\.id), real.line.map(\.id))
             XCTAssertEqual(thing.past.first?.how, real.past.first?.how)
         }
+    }
+
+    /// The page still shows one session when the next one has begun: the click is about the first.
+    func testAClickNeverHitsTheNextSession() throws {
+        let checkout = mac.session("s-1", folder: "checkout-redesign"), media = mac.session("s-2", folder: "media-upload")
+        _ = try bus.reserve(wish(48, "full test run"), by: checkout)
+        _ = try bus.reserve(wish(10, "check the upload"), by: media)
+        let seen = try XCTUnwrap(try agents.read().thing("test-box")?.hold)
+        mac.pass(minutes: 1)
+        _ = try bus.release("test-box", by: checkout)
+        _ = try bus.reserve(wish(10, "check the upload"), by: media)
+        let s2 = AgentSession(id: "s-2", name: "media-upload")
+        for change in [AgentsChange.free("test-box", seen), .give("test-box", seen, to: s2), .keep("test-box", seen)] {
+            XCTAssertThrowsError(try agents.perform(change)) {
+                XCTAssertEqual($0.localizedDescription, "Meanwhile media-upload has it, so nothing was changed.")
+            }
+        }
+        let thing = try XCTUnwrap(try agents.read().thing("test-box"))
+        XCTAssertEqual(thing.hold?.who.name, "media-upload")
+        XCTAssertEqual(thing.hold?.state, .held)
+        XCTAssertEqual(thing.past.map(\.how), [.returned])
+        _ = try bus.release("test-box", by: media)
+        XCTAssertThrowsError(try agents.perform(.free("test-box", try XCTUnwrap(thing.hold)))) {
+            XCTAssertEqual($0.localizedDescription, "It was given back meanwhile, so nothing was changed.")
+        }
+    }
+
+    /// Two actions one after another, the second before the bus has answered the first: it is about
+    /// what the first one brings.
+    func testASecondClickMayComeBeforeTheAnswer() throws {
+        let checkout = mac.session("s-1", folder: "checkout-redesign"), media = mac.session("s-2", folder: "media-upload"),
+            sync = mac.session("s-3", folder: "offline-sync")
+        for (asker, purpose) in [(checkout, "full test run"), (media, "check the upload"), (sync, "try the migration")] { _ = try bus.reserve(wish(10, purpose), by: asker) }
+        mac.pass(minutes: 5)
+        var shown = try agents.read()
+        let free = AgentsChange.free("test-box", try XCTUnwrap(shown.thing("test-box")?.hold))
+        free.apply(to: &shown, at: mac.now)
+        let skip = AgentsChange.free("test-box", try XCTUnwrap(shown.thing("test-box")?.hold))
+        skip.apply(to: &shown, at: mac.now)
+        mac.pass(minutes: 0.05)
+        try agents.perform(free)
+        try agents.perform(skip)
+        let thing = try XCTUnwrap(shown.thing("test-box")), real = try XCTUnwrap(try agents.read().thing("test-box"))
+        XCTAssertEqual(real.hold?.who.name, "offline-sync")
+        XCTAssertEqual(real.line.map(\.who.name), ["media-upload"])
+        XCTAssertEqual(thing.hold?.who, real.hold?.who)
+        XCTAssertEqual(thing.line.map(\.who), real.line.map(\.who))
+        XCTAssertEqual(real.past.count, 1)
+    }
+
+    /// Its own time runs out before the five minutes do: that is the end the bus knows.
+    func testAClosedSessionEndsWithItsTime() throws {
+        _ = try bus.reserve(wish(48, "full test run"), by: mac.session("s-1", folder: "checkout-redesign"))
+        mac.pass(minutes: 46)
+        mac.close("s-1")
+        let hold = try XCTUnwrap(try agents.read().thing("test-box")?.hold)
+        XCTAssertEqual(try XCTUnwrap(hold.endsBecauseClosed).timeIntervalSince(mac.now), 120, accuracy: 2)
+        mac.pass(minutes: 2.1)
+        XCTAssertNil(try agents.read().thing("test-box")?.hold)
+    }
+
+    /// While Brow moves a session its clock stands: nothing runs out, and it is not "closed".
+    func testASessionThatMovesKeepsItsTime() throws {
+        _ = try bus.reserve(wish(48, "full test run"), by: mac.session("s-1", folder: "checkout-redesign"))
+        mac.pass(minutes: 40)
+        try bus.store.recordMove(from: "s-1", to: "s-1-moved")
+        mac.close("s-1")
+        mac.pass(minutes: 9)
+        let hold = try XCTUnwrap(try agents.read().thing("test-box")?.hold)
+        XCTAssertTrue(hold.isMoving)
+        XCTAssertNil(hold.endsBecauseClosed)
+        XCTAssertEqual(try XCTUnwrap(hold.until).timeIntervalSince(mac.now), 8 * 60, accuracy: 2)
     }
 
     func testAClosedSessionHasFiveMinutes() throws {
@@ -161,15 +234,90 @@ final class BusAgentsTests: XCTestCase {
         withExtendedLifetime(watching) {}
     }
 
+    /// The whole way: two `brow bus with` in processes of their own, the store between them, and
+    /// an open panel that nobody tells to look.
+    @MainActor
+    func testTheScreenFollowsTwoCommandsInTwoProcesses() async throws {
+        let tool = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("brow")
+        try FileManager.default.createDirectory(at: folder.root, withIntermediateDirectories: true)
+        func launch(_ purpose: String) throws -> Process {
+            let process = Process(), end = folder.root.appendingPathComponent(purpose)
+            process.executableURL = tool
+            process.arguments = ["bus", "with", "staging", "--minutes", "5", "--for", purpose, "--about", "one deploy at a time", "--",
+                                 "/bin/sh", "-c", "for i in $(seq 600); do [ -e \"$0\" ] && exit 0; sleep 0.05; done", end.path]
+            process.environment = ["BROW_STATE_DIR": folder.root.path, "HOME": folder.root.path, "CFFIXED_USER_HOME": folder.root.path, "PATH": "/usr/bin:/bin"]
+            process.standardInput = FileHandle.nullDevice
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+            return process
+        }
+        func end(_ purpose: String) { FileManager.default.createFile(atPath: folder.root.appendingPathComponent(purpose).path, contents: nil) }
+        let model = AgentsModel(source: BusAgents(folder: folder) { _ in [] })
+        model.panelChanged(open: true)
+        defer { model.panelChanged(open: false) }
+        func thing() -> SharedThing? { model.reading.thing("staging") }
+        func eventually(_ what: String, _ condition: () -> Bool) async {
+            for _ in 0..<1500 where !condition() { try? await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertTrue(condition(), "\(what): \(String(describing: thing()))")
+        }
+
+        let first = try launch("deploy")
+        await eventually("the first has it") { thing()?.hold?.purpose == "deploy" && thing()?.hold?.state == .held }
+        XCTAssertEqual(thing()?.hold?.who, .terminal)
+        XCTAssertEqual(thing()?.hold?.isCommand, true)
+        XCTAssertEqual(AgentsWords.trailing(try XCTUnwrap(thing()), at: model.now).text, "5 min left")
+        let second = try launch("tests")
+        await eventually("the second waits") { thing()?.line.map(\.purpose) == ["tests"] }
+
+        // Freed by the user: the second starts, and the first goes on, which the screen says.
+        model.perform(.free("staging", try XCTUnwrap(thing()?.hold)))
+        await eventually("the second has it") { thing()?.hold?.purpose == "tests" && thing()?.hold?.state == .held && thing()?.hold?.isGuess == false }
+        XCTAssertNil(model.refusal)
+        XCTAssertTrue(first.isRunning)
+        XCTAssertEqual(AgentsWords.warning(try XCTUnwrap(thing()), at: model.now), "a command may still be running there")
+        end("deploy")
+        first.waitUntilExit()
+        end("tests")
+        second.waitUntilExit()
+        await eventually("nobody has it") { thing() != nil && thing()?.hold == nil }
+        XCTAssertEqual(thing()?.past.map(\.how), [.returned, .taken])
+        XCTAssertNil(AgentsWords.warning(try XCTUnwrap(thing()), at: model.now), "its command is over")
+    }
+
     func testADamagedStoreIsReadAgainWhenItIsPutRight() throws {
         let broken = HarnessFolder(root: folder.root.appendingPathComponent("broken"))
         try FileManager.default.createDirectory(at: broken.root, withIntermediateDirectories: true)
         try Data(repeating: 7, count: 9000).write(to: broken.database)
         let agents = BusAgents(folder: broken, context: mac.context) { _ in [] }
         XCTAssertThrowsError(try agents.read())
-        XCTAssertThrowsError(try agents.takeBack("test-box"))
+        XCTAssertThrowsError(try agents.keepForUser("test-box", from: nil))
         try FileManager.default.removeItem(at: broken.database)
         XCTAssertNoThrow(try agents.read())
+    }
+
+    /// Somebody new sees what the section is for, before anything of Brow is in an account; and
+    /// the switch elsewhere turns it over.
+    @MainActor
+    func testTheSectionIsThereBeforeItIsOn() async throws {
+        final class Switch: @unchecked Sendable { var isOn = false }
+        let turned = Switch(), store = try MadeUpLimits.store(now: MadeUpLimits.morning(), appDir: folder.root.path)
+        let host = AgentsHost(model: MadeUpAgents.model(nil))
+        host.model.isShown = false
+        func until(_ condition: () -> Bool) async {
+            for _ in 0..<600 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
+        }
+        host.start(store: store, isOn: { _ in turned.isOn }, turnOn: { turned.isOn = true })
+        await until { host.model.isShown }
+        XCTAssertTrue(host.model.isShown)
+        XCTAssertFalse(host.model.isOn)
+        host.section.press(.main)
+        await until { turned.isOn }
+        XCTAssertTrue(host.model.isOn && turned.isOn)
+        turned.isOn = false
+        host.toolsChanged()
+        await until { !host.model.isOn }
+        XCTAssertFalse(host.model.isOn)
     }
 
     @MainActor

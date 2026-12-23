@@ -62,6 +62,16 @@ final class AgentsReadingTests: XCTestCase {
         }
     }
 
+    /// What does not end on the strip does not look as if it did.
+    func testABlockGoesOnBeyondTheStrip() {
+        XCTAssertEqual(TimeBlock.blocks(of: box, at: now).map(\.goesOn), [false, false, false, false])
+        var thing = box
+        thing.hold = .init(who: .session(M.checkout), purpose: "", from: M.at(16, 0), until: M.at(23, 30))
+        let block = TimeBlock.blocks(of: thing, at: now).last!
+        XCTAssertTrue(block.beganBefore && block.goesOn)
+        XCTAssertEqual(TimeBlock.blocks(of: M.evening.things[2], at: now).last?.goesOn, true, "the user said no end")
+    }
+
     func testMarksAreHalfHoursWithRoom() {
         XCTAssertEqual(TimeScale(now: now).marks, [M.at(19, 30), M.at(20, 0), M.at(20, 30), M.at(21, 0)])
         XCTAssertEqual(TimeScale(now: M.at(19, 16)).marks.first, M.at(19, 0))
@@ -78,6 +88,36 @@ final class AgentsReadingTests: XCTestCase {
         XCTAssertEqual(reading, same)
     }
 
+    /// Whose turn has not begun keeps its place, and its block, whatever the user does with the thing.
+    func testSkippingChangesTheOrderAndNobodyIsLost() {
+        var reading = M.evening
+        AgentsChange.free("test-box", box.hold!).apply(to: &reading, at: now)
+        reading = reading.following(M.evening)
+        let offered = reading.things[0]
+        XCTAssertTrue(offered.canSkip)
+        let skip = AgentsChange.free("test-box", offered.hold!)
+        XCTAssertEqual(skip.note(in: reading), "offline-sync goes first.")
+        skip.apply(to: &reading, at: now)
+        reading = reading.following(AgentsReading(things: [offered]))
+        XCTAssertEqual(reading.things[0].hold?.who, .session(M.sync))
+        XCTAssertEqual(reading.things[0].line.map(\.who), [.session(M.media)])
+        XCTAssertEqual(reading.things[0].line[0].block, offered.hold?.block)
+        XCTAssertEqual(reading.things[0].past.count, offered.past.count, "that was no turn")
+        let ids = TimeBlock.blocks(of: reading.things[0], at: now).map(\.id)
+        XCTAssertEqual(Set(ids).count, ids.count)
+        // The bus gives the place another number: the row stays the same one.
+        var real = reading
+        real.things[0].line = [.init(id: 71, who: .session(M.media), purpose: "check the upload", minutes: 10)]
+        XCTAssertEqual(real.following(reading).things[0].line[0].block, offered.hold?.block)
+
+        var alone = offered
+        alone.line = []
+        XCTAssertFalse(SharedThingRows(alone, sessions: [], unfolded: []).spots(isGiving: false).contains(.free))
+        var same = AgentsReading(things: [alone])
+        AgentsChange.free("test-box", alone.hold!).apply(to: &same, at: now)
+        XCTAssertEqual(same.things[0], alone)
+    }
+
     func testGivingTakesTheSessionOutOfTheLine() {
         var reading = M.evening
         AgentsChange.give("test-box", box.hold, to: M.sync).apply(to: &reading, at: now)
@@ -89,6 +129,10 @@ final class AgentsReadingTests: XCTestCase {
         AgentsChange.keep("test-box", thing.hold).apply(to: &reading, at: now)
         XCTAssertEqual(reading.things[0].hold?.who, .you)
         XCTAssertEqual(reading.things[0].past.count, 4, "an offer nobody took was no turn")
+        XCTAssertEqual(reading.things[0].line.map(\.who), [.session(M.sync), .session(M.media)], "it had asked")
+        AgentsChange.give("test-box", reading.things[0].hold, to: M.notes).apply(to: &reading, at: now)
+        AgentsChange.keep("test-box", reading.things[0].hold).apply(to: &reading, at: now)
+        XCTAssertEqual(reading.things[0].line.map(\.who), [.session(M.sync), .session(M.media)], "this one never asked")
     }
 
     // MARK: - Words
@@ -99,12 +143,48 @@ final class AgentsReadingTests: XCTestCase {
         XCTAssertEqual(AgentsWords.minutes(65), "1 h 5 min")
         XCTAssertEqual(AgentsWords.minutes(120), "2 h")
         XCTAssertEqual(AgentsWords.under(box, at: now), "**media-upload** is next, about \(AgentsWords.time(M.at(19, 34))) · then **offline-sync**")
+        // Between two minutes it is what one counts on the clock.
+        XCTAssertEqual(AgentsWords.left(until: M.at(19, 34).addingTimeInterval(40), at: now), 24)
+        XCTAssertEqual(AgentsWords.trailing(M.thing("x", held: M.media), at: M.at(19, 33)).text, "1 min left")
         XCTAssertEqual(AgentsWords.footer(M.evening), "3 shared things in use · 2 sessions wait")
         XCTAssertEqual(AgentsWords.footer(AgentsReading(sessions: [M.media])), "1 session open")
         var reading = M.evening
         reading.needRestart = [M.notes]
         XCTAssertTrue(AgentsWords.footer(reading).hasSuffix(" · 1 needs a restart"))
         XCTAssertFalse(AgentsWords.spoken(box, at: now).contains("*"))
+    }
+
+    /// Freed and kept for the next one is not free, and what the last one left running is said first.
+    func testAThingKeptForTheNextOne() {
+        var reading = M.evening
+        AgentsChange.free("test-box", box.hold!).apply(to: &reading, at: now)
+        let thing = reading.things[0]
+        XCTAssertEqual(AgentsWords.trailing(thing, at: now).text, "kept 10 min")
+        XCTAssertEqual(AgentsWords.trailing(thing, at: now).tone, .plain)
+        XCTAssertEqual(AgentsWords.under(thing, at: now), "not started yet · then **offline-sync**")
+        XCTAssertEqual(AgentsWords.warning(thing, at: now), "checkout-redesign's run may still be going")
+        XCTAssertEqual(AgentsWords.consequence(thing), "media-upload has not started yet. Skip it, and offline-sync goes first.")
+        XCTAssertTrue(AgentsWords.spoken(thing, at: now).contains("It is kept for media-upload"))
+        XCTAssertEqual(AgentsReading(things: [thing]).inUse, 1)
+        // A command is not woken: it starts by itself.
+        let run = SharedThing(name: "staging", about: "", hold: .init(who: .terminal, purpose: "deploy", state: .offered, from: now, until: M.at(19, 20), isCommand: true))
+        XCTAssertEqual(AgentsWords.trailing(run, at: now).text, "starts now")
+        XCTAssertTrue(AgentsWords.consequence(run).hasPrefix("The command has not started yet."))
+        var moving = M.thing("staging", held: M.sync)
+        moving.hold = .init(who: .session(M.sync), purpose: "", from: now, until: M.at(19, 30), isMoving: true)
+        XCTAssertEqual(AgentsWords.trailing(moving, at: now).text, "moves to another account")
+    }
+
+    /// Another day than today is always said.
+    func testMomentsSayTheirDay() {
+        let days = now.addingTimeInterval(-2 * 86400)
+        XCTAssertEqual(AgentsWords.moment(M.at(9, 0), at: now), AgentsWords.time(M.at(9, 0)))
+        XCTAssertEqual(AgentsWords.moment(days, at: now), days.formatted(.dateTime.day().month(.abbreviated)) + ", " + AgentsWords.time(days))
+        XCTAssertTrue(AgentsWords.spokenMoment(days, at: now).hasPrefix("on "))
+        XCTAssertTrue(AgentsWords.range(days, days + 600, at: now).hasPrefix(days.formatted(.dateTime.day().month(.abbreviated))))
+        XCTAssertEqual(AgentsWords.sent(M.at(19, 9), at: now), AgentsWords.time(M.at(19, 9)))
+        XCTAssertEqual(AgentsWords.sent(M.at(9, 0), at: now), AgentsWords.time(M.at(9, 0)) + ", 10 h ago")
+        XCTAssertTrue(AgentsWords.sent(days, at: now).hasSuffix(", 2 days ago"))
     }
 
     // MARK: - Long lists
@@ -120,9 +200,21 @@ final class AgentsReadingTests: XCTestCase {
         XCTAssertEqual(rows.things.count, 3)
         XCTAssertEqual(rows.moreThings, "40 more are free")
         XCTAssertEqual(rows.talks.count, 12)
-        XCTAssertEqual(Set(rows.spots).count, rows.spots.count)
+        XCTAssertEqual(Set(rows.spots()).count, rows.spots().count)
         let open = AgentsHomeRows(reading, at: now, unfolded: [.held, .things, .talks])
-        XCTAssertEqual(open.spots.count, 9 * 2 + 1 + 3 + 1 + 40 + 40 + 1)
+        XCTAssertEqual(open.spots().count, 9 * 2 + 1 + 3 + 1 + 40 + 40 + 1)
         XCTAssertEqual(AgentsHomeRows(M.evening, at: now, unfolded: []).freeThings, [])
+    }
+
+    /// Whatever can be clicked is on the keys' way too.
+    func testTheKeysReachTheRestOfAText() {
+        var reading = M.evening
+        reading.held = [HeldMessage(id: "h", from: M.notes, to: M.media, text: String(repeating: "word ", count: 100), at: now)]
+        reading.talks = [AgentTalk(M.media, M.sync, (0..<20).map { .init(id: "t\($0)", fromA: true, text: "", at: now) })]
+        let talk = reading.talks[0].id
+        let spots = AgentsHomeRows(reading, at: now, unfolded: []).spots(talk: talk)
+        XCTAssertEqual(Array(spots.prefix(3)), [.more(.text("h")), .deliver("h"), .drop("h")])
+        XCTAssertEqual(Array(spots.suffix(4)), [.talk(talk), .session(M.media, row: talk), .session(M.sync, row: talk), .more(.earlier(talk))])
+        XCTAssertEqual(reading.talks[0].earlier, 12)
     }
 }

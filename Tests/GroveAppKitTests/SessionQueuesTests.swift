@@ -190,6 +190,31 @@ final class SessionQueuesTests: XCTestCase {
         XCTAssertFalse(state.queueKey(.down))
     }
 
+    /// The launch form is worked by the keyboard alone too: a session goes on elsewhere without the mouse.
+    func testTheKeysChooseTheAccountsOfTheLaunchForm() {
+        let state = state()
+        state.beginResume(SessionRef(sessionId: "s1", cwd: "/ws", accountName: "work", title: "t", isLive: false, lastActivity: Date()))
+        XCTAssertFalse(state.queueKey(.toggle), "nothing has the focus yet")
+        XCTAssertTrue(state.queueKey(.down))
+        XCTAssertEqual(state.queues.focus, "work")
+        XCTAssertTrue(state.queueKey(.toggle))
+        XCTAssertEqual(state.launchRequest?.order.accounts, [], "clicked away: the next one is where it starts")
+        for _ in 0..<9 { _ = state.queueKey(.down) }
+        XCTAssertEqual(state.queues.focus, "team", "the step on credits is not shown here")
+        _ = state.queueKey(.toggle)
+        XCTAssertEqual(state.launchRequest?.account, "team")
+        _ = state.queueKey(.down)
+        _ = state.queueKey(.toggle)
+        _ = state.queueKey(.raise)
+        XCTAssertEqual(state.launchRequest?.order.accounts, [state.queues.focus, "team"])
+        XCTAssertEqual(state.launchRequest?.hasNewOrder, true)
+        state.cancelLaunch()
+        XCTAssertFalse(state.queueKey(.down))
+        state.beginResume(SessionRef(sessionId: "s1", cwd: "/ws", accountName: "work", title: "t", isLive: false, lastActivity: Date()))
+        XCTAssertNil(state.queues.focus)
+        XCTAssertEqual(state.launchRequest?.order.accounts, ["work"])
+    }
+
     // MARK: - The move
 
     func testAMoveShowsItsStepsAndKeepsTheCard() async {

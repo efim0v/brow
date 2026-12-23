@@ -24,6 +24,8 @@ public struct LaunchRequest: Identifiable, Equatable, Sendable {
     public var endsOnCredits = false
     /// The user has changed the accounts or their order in the form.
     public var hasNewOrder = false
+    /// Every account has been clicked away: the first click names the one to start on.
+    private var hasNoAccounts = false
     /// The account the session currently BELONGS to (== `account` for a new
     /// session). A resume as a different `account` opens a copy there.
     public var originAccount: String
@@ -50,4 +52,22 @@ public struct LaunchRequest: Identifiable, Equatable, Sendable {
     }
 
     public var isResume: Bool { sessionId != nil }
+
+    /// The accounts clicked so far.
+    var order: QueueOrder {
+        get { hasNoAccounts ? QueueOrder([]) : QueueOrder([account] + nextAccounts, endsOnCredits: endsOnCredits) }
+        set {
+            hasNoAccounts = newValue.accounts.isEmpty
+            hasNewOrder = true
+            endsOnCredits = newValue.endsOnCredits
+            guard let first = newValue.accounts.first else { return }
+            account = first
+            nextAccounts = Array(newValue.accounts.dropFirst())
+        }
+    }
+
+    /// A click on a row of its accounts.
+    mutating func toggle(_ row: String) {
+        if row == QueueListRow.credits { order.toggleCredits() } else { order.toggle(row) }
+    }
 }

@@ -11,8 +11,8 @@ import GroveCore
 struct LaunchFormScreen: View {
     @ObservedObject var state: AppState
     @ObservedObject private var queues: SessionQueues
-    @State private var request: LaunchRequest?
-    @State private var isEmpty = false
+    /// What it showed last: the request is gone while the form still slides away.
+    @State private var shown: LaunchRequest?
     @Environment(\.groveAccent) private var accent
     @Environment(\.isSnapshotRender) private var isSnapshotRender
 
@@ -21,7 +21,7 @@ struct LaunchFormScreen: View {
         _queues = ObservedObject(wrappedValue: state.queues)
     }
 
-    private var current: LaunchRequest? { request ?? state.launchRequest }
+    private var current: LaunchRequest? { state.launchRequest ?? shown }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -37,8 +37,7 @@ struct LaunchFormScreen: View {
                 Spacer()
             }
         }
-        .onAppear { if request == nil { request = state.launchRequest } }
-        .onChange(of: state.launchRequest) { _, new in if let new, new.id != request?.id { request = new } }
+        .onChange(of: state.launchRequest, initial: true) { _, new in if let new { shown = new } }
     }
 
     /// "acme-shop › checkout-redesign": the project, then where the session runs.
@@ -53,7 +52,7 @@ struct LaunchFormScreen: View {
             VStack(alignment: .leading, spacing: 6) {
                 SectionCaption(title: "ACCOUNTS, IN THE ORDER YOU CLICK THEM").padding(.leading, 2)
                 accountList(current)
-                Text(Self.hint(order(current).accounts.map(state.displayName(forAccountNamed:))))
+                Text(Self.hint(current.order.accounts.map(state.displayName(forAccountNamed:))))
                     .font(.system(size: 11.5)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 3).padding(.top, 3)
@@ -78,47 +77,22 @@ struct LaunchFormScreen: View {
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.defaultAction)
-                .disabled(order(current).accounts.isEmpty)
-                .opacity(order(current).accounts.isEmpty ? 0.4 : 1)
+                .disabled(current.order.accounts.isEmpty)
+                .opacity(current.order.accounts.isEmpty ? 0.4 : 1)
             }
         }
     }
 
     func start() {
-        guard let request = current, !order(request).accounts.isEmpty else { return }
+        guard let request = state.launchRequest, !request.order.accounts.isEmpty else { return }
         Task { await state.confirmLaunch(request) }
     }
 
     // MARK: - Accounts
 
-    /// The accounts clicked so far. None is a state of its own: every account has been clicked
-    /// away, and the first click names the one to start on.
-    private func order(_ current: LaunchRequest) -> QueueOrder {
-        isEmpty ? QueueOrder([]) : QueueOrder([current.account] + current.nextAccounts, endsOnCredits: current.endsOnCredits)
-    }
-
-    private func choose(_ order: QueueOrder, in current: LaunchRequest) {
-        var next = current
-        isEmpty = order.accounts.isEmpty
-        next.hasNewOrder = true
-        next.endsOnCredits = order.endsOnCredits
-        if let first = order.accounts.first {
-            next.account = first
-            next.nextAccounts = Array(order.accounts.dropFirst())
-        }
-        request = next
-    }
-
     private func accountList(_ current: LaunchRequest) -> some View {
-        QueueList(order: order(current), isSplit: false, rows: { rows($0, current) }, toggle: { account in
-            var order = order(current)
-            if account == QueueListRow.credits { order.toggleCredits() } else { order.toggle(account) }
-            choose(order, in: current)
-        }, move: { account, index in
-            var order = order(current)
-            order.move(account, to: index)
-            choose(order, in: current)
-        })
+        QueueList(order: current.order, isSplit: false, focus: queues.focus, rows: { rows($0, current) },
+                  toggle: { state.launchRequest?.toggle($0) }, move: { state.launchRequest?.order.move($0, to: $1) })
             .onAppear { queues.readObstacles(in: current.cwd, skipsPermissions: current.skipPermissions) }
     }
 
@@ -133,9 +107,8 @@ struct LaunchFormScreen: View {
         }
         let used = order.accounts.enumerated().compactMap { index, name in accounts[name].map { row($0, position: index + 1) } }
         let unused = state.accounts.filter { !order.accounts.contains($0.config.name) }.map { row($0, position: nil) }
-        // Only a queue that has the step already shows it here: it is added in the editor.
-        let stored = current.sessionId.map { queues.order(of: $0, runningAs: nil) }
-        guard let stored, stored.endsOnCredits else { return used + unused }
+        guard let session = current.sessionId, queues.showsCredits(in: current) else { return used + unused }
+        let stored = queues.order(of: session, runningAs: nil)
         // Unchanged, the queue goes round from the account it starts on, and ends where it did.
         let last = current.hasNewOrder ? nil : stored.accounts.last.map(state.displayName(forAccountNamed:))
         let credits = QueueListRow(id: QueueListRow.credits, kind: .credits, position: order.endsOnCredits ? used.count + 1 : nil, dot: nil,
@@ -162,7 +135,7 @@ struct LaunchFormScreen: View {
                 HStack(spacing: 2) {
                     ForEach(LaunchTarget.allCases, id: \.self) { target in
                         let on = current.target == target
-                        Button { request?.target = target } label: {
+                        Button { state.launchRequest?.target = target } label: {
                             Text(target.label).font(.system(size: 12, weight: on ? .semibold : .medium))
                                 .foregroundStyle(on ? .white : .white.opacity(0.6))
                                 .padding(.horizontal, 10).frame(height: 22)
@@ -177,19 +150,17 @@ struct LaunchFormScreen: View {
             }
             divider
             optionRow("Model") {
-                ModelPicker(model: Binding(get: { request?.model ?? current.model },
-                                           set: { request?.model = $0 }),
+                ModelPicker(model: Binding(get: { current.model }, set: { state.launchRequest?.model = $0 }),
                             accounts: state.config.accounts, size: .small, alignment: .trailing)
             }
             divider
             optionRow("Effort") {
-                EffortPicker(effort: Binding(get: { request?.effort ?? current.effort },
-                                             set: { request?.effort = $0 }),
+                EffortPicker(effort: Binding(get: { current.effort }, set: { state.launchRequest?.effort = $0 }),
                              model: current.model, size: .small)
             }
             divider
             optionRow("Skip permission prompts") {
-                Button { request?.skipPermissions.toggle() } label: {
+                Button { state.launchRequest?.skipPermissions.toggle() } label: {
                     ZStack(alignment: current.skipPermissions ? .trailing : .leading) {
                         Capsule().fill(current.skipPermissions ? accent : .white.opacity(0.18))
                         Circle().fill(.white).frame(width: 16, height: 16).padding(2)

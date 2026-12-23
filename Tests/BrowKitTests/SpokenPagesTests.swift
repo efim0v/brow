@@ -4,7 +4,9 @@
 import AppKit
 import SwiftUI
 import XCTest
+import DemoFixture
 @testable import GroveAppKit
+@testable import GroveCore
 @testable import BrowKit
 
 /// The panel as VoiceOver reads it, and with Increase Contrast.
@@ -45,7 +47,7 @@ final class SpokenPagesTests: XCTestCase {
         XCTAssertFalse(buttons.contains("Start session"))
         XCTAssertEqual(elements.filter { LaunchTarget.allCases.map(\.label).contains($0.name) && $0.isSelected }.map(\.name),
                        [try XCTUnwrap(world.state.launchRequest).target.label])
-        XCTAssertEqual(ProjectsFooterStatus.line(host: world.host, state: world.state, now: Date()), "↩ resume · esc back")
+        XCTAssertEqual(ProjectsFooterStatus.line(host: world.host, state: world.state, now: Date()), "space add or remove · ↩ resume")
         XCTAssertEqual(LaunchFormScreen.button(isResume: false), "Start session")
     }
 

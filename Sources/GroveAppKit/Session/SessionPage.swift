@@ -132,12 +132,8 @@ public enum SessionPageText {
 
     /// "14 Nov", and the year when it is another one.
     public static func day(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_US_POSIX")
-        format.calendar = calendar
-        format.timeZone = calendar.timeZone
-        format.dateFormat = calendar.isDate(date, equalTo: now, toGranularity: .year) ? "d MMM" : "d MMM yyyy"
-        return format.string(from: date)
+        let isThisYear = calendar.isDate(date, equalTo: now, toGranularity: .year)
+        return DateFormats.formatter(isThisYear ? "d MMM" : "d MMM yyyy", timeZone: calendar.timeZone, calendar: calendar.identifier).string(from: date)
     }
 
     /// "now", "6 min", "2 h 10 min", "3 d": how long a subagent has worked.

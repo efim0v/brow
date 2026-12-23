@@ -117,10 +117,10 @@ public struct SessionMove: Equatable, Sendable {
         }
     }
 
-    /// "Moved from Work just now", "Moved from Work at 02:14 · 3 s pause".
+    /// "Moved from Work just now", "Moved from Work at 02:14 · 3 s pause", "Moved from Work on Thu 02:14".
     static func movedText(from account: String, at date: Date, pause: TimeInterval?, now: Date, timeZone: TimeZone = .current) -> String {
         guard now.timeIntervalSince(date) >= 60 else { return "Moved from \(account) just now" }
-        return "Moved from \(account) at \(QueueClock.time(date, now: now, timeZone: timeZone))"
+        return "Moved from \(account) \(QueueClock.when(date, now: now, timeZone: timeZone))"
             + (pause.map { " · \(QueueClock.pause($0)) pause" } ?? "")
     }
 }

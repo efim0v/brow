@@ -17,7 +17,7 @@ extension AccountQueue.Reading {
                 kind = limit.name == "week" ? .week : .fiveHour
             }
             return Window(kind, used: limit.used, resetsAt: limit.resetsAt)
-        })
+        }, credits: reading.credits?.state)
     }
 }
 

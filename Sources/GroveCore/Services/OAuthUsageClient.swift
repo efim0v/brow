@@ -114,6 +114,8 @@ public struct OAuthUsage: Sendable, Equatable, Codable {
     /// The reply had a weekly window and no 5-hour one: null, or no key at all. Such an
     /// account has no 5-hour limit. A 5-hour object this build cannot read is not that.
     public let noFiveHourLimit: Bool?
+    /// The account's usage credits; nil when the reply does not say.
+    public let credits: UsageCredits?
     /// When this reading was REALLY fetched from the API. A cache hit carries the
     /// instant of the original request, not the moment it was served — the panel's
     /// "Updated …" line would otherwise claim three-minute-old numbers are current.
@@ -125,6 +127,7 @@ public struct OAuthUsage: Sendable, Equatable, Codable {
                 weeklyScoped: OAuthScopedWindow? = nil,
                 otherScoped: [OAuthScopedWindow]? = nil,
                 noFiveHourLimit: Bool? = nil,
+                credits: UsageCredits? = nil,
                 fetchedAt: Date? = nil) {
         self.fiveHour = fiveHour
         self.sevenDay = sevenDay
@@ -134,6 +137,7 @@ public struct OAuthUsage: Sendable, Equatable, Codable {
         self.weeklyScoped = weeklyScoped
         self.otherScoped = otherScoped
         self.noFiveHourLimit = noFiveHourLimit
+        self.credits = credits
         self.fetchedAt = fetchedAt
     }
 
@@ -142,7 +146,7 @@ public struct OAuthUsage: Sendable, Equatable, Codable {
         OAuthUsage(fiveHour: fiveHour, sevenDay: sevenDay, sevenDaySonnet: sevenDaySonnet,
                    sevenDayOpus: sevenDayOpus, sevenDayFable: sevenDayFable,
                    weeklyScoped: weeklyScoped, otherScoped: otherScoped,
-                   noFiveHourLimit: noFiveHourLimit, fetchedAt: fetchedAt)
+                   noFiveHourLimit: noFiveHourLimit, credits: credits, fetchedAt: fetchedAt)
     }
 }
 
@@ -491,7 +495,8 @@ public actor OAuthUsageClient {
             sevenDayFable: window("seven_day_fable"),
             weeklyScoped: weeklyScoped,
             otherScoped: otherScoped.isEmpty ? nil : otherScoped,
-            noFiveHourLimit: noFiveHour ? true : nil
+            noFiveHourLimit: noFiveHour ? true : nil,
+            credits: UsageCredits(reply: json)
         )
     }
 }

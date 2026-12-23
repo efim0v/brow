@@ -72,7 +72,7 @@ extension QuestionTree.Leaf {
 extension QuestionTree.Session {
     /// Its state in a word or two; nil when nothing is known.
     func word(now: Date = Date()) -> String? {
-        if let fullUntil, fullUntil > now { return "full until " + Self.clock.string(from: fullUntil) }
+        if let fullUntil, fullUntil > now { return "full until " + DateFormats.text(fullUntil, "HH:mm") }
         switch state {
         case .working: return "working"
         case .needsPermission, .asksYou, .yourTurn: return "waits"
@@ -80,13 +80,6 @@ extension QuestionTree.Session {
         case nil: return nil
         }
     }
-
-    private static let clock: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_GB")
-        formatter.dateFormat = "HH:mm"
-        return formatter
-    }()
 }
 
 /// One thing a node is drawn with: a plate, a bar, a letter. In the node's own points, so that a

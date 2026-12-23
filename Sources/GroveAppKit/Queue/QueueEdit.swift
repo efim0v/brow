@@ -26,13 +26,20 @@ enum QueueEdit: Equatable, Sendable {
 }
 
 /// The accounts by their folders, which the queues on disk name, and by their names in Grove's
-/// config, which the screens do.
-struct QueueNames: Sendable {
+/// config, which the screens do. How the queues spell each folder is worked out once, here: a
+/// list of cards asks thousands of times for one drawing.
+final class QueueNames: Sendable {
     let accounts: [AccountConfig]
+    private let names: [String: String]
 
-    func name(ofFolder folder: String) -> String? {
-        accounts.first { $0.allConfigDirs.map(AccountQueue.key).contains(folder) }?.name
+    init(accounts: [AccountConfig]) {
+        self.accounts = accounts
+        names = accounts.reduce(into: [:]) { names, account in
+            for folder in account.allConfigDirs.map(AccountQueue.key) where names[folder] == nil { names[folder] = account.name }
+        }
     }
+
+    func name(ofFolder folder: String) -> String? { names[folder] }
 
     func folders(_ names: [String]) -> [String] {
         names.compactMap { name in accounts.first { $0.name == name }?.configDir }

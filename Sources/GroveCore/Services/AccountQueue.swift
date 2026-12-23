@@ -31,6 +31,10 @@ public struct AccountQueue: Codable, Sendable, Equatable {
     /// be finished.
     public static let threshold: Double = 95
 
+    /// An account whose sign-in ends sooner than this comes after the others: a conversation that
+    /// went there would stop in the middle of the night.
+    public static let signInMargin: TimeInterval = 12 * 3600
+
     // MARK: - What is known of an account
 
     /// An account's limits, as the caller last read them.
@@ -70,12 +74,17 @@ public struct AccountQueue: Codable, Sendable, Equatable {
         public let windows: [Window]
         /// nil: the answer with the limits does not say.
         public let credits: Credits?
+        /// When the account has to sign in again; nil: not known.
+        public let signInEndsAt: Date?
 
-        public init(isSignedIn: Bool = true, windows: [Window], credits: Credits? = nil) {
+        public init(isSignedIn: Bool = true, windows: [Window], credits: Credits? = nil, signInEndsAt: Date? = nil) {
             self.isSignedIn = isSignedIn
             self.windows = windows
             self.credits = credits
+            self.signInEndsAt = signInEndsAt
         }
+
+        func signInEndsSoon(_ now: Date) -> Bool { signInEndsAt.map { $0 < now.addingTimeInterval(AccountQueue.signInMargin) } ?? false }
 
         /// Whether a full account can be gone on with for money. nil: nothing is known.
         func hasCredits(at now: Date) -> Bool? {
@@ -120,6 +129,7 @@ public struct AccountQueue: Codable, Sendable, Equatable {
     /// for this conversation is under `threshold`. Those are the week, the five hours if the
     /// account has them, and the week of each family in `models`: the ones this session uses.
     /// A window whose reset has passed holds nothing any more, whatever its last number was.
+    /// One whose sign-in is about to end (`signInMargin`) is taken only when no other has room.
     ///
     /// With `endsOnCredits` a conversation on the last account stays there when its credits are
     /// on. One that is elsewhere, with no room in any account, goes to the last one for them.
@@ -139,7 +149,8 @@ public struct AccountQueue: Codable, Sendable, Equatable {
 
         var isFull = false
         var first: (account: String, date: Date)?
-        for account in others + [current] {
+        let ending = others.filter { known[$0]?.signInEndsSoon(now) == true }
+        for account in others.filter({ !ending.contains($0) }) + ending + [current] {
             guard let reading = known[account], reading.isSignedIn, !reading.windows.isEmpty else { continue }
             let full = reading.full(for: models, now: now, threshold: threshold)
             if full.isEmpty {

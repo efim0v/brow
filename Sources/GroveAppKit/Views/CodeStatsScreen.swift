@@ -365,7 +365,7 @@ struct CodeStatsScreen: View {
                             } label: {
                                 Image(systemName: included ? "checkmark.square.fill" : "square")
                                     .font(.system(size: 13))
-                                    .foregroundStyle(included ? Color.accentColor : .secondary)
+                                    .foregroundStyle(included ? accent : .secondary)
                             }
                             .buttonStyle(.plain)
                             .help(included ? "Exclude from totals" : "Include in totals")

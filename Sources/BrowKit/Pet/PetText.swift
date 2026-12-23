@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Artem Efimov
 
 import Foundation
+import GroveCore
 
 /// What the words are about at one instant, from the brain (`PetBrain.status(at:)`): the panel header
 /// and VoiceOver say it, the rig never reads it.
@@ -197,15 +198,8 @@ public enum PetText {
         guard let date else { return Part("wakes when it resets") }
         var calendar = calendar
         calendar.timeZone = timeZone
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        if calendar.isDate(date, inSameDayAs: now) {
-            formatter.dateFormat = "HH:mm"
-            return Part("wakes at \(formatter.string(from: date))")
-        }
-        formatter.dateFormat = "d MMM HH:mm"
-        return Part("wakes \(formatter.string(from: date))")
+        return Part(calendar.isDate(date, inSameDayAs: now) ? "wakes at \(DateFormats.text(date, "HH:mm", timeZone: timeZone))"
+                    : "wakes \(DateFormats.text(date, "d MMM HH:mm", timeZone: timeZone))")
     }
 
     static func moment(_ line: PetMomentLine, names: [String: String]) -> String {

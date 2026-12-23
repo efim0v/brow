@@ -138,9 +138,12 @@ struct LaunchFormScreen: View {
         let stored = current.sessionId.map { queues.order(of: $0, runningAs: nil) }
         guard let stored, stored.endsOnCredits else { return used + unused }
         // Unchanged, the queue goes round from the account it starts on, and ends where it did.
-        let last = current.hasNewOrder ? nil : stored.accounts.last.map(state.displayName(forAccountNamed:))
+        let last = current.hasNewOrder ? order.accounts.last : stored.accounts.last
+        let known = last.flatMap { accounts[$0] }.flatMap { state.limits(for: $0.config)?.credits }
         let credits = QueueListRow(id: QueueListRow.credits, kind: .credits, position: order.endsOnCredits ? used.count + 1 : nil, dot: nil,
-                                   name: "Usage credits", line: last.map { "after \($0), the last of its queue, for money" } ?? "after the last account, for money")
+                                   name: "Usage credits",
+                                   line: QueueWords.creditsLine(known, on: last.map(state.displayName(forAccountNamed:)) ?? "",
+                                                                isNamed: last != nil && !current.hasNewOrder))
         return order.endsOnCredits ? used + [credits] + unused : used + unused + [credits]
     }
 

@@ -238,6 +238,11 @@ struct SessionPageTokens: View {
 
     private var usage: SessionUsage? { if case .done(let usage) = count { usage } else { nil } }
 
+    /// Without a row of noughts for a session that never had a subagent.
+    private var shown: [(name: String, isPart: Bool, value: @Sendable (SessionUsage.Span) -> Int)] {
+        Self.rows.filter { !$0.isPart || usage.map { $0.all.bySubagents.written > 0 } == true }
+    }
+
     /// today, 7 days, all. Of a count made on another day only the last still holds: the others
     /// are counted anew.
     private func spans(_ usage: SessionUsage) -> [SessionUsage.Span?] {
@@ -266,7 +271,7 @@ struct SessionPageTokens: View {
             }
             .frame(height: 24)
             .accessibilityHidden(true)
-            ForEach(Self.rows, id: \.name) { row in
+            ForEach(shown, id: \.name) { row in
                 HStack(spacing: 0) {
                     Text(row.name).padding(.leading, row.isPart ? 11 : 0)
                         .font(.system(size: 12.5))

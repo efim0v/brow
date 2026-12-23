@@ -26,6 +26,12 @@ A free macOS app for people who run several [Claude Code](https://claude.com/cla
 
 Ten sessions, ten terminals, and one of them waits for you. With Brow, Claude leaves its question in the notch, says what it would do, and gets on with the rest. You see all questions in one place: as a list, the sessions that stand still first, or as a tree of your projects over nearly the whole screen, with the session at work on each branch.
 
+<p align="center"><picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-question-v1.png">
+  <source type="image/webp" srcset="docs/media/brow-question-v1.webp">
+  <img src="docs/media/brow-question-v1.png" width="840" alt="A session leaves a question and Glim waves beside the notch; the question tree opens over the screen, the question is answered beside it with the answer Claude suggests, and its session works on">
+</picture></p>
+
 Answer there, and the answer finds its session, also on another account. If the session is closed, the answer waits. Permission prompts stay in the terminal; Brow shows you which one.
 
 <p align="center">
@@ -66,17 +72,17 @@ One switch lets your sessions do all this: **Settings → Claude → Let Claude 
 Every account's 5-hour and weekly limits open out of the notch, with the time until each resets. Copy an account's launch command and Claude Code starts as that account.
 
 <p align="center"><picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-hero-v3.png">
-  <source type="image/webp" srcset="docs/media/brow-hero-v3.webp">
-  <img src="docs/media/brow-hero-v3.png" width="840" alt="Glim takes a bite as the 5-hour number goes up; hovering the notch opens the limits of every account and Glim hops into the panel; the launch command of the account with room is copied and Claude Code starts as that account">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-hero-v4.png">
+  <source type="image/webp" srcset="docs/media/brow-hero-v4.webp">
+  <img src="docs/media/brow-hero-v4.png" width="840" alt="Glim takes a bite as the 5-hour number goes up; hovering the notch opens the limits of every account and Glim hops into the panel; the launch command of the account with room is copied and Claude Code starts as that account">
 </picture></p>
 
 The calendar has every account's weekly resets and likely renewals. Point at a day to see what frees up.
 
 <p align="center"><picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-calendar-v3.png">
-  <source type="image/webp" srcset="docs/media/brow-calendar-v3.webp">
-  <img src="docs/media/brow-calendar-v3.png" width="840" alt="The reset calendar: pointing at a day shows which account's weekly limit resets or which subscription renews">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-calendar-v4.png">
+  <source type="image/webp" srcset="docs/media/brow-calendar-v4.webp">
+  <img src="docs/media/brow-calendar-v4.png" width="840" alt="The reset calendar: pointing at a day shows which account's weekly limit resets or which subscription renews">
 </picture></p>
 
 ### Sign in again in one click
@@ -84,9 +90,9 @@ The calendar has every account's weekly resets and likely renewals. Point at a d
 When a sign-in expires, the key next to the account starts `claude auth login` and opens the browser profile that belongs to that account alone. The other accounts stay signed in.
 
 <p align="center"><picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-signin-v3.png">
-  <source type="image/webp" srcset="docs/media/brow-signin-v3.webp">
-  <img src="docs/media/brow-signin-v3.png" width="840" alt="An expired sign-in: one click on the key opens that account's own browser profile, already signed in, and Claude Code logs in again">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-signin-v4.png">
+  <source type="image/webp" srcset="docs/media/brow-signin-v4.webp">
+  <img src="docs/media/brow-signin-v4.png" width="840" alt="An expired sign-in: one click on the key opens that account's own browser profile, already signed in, and Claude Code logs in again">
 </picture></p>
 
 ### One branch across every repository
@@ -105,9 +111,9 @@ The same section, **Projects**, lists every session with your last question and 
 Glim lives beside the 5-hour number and takes a bite each time it goes up. A used-up limit is a nap until the reset. Rub it too long and it gets angry; when a limit renews, it celebrates. Settings → General → **Show the pet** sends it away.
 
 <p align="center"><picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-glim-v2.png">
-  <source type="image/webp" srcset="docs/media/brow-glim-v2.webp">
-  <img src="docs/media/brow-glim-v2.png" width="840" alt="Glim beside the notch eats twice as the 5-hour number goes up, falls asleep when the 5-hour limit reaches 100 %, wakes at the reset, hides behind the camera when the weekly limit reaches 100 % and comes back out at the weekly reset">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/media/brow-glim-v3.png">
+  <source type="image/webp" srcset="docs/media/brow-glim-v3.webp">
+  <img src="docs/media/brow-glim-v3.png" width="840" alt="Glim beside the notch eats twice as the 5-hour number goes up, falls asleep when the 5-hour limit reaches 100 %, wakes at the reset, hides behind the camera when the weekly limit reaches 100 % and comes back out at the weekly reset">
 </picture></p>
 
 ### And also

@@ -147,7 +147,7 @@ final class PageWidthTests: XCTestCase {
     /// What a control does is said beside it, and under it where the row has no room for both.
     @MainActor
     func testACaptionMovesUnderItsControlInANarrowRow() {
-        let row = LabeledRow(label: "Skip permissions", caption: "launch with --dangerously-skip-permissions") {
+        let row = LabeledRow(label: "Skip permission prompts", caption: "launch with --dangerously-skip-permissions") {
             Color.clear.frame(width: 60, height: 20)
         }
         func size(_ width: CGFloat) -> CGSize {

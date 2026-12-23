@@ -74,7 +74,7 @@ public enum DemoAccounts {
         folder: ".claude-accounts/work", name: "Work", email: "alex.morgan@example.com",
         organizationUUID: "org-demo-work", organizationName: "Acme Shop",
         tier: "default_claude_max_20x", plan: "Ultra",
-        fiveHour: 78, fiveHourResetHours: 1.2, weekly: 61, weeklyResetDays: 2.1, opusWeekly: 45,
+        fiveHour: 78, fiveHourResetHours: 1.2, weekly: 96, weeklyResetDays: 2.1, opusWeekly: 64,
         tokenHours: 3.1, renewsInDays: 20,
         shared: true, capturing: true, defaultModel: "opus", defaultEffort: "high")
 
@@ -82,7 +82,7 @@ public enum DemoAccounts {
         folder: ".claude-accounts/team", name: "Team", email: "platform-team@example.com",
         organizationUUID: "org-demo-team", organizationName: "Acme Platform",
         tier: "default_claude_max_20x", plan: "Ultra",
-        fiveHour: 41, fiveHourResetHours: 4.4, weekly: 93, weeklyResetDays: 0.9, opusWeekly: nil,
+        fiveHour: 49, fiveHourResetHours: 4.4, weekly: 67, weeklyResetDays: 3.1, opusWeekly: nil,
         tokenHours: 7.8, renewsInDays: nil,
         shared: true, capturing: false, defaultModel: nil, defaultEffort: nil)
 

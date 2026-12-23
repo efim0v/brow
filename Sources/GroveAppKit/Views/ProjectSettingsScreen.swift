@@ -217,7 +217,7 @@ struct ProjectSettingsScreen: View {
     /// renders as a placeholder under ImageRenderer, so snapshot mode shows a
     /// static on/off lookalike.
     private func skipPermissionsRow(_ project: ProjectConfig) -> some View {
-        LabeledRow(label: "Skip permissions", caption: "launch with --dangerously-skip-permissions") {
+        LabeledRow(label: "Skip permission prompts", caption: "launch with --dangerously-skip-permissions") {
             if isSnapshotRender {
                 Text(currentProject(project).dangerouslySkipPermissions ? "on" : "off")
                     .font(.caption).foregroundStyle(.secondary)

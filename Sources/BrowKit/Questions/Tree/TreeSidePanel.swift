@@ -276,6 +276,7 @@ struct TreeBar: View {
     let percent: Int
     let ink: TreeInk
     var words: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 6) {
@@ -294,7 +295,7 @@ struct TreeBar: View {
             }
             .frame(height: 6)
         }
-        .animation(.spring(response: 0.45, dampingFraction: 0.9), value: percent)
+        .animation(reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.9), value: percent)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(name)
         .accessibilityValue([ "\(percent) percent", words].compactMap { $0 }.joined(separator: ", "))

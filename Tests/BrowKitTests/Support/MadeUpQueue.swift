@@ -27,6 +27,8 @@ final class MadeUpQueue: AccountLimitsProviding {
         var resets: Double
         var isSignedOut = false
         var credits: AccountQueue.Reading.Credits?
+        /// A model's own week.
+        var scoped: [AccountLimits.Scoped] = []
     }
 
     var accounts = [
@@ -40,7 +42,7 @@ final class MadeUpQueue: AccountLimitsProviding {
 
     func limits(forConfigDirs dirs: [String]) -> AccountLimits? {
         account(dirs).map { AccountLimits(fiveHour: 5, weekly: $0.week, stale: false, fiveHourResetsAt: Self.now.addingTimeInterval(4 * 3600),
-                                          weeklyResetsAt: Self.now.addingTimeInterval($0.resets * 3600)) }
+                                          weeklyResetsAt: Self.now.addingTimeInterval($0.resets * 3600), scoped: $0.scoped) }
     }
     func label(forConfigDirs dirs: [String]) -> AccountLabel? {
         account(dirs).map { AccountLabel(name: $0.name, plan: $0.plan) }
@@ -58,6 +60,10 @@ final class MadeUpQueue: AccountLimitsProviding {
         state.queues.now = { Self.now }
         state.queues.readLists = { _ in }
         state.queues.readiness = { _, _, _, _ in nil }
+        state.queues.work = { _, _, _, _ in StoppedWork() }
+        state.queues.announce = { _ in }
+        // Looked at already: every account could start in every folder.
+        for row in state.recentSessionsByProject.values.joined() { state.queues.obstacles[state.queues.place(row.cwd)] = [:] }
         state.queues.mover = mover
         for (project, rows) in state.recentSessionsByProject {
             state.recentSessionsByProject[project] = rows.map { row in

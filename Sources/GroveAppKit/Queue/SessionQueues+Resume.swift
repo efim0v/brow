@@ -43,7 +43,7 @@ extension SessionQueues {
     /// The folders of the accounts with something in the way in `folder`.
     private func folders(in folder: String, where isMeant: (AccountReadiness.Obstacle) -> Bool) -> Set<String> {
         guard let state else { return [] }
-        let found = obstacles[Place(folder: folder, skipsPermissions: state.effectiveSkipPermissions(cwd: folder))] ?? [:]
+        let found = obstacles[place(folder)] ?? [:]
         return Set(state.config.accounts.filter { found[$0.name].map(isMeant) ?? false }.flatMap(\.allConfigDirs))
     }
 
@@ -130,7 +130,7 @@ extension AppState {
             let words = await saying?(ref.sessionId, account).map { [$0] } ?? []
             return await launchClaude(cwd: ref.cwd, title: request.title, account: account, resume: ref.sessionId, model: request.model,
                                       effort: request.effort, skipPermissions: request.skipPermissions,
-                                      arguments: words + settings(for: ref.sessionId, in: ref.cwd), target: target)
+                                      arguments: words, target: target)
         }
         guard isOwn else { return queues.resume(ref, on: account.name, options: options, saying: saying, opening: opening) }
         if let problem = await queues.reopen(ref, on: account, options: options, saying: saying, opening: opening) { actionError = problem }

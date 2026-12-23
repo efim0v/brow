@@ -95,6 +95,13 @@ struct AccountStanding: Equatable {
 
     // MARK: - In words
 
+    /// "Work is at 97% of its Opus week.", "Work is full.": the number the card shows, and of what.
+    func says(_ name: String) -> String {
+        guard let meter, meter.used < 99.5 else { return "\(name) is full." }
+        let window = meter.label == "5h" ? "5 hours" : meter.label == "week" ? "week" : "\(meter.label) week"
+        return "\(name) is at \(Int(meter.used.rounded()))% of its \(window)."
+    }
+
     /// Why it is, or is not, the next one: "full until Thu 07:00". nil when it simply has room.
     /// `name`: the account's.
     func reason(name: String, now: Date, timeZone: TimeZone = .current) -> String? {
@@ -144,6 +151,8 @@ struct AccountStanding: Equatable {
     func line(name: String, plan: String?, now: Date, timeZone: TimeZone = .current) -> String {
         let reason = reason(name: name, now: now, timeZone: timeZone)
         let reset = resetsAt.map { "resets \(QueueClock.time($0, now: now, timeZone: timeZone))" }
+        // When it has room again is all that matters of a full one, and all that fits.
+        if isFull, let reason { return reason }
         return [reason ?? Self.question(asks) ?? plan, othersText ?? (reason == nil ? reset : nil)].compactMap { $0 }.joined(separator: " · ")
     }
 }

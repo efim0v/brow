@@ -11,7 +11,9 @@ public struct QueueFiles: QueueStoring {
     public init(folders: SessionFolders) { store = AccountQueueStore(folders: folders) }
 
     public func all() -> [String: AccountQueue] { store.all() }
-    public func save(_ queue: AccountQueue?, for session: String) throws { try store.set(queue, for: session) }
+    public func change(_ session: String, _ body: @Sendable (AccountQueue?) -> AccountQueue?) throws -> AccountQueue? {
+        try store.update(session, body)
+    }
 }
 
 /// `SessionMover` for the screens: its steps and reasons in the few the user is shown.

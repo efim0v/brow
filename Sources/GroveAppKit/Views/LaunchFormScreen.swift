@@ -94,12 +94,14 @@ struct LaunchFormScreen: View {
     /// The accounts clicked so far. None is a state of its own: every account has been clicked
     /// away, and the first click names the one to start on.
     private func order(_ current: LaunchRequest) -> QueueOrder {
-        isEmpty ? QueueOrder([]) : QueueOrder([current.account] + current.nextAccounts)
+        isEmpty ? QueueOrder([]) : QueueOrder([current.account] + current.nextAccounts, endsOnCredits: current.endsOnCredits)
     }
 
     private func choose(_ order: QueueOrder, in current: LaunchRequest) {
         var next = current
         isEmpty = order.accounts.isEmpty
+        next.hasNewOrder = true
+        next.endsOnCredits = order.endsOnCredits
         if let first = order.accounts.first {
             next.account = first
             next.nextAccounts = Array(order.accounts.dropFirst())
@@ -110,9 +112,13 @@ struct LaunchFormScreen: View {
     private func accountList(_ current: LaunchRequest) -> some View {
         QueueList(order: order(current), isSplit: false, rows: { rows($0, current) }, toggle: { account in
             var order = order(current)
-            order.toggle(account)
+            if account == QueueListRow.credits { order.toggleCredits() } else { order.toggle(account) }
             choose(order, in: current)
-        }, change: { choose($0, in: current) })
+        }, move: { account, index in
+            var order = order(current)
+            order.move(account, to: index)
+            choose(order, in: current)
+        })
             .onChange(of: current.skipPermissions, initial: true) { queues.readObstacles(in: current.cwd, skipsPermissions: current.skipPermissions) }
     }
 
@@ -126,8 +132,16 @@ struct LaunchFormScreen: View {
                          standing: queues.standing(of: account, for: current.sessionId, runningAs: nil, folder: current.cwd, models: models,
                                                    skipsPermissions: current.skipPermissions, opensTerminal: true), now: now)
         }
-        return order.accounts.enumerated().compactMap { index, name in accounts[name].map { row($0, position: index + 1) } }
-            + state.accounts.filter { !order.accounts.contains($0.config.name) }.map { row($0, position: nil) }
+        let used = order.accounts.enumerated().compactMap { index, name in accounts[name].map { row($0, position: index + 1) } }
+        let unused = state.accounts.filter { !order.accounts.contains($0.config.name) }.map { row($0, position: nil) }
+        // Only a queue that has the step already shows it here: it is added in the editor.
+        let stored = current.sessionId.map { queues.order(of: $0, runningAs: nil) }
+        guard let stored, stored.endsOnCredits else { return used + unused }
+        // Unchanged, the queue goes round from the account it starts on, and ends where it did.
+        let last = current.hasNewOrder ? nil : stored.accounts.last.map(state.displayName(forAccountNamed:))
+        let credits = QueueListRow(id: QueueListRow.credits, kind: .credits, position: order.endsOnCredits ? used.count + 1 : nil, dot: nil,
+                                   name: "Usage credits", line: last.map { "after \($0), the last of its queue, for money" } ?? "after the last account, for money")
+        return order.endsOnCredits ? used + [credits] + unused : used + unused + [credits]
     }
 
     /// "Starts on Work. Next in its queue: Personal, then Team."

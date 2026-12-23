@@ -50,11 +50,10 @@ public struct QueueOrder: Equatable, Sendable {
     /// from the top.
     public var upcoming: [String] { Self.upcoming(accounts, after: current) }
 
-    /// The same round of accounts, begun so that it ends on the account `saved` ends on: the form
-    /// shows a queue from the account it opens on, and only the last one pays with usage credits.
-    func ending(as saved: QueueOrder) -> QueueOrder {
-        guard let last = saved.accounts.last(where: accounts.contains), let index = accounts.firstIndex(of: last) else { return self }
-        return QueueOrder(Array(accounts[(index + 1)...] + accounts[...index]), endsOnCredits: saved.endsOnCredits, current: current)
+    /// Whether the account stands before the one it runs on: it comes up again only after the others.
+    func isBefore(_ account: String) -> Bool {
+        guard let place = accounts.firstIndex(where: { $0 == current }), let index = accounts.firstIndex(of: account) else { return false }
+        return index < place
     }
 
     static func upcoming(_ accounts: [String], after current: String?) -> [String] {
@@ -71,8 +70,11 @@ public enum QueueAdvice: Equatable {
     case move(to: String)
     /// Nobody has room; this account is the first to have some again.
     case waits(for: String, until: Date)
-    /// It stays, and goes on for money.
-    case spendsCredits
+    /// Nobody has room, and the queue ends on the usage credits of its last account: the session
+    /// can go there and go on for money.
+    case credits(CreditsStep)
+    /// It is there, and goes on for money. `areOn`: the limits say so.
+    case spendsCredits(areOn: Bool)
     /// Its account is as good as full, and there is nowhere to go.
     case stuck
 
@@ -81,11 +83,44 @@ public enum QueueAdvice: Equatable {
     static func of(queue: AccountQueue?, offered: [String], current: String, isLive: Bool,
                    readings: [String: AccountQueue.Reading], models: Set<ModelFamily>, now: Date) -> QueueAdvice {
         guard isLive, let own = readings[AccountQueue.key(current)], own.isFull(for: models, now: now) else { return .none }
-        switch AccountQueue.next(for: queue ?? AccountQueue(offered), current: current, readings: readings, models: models, now: now) {
-        case .move(let account): return .move(to: account)
+        func next(_ queue: AccountQueue) -> AccountQueue.Decision {
+            AccountQueue.next(for: queue, current: current, readings: readings, models: models, now: now)
+        }
+        let used = queue ?? AccountQueue(offered)
+        switch next(used) {
+        case .move(let account):
+            // The engine names a full account for one reason: the step after it.
+            guard let target = readings[account], target.isFull(for: models, now: now) else { return .move(to: account) }
+            var step = CreditsStep(account: account, areOn: target.credits == .on)
+            if case .wait(let until, let first) = next(AccountQueue(used.accounts)) { (step.firstFree, step.freeAt) = (first, until) }
+            return .credits(step)
         case .wait(let until, let account): return queue == nil ? .stuck : .waits(for: account, until: until)
-        case .spendCredits: return .spendsCredits
+        case .spendCredits: return .spendsCredits(areOn: own.credits == .on)
         case .nobody: return .stuck
         }
     }
+
+    /// The same with the accounts called by another name than their folders'.
+    func named(_ name: (String) -> String?) -> QueueAdvice {
+        switch self {
+        case .move(let folder): return name(folder).map { .move(to: $0) } ?? .stuck
+        case .waits(let folder, let until): return name(folder).map { .waits(for: $0, until: until) } ?? .stuck
+        case .credits(var step):
+            guard let account = name(step.account) else { return .stuck }
+            step.account = account
+            step.firstFree = step.firstFree.flatMap(name)
+            return .credits(step)
+        case .none, .spendsCredits, .stuck: return self
+        }
+    }
+}
+
+/// The last step of a queue, when it is the only one left.
+public struct CreditsStep: Equatable, Sendable {
+    public var account: String
+    /// The limits say that usage credits are on there; false: they do not say.
+    public var areOn: Bool
+    /// What waiting comes to instead: the account that has room first, and when.
+    public var firstFree: String?
+    public var freeAt: Date?
 }

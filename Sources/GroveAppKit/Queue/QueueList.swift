@@ -39,11 +39,13 @@ struct QueueList: View {
     /// The rows for an order, the used ones first.
     let rows: (QueueOrder) -> [QueueListRow]
     let toggle: (String) -> Void
-    /// A row has been let go in a new place.
-    let change: (QueueOrder) -> Void
+    /// A row has been let go in a new place, or moved there with the keys.
+    let move: (String, Int) -> Void
     /// The order while a row is dragged.
     @State private var draft: QueueOrder?
     @State private var held: Drag?
+    /// Let go, and still on its way: it stays above the others, on its own ground, until it is there.
+    @State private var settling: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.renderQueueDrag) private var renderDrag
 
@@ -87,7 +89,7 @@ struct QueueList: View {
     }
 
     private func line(_ row: QueueListRow, y: CGFloat) -> some View {
-        let isDragged = drag?.account == row.id
+        let isDragged = drag?.account == row.id, isLifted = isDragged || settling == row.id
         let first = isSplit ? Self.caption : 0, last = first + CGFloat(max(0, order.accounts.count - 1)) * rowHeight
         // Under the pointer, inside its own list.
         let place = drag.flatMap { drag in
@@ -99,9 +101,9 @@ struct QueueList: View {
             if row.kind == .account, row.isUsed, order.accounts.count > 1 { grip(row) } else { Color.clear.frame(width: 24, height: 30) }
         }
         .background {
-            if isDragged {
+            if isLifted {
                 RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(red: 0x26 / 255, green: 0x24 / 255, blue: 0x20 / 255))
-                    .shadow(color: .black.opacity(0.9), radius: 9, y: 6)
+                    .shadow(color: .black.opacity(isDragged ? 0.9 : 0), radius: 9, y: 6)
                     .transition(.opacity)
             }
         }
@@ -109,7 +111,7 @@ struct QueueList: View {
         .geometryGroup()
         .offset(y: place)
         .transaction { if isDragged { $0.animation = nil } }
-        .zIndex(isDragged ? 2 : 1)
+        .zIndex(isLifted ? 2 : 1)
         .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.94)),
                                                           removal: .opacity.combined(with: .scale(scale: 0.8))))
         .accessibilityElement(children: .ignore)
@@ -145,18 +147,22 @@ struct QueueList: View {
     }
 
     private func drop() {
-        if let draft, draft != order { change(draft) }
-        withAnimation(QueueStyle.motion(reduced: reduceMotion)) {
+        guard let account = held?.account else { return }
+        if let draft, draft != order, let index = draft.accounts.firstIndex(of: account) { move(account, index) }
+        settling = account
+        withAnimation(QueueStyle.motion(reduced: reduceMotion), completionCriteria: .logicallyComplete) {
             held = nil
             draft = nil
+        } completion: {
+            // Another one may have been let go since.
+            guard settling == account else { return }
+            withAnimation(.easeOut(duration: 0.12)) { settling = nil }
         }
     }
 
     private func shift(_ account: String, by step: Int) {
-        var next = order
-        guard let index = next.accounts.firstIndex(of: account) else { return }
-        next.move(account, to: index + step)
-        change(next)
+        guard let index = order.accounts.firstIndex(of: account) else { return }
+        move(account, index + step)
     }
 
     /// The card under a list's rows, with a hair between each two.

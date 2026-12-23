@@ -49,8 +49,9 @@ final class SessionPageRenderTests: XCTestCase {
     func testRenderEveryState() throws {
         let folder = try folder(), now = now
         let firstPrompt = SessionExchange.all(in: MadeUpSessionPages.working("", now).messages)[0].id
+        let accounts = MadeUpQueue()
         let shots = [
-            Shot(name: "working", session: "s-checkout", page: MadeUpSessionPages.working, height: 700),
+            Shot(name: "working", session: "s-checkout", page: MadeUpSessionPages.working, height: 700, state: { accounts.fill($0) }),
             Shot(name: "waits", session: "s-offline", page: MadeUpSessionPages.waits),
             Shot(name: "permission", session: "s-webhooks", page: { id, now in
                 var page = MadeUpSessionPages.waits(id, now); page.questions = []; return page
@@ -98,6 +99,7 @@ final class SessionPageRenderTests: XCTestCase {
             try PanelPages.shoot(panel(world.state, shot.session, height: shot.height), size: CGSize(width: 588, height: shot.height + 28),
                                  to: folder.appendingPathComponent("\(shot.name).png"))
         }
+        withExtendedLifetime(accounts) {}
         let world = try SessionsWorld.make(now: now, .init(longNames: true))
         world.state.sessionPage.show(MadeUpSessionPages.crowded("s-webhooks", now), now: now)
         try PanelPages.shoot(panel(world.state, "s-webhooks", height: 1_000), size: CGSize(width: 588, height: 1_028),

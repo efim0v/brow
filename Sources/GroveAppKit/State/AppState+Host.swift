@@ -51,13 +51,18 @@ extension AppState {
                 WorkspacesAccount(config: $0, name: displayName(for: $0), plan: plan(for: $0), dot: nil)
             }
         }
+        // Asked for by every card of a list, several times each.
+        if let joined = joinedAccounts, joined.host == hostAccounts, joined.config == config.accounts { return joined.accounts }
+        let known = config.accounts.map { (config: $0, dirs: $0.allConfigDirs.map(Self.normalizedDir)) }
         var seen = Set<String>()
-        return hostAccounts.compactMap { host in
+        let accounts = hostAccounts.compactMap { host -> WorkspacesAccount? in
             let dirs = Set(host.configDirs.map(Self.normalizedDir))
-            guard let config = config.accounts.first(where: { !dirs.isDisjoint(with: $0.allConfigDirs.map(Self.normalizedDir)) }),
+            guard let config = known.first(where: { !dirs.isDisjoint(with: $0.dirs) })?.config,
                   seen.insert(config.name).inserted else { return nil }
             return WorkspacesAccount(config: config, name: host.name, plan: host.plan, dot: host.dot)
         }
+        joinedAccounts = (hostAccounts, config.accounts, accounts)
+        return accounts
     }
 
     /// The picker's entry for an account by its name in Grove's config.

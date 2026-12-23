@@ -1246,6 +1246,10 @@ struct NotchKeyPress: Equatable {
             command = editingText ? nil : .section(.up)
         case (125, []):
             command = editingText ? nil : .section(.down)
+        case (126, [.option]):
+            command = editingText ? nil : .section(.raise)
+        case (125, [.option]):
+            command = editingText ? nil : .section(.lower)
         case (123, []):
             command = editingText ? nil : .section(.left)
         case (124, []):

@@ -61,6 +61,10 @@ else
     SIGN=(-); SIGNED_AS="ad hoc (no stable identity found; automation consent resets on every rebuild)"
 fi
 codesign --force --sign "${SIGN[@]}" --identifier dev.artemefimov.brow.cli dist/brow
+# The app brings the tool along: sessions run under a copy of it (SupervisorTool). In
+# Helpers, not in MacOS, where `brow` and `Brow` are one name on most Macs' disks.
+mkdir "$APP/Contents/Helpers"
+cp dist/brow "$APP/Contents/Helpers/brow"
 codesign --force --sign "${SIGN[@]}" "$APP"
 codesign --verify --deep --strict "$APP"
 echo "signed: $SIGNED_AS"

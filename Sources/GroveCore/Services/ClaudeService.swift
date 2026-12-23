@@ -296,12 +296,12 @@ public final class ClaudeService: @unchecked Sendable {
     /// core at once, for the loop that then goes through them in order: after a launch none
     /// is known, and one after another they take most of a second. Costs a lookup each once
     /// they are known.
-    private func readAhead(_ transcripts: [(path: String, stamp: TranscriptStamp)], previews: Int) {
+    private func readAhead(_ transcripts: [(path: String, stamp: TranscriptStamp)], previews: Int, among moved: Conversations) {
         guard transcripts.count > 1 else { return }
         DispatchQueue.concurrentPerform(iterations: transcripts.count) { index in
             let (path, stamp) = transcripts[index]
             guard let head = TranscriptCwds.head(ofTranscriptAt: path), index < previews,
-                  !TranscriptCwds.isAutomated(entrypoint: head.entrypoint) else { return }
+                  Self.isUsers(path, entrypoint: head.entrypoint, among: moved) else { return }
             _ = preview(path: path, stamp: stamp)
         }
     }
@@ -309,18 +309,29 @@ public final class ClaudeService: @unchecked Sendable {
     /// Test observability: how many transcript ends were read.
     var transcriptTailReads: Int { cacheLock.withLock { tailReads } }
 
+    private static func id(ofTranscriptAt path: String) -> String {
+        String((path as NSString).lastPathComponent.dropLast(".jsonl".count))
+    }
+
+    /// Whether the session in this transcript is someone's: typed in, or made by a move from one
+    /// that was. Not one a program started (`claude -p`, the Agent SDK:
+    /// `TranscriptCwds.isAutomated`).
+    private static func isUsers(_ path: String, entrypoint: String?, among moved: Conversations) -> Bool {
+        !TranscriptCwds.isAutomated(entrypoint: entrypoint) || moved.isCopy(id(ofTranscriptAt: path))
+    }
+
     /// The session in the transcript at `path`, under `account`: its id is the file's name
     /// (what `--resume` takes), its folder its first record's `cwd` (read from its head, once),
     /// its name, branch and model those of its end (`preview`). nil for a transcript with no
     /// `cwd` yet. Never the whole file.
-    /// A session a program started (`claude -p`, the Agent SDK: `TranscriptCwds.isAutomated`)
-    /// is no one's to resume or read through: nil, as for a transcript with no `cwd`.
-    func session(at path: String, stamp: TranscriptStamp, account: String,
-                 reach: TranscriptMessages.Reach = .near) -> ClaudeSession? {
+    /// A session a program started is no one's to resume or read through: nil, as for a
+    /// transcript with no `cwd`.
+    func session(at path: String, stamp: TranscriptStamp, account: String, reach: TranscriptMessages.Reach = .near,
+                 among moved: Conversations? = nil) -> ClaudeSession? {
         guard path.hasSuffix(".jsonl"), let head = TranscriptCwds.head(ofTranscriptAt: path),
-              !TranscriptCwds.isAutomated(entrypoint: head.entrypoint) else { return nil }
+              Self.isUsers(path, entrypoint: head.entrypoint, among: moved ?? conversations?() ?? Conversations()) else { return nil }
         let cwd = head.cwd
-        let id = String((path as NSString).lastPathComponent.dropLast(".jsonl".count))
+        let id = Self.id(ofTranscriptAt: path)
         let preview = preview(path: path, stamp: stamp, reach: reach)
         return ClaudeSession(id: id, cwd: cwd, title: preview?.title,
                              lastActivity: Self.lastActivity(preview, modified: stamp.mtime),
@@ -333,6 +344,17 @@ public final class ClaudeService: @unchecked Sendable {
     /// when it only opens or closes the session, which made a week-old one look like today's.
     public static func lastActivity(_ preview: SessionPreview?, modified: Date) -> Date {
         preview?.at.map { min($0, modified) } ?? modified
+    }
+
+    /// `Conversations.isSuperseded` for a transcript whose end may not have been read: it is read
+    /// only when the file was written to after the move, which opening the session alone does.
+    private func isSuperseded(_ path: String, stamp: TranscriptStamp, among moved: Conversations,
+                              isListed: (String) -> Bool) -> Bool {
+        let id = Self.id(ofTranscriptAt: path)
+        guard let move = moved.moves[id] else { return false }
+        let at = stamp.mtime <= move.at ? stamp.mtime
+            : Self.lastActivity(preview(path: path, stamp: stamp), modified: stamp.mtime)
+        return moved.isSuperseded(id, lastActivity: at, isListed: isListed)
     }
 
     /// Which account each login is, read from the accounts' `.claude.json` files, each again
@@ -390,7 +412,10 @@ public final class ClaudeService: @unchecked Sendable {
     /// them, and `brow sessions` prints them, with no second reading.
     public func sessions(for cwd: String, accounts: [AccountConfig]) -> [ClaudeSession] {
         let logins = accountsByLogin(accounts.flatMap(\.dirVariants))
-        return Self.dedupe(accounts.flatMap { sessions(for: cwd, account: $0) })
+        let moved = conversations?() ?? Conversations()
+        let all = Self.dedupe(accounts.flatMap { sessions(for: cwd, account: $0, among: moved) })
+        let ids = Set(all.map(\.id))
+        return all.filter { !moved.isSuperseded($0.id, lastActivity: $0.lastActivity, isListed: ids.contains) }
             .map { attributed($0, to: logins) }
             .sorted { $0.lastActivity > $1.lastActivity }
     }
@@ -408,14 +433,19 @@ public final class ClaudeService: @unchecked Sendable {
     /// Sessions of `account` whose transcript belongs to `cwd`:
     /// `<configDir>/projects/<mangle(cwd)>/*.jsonl`, regular files only (subdirectories
     /// skipped), verified by the first record carrying a "cwd" key (mangling is lossy).
-    /// Sorted newest first by file mtime.
+    /// Sorted newest first by file mtime. Of a conversation Brow has moved, the sessions it was
+    /// here as are all in it: where it went is not this account's to know.
     public func sessions(for cwd: String, account: AccountConfig) -> [ClaudeSession] {
+        sessions(for: cwd, account: account, among: conversations?() ?? Conversations())
+    }
+
+    private func sessions(for cwd: String, account: AccountConfig, among moved: Conversations) -> [ClaudeSession] {
         if !account.aliasDirs.isEmpty {
-            return Self.dedupe(account.dirVariants.flatMap { sessions(for: cwd, account: $0) })
+            return Self.dedupe(account.dirVariants.flatMap { sessions(for: cwd, account: $0, among: moved) })
         }
         let dir = expandTilde(account.configDir) + "/projects/" + ClaudeService.mangle(cwd)
         return Self.transcripts(in: dir)
-            .compactMap { session(at: $0.path, stamp: $0.stamp, account: account.name, reach: .far) }
+            .compactMap { session(at: $0.path, stamp: $0.stamp, account: account.name, reach: .far, among: moved) }
             .filter { $0.cwd == cwd }
             .sorted { $0.lastActivity > $1.lastActivity }
     }
@@ -457,7 +487,9 @@ public final class ClaudeService: @unchecked Sendable {
         }
         candidates.sort { $0.stamp.mtime > $1.stamp.mtime }
 
-        readAhead(candidates.map { ($0.path, $0.stamp) }, previews: limit)
+        let moved = conversations?() ?? Conversations()
+        let ids = moved.moves.isEmpty ? [] : Set(candidates.map { Self.id(ofTranscriptAt: $0.path) })
+        readAhead(candidates.map { ($0.path, $0.stamp) }, previews: limit, among: moved)
 
         func underRoot(_ cwd: String) -> Bool {
             let canon = canonicalPath(cwd)
@@ -471,13 +503,14 @@ public final class ClaudeService: @unchecked Sendable {
         for (index, cand) in candidates.enumerated() {
             // The head alone (cached for good) says whether a candidate counts.
             guard let head = TranscriptCwds.head(ofTranscriptAt: cand.path), underRoot(head.cwd),
-                  !TranscriptCwds.isAutomated(entrypoint: head.entrypoint) else { continue }
+                  Self.isUsers(cand.path, entrypoint: head.entrypoint, among: moved) else { continue }
             let cwd = head.cwd
-            let id = (cand.path as NSString).lastPathComponent
+            let id = Self.id(ofTranscriptAt: cand.path)
+            if isSuperseded(cand.path, stamp: cand.stamp, among: moved, isListed: ids.contains) { continue }
             guard counted.insert(cwd + "\u{0}" + id).inserted else { continue }
             total += 1
             guard !Self.isFull(rows, limit: limit, before: cand.stamp.mtime), index < budget,
-                  let session = session(at: cand.path, stamp: cand.stamp, account: cand.account),
+                  let session = session(at: cand.path, stamp: cand.stamp, account: cand.account, among: moved),
                   seen.insert(session.cwd + "\u{0}" + session.id).inserted else { continue }
             rows.append(attributed(session, to: logins))
         }
@@ -522,10 +555,13 @@ public final class ClaudeService: @unchecked Sendable {
         var rows: [ClaudeSession] = []
         var seen = Set<String>()
         let budget = limit * 4 + 8
-        readAhead(candidates.prefix(limit).map { ($0.path, $0.stamp) }, previews: limit)
+        let moved = conversations?() ?? Conversations()
+        let ids = moved.moves.isEmpty ? [] : Set(candidates.map { Self.id(ofTranscriptAt: $0.path) })
+        readAhead(candidates.prefix(limit).map { ($0.path, $0.stamp) }, previews: limit, among: moved)
         for cand in candidates.prefix(budget) {
             if Self.isFull(rows, limit: limit, before: cand.stamp.mtime) { break }
-            guard let session = session(at: cand.path, stamp: cand.stamp, account: cand.account),
+            guard !isSuperseded(cand.path, stamp: cand.stamp, among: moved, isListed: ids.contains),
+                  let session = session(at: cand.path, stamp: cand.stamp, account: cand.account, among: moved),
                   session.lastActivity >= cutoff,
                   seen.insert(session.cwd + "\u{0}" + session.id).inserted else { continue }
             rows.append(attributed(session, to: logins))
@@ -573,6 +609,14 @@ public final class ClaudeService: @unchecked Sendable {
         set { cacheLock.withLock { processSource = newValue } }
     }
     private var processSource: (@Sendable () -> [RunningClaude])?
+
+    /// The moves between accounts Brow has made (`Conversations.reader`): a list shows a
+    /// conversation once, as the session it goes on as. nil: every session is one by itself.
+    public var conversations: (@Sendable () -> Conversations)? {
+        get { cacheLock.withLock { moveSource } }
+        set { cacheLock.withLock { moveSource = newValue } }
+    }
+    private var moveSource: (@Sendable () -> Conversations)?
 
     /// The live sessions `account` has records of (`<configDir>/sessions/<pid>.json`), each
     /// checked against the kernel: a record whose process is gone, or is another process
@@ -686,6 +730,7 @@ public final class ClaudeService: @unchecked Sendable {
         let copy = ClaudeService()
         copy.processValidator = validator
         copy.runningProcesses = runningProcesses
+        copy.conversations = conversations
         return copy
     }
 

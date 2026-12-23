@@ -9,7 +9,7 @@ import SwiftUI
 ///
 ///     ‹  checkout-redesign                               Go  •••
 ///        ◌ Working · Bash · npm test · acme-shop
-///        ● Work
+///        ● Work 88% › ● Personal
 ///     LAST MESSAGES     you … claude …
 ///     WAITS FOR YOU     ? Keep the old address format?      1 min ›
 ///     TOKENS            today · 7 days · all
@@ -68,16 +68,19 @@ struct SessionScreen: View {
             }
         }
         // While it is in view, and no longer: the panel keeps this view when it closes.
-        .task(id: Following(id: head == nil ? nil : sessionID, isOpen: state.isPanelOpen)) {
+        .task(id: Following(id: head?.ref.sessionId, isOpen: state.isPanelOpen)) {
             guard !isSnapshotRender, state.isPanelOpen, let head else { return }
             model.show(sessionID, preview: head.preview)
+            let session = head.ref.sessionId
             await model.follow(sessionID, reader: state.pageReader(of: head)) { [weak state] in
-                state?.liveSessions.liveProcess(forSessionId: sessionID, cwd: "")
+                state?.liveSessions.liveProcess(forSessionId: session, cwd: "")
             }
         }
         .onChange(of: head?.state) { model.stateChanged() }
     }
 
+    /// A session Brow moves to another account goes on under a new id: the page stays, and
+    /// follows that one.
     private struct Following: Equatable {
         let id: String?
         let isOpen: Bool
@@ -141,7 +144,7 @@ private struct SessionPageHeader: View {
                             if state.actionError == nil { state.goBack() }
                         }, onCancel: { state.confirmingDelete = nil })
                     } else {
-                        account(head.ref.accountName)
+                        SessionAccounts(state: state, ref: head.ref, models: state.models(of: head.ref.sessionId), offersQueue: true)
                     }
                 }
                 .padding(.leading, 32)
@@ -169,18 +172,6 @@ private struct SessionPageHeader: View {
         if let step = content?.step { parts.append(Text(" · " + step).foregroundStyle(PanelWhite.secondary(increased))) }
         parts.append(Text(" · " + head.project).foregroundStyle(quiet))
         return Text.joined(parts)
-    }
-
-    /// The account the session runs on, as its card names it. The queue of accounts comes here.
-    private func account(_ name: String) -> some View {
-        HStack(spacing: 5) {
-            if let dot = state.dot(forAccountNamed: name) { Circle().fill(dot).frame(width: 7, height: 7) }
-            Text(state.displayName(forAccountNamed: name)).lineLimit(1).truncationMode(.middle)
-        }
-        .font(.system(size: 11, weight: .medium))
-        .foregroundStyle(PanelWhite.secondary(increased))
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Account " + state.displayName(forAccountNamed: name))
     }
 
     private func actions(_ ref: SessionRef) -> some View {

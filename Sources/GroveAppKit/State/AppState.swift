@@ -199,11 +199,15 @@ public final class AppState: ObservableObject {
     /// hidden ones left out — which every account picker lists (`accounts`). nil without a
     /// host: Grove's own config.
     @Published public var hostAccounts: [HostAccount]?
+    /// `accounts`, and what it was joined from.
+    var joinedAccounts: (host: [HostAccount], config: [AccountConfig], accounts: [WorkspacesAccount])?
     /// The environment a launch as the account in `configDir` (expanded) starts with: the
     /// host's own, so a session launched here runs as the account it says (Brow: `env -u
     /// CLAUDE_CONFIG_DIR` for `~/.claude`, `CLAUDE_CONFIG_DIR=…` for the others, and its
     /// browser router). nil: GroveCore's.
     public var launchEnvironment: ((String) -> String)?
+    /// The sessions' queues of accounts, and their moves from one to the next.
+    public private(set) lazy var queues = SessionQueues(state: self)
     /// Told when an action hands the user to something else — a terminal, cmux, Finder — so
     /// a host that shows these screens in a panel can close it.
     public var onHandOff: (() -> Void)?
@@ -306,6 +310,16 @@ public final class AppState: ObservableObject {
     /// What the host last read for `account`, by its config folders.
     public func limits(for account: AccountConfig) -> AccountLimits? {
         limitsProvider?.limits(forConfigDirs: account.allConfigDirs.map(expandTilde))
+    }
+
+    /// Whether the host knows the account's login to be dead.
+    func isSignedOut(_ account: AccountConfig) -> Bool {
+        limitsProvider?.isSignedOut(forConfigDirs: account.allConfigDirs.map(expandTilde)) ?? false
+    }
+
+    /// Whether the account has usage credits; nil when the host does not know.
+    func credits(for account: AccountConfig) -> AccountQueue.Reading.Credits? {
+        limitsProvider?.credits(forConfigDirs: account.allConfigDirs.map(expandTilde))
     }
 
     /// What the account is called wherever Workspaces shows it — pickers, session rows,
@@ -637,6 +651,12 @@ public final class AppState: ObservableObject {
         didSet { claude.runningProcesses = runningClaude }
     }
 
+    /// The host's record of the sessions it moved between accounts: the lists show such a
+    /// conversation once. nil — a window of its own, a test — shows every session by itself.
+    public var conversations: (@Sendable () -> Conversations)? {
+        didSet { claude.conversations = conversations }
+    }
+
     static func locateBrowserRouter() -> String? {
         let candidates = [NSWorkspace.shared.urlForApplication(withBundleIdentifier: "dev.artemefimov.brow")?.path,
                           "/Applications/Brow.app"].compactMap { $0 }
@@ -957,7 +977,8 @@ extension AppState {
         let acct = config.accounts.first { $0.name == account }
         launchRequest = LaunchRequest(
             sessionId: sessionId, cwd: cwd, title: title,
-            account: account, originAccount: account,
+            account: account, nextAccounts: sessionId.map { queues.order(of: $0, runningAs: account).upcoming } ?? [],
+            originAccount: account,
             model: owner?.defaultModel ?? acct?.defaultModel,
             effort: owner?.defaultEffort ?? acct?.defaultEffort,
             skipPermissions: effectiveSkipPermissions(cwd: cwd),
@@ -1019,18 +1040,20 @@ extension AppState {
             guard prepareResumeAccount(sessionId: sessionId, cwd: request.cwd,
                                        fromAccount: request.originAccount, to: account) else { return }
         }
+        let queued = queueLaunch(request)
         switch request.target {
         case .cmux:
             await launchClaude(cwd: request.cwd, title: request.title, account: account,
                                resume: request.sessionId, model: request.model, effort: request.effort,
-                               skipPermissions: request.skipPermissions)
+                               skipPermissions: request.skipPermissions, arguments: queued)
         case .terminal:
             ClaudeService.ensureOnboarded(configDir: account.configDir, home: folders.home)
             let command = ClaudeService.launchCommand(account: account, resume: request.sessionId,
                                                       model: request.model, effort: request.effort,
                                                       skipPermissions: request.skipPermissions,
                                                       browser: browserRouter, claude: claudePath?(),
-                                                      environment: launchEnvironment?(expandTilde(account.configDir)))
+                                                      environment: launchEnvironment?(expandTilde(account.configDir)),
+                                                      arguments: queued)
             let cwd = request.cwd
             let ok = await Task.detached(priority: .userInitiated) {
                 TerminalFocus.launchInTerminal(command: command, cwd: cwd)

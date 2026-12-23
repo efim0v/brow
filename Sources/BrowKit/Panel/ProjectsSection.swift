@@ -81,6 +81,7 @@ final class ProjectsSection: NotchSection {
 
     func handleKey(_ key: NotchKey) -> Bool {
         guard let state = host.state, host.activation == .on else { return false }
+        if case .queue = state.route, let queueKey = Self.queueKey(key) { return state.queueKey(queueKey) }
         switch key {
         case .find:
             search.open()
@@ -116,8 +117,19 @@ final class ProjectsSection: NotchSection {
             state.dismissSuggestion(suggestion)
             state.moveKeyboardFocus(by: 0)
             return true
-        case .tab, .left, .digit, .zoomIn, .zoomOut, .zoomToFit:
+        case .tab, .left, .digit, .raise, .lower, .zoomIn, .zoomOut, .zoomToFit:
             return false
+        }
+    }
+
+    private static func queueKey(_ key: NotchKey) -> QueueKey? {
+        switch key {
+        case .up: return .up
+        case .down: return .down
+        case .open: return .toggle
+        case .raise: return .raise
+        case .lower: return .lower
+        default: return nil
         }
     }
 
@@ -317,8 +329,9 @@ struct ProjectsFooterStatus: View {
         switch state.route {
         case .launch: return "↩ start · esc back"
         case .createWorkspace: return "tab next · ↩ create · esc back"
-        case .projectSettings, .statsSettings, .queue: return "esc back"
+        case .projectSettings, .statsSettings: return "esc back"
         case .session(let id): return state.sessionPage.page.flatMap { $0.id == id ? $0.footer(now: now) : nil } ?? "esc back"
+        case .queue: return "↩ add or remove · ⌥↑↓ order · for this session only"
         default: break
         }
         if !state.searchQuery.isEmpty {

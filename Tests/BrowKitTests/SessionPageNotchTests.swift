@@ -77,6 +77,28 @@ final class SessionPageNotchTests: XCTestCase {
         withExtendedLifetime(world) {}
     }
 
+    /// Moved to another account, a session goes on under a new id: its page stays the same page.
+    func testThePageStaysWithASessionThatMoves() async throws {
+        let id = MadeUpQueue.session, engine = StillEngine(), accounts = MadeUpQueue()
+        let (state, _, world) = try open(id, MadeUpSessionPages.working)
+        accounts.fill(state, mover: engine)
+        state.queues.move(accounts.ref(state), to: "work")
+        state.queues.confirm(id)
+        func until(_ isTrue: () -> Bool) async throws {
+            let end = Date().addingTimeInterval(5)
+            while !isTrue(), Date() < end { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertTrue(isTrue())
+        }
+        try await until { !engine.asked.isEmpty }
+        engine.finish(.moved(session: "s-moved", pause: 3, note: nil))
+        try await until { state.queues.current(of: id) == "s-moved" }
+        XCTAssertEqual(state.pageHead(of: id)?.ref.sessionId, id, "until the lists know the new one")
+        state.liveSessions.append(LiveProcess(pid: 2, sessionId: "s-moved", cwd: "/Users/demo/acme-shop", status: "busy", accountName: "work"))
+        XCTAssertEqual(state.pageHead(of: id)?.ref.sessionId, "s-moved")
+        XCTAssertEqual(state.sessionPage.page?.questions.count, 1, "what it knew is still there")
+        withExtendedLifetime((world, accounts)) {}
+    }
+
     func testTheHeadOfEveryKindOfSession() throws {
         let (state, _, world) = try open("s-checkout", MadeUpSessionPages.working)
         XCTAssertEqual(state.pageHead(of: "s-checkout")?.project, "acme-shop")

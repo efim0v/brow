@@ -21,8 +21,14 @@ struct SessionPageHead: Equatable {
 
 extension AppState {
     /// The session with this id: a project's, one of the other folders', one that only runs and
-    /// has written nothing yet, or the one whose card opened its page. nil when none of them has it.
+    /// has written nothing yet, or the one whose card opened its page; where it goes on, when Brow
+    /// has moved it to another account. nil when none of them has it.
     func pageHead(of id: String) -> SessionPageHead? {
+        let current = queues.current(of: id)
+        return (current == id ? nil : listed(current)) ?? listed(id)
+    }
+
+    private func listed(_ id: String) -> SessionPageHead? {
         let live = liveSessions.liveProcess(forSessionId: id, cwd: "")
         for project in config.projects {
             if let row = recentSessionsByProject[project.id]?.first(where: { $0.sessionId == id }) {
@@ -81,7 +87,8 @@ extension AppState {
     func goOrResume(_ ref: SessionRef) { SessionMenu.primary(ref, state: self, sending: answersWaiting(for: ref)) }
 
     func answersWaiting(for ref: SessionRef) -> Bool {
-        !ref.isLive && sessionPage.page?.id == ref.sessionId && sessionPage.page?.answersWaiting ?? 0 > 0
+        guard !ref.isLive, let page = sessionPage.page, page.answersWaiting > 0 else { return false }
+        return pageHead(of: page.id)?.ref.sessionId == ref.sessionId
     }
 
     /// ⌘↩ on the page: Resume with options; false while the session runs.

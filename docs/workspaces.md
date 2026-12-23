@@ -98,7 +98,7 @@ Whatever the session is doing, it is one way: Claude Code itself copies the conv
 
 **Copy session ID**, **Show transcript in Finder** and, for a closed session, **Delete transcript…** are in the menu (the ••• on its row, or a right-click) too. Delete asks in the row first, and takes the session's agents, tasks and file history with the transcript.
 
-The accounts in every menu and picker are the notch's own: the accounts Settings → Accounts shows, in its order, under its names, and none it hides.
+The accounts in every menu and picker are the notch's own: the accounts Settings → Accounts shows, in its order, under its names, and none it hides. One that has to sign in again within two days says so in a session's queue and on its card in Limits, with the command to copy; with less than twelve hours left it comes after the others. Under **Usage credits**, the step after the accounts, stands whether the last account has them on and what of them is spent.
 
 <p align="center">
   <img alt="Resume with options: each account with its 5-hour and weekly use, where the session opens, the model and the effort" src="screenshots/brow-panel-resume-050.png" width="420" />

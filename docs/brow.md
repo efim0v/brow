@@ -77,7 +77,9 @@ Workspaces, which is the panel's Projects side, is in
 - In the panel, every account carries three buttons: copy the command that runs
   Claude Code as that account (`CLAUDE_CONFIG_DIR='…' claude`), sign in again, and
   open that account's browser profile. The launch command also sits in each
-  account's Settings card.
+  account's Settings card. In the last two days of a sign-in the account says until
+  when (*Sign in again by Thursday*), with the command for a new one to copy. Claude
+  Code keeps that day beside the token, and Brow reads the two together.
 - The open panel is one window for everything: while Workspaces is on, a switch at
   its top goes between **Limits** and **Projects** (⌘1, ⌘2). It is as wide as the page
   in front needs — narrow for Limits and the lists, wider for a project and its forms,

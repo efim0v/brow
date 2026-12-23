@@ -53,7 +53,8 @@ public enum AnswerRoute: Sendable, Equatable {
     case message
     /// It works and cannot be told: it finds the answer at its next call of `answers`.
     case nextCall
-    /// It is idle and cannot be told: `Wake it`, which is the user's click and never Brow's.
+    /// It is idle and cannot be told. It finds the answer when its user goes on with it there, or
+    /// closes it and resumes it from Brow.
     case wake
     /// It stopped on a dialog, and hears of the answer when that is over.
     case afterDialog
@@ -75,9 +76,9 @@ public enum AnswerRoute: Sendable, Equatable {
 }
 
 extension HarnessStore {
-    /// The prompt a session is started with, so that its answers come along: after `Wake it`,
-    /// `Resume and send`, or a move. nil when none wait. It takes nothing: a start can fail, and
-    /// then the answers wait as before. Once the session has it, say so (`started`).
+    /// The prompt a closed session is started with, so that its answers come along. nil when none
+    /// wait. It takes nothing: a start can fail, and then the answers wait as before. Once the
+    /// session has it, say so (`started`).
     public func startPrompt(for asker: Asker, hasTools: Bool, now: Date = Date()) throws -> StartPrompt? {
         let (all, own) = try waiting(for: asker.id, now: now)
         guard all > 0 else { return nil }

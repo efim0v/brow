@@ -192,13 +192,14 @@ struct QuestionText: View {
             // One recommendation for several parts belongs to none of the rows.
             if question.parts.count > 1, let advice = question.advice { fact("Claude suggests", advice) }
             if !question.links.isEmpty {
-                HStack(spacing: 6) {
+                // Each as wide as its name: five of them in one row would all be cut.
+                WrappingRow(spacing: 6) {
                     ForEach(question.links, id: \.url) { link in
                         Button { QuestionLink.open(link, with: openURL) } label: {
                             Label(link.name, systemImage: "arrow.up.right")
                         }
                         .buttonStyle(QuestionButtonStyle(small: true))
-                        .help(link.url)
+                        .help(link.name + "\n" + link.url)
                     }
                 }
                 .padding(.top, 2).padding(.bottom, 8)

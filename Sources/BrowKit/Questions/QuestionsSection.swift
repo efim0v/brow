@@ -356,8 +356,9 @@ final class QuestionsSection: ObservableObject, NotchSection {
         if case .question(let id) = page, let question = card(id), press(key, on: question) { return true }
         switch key {
         case .undo where !model.leaving.isEmpty: undo()
-        case .find:
-            if page != .home, !wantsStage { turn(to: .home) }
+        // On the canvas it is the canvas's: the home's search would open where nobody sees it.
+        case .find where !wantsStage:
+            if page != .home { turn(to: .home) }
             search.open()
         default: return false
         }

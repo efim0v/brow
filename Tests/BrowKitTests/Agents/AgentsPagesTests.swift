@@ -271,7 +271,7 @@ final class AgentsPagesTests: XCTestCase {
     }
 
     /// Long names, a run over its time, a closed session, an unreturned thing, a question nobody
-    /// answered, an account Brow does not know, a session that needs a restart.
+    /// answered, an account Brow does not know, sessions that do not hear yet.
     static var odd: AgentsReading {
         let long = AgentSession(id: "s-long", name: "checkout-redesign-with-n", account: .init(name: "The design studio's second account", colorIndex: 3))
         let nobody = AgentSession(id: "s-nobody", name: "trail-guide")
@@ -294,13 +294,13 @@ final class AgentsPagesTests: XCTestCase {
             ],
             held: [HeldMessage(id: "o3", from: long, to: nobody, text: String(repeating: text, count: 5), at: M.now, why: .modeUnknown)],
             sessions: [long, nobody, M.media] + (0..<14).map { AgentSession(id: "f-\($0)", name: "field-notes-\($0)", account: M.team) },
-            needRestart: [M.notes, M.sync])
+            notYet: [M.notes, M.sync])
     }
 
     /// Every reason why nobody can wake a session.
     static var apart: AgentsReading {
         var reading = M.evening
-        reading.unreachable = [M.checkout.id: .desktopApp, M.media.id: .editor, M.sync.id: .restart, M.notes.id: .noPlugin, "s-trail": .script]
+        reading.unreachable = [M.checkout.id: .desktopApp, M.media.id: .editor, M.sync.id: .notYet, M.notes.id: .noPlugin, "s-trail": .script]
         reading.things[0].line.append(.init(id: 77, who: .session(AgentSession(id: "s-trail", name: "trail-guide", account: M.work)), purpose: "nightly run", minutes: 15))
         return reading
     }

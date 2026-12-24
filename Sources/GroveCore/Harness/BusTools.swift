@@ -81,7 +81,7 @@ struct BusTools {
             works = try work()
             output["sessions"] = open.map { other in
                 let hears = other.asker.process.map(hearing.contains) ?? false
-                let why = hears ? nil : other.isInTerminal ? "needs a restart" : "not in a terminal"
+                let why = hears ? nil : other.isInTerminal ? "not until it has finished a turn" : "not in a terminal"
                 return Self.filled(["name": names[other.asker.id], "project": other.asker.cwd.map { ($0 as NSString).lastPathComponent },
                                     "doing": [Self.doing(other.status), works[board.current(other.asker.id)]].compactMap { $0 }.joined(separator: ": "),
                                     "hears": hears, "why": why])

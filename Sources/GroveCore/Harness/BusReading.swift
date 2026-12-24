@@ -26,8 +26,8 @@ public struct BusReading: Sendable, Equatable {
         case editor, desktopApp
         /// `claude -p`, or a program that uses Claude Code.
         case script
-        /// It was there before Brow was let in, and has to be restarted, or told `/reload-plugins`.
-        case restart
+        /// It has not finished a turn since Brow was let in. After its next one it can be woken.
+        case notYet
     }
 
     /// The wall clock's time at a second of the board, if the Mac does not sleep until then.
@@ -99,7 +99,7 @@ extension Bus {
             switch record.entrypoint {
             case _ where isIn[record.configDir] != true: unreachable[record.sessionId] = .noPlugin
             case nil: break
-            case "cli": if let process = ProcessIdentity(pid: record.pid), !hearing.contains(process) { unreachable[record.sessionId] = .restart }
+            case "cli": if let process = ProcessIdentity(pid: record.pid), !hearing.contains(process) { unreachable[record.sessionId] = .notYet }
             case "claude-vscode": unreachable[record.sessionId] = .editor
             case "claude-desktop": unreachable[record.sessionId] = .desktopApp
             default: unreachable[record.sessionId] = .script

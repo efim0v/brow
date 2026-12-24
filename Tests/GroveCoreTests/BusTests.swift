@@ -107,7 +107,7 @@ final class BusTests: XCTestCase {
         let records = [record("terminal", "cli", in: joined), record("editor", "claude-vscode", in: joined), record("app", "claude-desktop", in: joined),
                        record("script", "sdk-cli", in: joined), record("unknown", nil, in: joined), record("bare", "cli", in: bare), record("left", "cli", in: left)]
         let apart: [String: BusReading.Unreachable] = ["editor": .editor, "app": .desktopApp, "script": .script, "bare": .noPlugin, "left": .noPlugin]
-        XCTAssertEqual(try bus.read(records).unreachable, apart.merging(["terminal": .restart]) { $1 }, "nobody sits by it yet")
+        XCTAssertEqual(try bus.read(records).unreachable, apart.merging(["terminal": .notYet]) { $1 }, "nobody sits by it yet")
         XCTAssertEqual(try bus.takePost(by: XCTUnwrap(ProcessIdentity(pid: getpid())), as: mac.process()), .active)
         XCTAssertEqual(try bus.read(records).unreachable, apart)
     }

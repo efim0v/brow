@@ -267,13 +267,13 @@ private struct AgentsFooterStatus: View {
             .foregroundStyle(NotchTheme.secondary())
             .contentTransition(reduceMotion ? .opacity : .changes)
             .animation(.easeOut(duration: 0.2), value: words)
-            .help(restart ?? words)
+            .help(notYet ?? words)
             .onChange(of: model.note) { _, note in if let note { AccessibilityNotification.Announcement(note).post() } }
     }
 
-    private var restart: String? {
-        let names = model.reading.needRestart.map(\.name)
+    private var notYet: String? {
+        let names = model.reading.notYet.map(\.name)
         guard !names.isEmpty else { return nil }
-        return "Open since before Brow was let in: \(names.joined(separator: ", "))"
+        return "Brow can wake them after their next turn: \(names.joined(separator: ", "))"
     }
 }

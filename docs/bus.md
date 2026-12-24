@@ -90,9 +90,9 @@ What does not wake it is told to a session that is working at once, and to an id
 
 - One wake is a turn, and costs what a turn costs. From 95 % of a limit on, only the user's own answer wakes a session, as long as a turn still works there; the rest is told after the reset.
 - Nobody but Claude Code is ever told that a session "hears". `"hears": true` means that a waiter runs next to it.
-- Sessions that were open before you switched it on, or that have not finished a turn since, have none. They get everything with their next call of a tool. `/reload-plugins` or a restart helps.
+- A session that was open before you switched it on has none until it has finished a turn: any prompt will do, and it needs no restart. Until then it gets everything with its next call of a tool.
 - In an editor, in the desktop app and under `claude -p` there is none: Claude Code would wait for it. There the answers of `send` and `reserve` tell the session to look once more before its turn ends. What Brow starts itself runs without hooks.
-- The Agents section has a word beside the name of every session that nobody can wake (`editor`, `desktop`, `script`, `restart`, `no plugin`), with the reason under the pointer.
+- The Agents section has a word beside the name of every session that nobody can wake (`editor`, `desktop`, `script`, `not yet`, `no plugin`), with the reason under the pointer.
 - A waiter takes no processor time. There are two for each session, one of them for what comes while the other has just woken it, and both end with the session, or when you switch this off.
 
 ## What the user can do

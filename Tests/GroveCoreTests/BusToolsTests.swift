@@ -67,7 +67,7 @@ final class BusToolsTests: XCTestCase {
         _ = try call(.reserve, ["thing": "staging", "minutes": 5, "for": "deploy"], by: media)
         let around = try call(.around, by: media)
         XCTAssertEqual(try json(around["sessions"]!), #"[{"doing":"working: New checkout, 40 %","hears":true,"name":"checkout-redesign","project":"checkout-redesign"},"#
-            + #"{"doing":"idle","hears":false,"name":"docs","project":"docs","why":"needs a restart"}]"#)
+            + #"{"doing":"idle","hears":false,"name":"docs","project":"docs","why":"not until it has finished a turn"}]"#)
         XCTAssertEqual(try json(around["things"]!), #"[{"about":"one deploy at a time","for":"full e2e","held_by":"checkout-redesign","in_line":["media-upload"],"name":"staging","until":"14:53"}]"#)
         XCTAssertEqual(try json(around["waiting_for"]!), #"[{"about":"14:53","place":1,"thing":"staging"}]"#)
         XCTAssertNil(around["messages"])

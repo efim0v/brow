@@ -26,7 +26,7 @@ The switch adds the plugin to every account Brow shows, and to accounts you add 
 
 - What you switch off or take out in Claude Code (`/plugin`) stays that way. Brow says so in Settings and does not put it back.
 - An account that cannot be changed is named there with Claude Code's own words. The others are done all the same.
-- Sessions that are open get the plugin within a few seconds, without a restart.
+- Sessions that are open get the plugin within a few seconds, without a restart. Answers and messages wake them only after they have finished a turn with it.
 - An account it could not be taken out of is named in Settings, with a button to try again, and Brow tries again at its next launch.
 - Switched off, the plugin is taken out, and a session that is still open is refused if it calls a tool, until it is restarted or `/reload-plugins` is typed. Two empty entries stay in the account's `settings.json`, and a copy of the plugin's few files in its `plugins/cache`: Claude Code leaves them there.
 

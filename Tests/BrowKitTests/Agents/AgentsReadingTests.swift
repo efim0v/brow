@@ -149,8 +149,8 @@ final class AgentsReadingTests: XCTestCase {
         XCTAssertEqual(AgentsWords.footer(M.evening), "3 shared things in use · 2 sessions wait")
         XCTAssertEqual(AgentsWords.footer(AgentsReading(sessions: [M.media])), "1 session open")
         var reading = M.evening
-        reading.needRestart = [M.notes]
-        XCTAssertTrue(AgentsWords.footer(reading).hasSuffix(" · 1 needs a restart"))
+        reading.notYet = [M.notes]
+        XCTAssertTrue(AgentsWords.footer(reading).hasSuffix(" · 1 does not hear yet"))
         let talk = M.evening.talks[0]
         XCTAssertTrue(AgentsWords.spoken(talk, at: now, unreachable: [talk.b.id: .editor]).contains("\(talk.b.name), \(talk.b.account!.title), editor. "))
         for reach in AgentReach.allCases { XCTAssertLessThan(AgentsWords.word(reach).count, 10, "it stands beside a name") }

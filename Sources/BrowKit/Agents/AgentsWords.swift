@@ -146,7 +146,7 @@ enum AgentsWords {
         case .editor: return "editor"
         case .desktopApp: return "desktop"
         case .script: return "script"
-        case .restart: return "restart"
+        case .notYet: return "not yet"
         }
     }
 
@@ -157,7 +157,7 @@ enum AgentsWords {
         case .editor: return "It runs in an editor, " + looks
         case .desktopApp: return "It runs in the desktop app, " + looks
         case .script: return "A script runs it, " + looks
-        case .restart: return "It has been open since before Brow was let in. Restart it, or type /reload-plugins in it, and Brow can wake it."
+        case .notYet: return "It has not finished a turn since Brow was let in. After its next one Brow can wake it."
         }
     }
 
@@ -190,15 +190,15 @@ enum AgentsWords {
     static func footer(_ reading: AgentsReading) -> String {
         guard !reading.isEmpty else {
             let open = reading.sessions.count
-            return "\(open) session\(open == 1 ? "" : "s") open" + restart(reading)
+            return "\(open) session\(open == 1 ? "" : "s") open" + notYet(reading)
         }
         let use = reading.inUse, waiting = reading.waiting
         return (use == 0 ? "Nothing shared is in use" : "\(use) shared thing\(use == 1 ? "" : "s") in use")
-            + (waiting > 0 ? " · \(waiting) session\(waiting == 1 ? " waits" : "s wait")" : use > 0 ? " · nobody waits" : "") + restart(reading)
+            + (waiting > 0 ? " · \(waiting) session\(waiting == 1 ? " waits" : "s wait")" : use > 0 ? " · nobody waits" : "") + notYet(reading)
     }
 
-    private static func restart(_ reading: AgentsReading) -> String {
-        let count = reading.needRestart.count
-        return count == 0 ? "" : " · \(count) need\(count == 1 ? "s" : "") a restart"
+    private static func notYet(_ reading: AgentsReading) -> String {
+        let count = reading.notYet.count
+        return count == 0 ? "" : " · \(count) do\(count == 1 ? "es" : "") not hear yet"
     }
 }

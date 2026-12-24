@@ -39,8 +39,8 @@ public enum AgentReach: Sendable, Hashable, CaseIterable {
     case editor, desktopApp
     /// `claude -p`, or a program that uses Claude Code.
     case script
-    /// Open since before Brow was let in.
-    case restart
+    /// It has not finished a turn since Brow was let in.
+    case notYet
 }
 
 /// Who has a thing, had it or waits for it.
@@ -350,18 +350,18 @@ public struct AgentsReading: Sendable, Equatable {
     public var held: [HeldMessage]
     /// The sessions open now that a thing can be given to.
     public var sessions: [AgentSession]
-    /// Open since before Brow was let in: they neither hear nor take turns until they are restarted.
-    public var needRestart: [AgentSession]
+    /// They have not finished a turn since Brow was let in, and hear of nothing before they have.
+    public var notYet: [AgentSession]
     /// All open sessions nobody can wake, by id.
     public var unreachable: [String: AgentReach]
 
     public init(things: [SharedThing] = [], talks: [AgentTalk] = [], held: [HeldMessage] = [], sessions: [AgentSession] = [],
-                needRestart: [AgentSession] = [], unreachable: [String: AgentReach] = [:]) {
+                notYet: [AgentSession] = [], unreachable: [String: AgentReach] = [:]) {
         self.things = things
         self.talks = talks
         self.held = held
         self.sessions = sessions
-        self.needRestart = needRestart
+        self.notYet = notYet
         self.unreachable = unreachable
     }
 

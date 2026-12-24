@@ -91,7 +91,7 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
                     HeldMessage(id: message.id, from: names.session(message.from), to: names.session(message.to), text: message.text,
                                 at: message.sentAt, why: Self.why(message.why))
                 },
-                sessions: names.open, needRestart: reading.unreachable.filter { $0.value == .restart }.keys.sorted().map(names.session),
+                sessions: names.open, notYet: reading.unreachable.filter { $0.value == .notYet }.keys.sorted().map(names.session),
                 unreachable: reading.unreachable.mapValues(Self.reach))
         }
     }
@@ -165,7 +165,7 @@ final class BusAgents: AgentsSource, @unchecked Sendable {
         case .editor: return .editor
         case .desktopApp: return .desktopApp
         case .script: return .script
-        case .restart: return .restart
+        case .notYet: return .notYet
         }
     }
 

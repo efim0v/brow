@@ -171,7 +171,7 @@ public final class McpServer {
     /// Said to every session at its start, so in as few words as do, the most important first.
     var instructions: String {
         let on = toolsOn, afterTurn = context.afterTurn
-        let uses = [McpGroup.messages, .limits, .questions, .moving]
+        let uses = [McpGroup.messages, .limits, .questions]
             .filter { group in on.contains { $0.group == group } }.map { $0.instructions(afterTurn) }.filter { !$0.isEmpty }
         guard !uses.isEmpty else { return "" }
         let waking = switch afterTurn {

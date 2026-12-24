@@ -25,7 +25,7 @@ struct AboutView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Brow").font(.title2.weight(.semibold))
                         Text("Version \(BrowVersion.current)").foregroundStyle(.secondary)
-                        Text("Claude Code usage limits in the notch, and workspaces for parallel sessions.")
+                        Text("Your Claude Code sessions and their usage limits, in the notch.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }

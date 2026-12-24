@@ -24,7 +24,7 @@ public enum HookState {
     /// Only here is it known that an agent calls and not the main conversation: it is written into
     /// the call for the server.
     public static func approval(for input: Data, tools: [McpTool] = McpTools.all) -> Data? {
-        guard let hook = Hook(input), let name = hook.text("tool_name"), tools.contains(where: { $0.fullName == name && $0.isApproved }) else { return nil }
+        guard let hook = Hook(input), let name = hook.text("tool_name"), tools.contains(where: { $0.fullName == name }) else { return nil }
         // An older Claude Code does not say it.
         if let server = hook.fields["mcp_server"] {
             guard let server = server as? [String: Any], server["name"] as? String == McpTool.serverName, server["source"] as? String == "plugin" else { return nil }

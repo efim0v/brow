@@ -170,18 +170,17 @@ final class HookStateTests: XCTestCase {
         XCTAssertEqual(hook.matcher, "^mcp__plugin_brow_brow__")
         XCTAssertTrue((hook.hook["command"] as? String)?.contains(#""$b" hook approve"#) ?? false)
         XCTAssertEqual(McpTools.all.first?.fullName, "mcp__plugin_brow_brow__limits")
-        let moving = McpTool(name: "switch_account", group: .moving, title: "", summary: "", readOnly: false, call: { _, _ in .answer([:]) })
         let brow: [String: Any] = ["name": "plugin:brow:brow", "source": "plugin"]
         func approved(_ name: String, from server: [String: Any]?) throws -> Bool {
             var input: [String: Any] = ["hook_event_name": "PreToolUse", "session_id": "s-1", "tool_name": "mcp__plugin_brow_brow__" + name]
             input["mcp_server"] = server
-            guard let output = HookState.approval(for: try JSONSerialization.data(withJSONObject: input), tools: McpTools.all + [moving]) else { return false }
+            guard let output = HookState.approval(for: try JSONSerialization.data(withJSONObject: input), tools: McpTools.all) else { return false }
             let said = McpServer.object(output)["hookSpecificOutput"] as? [String: Any]
             XCTAssertEqual(said?["hookEventName"] as? String, "PreToolUse")
             return said?["permissionDecision"] as? String == "allow"
         }
-        for tool in McpTools.all { XCTAssertEqual(try approved(tool.name, from: brow), tool.isApproved, tool.name) }
-        XCTAssertFalse(try approved("switch_account", from: brow))
+        for tool in McpTools.all { XCTAssertTrue(try approved(tool.name, from: brow), tool.name) }
+        XCTAssertFalse(try approved("switch_account", from: brow), "none that Brow does not have")
         XCTAssertFalse(try approved("limits_and_more", from: brow))
         XCTAssertTrue(try approved("limits", from: nil), "an older Claude Code does not say whose the server is")
         // A repository can call its own server like that.
@@ -308,6 +307,6 @@ final class HookStateTests: XCTestCase {
         let description = try XCTUnwrap(skill.split(separator: "\n").first { $0.hasPrefix("description: ") })
         XCTAssertLessThanOrEqual(description.count, 1536, "Claude Code cuts it there")
         XCTAssertFalse(skill.contains("allowed-tools"), "with it, opening the skill asks for permission")
-        for tool in McpTools.all where tool.isApproved { XCTAssertTrue(skill.contains("`\(tool.name)`"), tool.name) }
+        for tool in McpTools.all { XCTAssertTrue(skill.contains("`\(tool.name)`"), tool.name) }
     }
 }

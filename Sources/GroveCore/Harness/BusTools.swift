@@ -242,7 +242,7 @@ struct BusTools {
     private func untilTheAnswer() throws -> String {
         switch try bus.store.afterTurn(of: asker, afterTurn) {
         case .woken: return "You are woken by the answer, or when there is none in time. Go on, or end your turn. Do not poll."
-        case .open: return "Brow cannot wake this session. Go on, and look once with `around` before you end your turn. "
+        case .open: return "Brow cannot wake this session now. Go on, and look once with `around` before you end your turn. "
             + "If there is no answer yet, tell the user what you wait for."
         case .over: return "This run ends with its turn. Look once with `around` before that, and name in your report what was not answered."
         }
@@ -252,7 +252,7 @@ struct BusTools {
     private func untilTheTurn() throws -> String {
         switch try bus.store.afterTurn(of: asker, afterTurn) {
         case .woken: return "The main conversation is woken when it is your turn. Do other work or end your turn. Do not poll."
-        case .open: return "Brow cannot wake this session. Do other work, and call `reserve` once more when that is done. "
+        case .open: return "Brow cannot wake this session now. Do other work, and call `reserve` once more when that is done. "
             + "If it is still taken then, tell the user what was not run."
         case .over: return "This run ends with its turn. Do other work, call `reserve` once more at the end, and say in your report what was not run."
         }

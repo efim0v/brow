@@ -76,20 +76,22 @@ final class McpServerTests: XCTestCase {
     func testAGroupSwitchedOffIsNotListedAndNotCalled() throws {
         let home = try McpHome()
         let switches = McpSwitches(folder: home.brow)
-        let server = McpServer(context: home.context, tools: [echo(), echo(.moving, name: "move")])
+        let server = McpServer(context: home.context, tools: [echo(), echo(.messages, name: "call")])
         func listed() -> [String] { (server.result("tools/list")["tools"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String } }
 
-        XCTAssertEqual(listed(), ["echo"], "a session moves itself only when the user has said so")
-        try switches.set(.moving, on: true)
-        XCTAssertEqual(listed(), ["echo", "move"], "a running server follows the switch")
+        XCTAssertEqual(listed(), ["echo", "call"], "all are on until the user says otherwise")
+        try switches.set(.messages, on: false)
+        XCTAssertEqual(listed(), ["echo"], "a running server follows the switch")
+        try switches.set(.messages, on: true)
+        XCTAssertEqual(listed(), ["echo", "call"])
 
         try switches.set(.limits, on: false)
-        XCTAssertEqual(listed(), ["move"])
+        XCTAssertEqual(listed(), ["call"])
         let refused = server.call("echo")
         XCTAssertEqual(refused["isError"] as? Bool, true, "the session may still have the old list")
         XCTAssertTrue(refused.text.contains("switched `echo` off"))
         XCTAssertFalse(server.instructions.contains("limits"), "nor is the model told of tools that are off")
-        XCTAssertTrue(switches.isOn(.moving), "one switch leaves the others as they are")
+        XCTAssertTrue(switches.isOn(.messages), "one switch leaves the others as they are")
     }
 
     /// The switch as a whole: a session that is open keeps its list, and is refused.
@@ -165,7 +167,7 @@ final class McpServerTests: XCTestCase {
         XCTAssertLessThan(server.instructions.count, 2200)
         XCTAssertLessThan(server.instructions.count, McpServer.longestInstructions, "Claude Code cuts it off there")
         XCTAssertTrue(server.instructions.hasSuffix("the skill `brow:brow`."))
-        for name in McpTools.all.filter(\.isApproved).map(\.name) where name != "answers" {
+        for name in McpTools.all.map(\.name) where name != "answers" {
             XCTAssertTrue(server.instructions.contains("`\(name)`"), name)
         }
     }

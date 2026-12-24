@@ -78,11 +78,6 @@ public enum McpGroup: String, CaseIterable, Sendable {
     case questions
     /// Between sessions: messages and shared resources.
     case messages
-    /// A session moves itself to the next account in its queue.
-    case moving
-
-    /// Nobody has touched the switch: an agent may look and ask, but not move itself.
-    public var isOnByDefault: Bool { self != .moving }
 
     /// What the model is told about the group before it has looked at any tool: when to use
     /// what. Said only while the group is on and has tools. Paid for in every session, used or
@@ -124,8 +119,6 @@ public enum McpGroup: String, CaseIterable, Sendable {
                 \(answer)
                 - Work in several parts, or for more than about ten minutes: `progress` at the start and after each part.
                 """
-        case .moving:
-            return ""
         }
     }
 }
@@ -136,14 +129,12 @@ extension McpTool {
 
     /// Its name in a session.
     public var fullName: String { "mcp__plugin_\(ClaudePlugin.name)_brow__\(name)" }
-
-    /// The plugin's hook lets it run without a permission question: it stays between the
-    /// session, its user and Brow. Going on under another account is the user's to allow.
-    public var isApproved: Bool { group != .moving }
 }
 
 public enum McpTools {
-    /// Every tool there is, in the order they are listed.
+    /// Every tool there is, in the order they are listed. The plugin's hook lets each run without a
+    /// permission question: they stay between the session, its user and Brow. One that did more, such
+    /// as going on under another account, would be the user's to allow.
     public static let all: [McpTool] = [
         .limits,
         .wait,
@@ -184,7 +175,7 @@ public struct McpSwitches: Sendable {
     public var isOff: Bool { value("on", Bool.self) == false }
 
     public func isOn(_ group: McpGroup) -> Bool {
-        !isOff && value("groups", [String: Any].self)?[group.rawValue] as? Bool ?? group.isOnByDefault
+        !isOff && value("groups", [String: Any].self)?[group.rawValue] as? Bool ?? true
     }
 
     /// Messages between a session that asks for permission and one that skips the questions

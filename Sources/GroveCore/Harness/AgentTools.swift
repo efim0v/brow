@@ -65,8 +65,8 @@ public struct AgentTools {
         switch try store.afterTurn(of: asker, afterTurn) {
         case .woken: "Go on with work that does not depend on this, or end your turn. The answer arrives by itself."
         case .open:
-            "Go on with work that does not depend on this. Brow cannot wake this session for the answer: call `answers` once before you end your turn. "
-                + "If there is none yet, tell the user that the question waits in Brow, and that you go on when they write to you here."
+            "Go on with work that does not depend on this. Brow cannot wake this session now: call `answers` once before you end your turn. "
+                + "If there is none yet, tell the user that the question waits in Brow, and to write to you here if their answer there does not wake you."
         case .over:
             "This run ends with its turn, so the answer will not reach it. Where it can be taken back, go on with your advice; "
                 + "leave the rest undone. Name the question in your report."

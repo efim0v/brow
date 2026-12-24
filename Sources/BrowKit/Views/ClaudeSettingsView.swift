@@ -62,9 +62,6 @@ struct ClaudeSettingsTab: View {
                         }
                         .padding(.leading, 16)
                     }
-                    if groups.contains(.moving) {
-                        allow(.moving, "Move itself to the next account in its queue", "Claude Code still asks you each time, unless you have allowed it there.")
-                    }
                 }
             }
             if let questions { WorkTreesSection(questions: questions) }

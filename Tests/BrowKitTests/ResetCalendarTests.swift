@@ -142,8 +142,10 @@ final class ResetCalendarTests: XCTestCase {
     }
 
     func testTierTagCarriesTheRenewalEstimate() {
+        // The day is this Mac's.
+        let noon = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 10, day: 10, hour: 12))
         XCTAssertEqual(PanelText.accountTag(tier: "default_claude_max_20x", snapshot: nil, status: .ok,
-                                            renewsAt: date("2026-10-10T14:31:29Z"), now: now),
+                                            renewsAt: noon, now: now),
                        "Ultra · renews ~10 Oct")
     }
 }

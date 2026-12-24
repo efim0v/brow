@@ -20,7 +20,7 @@ enum MadeUpAgents {
     nonisolated static let notes = AgentSession(id: "s-notes", name: "release-notes", account: team)
 
     nonisolated static func at(_ hour: Int, _ minute: Int) -> Date {
-        Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 22, hour: hour, minute: minute))!
+        Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 12, day: 22, hour: hour, minute: minute))!
     }
     nonisolated static let now = at(19, 10)
 

@@ -218,7 +218,9 @@ final class SessionPageModelTests: XCTestCase {
 
     /// An evening's count is not this morning's today, and at midnight a quiet page is counted anew.
     func testANewDayIsCountedAnew() async throws {
-        let clock = Clock(Calendar.current.startOfDay(for: Date()).addingTimeInterval(23.9 * 3600))
+        // Six minutes before midnight, also on a day of 23 or 25 hours.
+        let today = try XCTUnwrap(Calendar.current.dateInterval(of: .day, for: Date()))
+        let clock = Clock(today.end.addingTimeInterval(-360))
         let script = Script(), model = SessionPageModel(time: { clock.now }, tick: .milliseconds(20))
         let file = try transcript()
         script.talkNow = SessionTalk(messages: messages("Done."), path: file.path)

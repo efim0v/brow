@@ -86,6 +86,8 @@ final class TreeCanvasPerformanceTests: XCTestCase {
 
     /// Nothing moves: nothing runs.
     func testAtRestTheClockStands() async throws {
+        TreeCanvasView.presents = false
+        defer { TreeCanvasView.presents = true }
         let tree = MadeUpTree.tree()
         let model = TreeCanvasModel()
         model.loadNow(tree, now: MadeUpTree.now)

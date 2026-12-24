@@ -14,6 +14,7 @@ final class TreePageTests: XCTestCase {
     private var window: NSWindow!
 
     override func setUp() async throws {
+        TreeCanvasView.presents = false
         window = NSWindow(contentRect: CGRect(origin: .zero, size: Self.size), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.alphaValue = 0
@@ -25,6 +26,7 @@ final class TreePageTests: XCTestCase {
         window.contentView = nil
         window.close()
         window = nil
+        TreeCanvasView.presents = true
     }
 
     private struct Page: View {

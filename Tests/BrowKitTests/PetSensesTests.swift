@@ -117,6 +117,7 @@ final class PetSensesTests: XCTestCase {
         let watching = watchers()
         watching.watch(configDirs: [account])
         // On a busy Mac two of them can be a burst apart: then they were not quick, and are written again.
+        let end = Date().addingTimeInterval(30)
         var slowest: TimeInterval
         repeat {
             (prompts, slowest) = (0, 0)
@@ -129,7 +130,8 @@ final class PetSensesTests: XCTestCase {
                 }
             }
             pastTheBurst()
-        } while slowest > PetTuning.Eager.promptBurst / 2
+        } while slowest > PetTuning.Eager.promptBurst / 2 && Date() < end
+        try XCTSkipIf(slowest > PetTuning.Eager.promptBurst / 2, "this Mac is too busy for three quick writes")
         XCTAssertEqual(prompts, 1)
         try expectPrompt("one later") { try append(account + "/history.jsonl") }
         XCTAssertEqual(prompts, 2)

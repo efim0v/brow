@@ -129,8 +129,8 @@ final class PageWidthTests: XCTestCase {
 
     // MARK: - Controls
 
-    /// A menu picker is as wide as its longest option; ours stops at 200 pt, and a short one is
-    /// no wider than it was.
+    /// A menu picker is as wide as its longest option, on macOS 26 as the chosen one. Ours stops at
+    /// 200 pt on both, and a short one is no wider than it was.
     @MainActor
     func testAPickerOfLongBranchesIsCapped() {
         let long = "feature/PAY-2041-split-payments-with-partial-refunds-and-receipts"
@@ -140,7 +140,9 @@ final class PageWidthTests: XCTestCase {
             }.controlSize(.small)
             return NSHostingController(rootView: picker).sizeThatFits(in: CGSize(width: 2_000, height: 100)).width
         }
-        XCTAssertEqual(width(["main", long]), 200)
+        XCTAssertLessThanOrEqual(width(["main", long]), 200)
+        XCTAssertLessThanOrEqual(width([long, "main"]), 200)
+        XCTAssertGreaterThan(width([long, "main"]), 150, "as much of the name as there is room for")
         XCTAssertLessThan(width(["main", "develop"]), 130)
     }
 

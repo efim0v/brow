@@ -15,7 +15,7 @@ final class MadeUpQueue: AccountLimitsProviding {
     static let now: Date = {
         var parts = DateComponents()
         (parts.year, parts.month, parts.day, parts.hour, parts.minute) = (2026, 12, 23, 23, 40)
-        return Calendar.current.date(from: parts)!
+        return Calendar(identifier: .gregorian).date(from: parts)!
     }()
 
     struct Account {

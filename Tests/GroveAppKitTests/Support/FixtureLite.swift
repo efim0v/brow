@@ -25,8 +25,11 @@ enum FixtureLite {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/zsh")
         process.arguments = ["-c", command]
-        // An author or a date of the shell the tests run in would go into the repositories.
+        // Not the git settings, the hooks or the author of whoever runs the tests. And no upkeep: git
+        // starts it after a commit, and it goes on in the repository while the test copies it.
         process.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
+            .merging(["GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_COUNT": "1",
+                      "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false"]) { $1 }
         if let cwd { process.currentDirectoryURL = cwd }
         let outPipe = Pipe()
         let errPipe = Pipe()

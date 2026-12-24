@@ -26,6 +26,9 @@ final class TreeCanvasView: NSView, TreeCanvas, CAMetalDisplayLinkDelegate {
     var onZoom: (CGFloat) -> Void = { _ in }
     /// What a frame cost, for the measuring test: the main thread's part and the graphics processor's.
     var onFrame: ((_ main: TimeInterval, _ commands: MTLCommandBuffer) -> Void)?
+    /// Off in the tests: a virtual Mac, such as GitHub's, keeps what it is given to show for seconds, and
+    /// after three frames none is free for the next refresh.
+    static var presents = true
 
     private var hasPlace = false
     private var hovered: Int?
@@ -264,7 +267,7 @@ final class TreeCanvasView: NSView, TreeCanvas, CAMetalDisplayLinkDelegate {
         }
         guard let commands = renderer.commands() else { return }
         renderer.draw(drawn, places: places, frame: frame(at: time), into: drawable.texture, commands: commands)
-        commands.present(drawable)
+        if Self.presents { commands.present(drawable) }
         commands.commit()
         onFrame?(now - start, commands)
     }

@@ -182,7 +182,8 @@ final class AgentsReadingTests: XCTestCase {
     func testMomentsSayTheirDay() {
         let days = now.addingTimeInterval(-2 * 86400)
         let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-        let day = "\(Calendar.current.component(.day, from: days)) \(months[Calendar.current.component(.month, from: days) - 1])"
+        let calendar = Calendar(identifier: .gregorian)
+        let day = "\(calendar.component(.day, from: days)) \(months[calendar.component(.month, from: days) - 1])"
         // As the other pages write them, whatever the Mac's language and region.
         XCTAssertEqual(AgentsWords.moment(M.at(9, 5), at: now), "09:05")
         XCTAssertEqual(AgentsWords.moment(days, at: now), "\(day) 19:10")

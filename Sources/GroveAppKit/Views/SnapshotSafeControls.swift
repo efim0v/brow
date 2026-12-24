@@ -61,10 +61,10 @@ struct SnapshotPickerLookalike: View {
     }
 }
 
-/// A menu picker no wider than `maxWidth`: a menu `Picker` is as wide as its longest option,
-/// and one 65-character branch in a list of hundreds pushed the rest of its row out of the
-/// page. The chosen value is cut in the middle here (whole in the tooltip); the menu lists
-/// every value whole.
+/// A menu picker no wider than `maxWidth`: a menu `Picker` is as wide as its longest option
+/// (on macOS 26, as the chosen one), and one 65-character branch in a list of hundreds pushed
+/// the rest of its row out of the page. The chosen value is cut in the middle here (whole in
+/// the tooltip); the menu lists every value whole.
 struct CappedPicker<Value: Hashable, Options: View>: View {
     /// The chosen value as the button says it.
     let text: String

@@ -866,7 +866,7 @@ final class BusTests: XCTestCase {
         XCTAssertEqual(sqlite3_exec(other, "BEGIN IMMEDIATE", nil, nil, nil), SQLITE_OK)
         let start = Date()
         XCTAssertThrowsError(try bus.reserve(staging(), by: media)) { XCTAssertEqual($0 as? HarnessError, .busy) }
-        XCTAssertLessThan(Date().timeIntervalSince(start), 6)
+        XCTAssertLessThan(Date().timeIntervalSince(start), HarnessDatabase.wait, "it does not wait as long as the others do")
         XCTAssertEqual(sqlite3_exec(other, "ROLLBACK", nil, nil, nil), SQLITE_OK)
         _ = try held(bus.reserve(staging(), by: media))
     }

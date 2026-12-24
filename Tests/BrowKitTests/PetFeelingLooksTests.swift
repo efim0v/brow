@@ -36,11 +36,13 @@ final class PetFeelingLooksTests: XCTestCase {
         func count(_ behaviour: PetBehaviour, _ elapsed: Double, _ matches: (Int, Int, Int) -> Bool) throws -> Int {
             let frame = PetZoneSweepTests.script(for: behaviour).pose(PetRig(), at: 5 + elapsed, zones: zones)
             let bytes = [UInt8](try PetStage.bytes(PetStage.bitmap(PetCanvas(frame: frame).background(Color.black), scale: 2)))
-            return stride(from: 0, to: bytes.count, by: 4).filter { matches(Int(bytes[$0]), Int(bytes[$0 + 1]), Int(bytes[$0 + 2])) }.count
+            var found = 0
+            for pixel in stride(from: 0, to: bytes.count, by: 4) where matches(Int(bytes[pixel]), Int(bytes[pixel + 1]), Int(bytes[pixel + 2])) { found += 1 }
+            return found
         }
-        let red = { (r: Int, g: Int, b: Int) in r > 170 && r - g > 70 && r - b > 70 }
-        let blue = { (r: Int, g: Int, b: Int) in b > 170 && b - r > 70 }
-        let green = { (r: Int, g: Int, b: Int) in g > 120 && g - r > 60 && g - b > 60 }
+        let red = { (r: Int, g: Int, b: Int) -> Bool in r > 170 && r - g > 70 && r - b > 70 }
+        let blue = { (r: Int, g: Int, b: Int) -> Bool in b > 170 && b - r > 70 }
+        let green = { (r: Int, g: Int, b: Int) -> Bool in g > 120 && g - r > 60 && g - b > 60 }
         XCTAssertGreaterThan(try count(.feeling(.rubbed(.furious)), 1.6, red), 600, "the flush, beyond its light")
         XCTAssertGreaterThan(try count(.feeling(.missedYou), 2, blue), 180, "the streams, beyond the drops")
         XCTAssertGreaterThan(try count(.feeling(.renewal(PetRenewalShow(kind: .weekly, colors: [2]))), 1.5, green), 100)

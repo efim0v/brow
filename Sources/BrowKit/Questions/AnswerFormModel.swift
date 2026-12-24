@@ -364,10 +364,10 @@ final class AnswerFormModel: ObservableObject {
             let now = rows.firstIndex { $0.value == chosen(part) }
             let next = now.map { ($0 + (key == .down ? 1 : rows.count - 1)) % rows.count } ?? (key == .down ? 0 : rows.count - 1)
             // Going through the answers of one part stays in it, and takes no keyboard.
-            let (part, field) = (part, field)
-            choose(rows[next].value, in: part)
-            self.part = part
-            self.field = field
+            let (open, typing) = (part, field)
+            choose(rows[next].value, in: open)
+            part = open
+            field = typing
         case .answer: answer()
         case .text(let text):
             // The key 0 is a choice where there is a recommendation in words.

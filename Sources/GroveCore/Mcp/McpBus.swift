@@ -56,11 +56,7 @@ extension McpTool {
             let bus = try Bus.open(folder: .live(home: context.home, environment: context.environment), context: harness)
             var tools = BusTools(
                 bus: bus, asker: Asker(session), timeZone: context.timeZone,
-                neighbours: {
-                    AccountDirectory.candidateDirs(home: context.home, extraDirs: accounts.extraDirs).filter { switches.letsIn($0) }
-                        .flatMap { SessionRegistry.sessions(configDir: $0, isLive: context.isLive) }
-                        .filter { $0.kind == nil || $0.kind == "interactive" }.map(BusTools.Neighbour.init)
-                },
+                neighbours: { neighbours(in: accounts.extraDirs, switches, context) },
                 isAgent: context.isAgent, afterTurn: context.afterTurn)
             var taken = BusMail()
             tools.onTaken = { taken = $0 }
@@ -70,5 +66,12 @@ extension McpTool {
         } catch {
             return .problem(error.localizedDescription)
         }
+    }
+
+    /// The sessions that are open in the accounts the user lets in.
+    private static func neighbours(in extraDirs: [String], _ switches: McpSwitches, _ context: McpContext) -> [BusTools.Neighbour] {
+        let folders = AccountDirectory.candidateDirs(home: context.home, extraDirs: extraDirs).filter { switches.letsIn($0) }
+        let sessions = folders.flatMap { SessionRegistry.sessions(configDir: $0, isLive: context.isLive) }
+        return sessions.filter { $0.kind == nil || $0.kind == "interactive" }.map { BusTools.Neighbour($0) }
     }
 }

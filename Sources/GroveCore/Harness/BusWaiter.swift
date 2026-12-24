@@ -122,9 +122,9 @@ public struct BusWaiter {
         case .none: return .end(0)
         case .reserve(let active): return .sleep(until: nil, now: now, watching: [active])
         case .active:
-            let look = try patiently(claude) { try look(for: record, bus) }
-            guard !look.lines.isEmpty else { return .sleep(until: look.next, now: look.now, watching: look.processes) }
-            say(look.lines.joined(separator: "\n"))
+            let seen = try patiently(claude) { try look(for: record, bus) }
+            guard !seen.lines.isEmpty else { return .sleep(until: seen.next, now: seen.now, watching: seen.processes) }
+            say(seen.lines.joined(separator: "\n"))
             return .end(Self.wakes)
         }
     }

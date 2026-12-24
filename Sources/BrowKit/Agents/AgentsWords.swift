@@ -68,8 +68,8 @@ enum AgentsWords {
         if hold.isOver(at: now) { return ("still running", .soon) }
         // For a moment: the bus takes it back at the next look.
         if until <= now { return ("time is up", .soon) }
-        let left = left(until: until, at: now)
-        return (left == 0 ? "less than 1 min left" : "\(minutes(left)) left", until.timeIntervalSince(now) <= TimeScale.soon ? .soon : .plain)
+        let rest = left(until: until, at: now)
+        return (rest == 0 ? "less than 1 min left" : "\(minutes(rest)) left", until.timeIntervalSince(now) <= TimeScale.soon ? .soon : .plain)
     }
 
     /// The line under a strip. What is in `**` stands out.

@@ -39,6 +39,9 @@ public final class SessionUsageCounter: @unchecked Sendable {
     /// The state is written again at most this often: it is only there to save reading.
     static let saveInterval: TimeInterval = 30
     static let threads = max(1, min(4, ProcessInfo.processInfo.activeProcessorCount / 2))
+    /// Progress comes at most this often, the first time included. Tests ask for all of it: how
+    /// long a count takes is the Mac's business.
+    var reportInterval: TimeInterval = 0.1
 
     public let sessionId: String
     private let transcripts: SessionTranscripts
@@ -160,7 +163,7 @@ public final class SessionUsageCounter: @unchecked Sendable {
         if ledger == nil { ledger = start(own: own) }
         if ledger?.keeps(since: weekQuarter) == false { ledger = fresh(own: own) }
 
-        let meter = Meter(report: progress)
+        let meter = Meter(every: reportInterval, report: progress)
         var members: [Member] = []
         var subagents: [(agent: SessionTranscripts.Subagent, member: Member)] = []
         // A second round when the transcript itself has just named sessions it was copied from.
@@ -652,8 +655,12 @@ private final class Meter: @unchecked Sendable {
     private var read = 0
     private var toRead = 0
     private var reportedAt = DispatchTime.now()
+    private let interval: UInt64
 
-    init(report: (@Sendable (SessionUsageProgress) -> Void)?) { self.report = report }
+    init(every interval: TimeInterval, report: (@Sendable (SessionUsageProgress) -> Void)?) {
+        self.interval = UInt64(interval * 1_000_000_000)
+        self.report = report
+    }
 
     /// `done` of `all` bytes were read before.
     func begin(done: Int, of all: Int) { lock.withLock { (read, toRead) = (done, all) } }
@@ -663,7 +670,7 @@ private final class Meter: @unchecked Sendable {
         let due: SessionUsageProgress? = lock.withLock {
             read += bytes
             let now = DispatchTime.now()
-            guard now.uptimeNanoseconds - reportedAt.uptimeNanoseconds >= 100_000_000 else { return nil }
+            guard now.uptimeNanoseconds - reportedAt.uptimeNanoseconds >= interval else { return nil }
             reportedAt = now
             return SessionUsageProgress(bytesRead: read, bytesToRead: toRead)
         }

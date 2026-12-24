@@ -746,9 +746,11 @@ final class SessionUsageCounterTests: XCTestCase {
                             to: world.agentStem(UsageWorld.agent(number), of: session) + ".jsonl")
         }
         try world.write([UsageWorld.prompt("count them")], to: world.transcript(session))
-        let seen = Seen()
-        let usage = try await world.counter(session).count(now: noon, calendar: UsageWorld.utc) { seen.add($0) }
+        let seen = Seen(), counter = world.counter(session)
+        counter.reportInterval = 0
+        let usage = try await counter.count(now: noon, calendar: UsageWorld.utc) { seen.add($0) }
         XCTAssertEqual(usage.all.total.written, 600)
+        XCTAssertEqual(seen.all.map(\.fraction).max(), 1)
         for progress in seen.all {
             XCTAssertGreaterThan(progress.bytesToRead, 100_000_000)
             XCTAssertLessThanOrEqual(progress.bytesRead, progress.bytesToRead)
@@ -768,6 +770,7 @@ final class SessionUsageCounterTests: XCTestCase {
         try world.write([UsageWorld.prompt("count them", at: noon.addingTimeInterval(-hour)), UsageWorld.reply("msg_0", written: 1, input: 7, cached: 400)],
                         to: world.transcript(session))
         let half = world.counter(session), early = Outlines(), box = TaskBox(), readBefore = Outlines.Number(), stopped = Seen()
+        half.reportInterval = 0
         let session = session, noon = noon, hour = hour
         box.task = Task {
             try await half.count(runningSince: noon.addingTimeInterval(-hour), now: noon, calendar: UsageWorld.utc, progress: { progress in
@@ -787,14 +790,14 @@ final class SessionUsageCounterTests: XCTestCase {
         XCTAssertEqual(Set(outline.subagents.working.compactMap(\.description)), Set((1...6).map { "Part \($0)" }))
         XCTAssertEqual(outline.subagents.working.first?.model, "claude-opus-5-5")
 
-        let left = try XCTUnwrap(stopped.all.last?.fraction)
-        try XCTSkipIf(left >= 1, "it was read before it could be stopped")
-        let next = Seen()
-        _ = try await world.counter(session).count(now: noon, calendar: UsageWorld.utc) { next.add($0) }
-        if let first = next.all.first {
-            XCTAssertEqual(first.bytesToRead, stopped.all.last?.bytesToRead, "a share of the whole, not of what is left")
-            XCTAssertGreaterThanOrEqual(first.fraction, 0.3, "it goes on from there")
-        }
+        let reached = try XCTUnwrap(stopped.all.map(\.fraction).max())
+        XCTAssertLessThan(reached, 1, "it was stopped on the way")
+        let next = Seen(), other = world.counter(session)
+        other.reportInterval = 0
+        _ = try await other.count(now: noon, calendar: UsageWorld.utc) { next.add($0) }
+        let first = try XCTUnwrap(next.all.first)
+        XCTAssertEqual(first.bytesToRead, stopped.all.last?.bytesToRead, "a share of the whole, not of what is left")
+        XCTAssertGreaterThanOrEqual(first.fraction, 0.3, "it goes on from there")
     }
 
     func testAnIdIsNeverAPath() {

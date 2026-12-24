@@ -184,7 +184,7 @@ The build is signed ad hoc and is not notarized by Apple, so macOS blocks the fi
 xattr -dr com.apple.quarantine /Applications/Brow.app
 ```
 
-To update, quit Brow, run `brew upgrade --cask brow` (or put the new `Brow.app` in place of the old one) and open it: macOS asks for the same permission again. A Brow that ran meanwhile stays the old version until you quit it.
+To update, quit Brow, run `brew update && brew upgrade --cask brow` (or put the new `Brow.app` in place of the old one) and open it; the command-line tool is updated by `brew upgrade brow-cli`. After an update macOS asks for the same permission again. A Brow that ran meanwhile stays the old version until you quit it.
 
 The `brow` tool from `brow-cli.zip` carries the same flag when you download it in a browser: `xattr -d com.apple.quarantine brow`.
 

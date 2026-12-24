@@ -23,7 +23,7 @@ Your Claude Code sessions ask you in one place and talk to each other, on every 
 - **Accounts for a session.** Each session can have its own list of accounts, in your order. At 95 % of a limit Brow tells you, and one click moves the session to the next one; when all are full, it tells you at the first reset. The list can end on usage credits: Brow says that this costs money, and never turns credits on.
 - **A session's page.** Click a session: its last messages, what waits for you, the tokens it used today, in seven days and in all, and the subagents at work. **Resume and send** opens a closed session with the answers you gave meanwhile.
 - **Glim has feelings.** Rub it with the pointer and it is ticklish, then annoyed, then furious, and soon forgives you. It celebrates when a limit renews, in that account's colour, and cries if Brow was closed for a day or more, until you notice it. It also tells you when a session waits, a long task is done or an account is used up.
-- Two notifications: when a session has stood still on a question for two minutes, with its name but not the question, and when a message between two sessions waits for you, with **Deliver** and **Don't deliver**. Settings → General turns off either.
+- Two notifications: when a session has stood still on a question for two minutes, with its name but not the question, and when a message between two sessions waits for you, with **Deliver** and **Don't deliver**; a long one opens on a click. Settings → General turns off either.
 - An account whose sign-in ends within two days says so on Limits, with the command for a new one to copy.
 - The `brow` command: `session` (what one session has used), `move`, `queue`, `ask`, `questions`, `bus` (take turns with something from a script) and `plugin`.
 
@@ -220,8 +220,8 @@ First public release: the usage and rate limits of every Claude Code account, in
 - A prebuilt `Brow.zip` for macOS 26 or later on Apple silicon, signed ad hoc and not notarized, with `SHA256SUMS.txt` to verify it.
 
 [Unreleased]: https://github.com/efim0v/brow/compare/0.6.0...HEAD
-[0.6.0]: https://github.com/efim0v/brow/compare/0.5.2...0.6.0
-[0.5.2]: https://github.com/efim0v/brow/compare/0.5.1...0.5.2
+[0.6.0]: https://github.com/efim0v/brow/compare/0.5.1...0.6.0
+[0.5.2]: https://github.com/efim0v/brow/compare/0.5.1...3ad9e122
 [0.5.1]: https://github.com/efim0v/brow/compare/0.5.0...0.5.1
 [0.5.0]: https://github.com/efim0v/brow/compare/0.4.0...0.5.0
 [0.4.0]: https://github.com/efim0v/brow/compare/0.3.1...0.4.0

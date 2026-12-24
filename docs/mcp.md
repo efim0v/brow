@@ -74,7 +74,7 @@ Waiting wakes an idle session in Claude Code 2.1.304 or later. In an older versi
 
 An agent may say what it will do when nobody answers by a time (`without_answer`). It has to state that you can take it back afterwards (`can_be_undone`), and it is refused when what it would then do needs your yes: publishing, sending, paying or deleting. The rule (`NeedsAYes`) reads what would be done and the question's title, in English, German and Russian. What the explanation only speaks of refuses nothing: "Nothing is deployed before you look" may stand there. An action that says no more than "go on" is judged by the whole question. While you have begun to answer, the clock stands still. What was decided without you is listed for a week.
 
-Your answer wakes a session that is idle: see [Waking](bus.md#waking-a-session). An answer that does not reach the session, because the call was cancelled or the session ended, waits again. A session gets only the answers to its own questions; when Brow moves it to another account, the questions go along.
+Your answer wakes a session that is idle: see [Waking](bus.md#waking-a-session). An answer that does not reach the session, because the call was cancelled or the session ended, waits again. A session gets only the answers to its own questions; when you move it to another account, the questions go along.
 
 The topic of a question or of a piece of work can be a path, from the project down: `["acme-shop", "Upload"]`.
 

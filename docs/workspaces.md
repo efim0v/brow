@@ -85,7 +85,7 @@ How Brow knows: Claude Code keeps a small record of each running session in `<ac
 
 ## Moving a session between accounts
 
-When one account runs out of limit, the same session goes on under another. Claude Code itself copies the conversation into the other account, and the session continues there with its subagents, tasks, goal and scheduled jobs. The original stays where it was, and the lists show the conversation once. If anything stands in the way, Brow says what, and the session is left as it was.
+When one account runs out of limit, the same session can go on under another, with one click. Claude Code itself copies the conversation into the other account, and the session continues there with its subagents, tasks, goal and scheduled jobs. The original stays where it was, and the lists show the conversation once. If anything stands in the way, Brow says what, and the session is left as it was.
 
 - **Move to** takes a running session to another account, in the same place in its terminal. When something would stop with it, such as a command or subagents, Brow names it and asks first; it also asks before a move to a full account.
 - **Accounts for this session…** is its queue: the accounts it may go on with, in your order. When the one it runs on reaches 95 % of a limit, Brow tells you, with a button that moves it to the next. When all are full, it tells you at the first reset. The queue can end on **Usage credits**; the button then says that this costs money, and Brow never turns credits on.
@@ -141,7 +141,7 @@ Each project has a default account, model and effort, and every launch can pick 
 - **Left alone** are sessions on an API key or a cloud provider, in the background, or stopped with Ctrl-Z.
 - **What belongs to the account stays with it**: its own settings, plugins, MCP servers and claude.ai connectors. The copy has those of the new account, and its first answer reads the whole conversation again, which counts on that account's limits.
 - **What was said before the last `/compact`** is only in the old transcript, which stays in its account.
-- **A question does not hold a queue up for the night.** A session with a queue goes on by its own judgement when a question Claude asks in the terminal is not answered within ten minutes (`askUserQuestionTimeout`, for that session alone). A value of your own in its `--settings` stays.
+- **A question does not hold the session up for the night.** A session with a queue goes on by its own judgement when a question Claude asks in the terminal is not answered within ten minutes (`askUserQuestionTimeout`, for that session alone). A value of your own in its `--settings` stays.
 
 `brow queue <session> --set <account>,<account>` keeps the accounts a conversation may go on under, in order. The queue goes along with every move. End it with `credits` to let the session go on on the last account's usage credits. `brow queue` lists the queues. `brow queue <session> --next` says which account is next, by the limits Brow read last or by those in `--readings <file>`: the first one further down the queue that is signed in and under 95 % of every limit that counts for the session, then from the top.
 

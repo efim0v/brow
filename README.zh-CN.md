@@ -186,7 +186,7 @@ brew install efim0v/tap/brow-cli        # 命令行工具 brow（如果需要）
 xattr -dr com.apple.quarantine /Applications/Brow.app
 ```
 
-更新时，请先退出 Brow，运行 `brew upgrade --cask brow`（或用新的 `Brow.app` 替换旧的），然后打开它：macOS 会再次要求同样的许可。更新期间仍在运行的 Brow 会一直是旧版本，直到你退出它。
+更新时，请先退出 Brow，运行 `brew update && brew upgrade --cask brow`（或用新的 `Brow.app` 替换旧的），然后打开它；命令行工具用 `brew upgrade brow-cli` 更新。更新后，macOS 会再次要求同样的许可。更新期间仍在运行的 Brow 会一直是旧版本，直到你退出它。
 
 在浏览器中下载的 `brow-cli.zip` 中的 `brow` 工具也带有同样的属性：`xattr -d com.apple.quarantine brow`。
 

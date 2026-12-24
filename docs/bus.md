@@ -45,7 +45,7 @@ An agent that needs the server for more than one command calls `reserve`. It get
 - Whoever has it next is told who had it before, what they left as a note, and whether they gave it back or just ended. In the second case something of them may still be running there. A note between two sessions whose messages would wait for you is not handed on: you find it on the page of the thing.
 - Its turn is told to a session twice, the second time after 5 minutes. One whose account is full (95 % of a limit) keeps its place, and those behind it go first until the reset.
 - `held` is true for a turn that begins, and only then. A second agent of the same session gets `held: false` and since when the session has it. What a command of the session has with `brow bus with` is the command's: the session waits for it like everybody.
-- When Brow moves a session to another account, its things and its places in line go along.
+- When you move a session to another account, its things and its places in line go along.
 
 ## Messages
 

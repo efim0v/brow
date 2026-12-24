@@ -26,6 +26,8 @@ rm -rf "$SCRATCH"
 log=$(swift build --build-tests --scratch-path "$SCRATCH" 2>&1)
 build_status=$?
 if (( build_status != 0 )); then
+    # The errors first: what comes last is often only the steps that were cancelled.
+    echo "$log" | sed 's/\x1b\[[0-9;]*m//g' | command grep -E 'error: ' | sort -u | cut -c1-300 | head -40
     echo "$log" | tail -40
     echo "check-warnings: the build failed" >&2
     exit $build_status

@@ -7,7 +7,7 @@ import GroveCore
 
 // Pure presentation logic for the code-stats screen (Stage 4). No SwiftUI, no I/O —
 // every model below is built from an already-scanned `CodeStats` / `CodeStatsPoint`
-// history (and a `DirNode` skeleton for the exclusion tree) and is fully
+// history and is fully
 // unit-testable, mirroring DashboardPresentation. The stats screen renders these.
 
 // MARK: - Language bars (one row per language)
@@ -129,16 +129,8 @@ public func languageBars(_ stats: CodeStats, metric: LanguageMetric = .code) -> 
 
 // MARK: - Headline totals
 
-/// Thousands-grouped integer: 12481 -> "12,481". Deterministic (POSIX locale).
-func groupedThousands(_ n: Int) -> String {
-    let formatter = NumberFormatter()
-    formatter.numberStyle = .decimal
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.usesGroupingSeparator = true
-    formatter.groupingSeparator = ","
-    formatter.groupingSize = 3
-    return formatter.string(from: NSNumber(value: n)) ?? "\(n)"
-}
+/// Thousands-grouped integer: 12481 -> "12,481". The same on every Mac.
+func groupedThousands(_ n: Int) -> String { SessionPageText.whole(n) }
 
 // MARK: - Per-file directory tree (folders + files with summed LOC)
 
@@ -414,6 +406,8 @@ public struct DeltaTriangle: Equatable, Sendable {
         self.direction = direction
         self.label = label
     }
+    /// In place of a delta that is not known yet.
+    static let unknown = DeltaTriangle(direction: .flat, label: "—")
 }
 
 /// Build a `DeltaTriangle` from a net line count. Positive → ▲ "+N"; negative → ▼ with
@@ -493,7 +487,7 @@ public func netLinesDelta(repo history: [RepoHistoryPoint], period: StatsPeriod,
 /// (codeAdded − codeRemoved) over `[periodStart, now]`. This counts a churned line's NET
 /// effect once per day it changed; over the whole window it telescopes to the net code /
 /// data growth. The window is INCLUSIVE on both ends (`[periodStart, now]`), matching
-/// `GitStatsService.delta`/`languageSplitDelta`. Returns `(code, dataProse)` net line
+/// `netLinesDelta`. Returns `(code, dataProse)` net line
 /// counts (may be negative).
 public func netLinesDeltaByCategory(_ history: [CodeStatsPoint], period: StatsPeriod, now: Date)
     -> (code: Int, dataProse: Int) {
@@ -504,73 +498,6 @@ public func netLinesDeltaByCategory(_ history: [CodeStatsPoint], period: StatsPe
         dataNet += point.dataAdded - point.dataRemoved
     }
     return (code: codeNet, dataProse: dataNet)
-}
-
-// MARK: - Repo scope (filter every stats block to one repo, or all)
-
-/// The shared controls strip's repository selector model: "All repos" (`name == nil`)
-/// plus one entry per repo, sorted by name (matching the per-repo blocks + legend order).
-/// `id` is the selection token written by the menu (`name`, with the synthetic "" for All
-/// so SwiftUI's tag is non-optional-friendly). The view reads `name` to drive the scope.
-public struct RepoScopeOption: Equatable, Sendable, Identifiable {
-    public var id: String { name ?? "" }
-    public let name: String?      // nil == "All repos"
-    public let label: String      // "All repos" / the repo name
-    public init(name: String?, label: String) {
-        self.name = name
-        self.label = label
-    }
-}
-
-/// Build the repo-selector options: "All repos" first, then each repo by name (sorted,
-/// matching `repoCells`/the legend). PURE + deterministic.
-public func repoScopeOptions(_ repos: [RepoStats]) -> [RepoScopeOption] {
-    var options = [RepoScopeOption(name: nil, label: "All repos")]
-    for name in repos.map(\.repoName).sorted() {
-        options.append(RepoScopeOption(name: name, label: name))
-    }
-    return options
-}
-
-/// The aggregate `CodeStats` (Totals headline + Languages bars + line kinds) SCOPED to
-/// the selected repo: `nil` returns the project aggregate unchanged; a repo name returns
-/// that repo's own `stats` (its `byLanguage`, totals, file count). An unknown name falls
-/// back to the aggregate so a stale selection can't blank the screen. PURE.
-public func filterAggregateByRepo(_ aggregate: CodeStats, repos: [RepoStats],
-                                  repoName: String?) -> CodeStats {
-    guard let repoName, let repo = repos.first(where: { $0.repoName == repoName })
-    else { return aggregate }
-    return repo.stats
-}
-
-/// The aggregate per-day history (drives the Totals net-delta triangles) SCOPED to the
-/// selected repo: `nil` returns the project aggregate history unchanged; a repo name
-/// projects that repo's `[RepoHistoryPoint]` into the `[CodeStatsPoint]` shape the delta
-/// helpers consume — `netLines` (cumulative) → `totalLines`, and the per-day classified
-/// churn fields carry over verbatim, so `netLinesDelta` / `netLinesDeltaByCategory` read
-/// the repo's own growth. The non-delta fields (`code`/`comment`/`blank`/`totalFiles`)
-/// aren't carried per-day on a repo's history, so they're 0 here — the deltas are the
-/// only consumer of this scoped series. PURE.
-public func filterHistoryByRepo(_ aggregateHistory: [CodeStatsPoint], repos: [RepoStats],
-                                repoName: String?) -> [CodeStatsPoint] {
-    guard let repoName, let repo = repos.first(where: { $0.repoName == repoName })
-    else { return aggregateHistory }
-    return repo.history.map { p in
-        CodeStatsPoint(date: p.date, totalLines: max(p.netLines, 0),
-                       code: 0, comment: 0, blank: 0, totalFiles: 0,
-                       dayAdded: p.dayAdded, dayRemoved: p.dayRemoved,
-                       codeAdded: p.codeAdded, codeRemoved: p.codeRemoved,
-                       dataAdded: p.dataAdded, dataRemoved: p.dataRemoved)
-    }
-}
-
-/// The per-repo list (per-repo blocks + stacked growth chart + legend) SCOPED to the
-/// selected repo: `nil` returns every repo unchanged; a repo name returns just that one
-/// (an unknown name returns all, never an empty screen). PURE.
-public func filterRepoStats(_ repos: [RepoStats], repoName: String?) -> [RepoStats] {
-    guard let repoName else { return repos }
-    let scoped = repos.filter { $0.repoName == repoName }
-    return scoped.isEmpty ? repos : scoped
 }
 
 // MARK: - Stacked cumulative bars (codebase size over time, stacked by repo)
@@ -720,10 +647,7 @@ public func monthLabelPositions(_ bars: [StackedDayBar], slotWidth: CGFloat) -> 
     let cal = GitStatsService.gmtCalendar
     // Span >1 calendar year → include the year so "Jun '25" vs "Jun '26" don't collide.
     let years = Set(bars.map { cal.component(.year, from: $0.date) })
-    let f = DateFormatter()
-    f.locale = Locale(identifier: "en_US_POSIX")
-    f.timeZone = TimeZone(identifier: "GMT")
-    f.dateFormat = years.count > 1 ? "MMM ''yy" : "MMM"
+    let f = DateFormats.formatter(years.count > 1 ? "MMM ''yy" : "MMM", timeZone: .gmt)
 
     var labels: [MonthLabel] = []
     var previousKey: DateComponents? = nil
@@ -767,7 +691,7 @@ public func niceTicks(peak: Int, count: Int = 4) -> [Int] {
 }
 
 /// The per-day tooltip for a tapped stacked bar: a short GMT date plus that day's total
-/// codebase size ("Jun 14 · 48,790 lines"). A day before any repo had code reads
+/// codebase size ("14 Jun · 48,790 lines"). A day before any repo had code reads
 /// "· no code yet". Pure + deterministic (POSIX, GMT) so it's unit-testable.
 public func stackedDayReadout(_ bar: StackedDayBar) -> String {
     let date = shortDayDateText(bar.date)
@@ -776,14 +700,10 @@ public func stackedDayReadout(_ bar: StackedDayBar) -> String {
     return "\(date) · \(lines) lines"
 }
 
-/// "Jun 14" style short date for a bar's GMT start-of-day. Deterministic
+/// "14 Jun" style short date for a bar's GMT start-of-day. Deterministic
 /// (POSIX locale, GMT) so snapshots and tests are stable.
 public func shortDayDateText(_ date: Date) -> String {
-    let f = DateFormatter()
-    f.locale = Locale(identifier: "en_US_POSIX")
-    f.timeZone = TimeZone(identifier: "GMT")
-    f.dateFormat = "MMM d"
-    return f.string(from: date)
+    DateFormats.text(date, "d MMM", timeZone: .gmt)
 }
 
 // MARK: - Per-repo color ramp (distinct, readable on dark)
@@ -815,15 +735,16 @@ public struct RepoCard: Equatable, Sendable, Identifiable {
     public let totalLinesText: String
     public let net: Int                   // net line growth/shrink over the period
     public let triangle: DeltaTriangle
+    /// `hasHistory`: false while the history is not there to compare with.
     public init(repoName: String, repoPath: String, defaultBranch: String, totalLines: Int,
-                net: Int) {
+                net: Int, hasHistory: Bool = true) {
         self.repoName = repoName
         self.repoPath = repoPath
         self.defaultBranch = defaultBranch
         self.totalLines = totalLines
         self.totalLinesText = groupedThousands(totalLines)
         self.net = net
-        self.triangle = deltaTriangle(net: net)
+        self.triangle = hasHistory ? deltaTriangle(net: net) : .unknown
     }
 }
 
@@ -836,12 +757,115 @@ public func repoCells(_ repos: [RepoStats], period: StatsPeriod, now: Date) -> [
         let net = netLinesDelta(repo: repo.history, period: period, now: now)
         return RepoCard(repoName: repo.repoName, repoPath: repo.repoPath,
                         defaultBranch: repo.defaultBranch,
-                        totalLines: repo.stats.totalLines, net: net)
+                        totalLines: repo.stats.totalLines, net: net, hasHistory: repo.hasHistory)
     }
     .sorted { $0.repoName < $1.repoName }
 }
 
+// MARK: - Branches to pick from
+
+/// `branches` with the current one first and the rest as they come, the newest commit
+/// first; narrowed to the names `query` is part of, in either case.
+public func statsBranchRows(_ branches: [BranchTip], matching query: String = "") -> [BranchTip] {
+    let needle = query.trimmingCharacters(in: .whitespaces)
+    let matching = needle.isEmpty ? branches : branches.filter { $0.name.localizedCaseInsensitiveContains(needle) }
+    return matching.filter(\.isCurrent) + matching.filter { !$0.isCurrent }
+}
+
+// MARK: - Numbers that are not whole
+
+extension RepoStats {
+    /// False while there is no history to draw or compare with. The growth is then unknown,
+    /// not zero.
+    var hasHistory: Bool { !history.isEmpty || historyState == .complete }
+}
+
+/// How far the histories being read are, together. nil when none is.
+public struct HistoryProgress: Equatable, Sendable {
+    public let done: Int
+    public let total: Int
+    public var fraction: Double { total > 0 ? Double(done) / Double(total) : 0 }
+    public var text: String {
+        total > 0 ? "Reading history… \(groupedThousands(done)) of \(groupedThousands(total)) commits" : "Reading history…"
+    }
+
+    public init?(_ repos: [RepoStats]) {
+        var done = 0, total = 0, isReading = false
+        for case .reading(let read, let all) in repos.map(\.historyState) {
+            isReading = true
+            done += read
+            total += all
+        }
+        guard isReading else { return nil }
+        self.done = done
+        self.total = total
+    }
+}
+
+/// Something about a repository's numbers that the user should know or can do.
+public struct StatsNotice: Equatable, Sendable, Identifiable {
+    public enum Action: String, Sendable {
+        case retry = "Try again"
+        case download = "Download"
+        case stop = "Stop"
+    }
+    public var id: String { repoPath }
+    public let repoPath: String
+    public let text: String
+    public let action: Action?
+    public let isProblem: Bool
+}
+
+/// At most one for each repository. `canDownload`: this git can fetch a partial clone's
+/// files in one go.
+public func statsNotices(_ repos: [RepoStats], downloads: [String: StatsDownload], canDownload: Bool) -> [StatsNotice] {
+    repos.compactMap { repo in
+        func notice(_ text: String, _ action: StatsNotice.Action?, isProblem: Bool = false) -> StatsNotice {
+            StatsNotice(repoPath: repo.repoPath, text: repos.count > 1 ? "\(repo.repoName): \(text)" : text,
+                        action: action, isProblem: isProblem)
+        }
+        switch downloads[repo.repoPath] {
+        case .running: return notice("Downloading history…", .stop)
+        case .failed(let reason): return notice(reason, canDownload ? .download : .retry, isProblem: true)
+        case nil: break
+        }
+        // The numbers of this very branch, from before.
+        if case .failed(let reason) = repo.linesState {
+            return notice(reason + (repo.stats.totalFiles > 0 ? " These are the last numbers." : ""), .retry, isProblem: true)
+        }
+        if repo.linesState == .partial {
+            return notice("Some files of \(repo.defaultBranch) are not downloaded. Its lines are counted without them.", canDownload ? .download : nil)
+        }
+        if repo.linesState == .notDownloaded {
+            return notice(repo.stats.totalFiles > 0 ? "Some files of \(repo.defaultBranch) are not downloaded. These are the last numbers."
+                                                    : "The files of \(repo.defaultBranch) are not downloaded.", canDownload ? .download : nil)
+        }
+        switch repo.historyState {
+        case .failed(let reason):
+            return notice(reason + (repo.history.isEmpty ? "" : " This is the last history read."), .retry, isProblem: true)
+        case .notDownloaded: return notice("History is not downloaded.", canDownload ? .download : nil)
+        case .complete, .partial, .reading: return nil
+        }
+    }
+}
+
 // MARK: - Memo caches for expensive in-body aggregations
+
+/// Keeps the tree of Stats Settings between draws: tens of thousands of files are sorted
+/// into it, and the page is drawn again at every step of a count. A reference type for the
+/// same reason as `SeriesCache`.
+final class FileTreeCache {
+    private var scannedAt: Date?
+    private var ignoredFolders: Set<String> = []
+    private var value: [FileTreeNode]?
+
+    func nodes(scannedAt: Date?, ignoredFolders: Set<String>, compute: () -> [FileTreeNode]) -> [FileTreeNode] {
+        if let value, let scannedAt, self.scannedAt == scannedAt, self.ignoredFolders == ignoredFolders { return value }
+        let nodes = compute()
+        (self.scannedAt, self.ignoredFolders, value) = (scannedAt, ignoredFolders, nodes)
+        return nodes
+    }
+}
 
 /// Memoizes `stackedRepoSeries` (the 365-day × N-repo cumulative chart). Reference type so
 /// writing it inside a SwiftUI `body` does NOT itself trigger a re-render. Keyed on

@@ -90,6 +90,35 @@ final class TranscriptMirrorTests: XCTestCase {
         XCTAssertEqual(try String(contentsOfFile: mp, encoding: .utf8), "v2\n")
     }
 
+    /// A transcript can be deleted between the moment it is listed and its turn in the loop. Its
+    /// mirror is the only copy then. Whichever of the two comes first deletes the other.
+    func testATranscriptThatVanishesInTheMiddleKeepsItsMirror() throws {
+        let cwd = "-Users-x-proj", ids = ["aaaa", "bbbb"]
+        let live = try ids.map { try writeTranscript(configDir: canonical, cwd: cwd, id: $0, "v1 \($0)\n") }
+        _ = mirror.reconcile(accounts: [acct(canonical)], canonicalDir: canonical.path, policy: policy())
+        for path in live { try "v2\n".write(toFile: path, atomically: true, encoding: .utf8) }
+        let m = TranscriptMirror(fileOps: FileOps(hardlink: { source, target in
+            for path in live where path != source { try? FileManager.default.removeItem(atPath: path) }
+            try FileManager.default.linkItem(atPath: source, toPath: target)
+        }, copyFallback: { try FileManager.default.copyItem(atPath: $0, toPath: $1) }))
+        _ = m.reconcile(accounts: [acct(canonical)], canonicalDir: canonical.path, policy: policy())
+        XCTAssertEqual(live.filter(fm.fileExists(atPath:)).count, 1)
+        let kept = ids.map { try? String(contentsOfFile: mirrorPath(cwd, $0, account: canonical), encoding: .utf8) }
+        XCTAssertEqual(Set(kept.compactMap { $0 }).count, 2, "one follows its transcript, the other keeps what it had")
+    }
+
+    /// Nothing takes the old mirror away before the new one can stand in its place.
+    func testAMirrorThatCannotBeRenewedStays() throws {
+        let cwd = "-Users-x-proj", id = "dddd"
+        let live = try writeTranscript(configDir: canonical, cwd: cwd, id: id, "v1\n")
+        _ = mirror.reconcile(accounts: [acct(canonical)], canonicalDir: canonical.path, policy: policy())
+        try "v2\n".write(toFile: live, atomically: true, encoding: .utf8)
+        let failing = FileOps(hardlink: { _, _ in throw POSIXError(.ENOENT) }, copyFallback: { _, _ in throw POSIXError(.ENOENT) })
+        let report = TranscriptMirror(fileOps: failing).reconcile(accounts: [acct(canonical)], canonicalDir: canonical.path, policy: policy())
+        XCTAssertEqual(try String(contentsOfFile: mirrorPath(cwd, id, account: canonical), encoding: .utf8), "v1\n")
+        XCTAssertEqual(report.issues.count, 1)
+    }
+
     /// `reconcile` asks one `lstat` per path where it asked `attributesOfItem` up to five times: the same
     /// inode, link count, size and modification time, a symbolic link described itself as
     /// `attributesOfItem` describes it, and nothing for a path that is gone.
@@ -216,6 +245,19 @@ final class TranscriptMirrorTests: XCTestCase {
                                       restore: .all)
         XCTAssertFalse(fm.fileExists(atPath: mp), "purge must not resurrect")
         XCTAssertEqual(report.restored.count, 0)
+    }
+
+    /// What only the session had goes with it, and nobody else's.
+    func testPurgeTakesTheSessionsAgentsTasksAndFileVersionsAlong() throws {
+        let cwd = "-Users-x-proj", id = "ffff"
+        try writeTranscript(configDir: canonical, cwd: cwd, id: id, "x\n")
+        let own = ["projects/\(cwd)/ffff/subagents", "tasks/ffff", "file-history/ffff", "session-env/ffff"]
+        let others = ["projects/\(cwd)/eeee/subagents", "projects/\(cwd)/memory", "tasks/eeee"]
+        for folder in own + others { try fm.createDirectory(atPath: canonical.path + "/" + folder, withIntermediateDirectories: true) }
+        try mirror.purge(sessionId: id, accounts: [acct(canonical)], canonicalDir: canonical.path)
+        try mirror.purge(sessionId: "", accounts: [acct(canonical)], canonicalDir: canonical.path)
+        for folder in own { XCTAssertFalse(fm.fileExists(atPath: canonical.path + "/" + folder.replacingOccurrences(of: "/subagents", with: "")), folder) }
+        for folder in others { XCTAssertTrue(fm.fileExists(atPath: canonical.path + "/" + folder), folder) }
     }
 
     func testCrossVolumeFallsBackToCopyWithIssue() throws {

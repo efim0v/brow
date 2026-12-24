@@ -61,7 +61,12 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
     /// section. Decides at launch whether anything of it runs (`WorkspacesActivation`); for a
     /// Brow-only user nothing does.
     private var workspaces: WorkspacesHost?
+    /// The questions agents leave, and what happens between sessions: each a section of the panel
+    /// while there is something in it.
+    private let questions = QuestionsHost(model: QuestionsModel(folder: .live()))
+    private let agents = AgentsHost.live()
     private var pet: PetController!
+    private var claude: ClaudeAccess!
     private let clock = PanelClock()
     private var settingsWindow: NSWindow?
     /// Names typed into Settings but not committed yet. Owned here, not by the
@@ -131,6 +136,9 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
             .sink { [weak self] updated in self?.applyClaudeSettings(updated) }
             .store(in: &cancellables)
         self.addFlow = AddAccountFlow(store: store)
+        let links = ClaudePluginLinks()
+        self.claude = ClaudeAccess(isReady: { FileManager.default.fileExists(atPath: links.plugin) },
+                                   plugin: { [claudePathBox] in ClaudePlugin(folder: links.plugin, claude: claudePathBox.current, runner: runner) })
         let triggers = RefreshTriggers(store: store)
         self.triggers = triggers
         // The keeper reads reachability off a lock-guarded box; the path monitor is
@@ -163,14 +171,36 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
         pet.start()
         // After the notch is up, like everything that may touch the disk. Its Projects section
         // lives in the notch panel, registered while Workspaces is wanted.
-        let workspaces = WorkspacesHost(store: store, runningClaude: { ProcessTable.claudeCodeFolders() }, readsAgents: true)
+        let workspaces = WorkspacesHost(store: store, runningClaude: { ProcessTable.claudeCodeFolders() })
         self.workspaces = workspaces
         workspaces.openSettings = { [weak self] link in self?.showSettings(pane: SettingsPane(link)) }
         workspaces.notch = panel
+        workspaces.liveChanged = { [weak pet] in pet?.sessions($0) }
+        pet.lookAtSessions = { [weak workspaces] in workspaces?.lookAtSessions() }
+        // One for the limits, the sessions' queues and the questions: macOS tells one object of a click.
+        let poster: any NotificationPosting & QuestionNoticePosting & HeldNoticePosting = SystemNotifications.isSupported ? SystemNotifications() : UnavailableNotifications()
+        workspaces.poster = poster
         workspaces.start()
+        questions.notch = panel
+        agents.notch = panel
+        agents.start(store: store, isOn: { McpSwitches().letsClaudeIn && McpSwitches().isOn(.messages) }, turnOn: { [weak self] in
+            guard let claude = self?.claude else { return }
+            if !claude.isOn { claude.turn(on: true) }
+            if !claude.isOn(.messages) { claude.set(.messages, on: true) }
+            if let problem = claude.problem { throw BusAgents.Refused(problem) }
+        }, poster: poster)
         // Off until the user turns it on; even then it reads only what the store has.
-        notifier = LimitNotifier(poster: SystemNotifications.isSupported ? SystemNotifications() : UnavailableNotifications())
+        notifier = LimitNotifier(poster: poster)
         notifier.start(store: store)
+        questions.openClaudeSettings = { [weak self] in self?.showSettings(pane: .claude) }
+        questions.start(store: store, workspaces: workspaces, poster: poster) { [weak store] in store?.settings.notifyStandstill ?? false }
+        // Once the change is made: who may ask, and write to others, is read from the accounts and the switches.
+        claude.objectWillChange.debounce(for: .milliseconds(300), scheduler: DispatchQueue.main)
+            .sink { [weak self] in
+                self?.questions.mayAskChanged()
+                self?.agents.toolsChanged()
+            }
+            .store(in: &cancellables)
         // Before detection and before `bootstrap()` (spec, The cycle §8): both of
         // those can sit for minutes behind a login shell or a Keychain prompt, and a
         // hover, a wake or the network returning in that window has to be live. The
@@ -182,6 +212,10 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
             }
         // Everything past here can block on the Keychain or on a login shell.
         Task { @MainActor [self] in
+            // First of all: sessions run what these lead to, and the app may have been moved.
+            do { try links.point(to: Bundle.main.bundleURL) } catch {
+                BrowLog.panel.error("links for Claude Code: \(error.localizedDescription, privacy: .public)")
+            }
             let detected = await ClaudePathResolver.resolve(runner: runner)
             if detected == nil {
                 BrowLog.tokens.error("claude not found via \(ClaudePathResolver.detectionCommand, privacy: .public)")
@@ -192,6 +226,7 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
             store.setClaudeDetection(detected.map(ClaudeDetection.found) ?? .notFound)
             applyClaudeSettings(store.settings)
             await store.bootstrap()
+            claude.follow(store)
         }
     }
 
@@ -226,6 +261,7 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
         if let store { drafts.flush(into: store) }
         triggers?.stop()
         notifier?.stop()
+        questions.stop()
         workspaces?.stop()
         panel?.hide()
         // After the panel, whose collapse and leaving the screen are the last the pet hears: `pet.json`
@@ -332,7 +368,7 @@ final class BrowAppController: NSObject, NSApplicationDelegate, NSWindowDelegate
             // and detection can still be running. `SettingsView` reads it live off the
             // store instead (`store.claudeDetection`).
             let view = SettingsView(store: store, addFlow: addFlow, drafts: drafts, notifier: notifier,
-                                    workspaces: workspaces, navigation: navigation)
+                                    workspaces: workspaces, claude: claude, questions: questions.model, navigation: navigation)
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 660, height: 540),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
             window.title = "Brow Settings"

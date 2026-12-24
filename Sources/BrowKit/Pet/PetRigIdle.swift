@@ -36,9 +36,11 @@ struct PetRigSchedule {
         let last = Int(floor(t / period))
         let first = Int(floor((t - lookBack) / period)) - 1
         var out: [(Int, Double)] = []
-        for k in first...last {
+        var k = first
+        while k <= last {
             let at = time(k, seed: seed)
             if at <= t && at > t - lookBack { out.append((k, at)) }
+            k += 1
         }
         return out
     }
@@ -73,11 +75,13 @@ enum PetRigIdle {
     static func cycles(posture: PetPosture, scene: PetRigPoser) -> Cycles {
         // The strongest oscillator stands for the breath; the weaker one of a cross-fade is a fraction of
         // a percent of squash and is left out of the springs' drive.
-        let i = posture.breath.indices.max { posture.breath[$0] < posture.breath[$1] } ?? 3
-        let amplitude = profile(scene).breath * posture.breathAmp * posture.breath[i]
+        var i = 0
+        for k in 1..<posture.breath.count where posture.breath[k] > posture.breath[i] { i = k }
+        let profile = profile(scene)
+        let amplitude = profile.breath * posture.breathAmp * posture.breath[i]
         return Cycles(breathW: 2 * .pi / breathBank[i], breathPhase: breathPhase(i, seed: scene.seed),
                       breathAmp: amplitude, shiftW: 2 * .pi / PetTuning.Idle.shiftPeriod,
-                      shiftAmp: profile(scene).amplitude * PetTuning.Idle.shiftAmplitude * scene.s,
+                      shiftAmp: profile.amplitude * PetTuning.Idle.shiftAmplitude * scene.s,
                       shiftPhase: 2 * .pi * PetNoise.hash(scene.seed, PetRigChannel.shiftPhase, 0))
     }
 
@@ -89,7 +93,9 @@ enum PetRigIdle {
     static func breath(_ posture: PetPosture, t: Double, seed: UInt64) -> Double {
         let wander = 0.6 * PetDrift.drift(t, period: 23, seed: seed, channel: PetRigChannel.driftBreath)
         var b = 0.0
-        for (i, w) in posture.breath.enumerated() where w > 0.0001 {
+        for i in 0..<posture.breath.count {
+            let w = posture.breath[i]
+            guard w > 0.0001 else { continue }
             let ph = 2 * .pi * t / breathBank[i] + breathPhase(i, seed: seed) + wander
             b += w * (sin(ph) + 0.22 * sin(2 * ph - 0.6))
         }
@@ -151,7 +157,7 @@ enum PetRigIdle {
     static let rares = PetRigSchedule(period: PetTuning.Idle.rareBase + PetTuning.Idle.rareSpread / 2,
                                       minimumGap: PetTuning.Idle.rareBase, channel: PetRigChannel.rareAt)
     /// The glutton's small habits between the rare idles: a lick at the number, a brow flick, a squish.
-    static let smalls = PetRigSchedule(period: 20, minimumGap: 9, channel: PetRigChannel.smallAt)
+    static let smalls = PetRigSchedule(period: 14, minimumGap: 6, channel: PetRigChannel.smallAt)
     static let rumbles = PetRigSchedule(period: (PetTuning.Idle.rumbleMinimum + PetTuning.Idle.rumbleMaximum) / 2,
                                         minimumGap: PetTuning.Idle.rumbleMinimum, channel: PetRigChannel.rumbleAt)
     static let bounces = PetRigSchedule(period: (PetTuning.Eager.bounceMinimum + PetTuning.Eager.bounceMaximum) / 2,
@@ -310,7 +316,7 @@ enum PetRigIdle {
     }
 
     /// The small habits are drawn at the idle's 30 fps, where ambient motion keeps to half a point a frame:
-    /// each one is timed to move no faster, or it ticks instead of moving, every 20 s all day.
+    /// each one is timed to move no faster, or it ticks instead of moving, every 14 s all day.
     static func smallIdle(_ p: inout PetBody, beat: PetRigBeat, scene: PetRigPoser) {
         let t = scene.t, seed = scene.seed
         let dir = scene.foodSide
@@ -329,8 +335,8 @@ enum PetRigIdle {
                 // The nibble's lick at half its pace, the head turning less.
                 PetRigActions.lick(&p, e: tau / 2, dir: dir, turn: 0.16)
             case .browFlick:
-                p.browLiftL += 0.9 * PetCurve.envelope(tau, 0, 0.1, 0.12, 0.26)
-                p.browLiftR += 0.85 * PetCurve.envelope(tau, 0.01, 0.11, 0.13, 0.27)
+                p.browLiftL += 0.9 * PetCurve.envelope(tau, 0, 0.15, 0.24, 0.42)
+                p.browLiftR += 0.85 * PetCurve.envelope(tau, 0.01, 0.16, 0.25, 0.43)
             case .squish:
                 // The squint goes all the way to the happy arcs: held part way, the eye shows two drawings.
                 p.squash -= 0.04 * PetCurve.envelope(tau, 0, 0.16, 0.2, 0.44)

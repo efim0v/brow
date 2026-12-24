@@ -16,10 +16,8 @@ struct GraphScreen: View {
     @Environment(\.groveHost) private var host
     @Environment(\.groveAccent) private var accent
 
-    /// Geometry shared with GraphLanesCanvas: dot x = laneOrigin + lane*laneSpacing.
+    /// Shared with GraphLanesCanvas.
     static let rowHeight: CGFloat = 24
-    static let laneOrigin: CGFloat = 16
-    static let laneSpacing: CGFloat = 14
     /// Fixed 8-color palette; lane color = palette[lane % 8].
     static let lanePalette: [Color] = [.cyan, .green, .orange, .purple,
                                        .pink, .yellow, .red, .blue]
@@ -70,11 +68,7 @@ struct GraphScreen: View {
                 .foregroundStyle(.secondary)
             // One row of chips that scrolls sideways and never wraps a name: a project
             // with many repositories keeps its graph where it is.
-            if isSnapshotRender {
-                chips.fixedSize().frame(maxWidth: .infinity, alignment: .leading).clipped()
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) { chips }
-            }
+            FadingRow { chips }
             Text("\(state.graphNodes.count) commits")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
@@ -121,19 +115,19 @@ struct GraphScreen: View {
     private var graphRows: some View {
         let nodes = state.graphNodes
         let now = Date()
-        let maxLane = nodes.map(\.lane).max() ?? 0
-        let graphWidth = Self.laneOrigin + CGFloat(maxLane) * Self.laneSpacing + 16
+        let gutter = GraphGutter(nodes)
+        let starts = gutter.textStarts(nodes)
         let expandedIndex = nodes.firstIndex { $0.hash == state.expandedCommit }
         let extra = expansionHeight()
         return VStack(alignment: .leading, spacing: 0) {
-            ForEach(nodes, id: \.hash) { node in
+            ForEach(Array(zip(nodes, starts)), id: \.0.hash) { node, start in
                 commitRow(node, now: now)
                     .frame(height: Self.rowHeight)
-                    .padding(.leading, graphWidth)
+                    .padding(.leading, start)
                 if node.hash == state.expandedCommit {
                     expandedCommitPanel()
                         .frame(height: extra)
-                        .padding(.leading, graphWidth)
+                        .padding(.leading, start)
                 }
             }
             if state.graphCanLoadMore {
@@ -141,13 +135,14 @@ struct GraphScreen: View {
                     Task { await state.loadMoreGraph() }
                 }
                 .controlSize(.small)
-                .padding(.leading, graphWidth)
+                .padding(.leading, starts.last ?? gutter.width)
                 .padding(.vertical, 6)
             }
         }
         .background(alignment: .topLeading) {
-            GraphLanesCanvas(nodes: nodes, expandedRow: expandedIndex, expandedExtra: extra)
-                .frame(width: graphWidth, height: CGFloat(nodes.count) * Self.rowHeight + extra)
+            GraphLanesCanvas(nodes: nodes, spacing: gutter.spacing, expandedRow: expandedIndex, expandedExtra: extra)
+                .frame(width: gutter.width, height: CGFloat(nodes.count) * Self.rowHeight + extra)
+                .clipped()
         }
         .padding(.top, 4)
     }
@@ -165,9 +160,7 @@ struct GraphScreen: View {
             Task { await state.expandCommit(node.hash) }
         } label: {
             HStack(spacing: 6) {
-                ForEach(refChips(node.refs)) { chip in
-                    refChipView(chip)
-                }
+                refs(of: node)
                 Text(node.subject)
                     .font(.callout)
                     .lineLimit(1)
@@ -175,6 +168,7 @@ struct GraphScreen: View {
                 Text(node.author)
                     .font(.caption)
                     .foregroundStyle(.tertiary)
+                    .lineLimit(1)
                 Text(relativeAge(node.date, now: now))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
@@ -242,7 +236,28 @@ struct GraphScreen: View {
         }
     }
 
-    private func refChipView(_ chip: RefChip) -> some View {
+    /// The commit's branches and tags: two at most, the names cut in the middle — shorter
+    /// when two share the row — and "+N" for the rest, so the subject keeps its room.
+    @ViewBuilder private func refs(of node: CommitNode) -> some View {
+        let chips = visibleRefChips(refChips(node.refs))
+        ForEach(chips.shown) { chip in
+            refChipView(chip, limit: chips.shown.count == 1 ? 28 : 16)
+        }
+        if !chips.folded.isEmpty {
+            Text("+\(chips.folded.count)")
+                .font(.caption2.weight(.medium).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .contextMenu {
+                    ForEach(chips.folded) { chip in
+                        Menu(chip.name) { chipMenu(chip) }
+                    }
+                }
+                .help(chips.folded.map(\.rawRef).joined(separator: "\n"))
+        }
+    }
+
+    private func refChipView(_ chip: RefChip, limit: Int) -> some View {
         HStack(spacing: 3) {
             switch chip.kind {
             case .head: Image(systemName: "arrowtriangle.right.fill").font(.system(size: 7))
@@ -250,9 +265,10 @@ struct GraphScreen: View {
             case .tag: Image(systemName: "tag.fill").font(.system(size: 7))
             case .local: EmptyView()
             }
-            Text(chip.name)
+            Text(middleTruncated(chip.name, limit: limit))
                 .font(.caption2.weight(chip.kind == .head ? .bold : .medium))
         }
+        .fixedSize()
         .foregroundStyle(chipColor(chip.kind))
         .padding(.horizontal, 7)
         .padding(.vertical, 2)
@@ -313,11 +329,13 @@ struct GraphScreen: View {
 
 /// All lanes/dots/links for the loaded page, drawn in one Canvas behind the
 /// text rows. Row i center sits at y = i*rowHeight + rowHeight/2; lane L dot
-/// at x = laneOrigin + L*laneSpacing. Parent links: straight vertical segment
+/// at x = GraphGutter.inset + L*spacing. Parent links: straight vertical segment
 /// on the same lane, a cubic S-curve across lanes, and a short fading stub
 /// when the parent is beyond the loaded page.
 struct GraphLanesCanvas: View {
     let nodes: [CommitNode]
+    /// `GraphGutter.spacing`.
+    let spacing: CGFloat
     /// The expanded commit's row index and the extra vertical space below it, so
     /// rows AFTER it shift down by that amount and their dots stay aligned.
     var expandedRow: Int? = nil
@@ -335,7 +353,7 @@ struct GraphLanesCanvas: View {
                 return 0
             }
             func center(lane: Int, row: Int) -> CGPoint {
-                CGPoint(x: GraphScreen.laneOrigin + CGFloat(lane) * GraphScreen.laneSpacing,
+                CGPoint(x: GraphGutter.inset + CGFloat(lane) * spacing,
                         y: CGFloat(row) * GraphScreen.rowHeight + GraphScreen.rowHeight / 2 + yShift(row))
             }
             func color(_ lane: Int) -> Color {

@@ -27,6 +27,7 @@ final class AppStateActionTests: XCTestCase {
     /// real ~/.claude — tests that need a specific canonical dir re-point it after.
     private func makeState(runner: ScriptedRunner) -> AppState {
         let state = AppState(configStore: ConfigStore(url: configURL))
+        state.fileExists = { _ in true }   // the folders and transcripts here are made up
         state.cmuxOverride = stubbedCmux(runner)
         // Fail-safe: default the canonical store to a temp dir, NEVER $HOME/.claude.
         state.folders.canonicalDir = root.appendingPathComponent("canonical-default").path
@@ -136,7 +137,7 @@ final class AppStateActionTests: XCTestCase {
         XCTAssertTrue(call.args[i + 1].contains("--dangerously-skip-permissions"), call.args[i + 1])
     }
 
-    /// resumeSession applies the project's default model/effort (project beats
+    /// A resume applies the project's default model/effort (project beats
     /// account default). The session's project is resolved by cwd prefix.
     func testResumeSessionAppliesProjectDefaultModelEffort() async throws {
         var project = ProjectConfig(name: "p", path: "/proj")
@@ -149,13 +150,51 @@ final class AppStateActionTests: XCTestCase {
         let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
         let state = makeState(runner: runner)
         state.selectedProjectID = project.id
-        let session = ClaudeSession(id: "s1", cwd: "/ws/feat-x", title: "T",
-                                    lastActivity: Date(), accountName: "work", gitBranch: nil)
-        await state.resumeSession(session, as: account)   // same account -> no link
+        await state.resume(ref("s1", "work"))
         let call = try XCTUnwrap(runner.calls(startingWith: "new-workspace").first)
         let commandIndex = try XCTUnwrap(call.args.firstIndex(of: "--command"))
         XCTAssertTrue(call.args[commandIndex + 1].contains("--model 'claude-sonnet-4-6'"))
         XCTAssertTrue(call.args[commandIndex + 1].contains("--effort 'medium'"))
+    }
+
+    func testASessionIsResumedWithWhatItIsToldAndWithoutAWordOtherwise() async throws {
+        for (isAnswered, sending) in [(true, true), (true, false), (false, true), (false, false)] {
+            let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
+            let state = makeState(runner: runner)
+            state.config.accounts = [account]
+            state.folders.home = root.appendingPathComponent("home-\(isAnswered)-\(sending)").path
+            if isAnswered { try answerAQuestion(of: "s1", in: HarnessStore(folder: state.harness)) }
+            await state.resume(ref("s1", "work"), sending: sending)
+            let call = try XCTUnwrap(runner.calls(startingWith: "new-workspace").first)
+            let commandIndex = try XCTUnwrap(call.args.firstIndex(of: "--command"))
+            let command = call.args[commandIndex + 1]
+            XCTAssertTrue(isAnswered ? command.contains("--resume 's1' 'The user has answered") && command.contains("Sans") : command.hasSuffix("--resume 's1'"), command)
+        }
+    }
+
+    /// The user's answers count as read once the session is on its way with them, and not when it
+    /// did not start: then the next Resume has them still.
+    func testTheAnswersAreTakenOnlyByAStart() async throws {
+        for starts in [false, true] {
+            let runner = ScriptedRunner(responses: ["ping": .ok("PONG"), "new-workspace": starts ? .ok() : .fail("no window")])
+            let state = makeState(runner: runner)
+            state.config.accounts = [account]
+            state.folders.home = root.appendingPathComponent("home-\(starts)").path
+            let store = try HarnessStore(folder: state.harness)
+            try answerAQuestion(of: "s1", in: store)
+            await state.resume(ref("s1", "work"), sending: true)
+            XCTAssertEqual(runner.calls(startingWith: "new-workspace").count, 1)
+            XCTAssertEqual(state.actionError == nil, starts)
+            XCTAssertEqual(try store.waitingAnswers(for: "s1", now: Date()), starts ? 0 : 1)
+        }
+    }
+
+    /// A question that a session has asked, and the user has answered while it was closed.
+    private func answerAQuestion(of session: String, in store: HarnessStore) throws {
+        let long = Date().addingTimeInterval(-600)
+        let asked = try store.ask([NewQuestion(title: "Which font?", why: "Two fit.", parts: [.init(options: [.init(key: "1", text: "Serif"), .init(key: "2", text: "Sans")])])],
+                                  from: Asker(id: session), now: long)
+        try store.answer(asked[0].id, with: Reply(.picks([.option("2")])), now: long)
     }
 
     // MARK: - goToCmux
@@ -192,8 +231,7 @@ final class AppStateActionTests: XCTestCase {
         let session = ClaudeSession(id: "sess-1", cwd: "/ws/feat-x", title: nil,
                                     lastActivity: Date(), accountName: "work", gitBranch: nil)
 
-        await state.goToSession(session, fallbackCwd: "/ws/feat-x", fallbackTitle: "feat-x",
-                                account: account)
+        await state.goToSession(session)
 
         XCTAssertEqual(runner.calls(startingWith: "select-workspace").first?.args,
                        ["select-workspace", "--workspace", "ws-42"])
@@ -204,12 +242,12 @@ final class AppStateActionTests: XCTestCase {
     func testGoToSessionWithoutMappingResumesInNewWorkspace() async throws {
         let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
         let state = makeState(runner: runner)
+        state.config.accounts = [account]
         state.cmuxHookFile = root.appendingPathComponent("no-such-hooks.json").path
         let session = ClaudeSession(id: "sess-9", cwd: "/ws/feat-x", title: nil,
                                     lastActivity: Date(), accountName: "work", gitBranch: nil)
 
-        await state.goToSession(session, fallbackCwd: "/ws/feat-x", fallbackTitle: "feat-x",
-                                account: account)
+        await state.goToSession(session)
 
         XCTAssertTrue(runner.calls(startingWith: "select-workspace").isEmpty)
         let args = try XCTUnwrap(runner.calls(startingWith: "new-workspace").first).args
@@ -229,8 +267,7 @@ final class AppStateActionTests: XCTestCase {
         let session = ClaudeSession(id: "sess-cwd", cwd: "/ws/feat-x", title: nil,
                                     lastActivity: Date(), accountName: "work", gitBranch: nil)
 
-        await state.goToSession(session, fallbackCwd: "/ws/feat-x", fallbackTitle: "feat-x",
-                                account: account, workspaceId: "cw-cwd")
+        await state.goToSession(session, workspaceId: "cw-cwd")
 
         XCTAssertEqual(runner.calls(startingWith: "select-workspace").first?.args,
                        ["select-workspace", "--workspace", "cw-cwd"])
@@ -239,17 +276,20 @@ final class AppStateActionTests: XCTestCase {
         XCTAssertNil(state.actionError)
     }
 
-    // MARK: - resumeSession (cross-account, feasibility verdict: FEASIBLE)
+    // MARK: - resume
 
-    /// Same-account resume links nothing and just launches --resume in the
+    private func ref(_ id: String, _ account: String) -> SessionRef {
+        SessionRef(sessionId: id, cwd: "/ws/feat-x", accountName: account, title: "Tidy up", isLive: false, lastActivity: Date())
+    }
+
+    /// Same-account resume just launches --resume in the
     /// session's own cwd under its owning account.
     func testResumeSessionSameAccountLaunchesWithoutCopying() async throws {
         let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
         let state = makeState(runner: runner)
-        let session = ClaudeSession(id: "sess-same", cwd: "/ws/feat-x", title: "Tidy up",
-                                    lastActivity: Date(), accountName: "work", gitBranch: nil)
+        state.config.accounts = [account]
 
-        await state.resumeSession(session, as: account)   // account.name == "work"
+        await state.resume(ref("sess-same", "work"))
 
         XCTAssertNil(state.actionError)
         let args = try XCTUnwrap(runner.calls(startingWith: "new-workspace").first).args
@@ -259,312 +299,48 @@ final class AppStateActionTests: XCTestCase {
         XCTAssertTrue(args[commandIndex + 1].contains("--resume 'sess-same'"))
     }
 
-    /// Cross-account resume LINKS both the owning and the target account into the
-    /// canonical default (`~/.claude`) store, then launches --resume under the
-    /// target's CLAUDE_CONFIG_DIR. No copy: the transcript physically lives in
-    /// canonical and is visible to the target through the symlinked projects dir.
-    func testResumeSessionCrossAccountLinksBothAccountsThenLaunchesUnderTarget() async throws {
-        let home = NSHomeDirectory()
-        let cwd = "/ws/feat-x"
-        let id = "sess-cross"
-        // Canonical = the default account at $HOME/.claude (the real canonical
-        // path; we never write into it — the owner OWNS the transcript under it,
-        // staged below in a temp dir we point configDir at). To keep tests off the
-        // real ~/.claude, the default account's configDir is a TEMP dir we treat
-        // as canonical, and AppState's canonical check matches on configDir, so we
-        // make the default account point at a temp "canonical" dir.
-        let canonicalDir = root.appendingPathComponent("canonical")   // default account dir
-        let ownerDir = root.appendingPathComponent("acc-owner")        // owning, non-canonical
-        let targetDir = root.appendingPathComponent("acc-target")      // target, non-canonical
-        try FileManager.default.createDirectory(at: canonicalDir, withIntermediateDirectories: true)
-
-        // The owning account holds the transcript at its projects/<mangled> path.
-        let mangled = ClaudeService.mangle(cwd)
-        let ownerProjects = ownerDir.appendingPathComponent("projects").appendingPathComponent(mangled)
-        try FileManager.default.createDirectory(at: ownerProjects, withIntermediateDirectories: true)
-        try "transcript".write(to: ownerProjects.appendingPathComponent("\(id).jsonl"),
-                               atomically: true, encoding: .utf8)
-
-        // Config: the canonical/default account FIRST (its configDir is treated as
-        // canonical because AppState resolves canonical = the account whose expanded
-        // configDir is the default account dir; see canonicalAccount). Mark it by
-        // pointing the default account at canonicalDir via a test seam.
-        let defaultAccount = AccountConfig(name: "default", configDir: canonicalDir.path)
-        let owner = AccountConfig(name: "owner", configDir: ownerDir.path)
-        let target = AccountConfig(name: "work", configDir: targetDir.path)
-        try ConfigStore(url: configURL).save(GroveConfig(
-            version: 1, workspacesRootTemplate: "~/Workspaces/{project}",
-            projects: [], accounts: [defaultAccount, owner, target]))
-
-        let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
-        let state = makeState(runner: runner)
-        state.folders.canonicalDir = canonicalDir.path   // test seam: treat this as ~/.claude
-        let session = ClaudeSession(id: id, cwd: cwd, title: "Tidy",
-                                    lastActivity: Date(), accountName: "owner", gitBranch: nil)
-
-        await state.resumeSession(session, as: target)
-
-        XCTAssertNil(state.actionError)
-        // Owner's wholesale dirs are symlinked into canonical.
-        for name in SharedSessionStore.wholesaleDirs {
-            let link = ownerDir.appendingPathComponent(name).path
-            XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: link),
-                           canonicalDir.appendingPathComponent(name).path, "owner \(name)")
-            let tlink = targetDir.appendingPathComponent(name).path
-            XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: tlink),
-                           canonicalDir.appendingPathComponent(name).path, "target \(name)")
-        }
-        // Owner's projects/<mangled> is symlinked; the transcript migrated into canonical.
-        let ownerLink = ownerDir.appendingPathComponent("projects/\(mangled)").path
-        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: ownerLink),
-                       canonicalDir.appendingPathComponent("projects/\(mangled)").path)
-        XCTAssertEqual(try String(contentsOf: canonicalDir
-            .appendingPathComponent("projects/\(mangled)/\(id).jsonl"), encoding: .utf8), "transcript")
-        // Target's projects/<mangled> is a symlink into canonical → transcript visible.
-        let targetLink = targetDir.appendingPathComponent("projects/\(mangled)").path
-        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: targetLink),
-                       canonicalDir.appendingPathComponent("projects/\(mangled)").path)
-        // Both accounts are now marked sharedStore in config.
-        XCTAssertEqual(state.config.accounts.first { $0.name == "owner" }?.sharedStore, true)
-        XCTAssertEqual(state.config.accounts.first { $0.name == "work" }?.sharedStore, true)
-        XCTAssertEqual(state.config.accounts.first { $0.name == "default" }?.sharedStore, false,
-                       "the canonical account is never marked shared")
-        // Launched under the TARGET account's config dir with --resume.
-        let args = try XCTUnwrap(runner.calls(startingWith: "new-workspace").first).args
-        let commandIndex = try XCTUnwrap(args.firstIndex(of: "--command"))
-        XCTAssertTrue(args[commandIndex + 1].contains("CLAUDE_CONFIG_DIR=\(shellQuote(targetDir.path))"))
-        XCTAssertTrue(args[commandIndex + 1].contains("--resume '\(id)'"))
-        _ = home
-    }
-
-    /// Cross-account resume when the owning account is no longer in config: we
-    /// can't locate/link the transcript, so resuming would only surface "No
-    /// conversation found". resumeSession must abort with an actionError and
-    /// launch nothing.
-    func testResumeSessionCrossAccountWithMissingOwnerSetsActionErrorAndDoesNotLaunch() async throws {
-        let canonicalDir = root.appendingPathComponent("canonical-missing-owner")
-        try FileManager.default.createDirectory(at: canonicalDir, withIntermediateDirectories: true)
-        let defaultAccount = AccountConfig(name: "default", configDir: canonicalDir.path)
-        let target = AccountConfig(name: "work", configDir: root.appendingPathComponent("t").path)
-        try ConfigStore(url: configURL).save(GroveConfig(
-            version: 1, workspacesRootTemplate: "~/Workspaces/{project}",
-            projects: [], accounts: [defaultAccount, target]))
-        let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
-        let state = makeState(runner: runner)
-        state.folders.canonicalDir = canonicalDir.path
-        let session = ClaudeSession(id: "sess-ghost", cwd: "/ws/feat-x", title: nil,
-                                    lastActivity: Date(), accountName: "ghost", gitBranch: nil)
-
-        await state.resumeSession(session, as: target)
-
-        let error = try XCTUnwrap(state.actionError)
-        XCTAssertTrue(error.contains("ghost"), "got: \(error)")
-        XCTAssertTrue(runner.calls(startingWith: "new-workspace").isEmpty,
-                      "no launch when the owning account can't be linked")
-    }
-
-    /// Cross-account resume with NO canonical/default account in config: sharing
-    /// is impossible without a canonical `~/.claude`. Abort with a clear error,
-    /// launch nothing.
-    func testResumeSessionCrossAccountWithoutCanonicalAccountAborts() async throws {
-        // Two non-canonical accounts, neither pointing at the canonical dir.
-        let owner = AccountConfig(name: "owner", configDir: root.appendingPathComponent("o").path)
-        let target = AccountConfig(name: "work", configDir: root.appendingPathComponent("t2").path)
-        try ConfigStore(url: configURL).save(GroveConfig(
-            version: 1, workspacesRootTemplate: "~/Workspaces/{project}",
-            projects: [], accounts: [owner, target]))
-        let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
-        let state = makeState(runner: runner)
-        state.folders.canonicalDir = root.appendingPathComponent("nonexistent-canonical").path
-        let session = ClaudeSession(id: "sess-x", cwd: "/ws/feat-x", title: nil,
-                                    lastActivity: Date(), accountName: "owner", gitBranch: nil)
-
-        await state.resumeSession(session, as: target)
-
-        let error = try XCTUnwrap(state.actionError)
-        XCTAssertTrue(error.lowercased().contains("canonical") || error.contains("~/.claude"),
-                      "got: \(error)")
-        XCTAssertTrue(runner.calls(startingWith: "new-workspace").isEmpty)
-    }
-
-    /// Resuming the canonical (default) account's OWN session under another
-    /// account: the canonical account is never linked to itself, only the TARGET
-    /// is linked. Still launches under the target.
-    func testResumeSessionFromCanonicalOwnerLinksOnlyTheTarget() async throws {
-        let cwd = "/ws/feat-z"
-        let id = "sess-canon"
-        let canonicalDir = root.appendingPathComponent("canon-owner")
-        let targetDir = root.appendingPathComponent("acc-target-2")
-        try FileManager.default.createDirectory(at: canonicalDir, withIntermediateDirectories: true)
-        let mangled = ClaudeService.mangle(cwd)
-        let canonProjects = canonicalDir.appendingPathComponent("projects").appendingPathComponent(mangled)
-        try FileManager.default.createDirectory(at: canonProjects, withIntermediateDirectories: true)
-        try "t".write(to: canonProjects.appendingPathComponent("\(id).jsonl"),
-                      atomically: true, encoding: .utf8)
-        let defaultAccount = AccountConfig(name: "default", configDir: canonicalDir.path)
-        let target = AccountConfig(name: "work", configDir: targetDir.path)
-        try ConfigStore(url: configURL).save(GroveConfig(
-            version: 1, workspacesRootTemplate: "~/Workspaces/{project}",
-            projects: [], accounts: [defaultAccount, target]))
-        let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
-        let state = makeState(runner: runner)
-        state.folders.canonicalDir = canonicalDir.path
-        let session = ClaudeSession(id: id, cwd: cwd, title: nil,
-                                    lastActivity: Date(), accountName: "default", gitBranch: nil)
-
-        await state.resumeSession(session, as: target)
-
-        XCTAssertNil(state.actionError)
-        // Canonical owner is NOT symlinked to itself (its file-history stays absent/real).
-        XCTAssertFalse((try? FileManager.default.destinationOfSymbolicLink(
-            atPath: canonicalDir.appendingPathComponent("file-history").path)) != nil,
-            "the canonical account is never symlinked to itself")
-        // Target is linked.
-        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(
-            atPath: targetDir.appendingPathComponent("file-history").path),
-            canonicalDir.appendingPathComponent("file-history").path)
-        XCTAssertEqual(state.config.accounts.first { $0.name == "work" }?.sharedStore, true)
-        let args = try XCTUnwrap(runner.calls(startingWith: "new-workspace").first).args
-        let commandIndex = try XCTUnwrap(args.firstIndex(of: "--command"))
-        XCTAssertTrue(args[commandIndex + 1].contains("--resume '\(id)'"))
-    }
-
-    /// If the SAME sessionId is live under a DIFFERENT account, resuming it under
-    /// `account` would write two processes into one transcript and corrupt it.
-    /// resumeSession must BLOCK (actionError naming the other account) and launch
-    /// nothing — not merely warn.
-    func testResumeSessionBlockedWhenSessionLiveUnderAnotherAccount() async throws {
-        let cwd = "/ws/feat-x"
-        let id = "sess-live"
-        let canonicalDir = root.appendingPathComponent("canon-guard")
-        let ownerDir = root.appendingPathComponent("acc-owner-guard")
-        let targetDir = root.appendingPathComponent("acc-target-guard")
-        try FileManager.default.createDirectory(at: canonicalDir, withIntermediateDirectories: true)
-        // The owner has a LIVE process for `id` recorded under its sessions/ dir.
-        let ownerSessions = ownerDir.appendingPathComponent("sessions")
-        try FileManager.default.createDirectory(at: ownerSessions, withIntermediateDirectories: true)
-        try Data(#"{"pid": 999999, "sessionId": "sess-live", "cwd": "/ws/feat-x", "status": "busy"}"#.utf8)
-            .write(to: ownerSessions.appendingPathComponent("999999.json"))
-
-        let defaultAccount = AccountConfig(name: "default", configDir: canonicalDir.path)
-        let owner = AccountConfig(name: "owner", configDir: ownerDir.path)
-        let target = AccountConfig(name: "work", configDir: targetDir.path)
-        try ConfigStore(url: configURL).save(GroveConfig(
-            version: 1, workspacesRootTemplate: "~/Workspaces/{project}",
-            projects: [], accounts: [defaultAccount, owner, target]))
-        let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
-        let state = makeState(runner: runner)
-        state.folders.canonicalDir = canonicalDir.path
-        // Force the validator to treat pid 999999 as alive (no real process exists).
-        state.liveProcessValidatorOverride = { _ in true }
-        let session = ClaudeSession(id: id, cwd: cwd, title: nil,
-                                    lastActivity: Date(), accountName: "owner", gitBranch: nil)
-
-        await state.resumeSession(session, as: target)
-
-        let error = try XCTUnwrap(state.actionError)
-        XCTAssertTrue(error.contains("owner") && error.lowercased().contains("live"),
-                      "got: \(error)")
-        XCTAssertTrue(runner.calls(startingWith: "new-workspace").isEmpty,
-                      "a live session under another account blocks the launch")
-    }
-
-    /// SAFETY NET (pre-refactor characterization): the liveness guard MUST precede
-    /// the canonical-account check. With a session live under another account AND
-    /// NO canonical/default account configured, resumeSession must fail with the
-    /// LIVE error (naming the other account), NOT the canonical-missing error.
-    /// Pins guard ORDER so extracting this block into a shared helper (for
-    /// confirmLaunch cross-account linking) can't silently reorder it — the one
-    /// ordering edge the existing 5 resumeSession tests don't cover (they all
-    /// configure a canonical account).
-    func testResumeSessionLivenessGuardPrecedesCanonicalCheck() async throws {
-        let ownerDir = root.appendingPathComponent("acc-owner-order")
-        let targetDir = root.appendingPathComponent("acc-target-order")
-        let ownerSessions = ownerDir.appendingPathComponent("sessions")
-        try FileManager.default.createDirectory(at: ownerSessions, withIntermediateDirectories: true)
-        try Data(#"{"pid": 999998, "sessionId": "sess-order", "cwd": "/ws/feat-x", "status": "busy"}"#.utf8)
-            .write(to: ownerSessions.appendingPathComponent("999998.json"))
-        // NO default/canonical account in config — only owner + target.
-        let owner = AccountConfig(name: "owner", configDir: ownerDir.path)
-        let target = AccountConfig(name: "work", configDir: targetDir.path)
-        try ConfigStore(url: configURL).save(GroveConfig(
-            version: 1, workspacesRootTemplate: "~/Workspaces/{project}",
-            projects: [], accounts: [owner, target]))
-        let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
-        let state = makeState(runner: runner)
-        state.folders.canonicalDir = root.appendingPathComponent("no-canonical-order").path
-        state.liveProcessValidatorOverride = { _ in true }
-        let session = ClaudeSession(id: "sess-order", cwd: "/ws/feat-x", title: nil,
-                                    lastActivity: Date(), accountName: "owner", gitBranch: nil)
-
-        await state.resumeSession(session, as: target)
-
-        let error = try XCTUnwrap(state.actionError)
-        XCTAssertTrue(error.contains("owner") && error.lowercased().contains("live"),
-                      "liveness error must win over canonical-missing; got: \(error)")
-        XCTAssertFalse(error.lowercased().contains("canonical"),
-                       "canonical check must NOT pre-empt the liveness guard; got: \(error)")
-        XCTAssertTrue(runner.calls(startingWith: "new-workspace").isEmpty)
-    }
-
-    /// Cross-account resume fixture: a canonical (default) account, an owner whose
-    /// transcript for `sessionId` sits in a REAL projects/<mangled> dir (so a
-    /// resume would move it), and a target account named "work".
-    private func saveResumeAsFixture(_ label: String, cwd: String, sessionId: String) throws
-        -> (canonicalDir: URL, ownerProjects: URL, target: AccountConfig) {
-        let canonicalDir = root.appendingPathComponent("canon-\(label)")
+    /// A session of the account "owner", whose transcript is on disk, and a second account
+    /// named "work".
+    private func saveResumeFixture(_ label: String, cwd: String, sessionId: String) throws -> (ownerProjects: URL, target: AccountConfig) {
         let ownerDir = root.appendingPathComponent("acc-owner-\(label)")
-        try FileManager.default.createDirectory(at: canonicalDir, withIntermediateDirectories: true)
         let ownerProjects = ownerDir.appendingPathComponent("projects/\(ClaudeService.mangle(cwd))")
         try FileManager.default.createDirectory(at: ownerProjects, withIntermediateDirectories: true)
         try "transcript".write(to: ownerProjects.appendingPathComponent("\(sessionId).jsonl"),
                                atomically: true, encoding: .utf8)
-        let target = AccountConfig(name: "work",
-                                   configDir: root.appendingPathComponent("acc-target-\(label)").path)
+        let target = AccountConfig(name: "work", configDir: root.appendingPathComponent("acc-target-\(label)").path)
         try ConfigStore(url: configURL).save(GroveConfig(
             version: 1, workspacesRootTemplate: "~/Workspaces/{project}", projects: [],
-            accounts: [AccountConfig(name: "default", configDir: canonicalDir.path),
-                       AccountConfig(name: "owner", configDir: ownerDir.path), target]))
-        return (canonicalDir, ownerProjects, target)
+            accounts: [AccountConfig(name: "owner", configDir: ownerDir.path), target]))
+        return (ownerProjects, target)
     }
 
     /// #25: a session still open in a plain `claude` (no --resume, no record of its own)
     /// is found by the host's look at the processes, and joined to the transcript it
-    /// writes. Resume as… must refuse, the way Share does: linking would move the
-    /// transcript out from under the running claude.
+    /// writes. A resume, as whichever account, goes to it: two processes must never
+    /// write one conversation.
     func testResumeSessionBlockedWhenAPlainClaudeRunsTheSession() async throws {
         let cwd = "/ws/feat-x"
         let id = "sess-fresh"
-        let fixture = try saveResumeAsFixture("fresh", cwd: cwd, sessionId: id)
+        let fixture = try saveResumeFixture("fresh", cwd: cwd, sessionId: id)
         let ownerDir = fixture.ownerProjects.deletingLastPathComponent().deletingLastPathComponent().path
         let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
         let state = makeState(runner: runner)
-        state.folders.canonicalDir = fixture.canonicalDir.path
         // How the host lists a plain claude: its folder and account, no session id.
         let started = Date().addingTimeInterval(-60)
         state.runningClaude = { [RunningClaude(pid: 4242, cwd: cwd, configDir: ownerDir, startedAt: started)] }
-        let session = ClaudeSession(id: id, cwd: cwd, title: nil,
-                                    lastActivity: Date(), accountName: "owner", gitBranch: nil)
+        await state.resume(ref(id, "owner"), on: fixture.target)
 
-        await state.resumeSession(session, as: fixture.target)
-
-        let error = try XCTUnwrap(state.actionError)
-        XCTAssertTrue(error.lowercased().contains("live") && error.contains("owner"), "got: \(error)")
+        XCTAssertTrue(try XCTUnwrap(state.actionError).contains("is running"), state.actionError ?? "")
         XCTAssertTrue(runner.calls(startingWith: "new-workspace").isEmpty,
                       "a claude running the session blocks the launch")
-        XCTAssertNil(try? FileManager.default.destinationOfSymbolicLink(atPath: fixture.ownerProjects.path),
-                     "the owner's folder must not be linked away while a claude writes in it")
-        XCTAssertTrue(FileManager.default.fileExists(
-            atPath: fixture.ownerProjects.appendingPathComponent("\(id).jsonl").path))
     }
 
     /// The banner's false alarm: a plain claude in the same folder running ANOTHER session
-    /// (the transcript written since it started) does not make this one live. Resume as…
-    /// goes ahead.
+    /// (the transcript written since it started) does not make this one live.
     func testAPlainClaudeRunningAnotherSessionInTheFolderBlocksNothing() async throws {
         let cwd = "/ws/feat-x"
         let id = "sess-older"
-        let fixture = try saveResumeAsFixture("other", cwd: cwd, sessionId: id)
+        let fixture = try saveResumeFixture("other", cwd: cwd, sessionId: id)
         let ownerDir = fixture.ownerProjects.deletingLastPathComponent().deletingLastPathComponent().path
         try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-3_600)],
                                               ofItemAtPath: fixture.ownerProjects.appendingPathComponent("\(id).jsonl").path)
@@ -572,58 +348,25 @@ final class AppStateActionTests: XCTestCase {
                                atomically: true, encoding: .utf8)
         let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
         let state = makeState(runner: runner)
-        state.folders.canonicalDir = fixture.canonicalDir.path
         let started = Date().addingTimeInterval(-60)
         state.runningClaude = { [RunningClaude(pid: 4247, cwd: cwd, configDir: ownerDir, startedAt: started)] }
-        let session = ClaudeSession(id: id, cwd: cwd, title: nil,
-                                    lastActivity: Date().addingTimeInterval(-3_600), accountName: "owner", gitBranch: nil)
+        await state.resume(ref(id, "owner"))
 
-        await state.resumeSession(session, as: fixture.target)
-
-        XCTAssertNil(state.actionError, "no “live under …” for a session nothing runs")
+        XCTAssertNil(state.actionError, "nothing runs it")
         let args = try XCTUnwrap(runner.calls(startingWith: "new-workspace").first).args
         let commandIndex = try XCTUnwrap(args.firstIndex(of: "--command"))
         XCTAssertTrue(args[commandIndex + 1].contains("--resume '\(id)'"))
     }
 
-    /// The other side of #25: with nothing running in the session's folder or
-    /// under its id (only other sessions are live), Resume as… goes ahead.
-    func testResumeSessionAsAnotherAccountGoesAheadWhenTheSessionIsNotLive() async throws {
-        let cwd = "/ws/feat-x"
-        let id = "sess-quiet"
-        let fixture = try saveResumeAsFixture("quiet", cwd: cwd, sessionId: id)
-        let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
-        let state = makeState(runner: runner)
-        state.folders.canonicalDir = fixture.canonicalDir.path
-        state.allLiveProcessesOverride = [
-            LiveProcess(pid: 4243, sessionId: "", cwd: "/ws/feat-y", status: "idle", accountName: ""),
-            LiveProcess(pid: 4244, sessionId: "sess-other", cwd: "", status: "busy", accountName: ""),
-        ]
-        let session = ClaudeSession(id: id, cwd: cwd, title: nil,
-                                    lastActivity: Date(), accountName: "owner", gitBranch: nil)
-
-        await state.resumeSession(session, as: fixture.target)
-
-        XCTAssertNil(state.actionError)
-        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: fixture.ownerProjects.path),
-                       fixture.canonicalDir.appendingPathComponent("projects/\(ClaudeService.mangle(cwd))").path)
-        let args = try XCTUnwrap(runner.calls(startingWith: "new-workspace").first).args
-        let commandIndex = try XCTUnwrap(args.firstIndex(of: "--command"))
-        XCTAssertTrue(args[commandIndex + 1].contains("--resume '\(id)'"))
-    }
-
-    /// Resuming under the session's OWN account links and moves nothing, so a
-    /// claude running in the same folder doesn't stop it: the #25 check guards
-    /// only the cross-account path.
+    /// A claude running in the same folder, whose session is not known, doesn't stop a resume.
     func testResumeSessionSameAccountIgnoresClaudeLiveInTheSessionFolder() async throws {
         let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
         let state = makeState(runner: runner)
+        state.config.accounts = [account]
         state.allLiveProcessesOverride = [LiveProcess(pid: 4245, sessionId: "", cwd: "/ws/feat-x",
                                                       status: "idle", accountName: "")]
-        let session = ClaudeSession(id: "sess-same-live", cwd: "/ws/feat-x", title: nil,
-                                    lastActivity: Date(), accountName: "work", gitBranch: nil)
 
-        await state.resumeSession(session, as: account)   // account.name == "work"
+        await state.resume(ref("sess-same-live", "work"))
 
         XCTAssertNil(state.actionError)
         let args = try XCTUnwrap(runner.calls(startingWith: "new-workspace").first).args
@@ -631,15 +374,13 @@ final class AppStateActionTests: XCTestCase {
         XCTAssertTrue(args[commandIndex + 1].contains("--resume 'sess-same-live'"))
     }
 
-    /// The relaunch sheet's account switch is the other way into the same move, so
-    /// a claude running the session blocks it too (#25).
+    /// The same from the launch form, with another account chosen in it (#25).
     func testConfirmLaunchAccountSwitchBlockedWhenClaudeRunsTheSession() async throws {
         let cwd = "/ws/feat-x"
         let id = "sess-sheet"
-        let fixture = try saveResumeAsFixture("sheet", cwd: cwd, sessionId: id)
+        let fixture = try saveResumeFixture("sheet", cwd: cwd, sessionId: id)
         let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
         let state = makeState(runner: runner)
-        state.folders.canonicalDir = fixture.canonicalDir.path
         // The claude running it, as the live sessions list it once joined to its transcript.
         state.allLiveProcessesOverride = [LiveProcess(pid: 4246, sessionId: id, cwd: cwd,
                                                       status: "", accountName: "owner")]
@@ -647,14 +388,11 @@ final class AppStateActionTests: XCTestCase {
         await state.confirmLaunch(LaunchRequest(sessionId: id, cwd: cwd, title: "feat-x",
                                                 account: fixture.target.name, originAccount: "owner"))
 
-        let error = try XCTUnwrap(state.actionError)
-        XCTAssertTrue(error.lowercased().contains("live"), "got: \(error)")
+        XCTAssertTrue(try XCTUnwrap(state.actionError).contains("is running"), state.actionError ?? "")
         XCTAssertTrue(runner.calls(startingWith: "new-workspace").isEmpty)
-        XCTAssertNil(try? FileManager.default.destinationOfSymbolicLink(atPath: fixture.ownerProjects.path),
-                     "the owner's folder must not be linked away while a claude writes in it")
     }
 
-    // MARK: - model/effort defaults + relaunch
+    // MARK: - model/effort defaults
 
     func testSetProjectModelAndEffortPersist() async throws {
         let project = ProjectConfig(name: "p", path: "/proj")
@@ -669,21 +407,6 @@ final class AppStateActionTests: XCTestCase {
         // Reload from disk -> persisted.
         let reloaded = ConfigStore(url: configURL).load().config
         XCTAssertEqual(reloaded.projects[0].defaultModel, "claude-opus-4-6")
-    }
-
-    func testRelaunchSessionWithModelResumesWithThatModel() async throws {
-        try ConfigStore(url: configURL).save(GroveConfig(
-            version: 1, workspacesRootTemplate: "~/Workspaces/{project}",
-            projects: [], accounts: [account]))
-        let runner = ScriptedRunner(responses: ["ping": .ok("PONG")])
-        let state = makeState(runner: runner)
-        let session = ClaudeSession(id: "s1", cwd: "/ws/x", title: "T",
-                                    lastActivity: Date(), accountName: "work", gitBranch: nil)
-        await state.relaunchSession(session, as: account, model: "claude-opus-4-6", effort: nil)
-        let call = try XCTUnwrap(runner.calls(startingWith: "new-workspace").first)
-        let i = try XCTUnwrap(call.args.firstIndex(of: "--command"))
-        XCTAssertTrue(call.args[i + 1].contains("--resume 's1'"))
-        XCTAssertTrue(call.args[i + 1].contains("--model 'claude-opus-4-6'"))
     }
 
     // MARK: - createWorkspace / rollback (real git fixture)

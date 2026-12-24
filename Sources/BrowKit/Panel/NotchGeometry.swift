@@ -66,7 +66,11 @@ public struct NotchFrames: Sendable, Equatable {
 
 /// Pure frame math (Cocoa coordinates: origin bottom-left, y grows upward).
 public enum NotchGeometry {
+    /// The open panel's width on Limits and on every page that asks for no more
+    /// (`NotchSection.preferredContentWidth`), and the least it is on any screen that has it.
     public static let expandedWidth: CGFloat = 460
+    /// What `expandedWidth` leaves the content: 432.
+    public static let contentWidth: CGFloat = expandedWidth - 2 * NotchShellLayout.side
     public static let pillWidth: CGFloat = 180
     public static let pillHeight: CGFloat = 24
     /// Each of the two wings the `beside` ears sit in.
@@ -100,8 +104,8 @@ public enum NotchGeometry {
     /// signal.
     private static let degenerateReport = OneShot()
 
-    /// `expandedWidth`: the open panel's width, the flares not counted. 460 on every
-    /// section of the panel: switching sections or pushing a screen never moves the outline.
+    /// `expandedWidth`: the open panel's width, the flares not counted: `panelWidth` for the
+    /// page in front. The panel stays centred on the notch, whatever its width.
     public static func frames(for screen: ScreenMetrics, expandedHeight: CGFloat,
                               placement: EarsPlacement = .beside,
                               expandedWidth: CGFloat = NotchGeometry.expandedWidth) -> NotchFrames {
@@ -155,6 +159,46 @@ public enum NotchGeometry {
         return NotchFrames(collapsed: collapsed, expanded: expanded, hasNotch: false,
                            earWidth: (pillWidth - 2 * pillPadding) / 2,
                            placement: .beside, notchHeight: 0, contentTopInset: contentGap, flare: 0)
+    }
+
+    // MARK: - The open panel's width
+
+    /// How far from the screen's side edges the open panel stops.
+    public static let sideMargin: CGFloat = 12
+
+    /// The open panel's width (the flares not counted) for a page that wants `content` points:
+    /// at least `expandedWidth`, and at most the room there is on both sides of the notch, so
+    /// the panel never leaves the notch's axis to fit. Whole and even, so half of it is whole
+    /// and the notch keeps its pixels at every width.
+    public static func panelWidth(content: CGFloat, screen: ScreenMetrics) -> CGFloat {
+        let axis = Self.axis(of: screen)
+        let flares: CGFloat = screen.topLeftArea != nil && screen.topRightArea != nil ? 2 * flare : 0
+        let side = min(axis - screen.frame.minX, screen.frame.maxX - axis) - sideMargin
+        let room = 2 * (side - flares / 2).rounded(.down)
+        let wanted = 2 * ((content + 2 * NotchShellLayout.side) / 2).rounded(.up)
+        return max(expandedWidth, min(wanted, room))
+    }
+
+    // MARK: - The stage
+
+    /// How far from the screen's side edges, or from a Dock at the side, a page that takes the
+    /// stage stops.
+    public static let stageMargin: CGFloat = 24
+
+    /// The open panel for a page that wants nearly the whole screen: from the top edge down to
+    /// `heightCap`, `stageMargin` from both sides, still centred on the notch. The visible black:
+    /// the flares lie outside it, as at every width. Never smaller than the panel is anyway.
+    public static func stage(on screen: ScreenMetrics) -> CGSize {
+        let visible = screen.visibleFrame ?? screen.frame
+        let axis = Self.axis(of: screen)
+        let side = min(axis - visible.minX, visible.maxX - axis) - stageMargin
+        return CGSize(width: max(expandedWidth, 2 * side.rounded(.down)), height: heightCap(for: screen))
+    }
+
+    /// Where the notch is, or would be: the middle of everything the panel draws.
+    static func axis(of screen: ScreenMetrics) -> CGFloat {
+        guard let left = screen.topLeftArea, let right = screen.topRightArea else { return screen.frame.midX }
+        return (left.maxX + right.minX) / 2
     }
 
     // MARK: - The open panel's height

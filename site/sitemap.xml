@@ -2,26 +2,42 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
     <loc>https://efimov.page/brow/</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-23</lastmod>
   </url>
   <url>
     <loc>https://efimov.page/brow/ru/</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-23</lastmod>
   </url>
   <url>
     <loc>https://efimov.page/brow/zh-cn/</loc>
-    <lastmod>2026-11-29</lastmod>
+    <lastmod>2026-12-23</lastmod>
   </url>
   <url>
     <loc>https://efimov.page/brow/multiple-claude-accounts/</loc>
-    <lastmod>2026-10-21</lastmod>
+    <lastmod>2026-12-23</lastmod>
   </url>
   <url>
     <loc>https://efimov.page/brow/multiple-repositories/</loc>
-    <lastmod>2026-10-21</lastmod>
+    <lastmod>2026-12-23</lastmod>
   </url>
   <url>
     <loc>https://efimov.page/brow/move-session-to-another-account/</loc>
-    <lastmod>2026-10-21</lastmod>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://efimov.page/brow/claude-code-sessions-different-accounts/</loc>
+    <lastmod>2026-12-23</lastmod>
+  </url>
+  <url>
+    <loc>https://efimov.page/brow/0.6/</loc>
+    <lastmod>2026-12-24</lastmod>
+  </url>
+  <url>
+    <loc>https://efimov.page/brow/ru/0.6/</loc>
+    <lastmod>2026-12-24</lastmod>
+  </url>
+  <url>
+    <loc>https://efimov.page/brow/zh-cn/0.6/</loc>
+    <lastmod>2026-12-24</lastmod>
   </url>
 </urlset>

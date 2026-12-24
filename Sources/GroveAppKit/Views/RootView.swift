@@ -7,7 +7,7 @@ import GroveCore
 /// Workspaces' root: a state machine of full screens switched over `AppState.route` (one
 /// scope per screen, never an overlay), under a notice line for what went wrong. In the
 /// notch (`groveHost`) the screens fill the section's room and push and pop with a short
-/// slide; in a window of their own (the offscreen renders) each route has its own size.
+/// slide (`PageSwitch`); in a window of their own (the offscreen renders) each route has its own size.
 ///
 /// A refresh loop runs while the screens are visible (`AppState.isPanelOpen`): one pass on
 /// opening — unless one finished less than 10 s ago — then one every 15 s.
@@ -16,7 +16,6 @@ public struct RootView: View {
     @Environment(\.isSnapshotRender) private var isSnapshotRender
     @Environment(\.groveHost) private var host
     @Environment(\.groveAccent) private var accent
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(state: AppState) {
         _state = ObservedObject(wrappedValue: state)
@@ -36,11 +35,11 @@ public struct RootView: View {
         .task(id: state.isPanelOpen) {
             guard !isSnapshotRender, state.isPanelOpen else { return }
             // Nothing here talks to the network: per-account limits are Brow's job.
-            if state.needsRefreshOnOpen() { await state.refresh() }
+            if state.needsRefreshOnOpen() { await state.refreshTick() }
             while !Task.isCancelled && state.isPanelOpen {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
                 if Task.isCancelled || !state.isPanelOpen { break }
-                await state.refresh()
+                await state.refreshTick()
             }
         }
     }
@@ -48,32 +47,16 @@ public struct RootView: View {
     // MARK: - Routes
 
     @ViewBuilder private var routedScreen: some View {
-        if host.isNotch {
-            ZStack(alignment: .top) {
-                screen
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .id(state.route)
-                    .transition(transition)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .animation(.easeOut(duration: reduceMotion ? 0.15 : 0.22), value: state.route)
-            .clipped()
+        if case .notch(let width) = host {
+            PageSwitch(page: state.route, forward: state.routeIsForward, width: width) { screen }
         } else {
             screen
                 .modifier(RouteFrame(size: Self.panelSize(for: state.route)))
         }
     }
 
-    /// Push and pop: the new screen slides 16 pt in from its side with a fade. A fade only
-    /// under Reduce Motion.
-    private var transition: AnyTransition {
-        guard !reduceMotion else { return .opacity }
-        let edge: CGFloat = state.routeIsForward ? 16 : -16
-        return .asymmetric(insertion: .opacity.combined(with: .offset(x: edge)),
-                           removal: .opacity.combined(with: .offset(x: -edge)))
-    }
-
-    @ViewBuilder private var screen: some View {
+    /// The route's screen, bare. Not private, for the tests.
+    @ViewBuilder var screen: some View {
         switch state.route {
         case .projects:
             RootShell(state: state)
@@ -91,6 +74,10 @@ public struct RootView: View {
             OtherSessionsScreen(state: state)
         case .launch:
             LaunchFormScreen(state: state)
+        case .session(let id):
+            SessionScreen(state: state, sessionID: id)
+        case .queue(let id):
+            AccountQueueScreen(state: state, sessionID: id)
         }
     }
 
@@ -104,7 +91,8 @@ public struct RootView: View {
         case .projectSettings: return (560, 560)
         case .statsSettings: return (560, 560)
         case .otherSessions: return (600, 540)
-        case .launch: return (460, 520)
+        case .launch, .queue: return (460, 520)
+        case .session: return (600, 540)
         }
     }
 
@@ -123,7 +111,6 @@ public struct RootView: View {
 /// dismiss it. Grove's own config problem too, which no button fixes.
 struct NoticeLine: View {
     @ObservedObject var state: AppState
-    @Environment(\.groveAccent) private var accent
 
     var body: some View {
         if state.actionError != nil || state.configIssue != nil {

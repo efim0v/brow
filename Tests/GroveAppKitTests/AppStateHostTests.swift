@@ -52,7 +52,7 @@ final class AppStateHostTests: XCTestCase {
         XCTAssertEqual(state.accounts.map(\.name), ["Personal", "Work"], "the host's order and names")
         XCTAssertEqual(state.accounts.map(\.config.name), ["me@example.com", "work@example.com"])
         XCTAssertEqual(state.accounts.map(\.plan), ["Max 5x", "Max 5x"])
-        XCTAssertEqual(state.dot(forAccountNamed: "work@example.com"), .orange)
+        XCTAssertEqual(state.workspacesAccount(named: "work@example.com")?.dot, .orange)
         XCTAssertNil(state.workspacesAccount(named: "old@example.com"), "only Grove knows it: never offered")
         XCTAssertTrue(state.config.accounts.contains { $0.name == "old@example.com" }, "but kept for its sessions")
     }
@@ -105,9 +105,8 @@ final class AppStateHostTests: XCTestCase {
         XCTAssertNil(state.launchRequest)
 
         state.route = .otherSessions
-        state.beginConfigure(session: ClaudeSession(id: "s1", cwd: dir("elsewhere"), title: "Fix the webhook",
-                                                    lastActivity: Date(), accountName: "work@example.com",
-                                                    gitBranch: nil))
+        state.beginResume(SessionRef(sessionId: "s1", cwd: dir("elsewhere"), accountName: "work@example.com", title: "Fix the webhook",
+                                     isLive: false, lastActivity: Date()))
         XCTAssertEqual(state.route, .launch)
         XCTAssertTrue(state.launchRequest?.isResume == true)
         state.goBack()
@@ -123,7 +122,7 @@ final class AppStateHostTests: XCTestCase {
         let state = try makeState(projects: [project])
         XCTAssertFalse(state.goBackForKey(), "the list: nothing to go back to")
         state.confirmingDelete = "s1"
-        XCTAssertTrue(state.goBackForKey(), "Esc answers Cancel to Delete this transcript?")
+        XCTAssertTrue(state.goBackForKey(), "Esc answers Cancel to the question")
         XCTAssertNil(state.confirmingDelete)
         XCTAssertEqual(state.route, .projects)
         state.route = .createWorkspace(project.id)
@@ -153,10 +152,10 @@ final class AppStateHostTests: XCTestCase {
         XCTAssertEqual(MainTab.allCases.map(\.label), ["Workspaces", "Graph", "Stats"])
     }
 
-    /// Everything the Claude tab could do to a session is on the session's own menu: Go or
-    /// Resume, Resume with options, Resume as and Copy to another account with its limits,
-    /// sharing, the id, the transcript in Finder, and Delete — not under a running session.
-    func testTheSessionMenuHasWhatTheClaudeTabHad() throws {
+    /// What can be done with a session, on the session's own menu: Go or Resume, Resume with
+    /// options, its accounts, the id, the transcript in Finder, and Delete — not under a
+    /// running session.
+    func testTheSessionMenuIsShort() throws {
         let state = try makeState(accounts: [AccountConfig(name: "me@example.com", configDir: dir("personal")),
                                              AccountConfig(name: "work@example.com", configDir: dir("work")),
                                              AccountConfig(name: "team@example.com", configDir: dir("team"))])
@@ -164,24 +163,18 @@ final class AppStateHostTests: XCTestCase {
         let closed = SessionRef(sessionId: "s1", cwd: dir("acme-shop"), accountName: "work@example.com",
                                 title: "Fix the webhook", isLive: false, lastActivity: Date())
         let items = SessionMenu.items(for: closed, state: state, onAskDelete: {})
-        XCTAssertEqual(items.map(\.title), ["Resume", "Resume with options…", "Resume as", "Share with all accounts",
-                                            "Copy to account", "Copy session ID", "Show transcript in Finder", "",
-                                            "Delete transcript…"])
+        XCTAssertEqual(items.map(\.title), ["Resume", "Resume with options…", "Accounts for this session…", "Copy session ID",
+                                            "Show transcript in Finder", "", "Delete transcript…"])
         XCTAssertEqual(items.first?.shortcut, "↩")
         XCTAssertEqual(items[1].shortcut, "⌘↩")
-        guard case .submenu(let resumeAs) = items[2].kind else { return XCTFail("Resume as is a submenu") }
-        XCTAssertEqual(resumeAs.map(\.title), ["Personal", "Team"], "Brow's other accounts, in Brow's order")
         XCTAssertTrue(items.last?.destructive == true)
         XCTAssertTrue(items.allSatisfy(\.enabled))
 
         let live = SessionRef(sessionId: "s2", cwd: dir("acme-shop"), accountName: "me@example.com",
                               title: "Release notes", isLive: true, lastActivity: Date())
         let liveItems = SessionMenu.items(for: live, state: state, onAskDelete: {})
-        XCTAssertEqual(liveItems.first?.title, "Go")
-        XCTAssertFalse(liveItems.contains { $0.id == "resume-as" }, "a running session is not resumed elsewhere")
-        XCTAssertFalse(liveItems.contains { $0.id == "share" }, "the canonical account has nothing to share")
-        XCTAssertEqual(liveItems.first { $0.id == "options" }?.enabled, false)
-        XCTAssertEqual(liveItems.first { $0.id == "delete" }?.enabled, false, "its process still writes the file")
+        XCTAssertEqual(liveItems.map(\.title), ["Go", "Accounts for this session…", "Copy session ID", "Show transcript in Finder"],
+                       "its process still writes the file, and there is no engine here to move it")
     }
 
     /// Delete, confirmed in the row, removes the transcript.
@@ -230,6 +223,51 @@ final class AppStateHostTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: file))
         XCTAssertEqual(state.actionError, "This session is running — close it, then delete its transcript.")
     }
+
+    /// A conversation that has changed accounts goes as a whole: its older parts would take its
+    /// place in the list.
+    func testDeletingAMovedSessionDeletesTheConversation() throws {
+        let fm = FileManager.default, cwd = dir("acme-shop")
+        func world() throws -> (AppState, (String, String) -> String, (String) -> Bool) {
+            for name in ["work", "personal"] { try? fm.removeItem(atPath: dir(name)) }
+            let state = try makeState(accounts: ["work", "personal"].map { AccountConfig(name: $0, configDir: dir($0)) })
+            func transcript(_ id: String, _ account: String) -> String { "\(dir(account))/projects/\(ClaudeService.mangle(cwd))/\(id).jsonl" }
+            for (id, account, day) in [("first", "work", "01"), ("second", "personal", "02")] {
+                try fm.createDirectory(atPath: (transcript(id, account) as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+                try Data((#"{"type":"user","entrypoint":"cli","cwd":"\#(cwd)","timestamp":"2026-10-\#(day)T00:00:00.000Z","message":{"role":"user","content":"Paint"}}"# + "\n").utf8)
+                    .write(to: URL(fileURLWithPath: transcript(id, account)))
+                try fm.createDirectory(atPath: "\(dir(account))/tasks/\(id)", withIntermediateDirectories: true)
+                try Data("{}".utf8).write(to: URL(fileURLWithPath: "\(dir(account))/tasks/\(id)/1.json"))
+            }
+            return (state, transcript, { self.fm(has: $0) })
+        }
+        func at(_ day: String) -> Date { ISO8601DateFormatter().date(from: "2026-10-\(day)T00:00:00Z")! }
+
+        var (state, transcript, isThere) = try world()
+        let moved = Conversations(moves: ["first": RecordedMove(to: "second", at: at("02"))])
+        state.claude.conversations = { moved }
+        state.purgeTranscript(id: "second")
+        XCTAssertNil(state.actionError)
+        for account in ["work", "personal"] {
+            for id in ["first", "second"] { XCTAssertFalse(isThere(transcript(id, account)) || isThere("\(dir(account))/tasks/\(id)"), id) }
+        }
+
+        // Somebody has gone on with the old one since: it is a conversation of its own.
+        for (deleted, left) in [("second", "first"), ("first", "second")] {
+            (state, transcript, isThere) = try world()
+            let moved = Conversations(moves: ["first": RecordedMove(to: "second", at: at("01").addingTimeInterval(-60))])
+            state.claude.conversations = { moved }
+            state.purgeTranscript(id: deleted)
+            func parts(_ id: String) -> [Bool] {
+                let account = id == "first" ? "work" : "personal"
+                return [isThere(transcript(id, account)), isThere("\(dir(account))/tasks/\(id)")]
+            }
+            XCTAssertEqual(parts(deleted), [false, false])
+            XCTAssertEqual(parts(left), [true, true])
+        }
+    }
+
+    private func fm(has path: String) -> Bool { FileManager.default.fileExists(atPath: path) }
 
     // MARK: - The Projects list and the keyboard
 

@@ -133,16 +133,8 @@ final class RefreshTriggersTests: XCTestCase {
         triggers.stop()
         XCTAssertFalse(triggers.installed.sleep)
         center.post(name: NSWorkspace.willSleepNotification, object: NSWorkspace.shared)
-        try await Task.sleep(nanoseconds: 50_000_000)
+        try await Task.sleep(nanoseconds: 50_000_000)      // nothing is to happen
         XCTAssertFalse(store.asleep, "stop() takes the observer away")
-    }
-
-    private func waitUntil(_ what: String, timeout: TimeInterval = 5, _ condition: () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition() {
-            if Date() > deadline { return XCTFail("timed out waiting for \(what)") }
-            try await Task.sleep(nanoseconds: 2_000_000)
-        }
     }
 
     /// `isOnline` is read by two consumers that cannot see `NWPathMonitor`: the panel's

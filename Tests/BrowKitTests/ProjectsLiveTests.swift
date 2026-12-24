@@ -89,7 +89,8 @@ final class ProjectsLiveTests: XCTestCase {
         let state = try XCTUnwrap(host.state)
         let cfg = try Fixture.tempDir("projects-live-cfg").path
         try FileManager.default.createDirectory(atPath: cfg + "/sessions", withIntermediateDirectories: true)
-        state.config.accounts.append(AccountConfig(name: "made-up", configDir: cfg))
+        // Alone: the config's own would be the real `~/.claude`, and what runs there now.
+        state.config.accounts = [AccountConfig(name: "made-up", configDir: cfg)]
         let sleeper = Process()
         sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep")
         sleeper.arguments = ["30"]
@@ -101,12 +102,60 @@ final class ProjectsLiveTests: XCTestCase {
 
         let section = try XCTUnwrap(notch.sections.section(.projects))
         section.panelOpenChanged(true)
-        let deadline = Date().addingTimeInterval(4)
-        while notch.badges.projectsNeedYou == 0, Date() < deadline {
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
+        try await waitUntil("the session to be counted") { notch.badges.projectsNeedYou > 0 }
         XCTAssertEqual(notch.badges.projectsNeedYou, 1)
-        XCTAssertEqual(state.liveSessions.map(\.sessionId), ["s-ask"])
+        // The Mac's own Claude Code sessions are read too; the record is one of them.
+        XCTAssertEqual(state.liveSessions.first { $0.pid == sleeper.processIdentifier }?.sessionId, "s-ask")
+    }
+
+    /// With the panel closed nothing else reads the sessions: the pet's look does, and only when a record
+    /// was written since the last one.
+    func testThePetsLookReadsTheRecordsOnlyWhenOneChanged() async throws {
+        let notch = FakeNotch()
+        let (host, _) = try makeHost(notch)
+        let state = try XCTUnwrap(host.state)
+        let cfg = try Fixture.tempDir("projects-live-look").path
+        try FileManager.default.createDirectory(atPath: cfg + "/sessions", withIntermediateDirectories: true)
+        state.config.accounts = [AccountConfig(name: "made-up", configDir: cfg)]
+        let sleeper = Process()
+        sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        sleeper.arguments = ["30"]
+        try sleeper.run()
+        addTeardownBlock { sleeper.terminate(); sleeper.waitUntilExit() }
+        let started = try XCTUnwrap(SessionRegistry.startTime(of: sleeper.processIdentifier))
+        func write(_ status: String) throws {
+            let record = #"{"pid":\#(sleeper.processIdentifier),"sessionId":"s-look","cwd":"/tmp","status":"\#(status)","procStart":"\#(started)"}"#
+            try Data(record.utf8).write(to: URL(fileURLWithPath: cfg + "/sessions/\(sleeper.processIdentifier).json"))
+        }
+        var told: [[String]] = []
+        try await Task.sleep(nanoseconds: 200_000_000)       // the start's own empty list
+        // The scan at launch may tell the same once more, whenever it gets there.
+        host.liveChanged = { live in
+            let states = live.map(\.status)
+            if told.last != states { told.append(states) }
+        }
+        /// A look, and the time it needs: until `count` have been told, or a while for one that tells nothing.
+        func look(until count: Int) async throws {
+            let before = told.count
+            host.lookAtSessions()
+            for _ in 0..<(count > before ? 1_500 : 10) where told.count < count || count == before {
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+        }
+        try write("busy")
+        try await look(until: 1)
+        try await look(until: 1)
+        XCTAssertEqual(told, [["busy"]], "read once, nothing changed since")
+        try write("idle")
+        try await look(until: 2)
+        XCTAssertEqual(told, [["busy"], ["idle"]])
+        let opened = await host.sessionRecords.opened
+        XCTAssertEqual(opened, 2, "one reading for each writing")
+        state.isPanelOpen = true
+        try write("busy")
+        try await look(until: 2)
+        let after = await host.sessionRecords.opened
+        XCTAssertEqual(after, 2, "in view, Projects keeps its own watch")
     }
 
     /// ↓ reaches a suggestion before the sessions; ↩ adds it, ⌫ turns it down.
@@ -161,10 +210,11 @@ final class ProjectsLiveTests: XCTestCase {
         view.layoutSubtreeIfNeeded()
         let before = view.fittingSize.width
         state.searchQuery = "webhook"
-        try? await Task.sleep(nanoseconds: 100_000_000)
-        view.layoutSubtreeIfNeeded()
-        XCTAssertGreaterThan(view.fittingSize.width, before + 60,
-                             "“0 matches for “webhook” · closed sessions included” at once")
+        // Less than the five seconds to its next tick, which would draw it again too.
+        try await waitUntil("“0 matches for “webhook” · closed sessions included” at once", timeout: 4) {
+            view.layoutSubtreeIfNeeded()
+            return view.fittingSize.width > before + 60
+        }
     }
 
     /// Before the first scan the footer counts the projects, in words that agree with the count.

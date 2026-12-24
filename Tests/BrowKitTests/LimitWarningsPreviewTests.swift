@@ -29,7 +29,7 @@ final class LimitWarningsPreviewTests: XCTestCase {
 
     /// 15 Oct 2026 in this Mac's time zone, at `hour:minute`.
     private func local(_ day: Int, _ hour: Int, _ minute: Int) -> Date {
-        Calendar.current.date(from: DateComponents(year: 2026, month: 10, day: day, hour: hour, minute: minute))!
+        Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 10, day: day, hour: hour, minute: minute))!
     }
 
     private func iso(_ date: Date) -> String {
@@ -198,6 +198,7 @@ final class LimitWarningsPreviewTests: XCTestCase {
         func post(_ notice: LimitNotice) async { posted.append(notice) }
         func removePending() {}
         func removePending(ids: [String]) { withdrawn.append(ids) }
+        func removeDelivered(ids: [String]) {}
     }
 
     // MARK: - Settings section
@@ -210,6 +211,7 @@ final class LimitWarningsPreviewTests: XCTestCase {
         func post(_ notice: LimitNotice) async {}
         func removePending() {}
         func removePending(ids: [String]) {}
+        func removeDelivered(ids: [String]) {}
     }
 
     /// The real section between stand-ins for its neighbours in the General tab.

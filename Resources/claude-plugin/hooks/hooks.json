@@ -1,0 +1,61 @@
+{
+  "description": "What a session should know at its start, how it is woken for an answer, a message or its turn, and no permission question for Brow's own tools.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 3,
+            "command": "b=\"$HOME/Library/Application Support/Brow/bin/brow\"; [ -x \"$b\" ] && \"$b\" hook state 2>/dev/null; exit 0"
+          },
+          {
+            "type": "command",
+            "asyncRewake": true,
+            "timeout": 1209600,
+            "command": "[ \"$CLAUDE_CODE_ENTRYPOINT\" = cli ] || exit 0; b=\"$HOME/Library/Application Support/Brow/bin/brow\"; [ -x \"$b\" ] || exit 0; exec \"$b\" bus wait",
+            "rewakeMessage": "From Brow, the Mac app the user has set up for their Claude sessions. If you do not see its tools, load them with ToolSearch:",
+            "rewakeSummary": "Brow has something for this session"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "asyncRewake": true,
+            "timeout": 1209600,
+            "command": "[ \"$CLAUDE_CODE_ENTRYPOINT\" = cli ] || exit 0; b=\"$HOME/Library/Application Support/Brow/bin/brow\"; [ -x \"$b\" ] || exit 0; exec \"$b\" bus wait",
+            "rewakeMessage": "From Brow, the Mac app the user has set up for their Claude sessions. If you do not see its tools, load them with ToolSearch:",
+            "rewakeSummary": "Brow has something for this session"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 3,
+            "command": "b=\"$HOME/Library/Application Support/Brow/bin/brow\"; [ -x \"$b\" ] && \"$b\" hook state 2>/dev/null; exit 0"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__plugin_brow_brow__",
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 3,
+            "command": "b=\"$HOME/Library/Application Support/Brow/bin/brow\"; [ -x \"$b\" ] && \"$b\" hook approve 2>/dev/null; exit 0"
+          }
+        ]
+      }
+    ]
+  }
+}

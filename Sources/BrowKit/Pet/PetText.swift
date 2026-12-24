@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Artem Efimov
 
 import Foundation
+import GroveCore
 
 /// What the words are about at one instant, from the brain (`PetBrain.status(at:)`): the panel header
 /// and VoiceOver say it, the rig never reads it.
@@ -29,16 +30,24 @@ public struct PetStatus: Sendable, Equatable {
     public var lastMealPoints: Double?
     /// Pace damping `f` (`PetLimits.pace`): at 0.5 or less the detail adds that the week is well fed.
     public var pace: Double
+    /// The strong feeling playing, whose words come before the situation's.
+    public var feeling: PetFeeling?
+    /// How long Brow was closed before this launch, for the tears' words.
+    public var closedFor: TimeInterval?
+    /// The window the food comes from, which the words name; nil when some accounts feed from
+    /// their 5-hour window and others from their week, and no one figure is true of both.
+    public var foodWindow: PetWindowKind?
     /// The header's third line, newest first; the header shows the first.
     public var moments: [PetMomentLine]
 
     public init(situation: Situation, meter: Double, lastMeal: Date? = nil, lastMealPoints: Double? = nil,
-                pace: Double = 1, moments: [PetMomentLine] = []) {
+                pace: Double = 1, foodWindow: PetWindowKind? = .fiveHour, moments: [PetMomentLine] = []) {
         self.situation = situation
         self.meter = meter
         self.lastMeal = lastMeal
         self.lastMealPoints = lastMealPoints
         self.pace = pace
+        self.foodWindow = foodWindow
         self.moments = moments
     }
 }
@@ -94,6 +103,7 @@ public enum PetText {
     }
 
     static func words(_ status: PetStatus, now: Date, timeZone: TimeZone, calendar: Calendar) -> (String, [Part]) {
+        if let feeling = status.feeling, let words = words(feeling, closedFor: status.closedFor) { return words }
         switch status.situation {
         case .off:
             return ("", [])
@@ -112,13 +122,14 @@ public enum PetText {
             let age = duration(now.timeIntervalSince(newest))
             return (word(mood), [Part("No fresh numbers for \(age.shown)", spoken: "No fresh numbers for \(age.spoken)")])
         case .eating(let points):
-            let amount = percent(points)
-            return ("Eating", [Part("\(amount.shown) of the 5-hour limit", spoken: "\(amount.spoken) of the 5-hour limit")])
+            guard let amount = percent(points, of: status.foodWindow) else { return ("Eating", [Part("Fresh usage")]) }
+            let limit = status.foodWindow == .fiveHour ? "of the 5-hour limit" : "of the weekly limit"
+            return ("Eating", [Part("\(amount.shown) \(limit)", spoken: "\(amount.spoken) \(limit)")])
         case .eager:
             return ("Waiting for food", [Part("Claude Code is working")])
         case .awake(let mood):
-            if let meal = status.lastMeal, now.timeIntervalSince(meal) < PetTuning.Words.recentMeal {
-                let amount = percent(status.lastMealPoints ?? 0)
+            if let meal = status.lastMeal, now.timeIntervalSince(meal) < PetTuning.Words.recentMeal,
+               let amount = percent(status.lastMealPoints ?? 0, of: status.foodWindow) {
                 let ago = age(meal, now: now)
                 return (word(mood), [Part("Ate \(amount.shown)", spoken: "Ate \(amount.spoken)"), ago])
             }
@@ -145,11 +156,17 @@ public enum PetText {
         }
     }
 
-    /// Aggregate points as the readout's percent, rounded: `3 %`, `<1 %` below half a point.
+    /// Food from the week is worth `PetTuning.Food.perWeeklyPoint` for each point of it, which is
+    /// taken off again here: the words say what the readout did. nil: no one window to say it of.
+    static func percent(_ points: Double, of window: PetWindowKind?) -> Part? {
+        window.map { percent($0 == .sevenDay ? points / PetTuning.Food.perWeeklyPoint : points) }
+    }
+
+    /// Aggregate points as the readout's percent, rounded: `3%`, `<1%` below half a point.
     static func percent(_ points: Double) -> Part {
-        guard points >= PetTuning.Words.lessThanOne else { return Part("<1 %", spoken: "less than 1 percent") }
+        guard points >= PetTuning.Words.lessThanOne else { return Part("<1%", spoken: "less than 1 percent") }
         let whole = Int(points.rounded())
-        return Part("\(whole) %", spoken: "\(whole) percent")
+        return Part("\(whole)%", spoken: "\(whole) percent")
     }
 
     /// `Formatting.age`, with its units spelled out for VoiceOver.
@@ -181,15 +198,8 @@ public enum PetText {
         guard let date else { return Part("wakes when it resets") }
         var calendar = calendar
         calendar.timeZone = timeZone
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = timeZone
-        if calendar.isDate(date, inSameDayAs: now) {
-            formatter.dateFormat = "HH:mm"
-            return Part("wakes at \(formatter.string(from: date))")
-        }
-        formatter.dateFormat = "d MMM HH:mm"
-        return Part("wakes \(formatter.string(from: date))")
+        return Part(calendar.isDate(date, inSameDayAs: now) ? "wakes at \(DateFormats.text(date, "HH:mm", timeZone: timeZone))"
+                    : "wakes \(DateFormats.text(date, "d MMM HH:mm", timeZone: timeZone))")
     }
 
     static func moment(_ line: PetMomentLine, names: [String: String]) -> String {
@@ -200,8 +210,44 @@ public enum PetText {
             let percent = Int(used.rounded())
             // Among several accounts the name comes last, so a long one is what the one-line header
             // cuts, never the number.
-            if names.count > 1, let name = names[account] { return "Good week: \(percent) % used · \(name)" }
-            return "Good week: \(percent) % of the weekly limit used"
+            if names.count > 1, let name = names[account] { return "Good week: \(percent)% used · \(name)" }
+            return "Good week: \(percent)% of the weekly limit used"
+        case .renewed(let account, let kind, let model, let others):
+            return renewed(kind, model: model, name: names.count > 1 ? names[account] : nil, others: others)
+        }
+    }
+}
+
+extension PetText {
+    /// `Fresh week: Work and 2 more`; with one account, no name to tell.
+    static func renewed(_ kind: PetLimitKind, model: String?, name: String?, others: Int) -> String {
+        let what: String
+        switch kind {
+        case .weekly: what = "Fresh week"
+        case .weeklyModel: what = "Fresh \(model ?? "model") week"
+        case .fiveHour: what = "Fresh 5 hours"
+        }
+        guard let name else { return what }
+        return "\(what): \(name)" + (others > 0 ? " and \(others) more" : "")
+    }
+
+    /// The word and the detail while a feeling plays; nil for one that leaves the usual words.
+    static func words(_ feeling: PetFeeling, closedFor: TimeInterval?) -> (String, [Part])? {
+        switch feeling {
+        case .rubbed(.ticklish): return ("Ticklish", [Part("Hee hee")])
+        case .rubbed(.annoyed): return ("Annoyed", [Part("That is enough")])
+        case .rubbed(.furious): return ("Furious", [Part("Hands off!")])
+        case .sulk: return ("Sulking", [Part("Give it a moment")])
+        case .renewal: return ("Celebrating", [Part("A limit has renewed")])
+        case .lookingForward: return ("Counting down", [Part("The week renews within the hour")])
+        case .missedYou:
+            guard let closedFor else { return ("In tears", [Part("Missed you")]) }
+            let gone = duration(closedFor)
+            return ("In tears", [Part("Brow was closed for \(gone.shown)", spoken: "Brow was closed for \(gone.spoken)")])
+        case .relieved: return ("So glad", [Part("Missed you")])
+        case .needsYou: return ("Calling you", [Part("A session is waiting for you")])
+        case .taskDone: return ("Proud", [Part("A long task has finished")])
+        case .accountFull: return ("Phew", [Part("An account is used up")])
         }
     }
 }
@@ -226,9 +272,15 @@ extension PetBrain {
                 situation = playing == .eager || playing == .perk(.prompt) ? .eager : .awake(mood: mood)
             }
         }
-        return PetStatus(situation: situation, meter: min(max(now.meterValue, 0), 100), lastMeal: now.lastMealWall,
-                         lastMealPoints: now.lastMealPoints,
-                         pace: now.accounts.map { PetLimits.pace($0, now: time.wall, food: now.food) } ?? 1,
-                         moments: now.moments.lines(at: time.wall, timeZone: now.timeZone))
+        let windows = Set((now.accounts ?? []).compactMap { $0.reading?.foodWindow })
+        let foodWindow = windows.count > 1 ? nil : windows.first ?? .fiveHour
+        var status = PetStatus(situation: situation, meter: min(max(now.meterValue, 0), 100), lastMeal: now.lastMealWall,
+                               lastMealPoints: now.lastMealPoints,
+                               pace: now.accounts.map { PetLimits.pace($0, now: time.wall, food: now.food) } ?? 1,
+                               foodWindow: foodWindow,
+                               moments: now.renewedLines + now.moments.lines(at: time.wall, timeZone: now.timeZone))
+        if case .feeling(let feeling)? = playing { status.feeling = feeling }
+        status.closedFor = now.closedFor
+        return status
     }
 }

@@ -4,19 +4,26 @@
 import SwiftUI
 
 /// A panel's scrolling part: a soft 14 pt fade at the top once it has scrolled, a 22 pt
-/// fade at the bottom while there is more, and the system's overlay indicator. Offscreen,
-/// where ImageRenderer draws no ScrollView, the content is clipped at `renderOffset`, and
-/// the indicator is drawn only for a scrolled picture: macOS shows it while scrolling and
-/// hides it at rest, where the bottom fade alone says there is more.
+/// fade at the bottom while there is more. Offscreen, where ImageRenderer draws no
+/// ScrollView, the content is clipped at `renderOffset`.
+///
+/// No scroll bar: a page uses its whole width, buttons at the right edge included. The
+/// system's thin bar, a trackpad's, lies over them while the page scrolls; its wide one, for a
+/// mouse or "always show scroll bars", makes it 17 pt narrower than the header and the footer
+/// around it, as a strip kept free for a bar would in either case.
 public struct FadingScrollView<Content: View>: View {
     var renderOffset: CGFloat
+    /// The page's main list: Back finds it where it was (`PageScrolls`). One in a page.
+    var remembersPlace: Bool
     @ViewBuilder let content: () -> Content
+    @Environment(\.pageScroll) private var place
     @Environment(\.isSnapshotRender) private var isSnapshotRender
     @Environment(\.renderScrollOffset) private var environmentOffset
     @State private var scroll = ScrollState()
 
-    public init(renderOffset: CGFloat = 0, @ViewBuilder content: @escaping () -> Content) {
+    public init(renderOffset: CGFloat = 0, remembersPlace: Bool = false, @ViewBuilder content: @escaping () -> Content) {
         self.renderOffset = renderOffset
+        self.remembersPlace = remembersPlace
         self.content = content
     }
 
@@ -31,20 +38,28 @@ public struct FadingScrollView<Content: View>: View {
     public var body: some View {
         if isSnapshotRender {
             rendered
+        } else if remembersPlace, let place {
+            scrolling(place).modifier(StartsScrolled(to: place.scrolls[place.page]))
         } else {
-            ScrollView(.vertical) {
-                content()
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-            }
-            .scrollIndicators(.automatic)
-            .onScrollGeometryChange(for: ScrollState.self) { geometry in
-                ScrollState(offset: geometry.contentOffset.y, content: geometry.contentSize.height,
-                            container: geometry.containerSize.height)
-            } action: { _, new in
-                if new != scroll { scroll = new }
-            }
-            .mask(Self.fades(above: scroll.above, below: scroll.below))
+            scrolling(nil)
         }
+    }
+
+    private func scrolling(_ place: PageScroll?) -> some View {
+        ScrollView(.vertical) {
+            content()
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        // `.hidden` still shows it to a mouse.
+        .scrollIndicators(.never)
+        .onScrollGeometryChange(for: ScrollState.self) { geometry in
+            ScrollState(offset: geometry.contentOffset.y, content: geometry.contentSize.height,
+                        container: geometry.containerSize.height)
+        } action: { _, new in
+            if new != scroll { scroll = new }
+            if let place { place.scrolls[place.page] = new.offset }
+        }
+        .mask(Self.fades(above: scroll.above, below: scroll.below))
     }
 
     private var rendered: some View {
@@ -62,10 +77,48 @@ public struct FadingScrollView<Content: View>: View {
     }
 }
 
+/// A row of chips that may be wider than its room: it scrolls sideways, and goes out at its end
+/// where a name would be cut.
+public struct FadingRow<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @Environment(\.isSnapshotRender) private var isSnapshotRender
+
+    private static var fade: CGFloat { 20 }
+
+    public init(@ViewBuilder content: @escaping () -> Content) { self.content = content }
+
+    public var body: some View {
+        Group {
+            // At its end the last chip stands clear of the fade.
+            let row = content().padding(.trailing, Self.fade)
+            if isSnapshotRender {
+                row.fixedSize().frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).clipped()
+            } else {
+                ScrollView(.horizontal) { row }.scrollIndicators(.never)
+            }
+        }
+        .mask {
+            HStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: Self.fade)
+            }
+        }
+    }
+}
+
+/// A `ScrollView` that begins at an offset, in its first frame.
+private struct StartsScrolled: ViewModifier {
+    @State private var position: ScrollPosition
+
+    init(to offset: CGFloat) { _position = State(initialValue: ScrollPosition(y: offset)) }
+
+    func body(content: Content) -> some View { content.scrollPosition($position) }
+}
+
 /// The offscreen stand-in for a scrolled `ScrollView`: the content at its own height, moved up
-/// by `offset` — at most to its end — and clipped to the room it is given, with the fades and,
-/// once scrolled, a 4 pt indicator. Given no height (a render at its natural size), it is as
-/// tall as the content, like an unscrolled stack.
+/// by `offset` — at most to its end — and clipped to the room it is given, with the fades. Given
+/// no height (a render at its natural size), it is as tall as the content, like an unscrolled
+/// stack.
 private struct RenderedScroll<Content: View>: View {
     let offset: CGFloat
     let content: () -> Content
@@ -83,27 +136,12 @@ private struct RenderedScroll<Content: View>: View {
             let shown = scrolled(viewport: geo.size.height)
             FadingScrollView<EmptyView>.fades(above: shown > 0.5, below: shown + geo.size.height < height - 0.5)
         })
-        .overlay(alignment: .topTrailing) {
-            GeometryReader { geo in indicator(viewport: geo.size.height, width: geo.size.width) }
-        }
         .onPreferenceChange(RenderedHeight.self) { height = $0 }
     }
 
     /// How far the content shows scrolled in `viewport`: `offset`, but never past its end.
     private func scrolled(viewport: CGFloat) -> CGFloat {
         min(offset, max(0, height - viewport))
-    }
-
-    @ViewBuilder
-    private func indicator(viewport: CGFloat, width: CGFloat) -> some View {
-        if height > viewport + 1, offset > 0 {
-            let track = viewport - 8
-            let thumb = max(28, track * viewport / height)
-            let y = 4 + (track - thumb) * min(1, scrolled(viewport: viewport) / max(1, height - viewport))
-            Capsule().fill(Color.white.opacity(0.38))
-                .frame(width: 4, height: thumb)
-                .offset(x: width - 6, y: y)
-        }
     }
 }
 

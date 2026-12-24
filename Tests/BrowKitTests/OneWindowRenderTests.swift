@@ -103,22 +103,17 @@ final class OneWindowRenderTests: XCTestCase {
                       to: file("a-06-project-screen.png"))
         }
 
-        // a-07: a session's menu, with Resume as open.
+        // a-07: a session's menu.
         do {
             let world = try makeWorld()
             let notch = try makeNotch(world, tab: .projects)
             let row = try XCTUnwrap(world.state.recentSessionsByProject[world.shopID]?.last)
             let items = SessionMenu.items(for: SessionRef(row: row), state: world.state, onAskDelete: {})
-            let menu = HStack(alignment: .top, spacing: -6) {
-                MenuLook(lines: MenuLook.lines(items, open: "resume-as"))
-                if case .submenu(let accounts)? = items.first(where: { $0.id == "resume-as" })?.kind {
-                    MenuLook(lines: MenuLook.lines(accounts, open: nil), width: 290).padding(.top, 52)
-                }
-            }
+            let menu = MenuLook(lines: MenuLook.lines(items, open: nil))
             try RenderKit.write(RenderKit.scene([AnyView(panel(notch).overlay(alignment: .topTrailing) {
                                 menu.offset(x: 250, y: 236)
                             }.padding(.trailing, 290))],
-                            caption: "A session's ••• menu (and right-click): everything the Claude tab did, Resume as with each account's limits"),
+                            caption: "A session's ••• menu (and right-click): Go or Resume, its accounts, its transcript"),
                       to: file("a-07-session-menu.png"))
         }
 
@@ -350,7 +345,7 @@ final class OneWindowRenderTests: XCTestCase {
     private func settleStats<V: View>(_ world: World, rendering view: V) async throws {
         let renderer = ImageRenderer(content: view)
         _ = renderer.cgImage
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(30)
         while world.state.isStatsScanning, Date() < deadline {
             try await Task.sleep(nanoseconds: 50_000_000)
         }

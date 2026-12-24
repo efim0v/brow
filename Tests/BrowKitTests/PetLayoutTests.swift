@@ -50,6 +50,22 @@ final class PetLayoutTests: XCTestCase {
         XCTAssertEqual(z.foodSource.y, 16)
     }
 
+    /// The larger the text in the display settings, the lower the notch: the pet at its tallest stays under
+    /// the screen's edge, and takes its full size as soon as there is room for it.
+    func testALowNotchMakesThePetSmaller() throws {
+        for height in stride(from: CGFloat(22), through: 38, by: 1) {
+            let screen = ScreenMetrics(frame: CGRect(x: 0, y: 0, width: 1024, height: 665),
+                                       topLeftArea: CGRect(x: 0, y: 665 - height, width: 447, height: height),
+                                       topRightArea: CGRect(x: 577, y: 665 - height, width: 447, height: height), menuBarHeight: height)
+            let zones = PetLayout.zones(frames: NotchGeometry.frames(for: screen, expandedHeight: 300, placement: .beside), leftWidth: .twoDigits,
+                                        rightWidth: .twoDigits, rightInitial: false, showEars: true, panelTop: height, fiveHour: nil, dot: .ok)
+            let zone = try XCTUnwrap(zones.strip)
+            let head = Double(zone.anchor.y) - PetTuning.Zone.restHeight * Double(zone.scale) * Double(zone.maxStretch)
+            XCTAssertGreaterThanOrEqual(head, Double(zone.bounds.minY) - 1e-9, "\(height)")
+            XCTAssertEqual(zone.scale == 1, height >= 31, "\(height): \(zone.scale)")
+        }
+    }
+
     /// Below the notch, for each width of the left readout: the zone runs from 668.5 to 4 pt before its
     /// dot.
     func testBelowZonesRunFromTheNotchsEdgeToTheReadout() {
@@ -346,9 +362,10 @@ final class PetZoneSweepTests: XCTestCase {
         out += meals.map { .eat($0) }
         out += [.satisfied(.meal), .satisfied(.feast), .satisfied(.lick), .satisfied(.brim), .satisfied(.grateful),
                 .boop(giggle: false), .boop(giggle: true),
-                .celebrate(.streak(days: 7)), .celebrate(.goodWeek), .freshWindow, .fallAsleep, .asleep, .drowsy, .wake,
+                .celebrate(.streak(days: 7)), .celebrate(.goodWeek), .fallAsleep, .asleep, .drowsy, .wake,
                 .rollOver, .enterDen(retreat: false), .enterDen(retreat: true), .hibernating, .stirring, .leaveDen(stretch: true),
                 .leaveDen(stretch: false), .denWait, .peek, .dozeIn, .doze, .welcomeBack]
+        out += PetFeelingReels.kinds.map { .feeling($0) }
         return out
     }
 
@@ -357,7 +374,7 @@ final class PetZoneSweepTests: XCTestCase {
     static var cases: [(name: String, behaviour: PetBehaviour, script: PetReelScript)] {
         var out = behaviours.map { ("\($0)", $0, script(for: $0)) }
         let stuffedToo: [PetBehaviour] = [.perk(.prompt), .eager, .boop(giggle: false), .boop(giggle: true),
-                                          .celebrate(.streak(days: 7)), .celebrate(.goodWeek), .freshWindow, .welcomeBack,
+                                          .celebrate(.streak(days: 7)), .celebrate(.goodWeek), .welcomeBack,
                                           .satisfied(.lick)]
         for behaviour in stuffedToo {
             var script = script(for: behaviour)
@@ -428,6 +445,8 @@ final class PetZoneSweepTests: XCTestCase {
         case .denWait: before = [(0, .idle(.content)), (5 - PetTuning.Behaviour.retreat, .enterDen(retreat: true))]
         case .doze: before = [(0, .idle(.content)), (5 - PetTuning.Behaviour.dozeIn, .dozeIn)]
         case .welcomeBack: before = [(0, .doze)]
+        case .feeling(.sulk): before = [(0, .idle(.content)), (2, .feeling(.rubbed(.ticklish))), (3, .feeling(.rubbed(.furious)))]
+        case .feeling(.relieved): before = [(0, .idle(.content)), (1, .feeling(.missedYou))]
         case .eager: before = [(0, .idle(.content)), (4.5, .perk(.prompt))]
         default: before = [(0, .idle(.content))]
         }
@@ -462,23 +481,25 @@ final class PetZoneSweepTests: XCTestCase {
     func testEveryBehaviourStaysInItsZone() {
         let rate = Self.full ? 240.0 : 30.0
         let open = Self.full ? 60.0 : 8.0
+        let places = Self.places
         var failures: [String] = []
-        for place in Self.places {
-            for (name, behaviour, base) in Self.cases {
-                var script = base
-                if place.zone.kind == .panel { script.dock = [PetDockChange(t: 0, kind: .expand)] }
-                let rig = PetRig()
-                let length = behaviour.duration ?? open
-                let den = PetRigActions.denPose(PetRigBeat(segments: script.timeline.segments,
-                                                           index: script.timeline.segments.count - 1, t: 6))
-                let bounds = place.zone.bounds
-                var worst: (Double, String)? = nil
-                for n in 0...Int(length * rate) {
-                    let t = 5 + Double(n) / rate
-                    let frame = script.pose(rig, at: t, zones: place.zones)
-                    let p = frame.pet
-                    guard p.opacity > 0.001, !frame.bodyBox.isNull else { continue }
-                    let box = frame.bodyBox
+        for (name, behaviour, base) in Self.cases {
+            var opened = base
+            opened.dock = [PetDockChange(t: 0, kind: .expand)]
+            // One rig for all the places, instant by instant, as the app's one rig serves every zone: the
+            // follow-through that places of one scale share is worked out once.
+            let rig = PetRig()
+            let length = behaviour.duration ?? open
+            let segments = base.timeline.segments
+            let den = PetRigActions.denPose(PetRigBeat(segments: segments, index: segments.count - 1, t: 6))
+            var worst = [(Double, String)?](repeating: nil, count: places.count)
+            for n in 0...Int(length * rate) {
+                let t = 5 + Double(n) / rate
+                for (i, place) in places.enumerated() {
+                    let bounds = place.zone.bounds
+                    let script = place.zone.kind == .panel ? opened : base
+                    let (p, box) = script.pet(rig, at: t, zones: place.zones)
+                    guard p.opacity > 0.001, !box.isNull else { continue }
                     var over = max(Double(bounds.minX - box.minX), Double(bounds.minY - box.minY), Double(box.maxY - bounds.maxY),
                                    Double(box.maxX - bounds.maxX))
                     // The den's own poses may pass the zone, and only on the den's side.
@@ -487,7 +508,7 @@ final class PetZoneSweepTests: XCTestCase {
                     } else if den, case .overhead = place.zone.den {
                         over = max(Double(bounds.minX - box.minX), Double(box.maxX - bounds.maxX), Double(box.maxY - bounds.maxY))
                     }
-                    if over > 0.01, over > (worst?.0 ?? 0) { worst = (over, String(format: "%.3f s", t - 5)) }
+                    if over > 0.01, over > (worst[i]?.0 ?? 0) { worst[i] = (over, String(format: "%.3f s", t - 5)) }
                     // The extremes.
                     if p.curl < 0.01 {
                         if p.squash < PetTuning.Zone.minimumSquash - 1e-9 { failures.append("\(place.name) \(name) squash \(p.squash) at \(t - 5)") }
@@ -496,6 +517,8 @@ final class PetZoneSweepTests: XCTestCase {
                     let lean = abs(atan(p.lean) + p.tilt) * 180 / .pi
                     if lean > PetTuning.Zone.maxLeanDegrees + 1e-6 { failures.append("\(place.name) \(name) lean \(lean)° at \(t - 5)") }
                 }
+            }
+            for (place, worst) in zip(places, worst) {
                 if let worst { failures.append("\(place.name) \(name): \(String(format: "%.2f", worst.0)) pt out at \(worst.1)") }
             }
         }

@@ -7,14 +7,21 @@ import GroveCore
 /// New session / Resume with options, as a screen of its own pushed over the one it was
 /// asked from: which account (the host's, in its order, each with its limits), where it
 /// opens, the model, the effort, and whether permission prompts are skipped. Cancel and
-/// Esc go back; Start session launches and hands the user to it.
+/// Esc go back; the button starts or resumes it and hands the user to it.
 struct LaunchFormScreen: View {
     @ObservedObject var state: AppState
-    @State private var request: LaunchRequest?
+    @ObservedObject private var queues: SessionQueues
+    /// What it showed last: the request is gone while the form still slides away.
+    @State private var shown: LaunchRequest?
     @Environment(\.groveAccent) private var accent
     @Environment(\.isSnapshotRender) private var isSnapshotRender
 
-    private var current: LaunchRequest? { request ?? state.launchRequest }
+    init(state: AppState) {
+        _state = ObservedObject(wrappedValue: state)
+        _queues = ObservedObject(wrappedValue: state.queues)
+    }
+
+    private var current: LaunchRequest? { state.launchRequest ?? shown }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -30,8 +37,7 @@ struct LaunchFormScreen: View {
                 Spacer()
             }
         }
-        .onAppear { if request == nil { request = state.launchRequest } }
-        .onChange(of: state.launchRequest) { _, new in if let new, new.id != request?.id { request = new } }
+        .onChange(of: state.launchRequest, initial: true) { _, new in if let new { shown = new } }
     }
 
     /// "acme-shop › checkout-redesign": the project, then where the session runs.
@@ -44,8 +50,12 @@ struct LaunchFormScreen: View {
     private func form(_ current: LaunchRequest) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("ACCOUNT").font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(.tertiary)
+                SectionCaption(title: "ACCOUNTS, IN THE ORDER YOU CLICK THEM").padding(.leading, 2)
                 accountList(current)
+                Text(Self.hint(current.order.accounts.map(state.displayName(forAccountNamed:)), alarm: alarm(current)))
+                    .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 3).padding(.top, 3)
             }
             options(current)
             HStack(spacing: 8) {
@@ -58,7 +68,7 @@ struct LaunchFormScreen: View {
                 .buttonStyle(.plain)
                 Button { start() } label: {
                     HStack(spacing: 6) {
-                        Text("Start session").font(.system(size: 12.5, weight: .semibold))
+                        Text(Self.button(isResume: current.isResume)).font(.system(size: 12.5, weight: .semibold))
                         Image(systemName: "return").font(.system(size: 10, weight: .semibold))
                     }
                     .foregroundStyle(Color(red: 0x2A / 255, green: 0x22 / 255, blue: 0x18 / 255))
@@ -67,97 +77,64 @@ struct LaunchFormScreen: View {
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.defaultAction)
+                .disabled(current.order.accounts.isEmpty)
+                .opacity(current.order.accounts.isEmpty ? 0.4 : 1)
             }
         }
     }
 
     func start() {
-        guard let request = current else { return }
+        guard let request = state.launchRequest, !request.order.accounts.isEmpty else { return }
         Task { await state.confirmLaunch(request) }
     }
 
     // MARK: - Accounts
 
     private func accountList(_ current: LaunchRequest) -> some View {
-        let accounts = state.accounts
+        QueueList(order: current.order, isSplit: false, focus: queues.focus, rows: { rows($0, current) },
+                  toggle: { state.launchRequest?.toggle($0) }, move: { state.launchRequest?.order.move($0, to: $1) })
+            .onChange(of: current.skipPermissions, initial: true) { queues.readObstacles(in: current.cwd, skipsPermissions: current.skipPermissions) }
+    }
+
+    private func rows(_ order: QueueOrder, _ current: LaunchRequest) -> [QueueListRow] {
         let projectDefault = state.owningProject(forCwd: current.cwd)?.defaultAccount
-        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        return VStack(spacing: 0) {
-            ForEach(Array(accounts.enumerated()), id: \.element.id) { index, account in
-                let selected = account.config.name == current.account
-                Button { request?.account = account.config.name; if request == nil { self.request = withAccount(account) } } label: {
-                    accountRow(account, selected: selected, isDefault: account.config.name == projectDefault)
-                }
-                .buttonStyle(.plain)
-                if index < accounts.count - 1 {
-                    Rectangle().fill(.white.opacity(0.07)).frame(height: 1).padding(.leading, 40)
-                }
-            }
+        let models = current.sessionId.map(state.models(of:)) ?? []
+        let now = queues.now()
+        let accounts = Dictionary(state.accounts.map { ($0.config.name, $0) }) { first, _ in first }
+        func row(_ account: WorkspacesAccount, position: Int?) -> QueueListRow {
+            QueueListRow(account, position: position, tag: account.config.name == projectDefault ? "project default" : nil,
+                         standing: queues.standing(of: account, for: current.sessionId, runningAs: nil, folder: current.cwd, models: models,
+                                                   skipsPermissions: current.skipPermissions, opensTerminal: true), now: now)
         }
-        .background(shape.fill(.white.opacity(0.055)))
-        .overlay(shape.strokeBorder(.white.opacity(0.07), lineWidth: 1))
-        .clipShape(shape)
+        let used = order.accounts.enumerated().compactMap { index, name in accounts[name].map { row($0, position: index + 1) } }
+        let unused = state.accounts.filter { !order.accounts.contains($0.config.name) }.map { row($0, position: nil) }
+        guard let session = current.sessionId, queues.showsCredits(in: current) else { return used + unused }
+        let stored = queues.order(of: session, runningAs: nil)
+        // Unchanged, the queue goes round from the account it starts on, and ends where it did.
+        let last = current.hasNewOrder ? order.accounts.last : stored.accounts.last
+        let known = last.flatMap { accounts[$0] }.flatMap { state.limits(for: $0.config)?.credits }
+        let credits = QueueListRow(id: QueueListRow.credits, kind: .credits, position: order.endsOnCredits ? used.count + 1 : nil, dot: nil,
+                                   name: "Usage credits",
+                                   line: QueueWords.creditsLine(known, on: last.map(state.displayName(forAccountNamed:)) ?? "",
+                                                                isNamed: last != nil && !current.hasNewOrder))
+        return order.endsOnCredits ? used + [credits] + unused : used + unused + [credits]
     }
 
-    private func withAccount(_ account: WorkspacesAccount) -> LaunchRequest? {
-        guard var copy = state.launchRequest else { return nil }
-        copy.account = account.config.name
-        return copy
+    /// The word every other button has for it.
+    static func button(isResume: Bool) -> String { isResume ? "Resume" : "Start session" }
+
+    /// "Starts on Work. Next in its queue: Personal, then Team." `alarm`: what the copy it starts
+    /// as would lack.
+    static func hint(_ names: [String], alarm: String? = nil) -> String {
+        guard let first = names.first else { return "Click the account to start on." }
+        let next = names.dropFirst()
+        return "Starts on \(first)." + (next.isEmpty ? "" : " Next in its queue: \(next.joined(separator: ", then ")).")
+            + (alarm.map { " " + $0 } ?? "")
     }
 
-    private func accountRow(_ account: WorkspacesAccount, selected: Bool, isDefault: Bool) -> some View {
-        let limits = state.limits(for: account.config)
-        return HStack(spacing: 10) {
-            ZStack {
-                Circle().strokeBorder(selected ? accent : .white.opacity(0.35), lineWidth: 1.5)
-                if selected { Circle().fill(accent).frame(width: 8, height: 8) }
-            }
-            .frame(width: 16, height: 16)
-            Circle().fill(account.dot ?? .white.opacity(0.5)).frame(width: 6, height: 6)
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
-                    Text(account.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    if isDefault {
-                        Text("project default")
-                            .font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
-                            .padding(.horizontal, 6).padding(.vertical, 1)
-                            .background(Capsule().fill(.white.opacity(0.08)))
-                    }
-                }
-                if let plan = account.plan {
-                    Text(plan).font(.system(size: 11)).foregroundStyle(.tertiary)
-                }
-            }
-            Spacer(minLength: 8)
-            if let limits {
-                meter("5h", limits.fiveHour, stale: limits.stale)
-                meter("week", limits.weekly, stale: limits.stale)
-            }
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(selected ? Color.white.opacity(0.04) : .clear)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-    }
-
-    /// "5h 41%" over a bar, in the limit's own severity colour.
-    private func meter(_ label: String, _ used: Double?, stale: Bool) -> some View {
-        let value = min(max(used ?? 0, 0), 100)
-        let color: Color = stale || used == nil ? .gray : value >= 90 ? .red : value >= 70 ? .orange : .green
-        return VStack(alignment: .trailing, spacing: 3) {
-            HStack(spacing: 3) {
-                Text(label).font(.system(size: 10.5)).foregroundStyle(.tertiary)
-                Text(used.map { "\(Int($0.rounded()))%" } ?? "—")
-                    .font(.system(size: 11, weight: .semibold)).monospacedDigit()
-            }
-            ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.10))
-                Capsule().fill(color).frame(width: 52 * value / 100)
-            }
-            .frame(width: 52, height: 3)
-        }
+    /// Only a session that goes to another account is copied.
+    private func alarm(_ current: LaunchRequest) -> String? {
+        current.isResume && current.order.accounts.first != current.originAccount ? queues.alarm : nil
     }
 
     // MARK: - Options
@@ -169,13 +146,14 @@ struct LaunchFormScreen: View {
                 HStack(spacing: 2) {
                     ForEach(LaunchTarget.allCases, id: \.self) { target in
                         let on = current.target == target
-                        Button { request?.target = target } label: {
+                        Button { state.launchRequest?.target = target } label: {
                             Text(target.label).font(.system(size: 12, weight: on ? .semibold : .medium))
                                 .foregroundStyle(on ? .white : .white.opacity(0.6))
                                 .padding(.horizontal, 10).frame(height: 22)
                                 .background { if on { Capsule().fill(accent.opacity(0.17)) } }
                         }
                         .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }
                 .padding(2)
@@ -183,29 +161,17 @@ struct LaunchFormScreen: View {
             }
             divider
             optionRow("Model") {
-                if isSnapshotRender {
-                    SnapshotPickerLookalike(text: current.model ?? "(default)", monospaced: false)
-                } else {
-                    ModelPicker(model: Binding(get: { request?.model ?? current.model },
-                                               set: { request?.model = $0 }), size: .small)
-                }
+                ModelPicker(model: Binding(get: { current.model }, set: { state.launchRequest?.model = $0 }),
+                            accounts: state.config.accounts, size: .small, alignment: .trailing)
             }
             divider
             optionRow("Effort") {
-                if isSnapshotRender {
-                    SnapshotPickerLookalike(text: current.effort ?? "(default)", monospaced: false)
-                } else {
-                    Picker("", selection: Binding(get: { request?.effort ?? current.effort },
-                                                  set: { request?.effort = $0 })) {
-                        Text("(default)").tag(String?.none)
-                        ForEach(ClaudeService.effortLevels, id: \.self) { Text($0).tag(String?.some($0)) }
-                    }
-                    .pickerStyle(.menu).labelsHidden().controlSize(.small).fixedSize()
-                }
+                EffortPicker(effort: Binding(get: { current.effort }, set: { state.launchRequest?.effort = $0 }),
+                             model: current.model, size: .small)
             }
             divider
             optionRow("Skip permission prompts") {
-                Button { request?.skipPermissions.toggle() } label: {
+                Button { state.launchRequest?.skipPermissions.toggle() } label: {
                     ZStack(alignment: current.skipPermissions ? .trailing : .leading) {
                         Capsule().fill(current.skipPermissions ? accent : .white.opacity(0.18))
                         Circle().fill(.white).frame(width: 16, height: 16).padding(2)
@@ -232,7 +198,7 @@ struct LaunchFormScreen: View {
             Spacer(minLength: 12)
             control()
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 12).padding(.vertical, 6)
         .frame(minHeight: 36)
     }
 }

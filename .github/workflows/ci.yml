@@ -18,10 +18,10 @@ concurrency:
 jobs:
   build:
     name: Build and test
-    # Package.swift targets macOS 26 with swift-tools-version 6.2, but Swift 6.2.4
-    # cannot compile BrowKit, so this relies on the image's newer default Xcode.
+    # The oldest macOS Brow runs on, and with it the oldest Swift that still compiles
+    # it, 6.3. The README asks for 6.4, which the other job has.
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:
@@ -45,6 +45,28 @@ jobs:
       - name: Test in an empty home folder
         run: Scripts/test-in-empty-home.sh
 
+      # Every .swift, .sh and .py file starts with the SPDX licence line and the
+      # copyright line.
+      - name: Licence headers
+        run: Scripts/check-headers.sh
+
+  # The same suite against what ships, on the newest macOS and with the Xcode that
+  # releases are built with.
+  release:
+    name: Test and package the release
+    runs-on: xcode-27
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Show versions
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+
       # Release builds are optimized (-O). ScanWorktreeCollectionTests covers a
       # release-only miscompile (see WorkspaceService.collectWorktrees).
       - name: Test (release)
@@ -55,8 +77,3 @@ jobs:
           Scripts/build-brow.sh
           codesign --verify --deep --strict --verbose=2 dist/Brow.app
           dist/brow --version
-
-      # Every .swift, .sh and .py file starts with the SPDX licence line and the
-      # copyright line.
-      - name: Licence headers
-        run: Scripts/check-headers.sh

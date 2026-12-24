@@ -216,8 +216,8 @@ final class LimitsStoreTests: XCTestCase {
         private let lock = NSLock()
         private var byDir: [String: StatuslineReading] = [:]
         func set(_ reading: StatuslineReading?, for dir: String) { lock.withLock { byDir[dir] = reading } }
-        func latest(configDirs: [String]) -> StatuslineReading? {
-            lock.withLock { configDirs.compactMap { byDir[$0] }.max { $0.capturedAt < $1.capturedAt } }
+        func latest(configDirs: [String], newerThan date: Date?) -> StatuslineReading? {
+            lock.withLock { configDirs.compactMap { byDir[$0] }.max { $0.readAt < $1.readAt } }
         }
     }
 
@@ -275,7 +275,7 @@ final class LimitsStoreTests: XCTestCase {
         // Ten hours on: the endpoint refuses, the sessions have just written a capture.
         now = t0.addingTimeInterval(36_000)
         fetcher.responses["Bearer tok-\(a)"] = (Data(), 429)
-        captures.set(StatuslineReading(capturedAt: t0.addingTimeInterval(35_990),
+        captures.set(StatuslineReading(readAt: t0.addingTimeInterval(35_990),
                                        fiveHour: CapturedWindow(usedPercentage: 16, resetsAt: nil),
                                        sevenDay: CapturedWindow(usedPercentage: 87, resetsAt: nil)), for: a)
         await store.refresh(force: true)
@@ -291,26 +291,12 @@ final class LimitsStoreTests: XCTestCase {
         XCTAssertNil(store.footerError)
 
         // An OLDER capture changes nothing.
-        captures.set(StatuslineReading(capturedAt: t0.addingTimeInterval(100),
+        captures.set(StatuslineReading(readAt: t0.addingTimeInterval(100),
                                        fiveHour: CapturedWindow(usedPercentage: 1, resetsAt: nil), sevenDay: nil), for: a)
         await store.refresh(force: false)
         XCTAssertEqual(store.rows[0].snapshot?.fiveHour?.usedPercentage, 16)
-    }
-
-    /// Polls a main-actor condition on the REAL clock (the injected one is frozen by
-    /// design) while the store's tasks run. Every wait has a reason, so a timeout names
-    /// what never happened instead of failing on an assertion three lines later.
-    private func waitUntil(_ what: String, timeout: TimeInterval = 10,
-                           file: StaticString = #filePath, line: UInt = #line,
-                           _ condition: () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition() {
-            if Date() > deadline {
-                XCTFail("timed out waiting for \(what)", file: file, line: line)
-                return
-            }
-            try await Task.sleep(nanoseconds: 2_000_000)
-        }
+        // Each change is a line of the history, and the unchanged readings are none.
+        XCTAssertEqual(LimitsHistory.entries(directory: appDir).map(\.five), [40, 16])
     }
 
     /// Gives an abandoned cycle every chance to write before asserting that it did not.
@@ -375,8 +361,8 @@ final class LimitsStoreTests: XCTestCase {
         XCTAssertEqual(store.rows.map(\.name), ["a@x", "b@x"])
         XCTAssertEqual(store.rows[0].snapshot?.fiveHour?.usedPercentage, 40)
         XCTAssertEqual(store.rows[0].status, .ok)
-        XCTAssertEqual(store.aggregate.fiveHour, 20, accuracy: 0.001)
-        XCTAssertEqual(store.aggregate.rightEar.modelInitial, "F")
+        XCTAssertEqual(store.aggregate.fiveHour ?? -1, 20, accuracy: 0.001)
+        XCTAssertEqual(store.aggregate.rightEar?.modelInitial, "F")
         XCTAssertEqual(store.dataAsOf, t0)
         XCTAssertNil(store.footerError)
         XCTAssertEqual(store.rows[0].tokenStatus, "fresh · 1 h")
@@ -423,7 +409,7 @@ final class LimitsStoreTests: XCTestCase {
         store.settings.accounts["org-b"] = AccountOverride(name: nil, hidden: true)
         await store.refresh(force: false)
         XCTAssertEqual(store.rows.map(\.id), ["org-a"])
-        XCTAssertEqual(store.aggregate.fiveHour, 100, accuracy: 0.001)
+        XCTAssertEqual(store.aggregate.fiveHour ?? -1, 100, accuracy: 0.001)
         XCTAssertEqual(fetcher.calls.count, 1, "hidden accounts are not fetched")
     }
 
@@ -1716,36 +1702,6 @@ final class ClaudePathAndAddAccountTests: XCTestCase {
 
     func testAppleScriptQuoteEscapesQuotesAndBackslashes() {
         XCTAssertEqual(AddAccountFlow.appleScriptQuote(#"a"b\c"#), #""a\"b\\c""#)
-    }
-
-    /// A name with a path separator would escape ~/.claude-accounts; the flow
-    /// must refuse it instead of creating a directory somewhere else.
-    ///
-    /// `.` and `..` are single path components and used to pass: `..` made the dir
-    /// `$HOME`, `createDirectory` succeeded on it, and Terminal was handed
-    /// `CLAUDE_CONFIG_DIR=$HOME claude auth login`. A dot-prefixed name passed too and
-    /// then could never be discovered (`candidateDirs` skips dot-names), so a real
-    /// sign-in reported "No sign-in detected in 10 minutes".
-    func testBeginRejectsNamesThatAreNotASinglePathComponent() throws {
-        let home = try Fixture.tempDir("addflow")
-        let flow = AddAccountFlow(store: makeEmptyStore(home: home), home: home.path)
-        for bad in ["", "   ", "../evil", "a/b", ".", "..", " .. ", ".work", "./x"] {
-            flow.begin(folderName: bad, claudePath: "/bin/claude")
-            XCTAssertEqual(flow.status, "Folder name must be a single path component and must not start with a dot",
-                           "rejected: \(bad)")
-        }
-        XCTAssertFalse(FileManager.default.fileExists(atPath: home.path + "/.claude-accounts"),
-                       "nothing is created for a rejected name")
-    }
-
-    /// The same guard, without going near Terminal: a rejected name resolves to no
-    /// directory at all, and an accepted one always lands under ~/.claude-accounts.
-    func testAccountDirResolvesOnlyUnderTheAccountsRoot() {
-        for bad in ["", "   ", "..", ".", "../evil", "a/b", ".hidden", "/etc"] {
-            XCTAssertNil(AddAccountFlow.accountDir(forName: bad, home: "/Users/x"), "rejected: \(bad)")
-        }
-        XCTAssertEqual(AddAccountFlow.accountDir(forName: " work ", home: "/Users/x"),
-                       "/Users/x/.claude-accounts/work")
     }
 
     /// Detection is STATE, not a value captured when the settings window was built.

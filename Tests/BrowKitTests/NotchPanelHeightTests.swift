@@ -138,6 +138,10 @@ final class NotchPanelHeightTests: XCTestCase {
         XCTAssertEqual(NotchPanelController.barCount(row(base)), 2)
         XCTAssertEqual(NotchPanelController.barCount(row(scoped)), 3)
         XCTAssertEqual(NotchPanelController.barCount(row(nil)), 2)
+        let weekOnly = LimitSnapshot(organizationUuid: "org", fetchedAt: Date(), fiveHour: nil,
+                                     sevenDay: CapturedWindow(usedPercentage: 1, resetsAt: nil),
+                                     weeklyScoped: nil, weeklyScopedModel: nil, noFiveHourLimit: true)
+        XCTAssertEqual(NotchPanelController.barCount(row(weekOnly)), 1)
     }
 
     // MARK: - What it costs
@@ -154,14 +158,14 @@ final class NotchPanelHeightTests: XCTestCase {
         XCTAssertGreaterThan(layouts, 0, "the first render laid the section out")
         // What a cycle's flags do to the store: publish, and change nothing the section draws.
         for _ in 0..<4 { store.objectWillChange.send() }
-        try await Task.sleep(nanoseconds: 50_000_000)
+        try await Task.sleep(nanoseconds: 50_000_000)      // nothing is to happen; one that comes later is counted below
         XCTAssertEqual(panel.limitsLayouts, layouts, "nothing it draws changed: not laid out again")
         XCTAssertEqual(panel.model.frames.expanded.height, height)
         store.settings.showCalendar = false
-        try await Task.sleep(nanoseconds: 50_000_000)
+        try await waitUntil("the panel to be shorter by the month") {
+            panel.model.frames.expanded.height < height - CalendarView.estimatedHeight / 2
+        }
         XCTAssertEqual(panel.limitsLayouts, layouts + 1, "the month went: laid out once")
-        XCTAssertLessThan(panel.model.frames.expanded.height, height - CalendarView.estimatedHeight / 2,
-                          "and the panel is shorter by it")
     }
 
     /// The window is `applyFrame`'s alone. The host takes no size from SwiftUI (with its default options it
@@ -179,7 +183,8 @@ final class NotchPanelHeightTests: XCTestCase {
             window.updateConstraintsIfNeeded()
             window.layoutIfNeeded()
             XCTAssertEqual(window.frame, panel.model.frames.expanded, label)
-            XCTAssertEqual(panel.host.frame.size, panel.model.frames.expanded.size, label)
+            XCTAssertEqual(panel.host.frame.height, panel.model.frames.expanded.height, label)
+            XCTAssertEqual(panel.host.frame.midX, window.contentLayoutRect.midX, label)
             XCTAssertEqual(window.contentMinSize, .zero, "\(label): the window's limits are not the root's")
         }
         try check("first render")
@@ -226,9 +231,14 @@ final class StubSection: NotchSection {
     var popsOnEscape = false
     var keepsAlive = false
     var keepsAliveWhileClosed: Bool { keepsAlive }
+    var preferredContentWidth: CGFloat = NotchGeometry.contentWidth
+    var wantsStage = false
 
-    func content(layout: NotchShellLayout) -> AnyView { AnyView(Color.clear) }
-    func footerStatus() -> AnyView { AnyView(Text("stub")) }
+    var page = AnyView(Color.clear)
+    var footer = AnyView(Text("stub"))
+
+    func content(layout: NotchShellLayout) -> AnyView { page }
+    func footerStatus() -> AnyView { footer }
     func refreshButton() -> AnyView { AnyView(Image(systemName: "arrow.clockwise")) }
     func refresh() { refreshes += 1 }
     func escape() -> Bool { escapes.append(popsOnEscape); return popsOnEscape }

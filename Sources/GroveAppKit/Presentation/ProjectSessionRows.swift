@@ -11,7 +11,7 @@ import GroveCore
 
 /// One session as a list shows it.
 public struct ProjectSessionRow: Sendable, Equatable, Identifiable {
-    public var id: String { cwd + "\u{0}" + sessionId }
+    public var id: String { cwd + "\u{0}" + (card ?? sessionId) }
     public let sessionId: String
     /// Claude Code's name for it: the one given with `/rename`, else the generated one,
     /// else the newest prompt; the id's first characters when there is none.
@@ -30,6 +30,9 @@ public struct ProjectSessionRow: Sendable, Equatable, Identifiable {
     public let gitBranch: String?
     /// The transcript it was read from: what the live layer looks at for a newer preview.
     public let transcriptPath: String?
+    /// The session it was when its card first showed it, where Brow has moved it to another
+    /// account since: the card stays, and only its session is another. nil: its own.
+    public let card: String?
 
     public var canGo: Bool { cmuxWorkspaceId != nil }
     public var isLive: Bool { state.isLive }
@@ -37,7 +40,7 @@ public struct ProjectSessionRow: Sendable, Equatable, Identifiable {
     public init(sessionId: String, title: String, cwd: String, location: String,
                 accountName: String, lastActivity: Date, state: SessionState,
                 cmuxWorkspaceId: String?, preview: SessionPreview? = nil, gitBranch: String? = nil,
-                transcriptPath: String? = nil) {
+                transcriptPath: String? = nil, card: String? = nil) {
         self.sessionId = sessionId
         self.title = title
         self.cwd = cwd
@@ -49,13 +52,17 @@ public struct ProjectSessionRow: Sendable, Equatable, Identifiable {
         self.preview = preview
         self.gitBranch = gitBranch
         self.transcriptPath = transcriptPath
+        self.card = card
     }
 
-    /// The same row in another state: the live layer updates rows in place.
+    /// The same row in another state: the live layer updates rows in place. One without a title is
+    /// listed by what was last typed into it.
     public func with(state: SessionState, preview: SessionPreview?, lastActivity: Date) -> ProjectSessionRow {
-        ProjectSessionRow(sessionId: sessionId, title: title, cwd: cwd, location: location, accountName: accountName,
+        let title = title == self.preview?.prompt ? preview?.title ?? preview?.prompt ?? title : title
+        return ProjectSessionRow(sessionId: sessionId, title: title, cwd: cwd, location: location, accountName: accountName,
                           lastActivity: lastActivity, state: state, cmuxWorkspaceId: cmuxWorkspaceId,
-                          preview: preview, gitBranch: preview?.gitBranch ?? gitBranch, transcriptPath: transcriptPath)
+                          preview: preview, gitBranch: preview?.gitBranch ?? gitBranch, transcriptPath: transcriptPath,
+                          card: card)
     }
 }
 

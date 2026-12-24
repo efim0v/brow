@@ -30,7 +30,7 @@ public struct PetTime: Sendable, Equatable {
 
 // MARK: - What the brain hears
 
-/// Everything the brain is told: by `PetController` in the app, by a `PetScript` in tests. The
+/// Everything the brain is told: by `PetController` in the app, by a list of events in tests. The
 /// controller sends the whole state once at start (`showPet`, `motion`, `timeZone`, `presence`,
 /// `visible`, `readings`) and then each change, every event with its own `PetTime`.
 public enum PetEvent: Sendable, Equatable {
@@ -68,6 +68,20 @@ public enum PetEvent: Sendable, Equatable {
     /// The panel opened (`true`) or closed, at the instant its outline starts to spring: at either end of
     /// the meter the pet greets whoever opened it.
     case panel(open: Bool)
+    /// The hand stroked the pet, there or back (`PetStrokes`).
+    case stroke
+    /// The panel is open on whatever section (`true`), or closed: who looks at it sees for themselves
+    /// which session waits.
+    case panelUp(Bool)
+    /// The visible accounts' limits, with every `readings`: for the moment one renews or is used up.
+    /// `accounts`: those listed without one of their windows, or without any reading.
+    case limits([PetLimitWindow], accounts: Set<String> = [])
+    /// Once at start: how long Brow had been closed (`PetAbsence`).
+    case closed(for: TimeInterval)
+    /// How many sessions wait for the user (`PetSessionWatch`).
+    case waitingSessions(Int)
+    /// A session finished a long task.
+    case taskDone
     /// The instant `PetBrain.nextDeadline(after:)` asked for has come.
     case tick
     /// Script-only: sets H, so a test can make the pet hungry without hours of script.
@@ -78,14 +92,27 @@ public enum PetEvent: Sendable, Equatable {
 }
 
 /// One visible account as the pet sees it, built by the controller from a `LimitsStore` row: `id` is
-/// `organizationUuid` and `weight` is `RateLimitModel.weight(forTier:)` (20, 5, 1; unknown 1). The
+/// `organizationUuid` and the weights are `RateLimitModel.weight(forTier:window:)`. The
 /// model weekly window (Fable, Opus) is left out on purpose: it never feeds the pet or puts it to
 /// sleep, since other models still work when it is used up.
 public struct PetAccount: Sendable, Equatable {
     public var id: String
+    /// In the 5-hour aggregate, and in the food: shares are of one table whichever window feeds.
     public var weight: Double
+    /// In the weekly aggregate and the week's pace.
+    public var weeklyWeight: Double
     /// nil: the account is visible but has no reading yet (the readout's `—`).
     public var reading: PetReading?
+
+    /// `weeklyWeight` nil: the same as `weight`.
+    public init(id: String, weight: Double, weeklyWeight: Double? = nil, reading: PetReading?) {
+        self.id = id
+        self.weight = weight
+        self.weeklyWeight = weeklyWeight ?? weight
+        self.reading = reading
+    }
+
+    public func weight(in window: PetWindowKind) -> Double { window == .fiveHour ? weight : weeklyWeight }
 }
 
 /// One account's last reading: its snapshot's 5-hour and weekly windows.
@@ -95,13 +122,19 @@ public struct PetReading: Sendable, Equatable {
     /// nil: the window has not started (0 % used, no reset instant).
     public var fiveHour: PetWindow?
     public var sevenDay: PetWindow?
+    /// `LimitSnapshot.noFiveHourLimit`: there is no 5-hour window to start.
+    public var noFiveHourLimit = false
+
+    /// The one window that feeds the pet from this account. One prompt moves both numbers, and
+    /// counting both would count it twice.
+    public var foodWindow: PetWindowKind { noFiveHourLimit ? .sevenDay : .fiveHour }
 }
 
 /// One window of one reading.
 public struct PetWindow: Sendable, Equatable {
     /// `usedPercentage`, 0 to 100.
     public var used: Double
-    /// `Formatting.resetInstant(resetsAt)`, to the minute as the panel and `LimitWarnings` round it;
+    /// `RateLimitModel.resetInstant(resetsAt)`, to the minute as the panel and `LimitWarnings` round it;
     /// nil for a reading that carries no date (it counts toward the aggregate, never as food).
     public var resetAt: Date?
 }
@@ -189,9 +222,6 @@ public enum PetBehaviour: Sendable, Hashable {
     case boop(giggle: Bool)
     /// A streak milestone (2.4 s) or a good week (2.8 s).
     case celebrate(Celebration)
-    /// A 5-hour period closed and freed 20 points or more: it looks at the readout and hops once,
-    /// 1.0 s.
-    case freshWindow
     /// Stuffed: a yawn, a droop, a curl, 2.6 s.
     case fallAsleep
     /// Asleep at the 5-hour limit, lying at the anchor at most 14 pt tall, Zzz rising.
@@ -231,6 +261,8 @@ public enum PetBehaviour: Sendable, Hashable {
     case doze
     /// Back after 600 s or more away: a blink and a small stretch, 1.8 s.
     case welcomeBack
+    /// Something stronger than appetite: rubbed, a limit renewed, left alone for a day.
+    case feeling(PetFeeling)
     /// `showPet` turned off: a 0.2 s fade, then nothing. Whatever segment follows fades in over 0.3 s.
     case off
 
@@ -273,7 +305,7 @@ public struct PetMeal: Sendable, Hashable {
     public var chews: Int
     /// The plate held 8 points or more: always full, a longer swallow, a round belly for 20 minutes.
     public var feast: Bool
-    /// What the plate held, in food points: the panel's "Ate 3 %".
+    /// What the plate held, in food points: the panel's "Ate 3%".
     public var points: Double
     /// Planned as Reduce Motion's meal: a crossfade to a chewing pose, the chews, a crossfade back.
     /// Stamped when it is planned, so a setting changed mid-meal cannot change its length.
@@ -343,7 +375,6 @@ extension PetBehaviour {
         case .boop(let giggle): return giggle ? PetTuning.Boop.giggle : PetTuning.Boop.boop
         case .celebrate(.streak): return B.celebrateStreak
         case .celebrate(.goodWeek): return B.celebrateGoodWeek
-        case .freshWindow: return B.freshWindow
         case .fallAsleep: return B.fallAsleep
         case .wake: return B.wake
         case .rollOver: return B.rollOver
@@ -352,6 +383,7 @@ extension PetBehaviour {
         case .peek: return B.peek
         case .dozeIn: return B.dozeIn
         case .welcomeBack: return B.welcomeBack
+        case .feeling(let feeling): return feeling.duration
         case .idle, .settled, .eager, .asleep, .drowsy, .stirring, .hibernating, .denWait, .unsureIdle, .doze, .off:
             return nil
         }
@@ -374,11 +406,13 @@ extension PetBehaviour {
             return .fast
         case .wake:
             return elapsed >= B.wakeStir + B.wakeStretch ? .fast : .action
+        case .feeling(let feeling):
+            return feeling.frameClass(elapsed: elapsed)
         case .off:
             return elapsed < B.fadeOut ? .action : .off
         case .denWait, .doze:
             return .off
-        case .intro, .perk, .satisfied, .celebrate, .freshWindow, .fallAsleep, .enterDen, .leaveDen, .peek,
+        case .intro, .perk, .satisfied, .celebrate, .fallAsleep, .enterDen, .leaveDen, .peek,
              .welcomeBack:
             return .action
         }
@@ -444,15 +478,4 @@ public struct PetTimeline: Sendable, Equatable {
     /// How much of the past the brain keeps: a past segment still shapes the pose for
     /// `PetTuning.Secondary.tail` of follow-through after it ends, and a feast's belly for 20 minutes.
     public static let memory: TimeInterval = PetTuning.Meal.feastBellyDecay
-}
-
-/// Events with their times, for the brain: the brain tests, and any render that wants the brain to
-/// decide what plays.
-public struct PetScript: Sendable, Equatable {
-    public struct Step: Sendable, Equatable {
-        public var time: PetTime
-        public var event: PetEvent
-    }
-
-    public var steps: [Step] = []
 }

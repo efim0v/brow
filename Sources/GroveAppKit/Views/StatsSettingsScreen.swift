@@ -9,11 +9,11 @@ import GroveCore
 /// Folder rows carry a SUMMED line total + descendant file count and an exclude
 /// toggle (OFF = excluded); a folder excluded by an ancestor shows disabled. File
 /// rows show name + LOC with a data/prose tint and no toggle. Toggling a folder
-/// persists via `setStatsFolderExcluded`, which clears the cache and triggers a
-/// rescan, so the Stats-tab numbers shrink/grow accordingly.
+/// persists via `setStatsFolderExcluded`, which counts again, so the Stats-tab numbers
+/// shrink/grow accordingly.
 ///
-/// The tree is PURE: it builds from injected `statsFiles` (no `.task`, no I/O), so
-/// it renders identically offscreen — `isSnapshotRender` swaps the lazy
+/// The list is not among the numbers saved, so the page asks for it when it opens. The tree
+/// itself is PURE: it builds from `statsFiles`, so it renders identically offscreen — `isSnapshotRender` swaps the lazy
 /// `DisclosureGroup`/`ScrollView` (whose children aren't realized under
 /// ImageRenderer) for a fully-expanded flat list, the same trick the other screens use.
 struct StatsSettingsScreen: View {
@@ -22,6 +22,7 @@ struct StatsSettingsScreen: View {
     @Environment(\.groveHost) private var host
     let projectID: UUID
     @Environment(\.isSnapshotRender) private var isSnapshotRender
+    @State private var treeCache = FileTreeCache()
 
     /// Always the CURRENT copy in state.config (edits to exclusions replace it there).
     private var project: ProjectConfig? {
@@ -40,6 +41,9 @@ struct StatsSettingsScreen: View {
                         onBack: { state.goBack() })
             content
         }
+        .task(id: projectID) {
+            if !isSnapshotRender { await state.refreshCodeStats(projectID: projectID, listingFiles: true) }
+        }
     }
 
     // MARK: - Content / states
@@ -54,12 +58,12 @@ struct StatsSettingsScreen: View {
             }
         } else if state.isStatsScanning {
             VStack(spacing: 8) {
-                ProgressView().controlSize(.large)
+                SnapshotSafeSpinner(size: .large)
                 Text("Scanning code…").font(.callout).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            placeholder("No stats yet — open the Stats tab to scan this project.",
+            placeholder("No stats yet — they appear once the scan finishes.",
                         system: "chart.bar.doc.horizontal")
         }
     }
@@ -90,7 +94,9 @@ struct StatsSettingsScreen: View {
                     flatRow(row)
                 }
             } else {
-                let nodes = buildFileTreeNodes(files: files, ignoredFolders: ignoredFolders)
+                let nodes = treeCache.nodes(scannedAt: state.codeStats[projectID]?.scannedAt, ignoredFolders: ignoredFolders) {
+                    buildFileTreeNodes(files: files, ignoredFolders: ignoredFolders)
+                }
                 ForEach(nodes) { node in
                     nodeView(node)
                 }

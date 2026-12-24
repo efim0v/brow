@@ -161,11 +161,7 @@ public enum ProjectSuggestions {
     /// `realpath`, which also turns `/var` and `/tmp` into `/private/…` as the kernel
     /// reports a process's directory; a path that does not exist is only standardized.
     public static func canonical(_ path: String) -> String {
-        let expanded = (path as NSString).expandingTildeInPath
-        if let resolved = realpath(expanded, nil) {
-            defer { free(resolved) }
-            return String(cString: resolved)
-        }
-        return (expanded as NSString).standardizingPath
+        let expanded = expandTilde(path)
+        return resolvedPath(expanded) ?? (expanded as NSString).standardizingPath
     }
 }

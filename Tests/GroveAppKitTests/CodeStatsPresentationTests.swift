@@ -438,7 +438,7 @@ final class CodeStatsPresentationTests: XCTestCase {
         let cs = CodeStats(totalFiles: 1, totalLines: total, code: total, comment: 0, blank: 0,
                            byLanguage: [], scannedAt: Date(timeIntervalSince1970: 0), skippedBinary: 0)
         return RepoStats(repoPath: "/tmp/\(name)", repoName: name, defaultBranch: "main",
-                         stats: cs, history: points, delta: .zero)
+                         stats: cs, history: points)
     }
 
     func testStackedRepoSeriesCarryForward() throws {
@@ -589,12 +589,12 @@ final class CodeStatsPresentationTests: XCTestCase {
             StackedSegment(repoName: "media-pipeline", lines: 31_400),
             StackedSegment(repoName: "media-upload", lines: 17_390),
         ])
-        XCTAssertEqual(stackedDayReadout(bar), "Jun 14 · 48,790 lines")
+        XCTAssertEqual(stackedDayReadout(bar), "14 Jun · 48,790 lines")
         // A day before any code reads "no code yet".
         let empty = StackedDayBar(date: day, segments: [])
-        XCTAssertEqual(stackedDayReadout(empty), "Jun 14 · no code yet")
+        XCTAssertEqual(stackedDayReadout(empty), "14 Jun · no code yet")
         // The short GMT date formatter (POSIX, GMT) backing the readout.
-        XCTAssertEqual(shortDayDateText(day), "Jun 14")
+        XCTAssertEqual(shortDayDateText(day), "14 Jun")
     }
 
     // MARK: - Stacked chart axes (month X-labels + nice Y-ticks)
@@ -706,7 +706,7 @@ final class CodeStatsPresentationTests: XCTestCase {
                                                       total: totalLines)],
                            scannedAt: Date(timeIntervalSince1970: 0), skippedBinary: 0)
         return RepoStats(repoPath: "/tmp/\(name)", repoName: name, defaultBranch: branch,
-                         stats: cs, history: history, delta: .zero)
+                         stats: cs, history: history)
     }
 
     func testRepoCardsFormatDelta() {
@@ -760,104 +760,6 @@ final class CodeStatsPresentationTests: XCTestCase {
         XCTAssertEqual(cards[0].net, 10, "only in-window growth counts; old baseline excluded")
     }
 
-    // MARK: - Repo scope (shared controls strip filters)
-
-    /// A repo whose `stats.byLanguage` is the given list (so a scoped Languages card reads
-    /// it), with an explicit per-day classified history.
-    private func repoStat(_ name: String, langs: [LanguageStats],
-                          history: [RepoHistoryPoint]) -> RepoStats {
-        let totalLines = langs.reduce(0) { $0 + $1.total }
-        let cs = CodeStats(totalFiles: langs.reduce(0) { $0 + $1.files },
-                           totalLines: totalLines,
-                           code: langs.reduce(0) { $0 + $1.code },
-                           comment: langs.reduce(0) { $0 + $1.comment },
-                           blank: langs.reduce(0) { $0 + $1.blank },
-                           byLanguage: langs,
-                           scannedAt: Date(timeIntervalSince1970: 0), skippedBinary: 0)
-        return RepoStats(repoPath: "/tmp/\(name)", repoName: name, defaultBranch: "main",
-                         stats: cs, history: history, delta: .zero)
-    }
-
-    func testRepoScopeOptionsAllFirstThenSortedByName() {
-        let z = repoStat("zebra", langs: [], history: [])
-        let a = repoStat("alpha", langs: [], history: [])
-        let options = repoScopeOptions([z, a])
-        XCTAssertEqual(options.map(\.label), ["All repos", "alpha", "zebra"])
-        XCTAssertNil(options[0].name, "first option is All (nil name)")
-        XCTAssertEqual(options[1].name, "alpha")
-        XCTAssertEqual(options[0].id, "", "All's id is the empty token")
-        XCTAssertEqual(options[1].id, "alpha")
-    }
-
-    func testFilterAggregateByRepoNilReturnsAggregate() {
-        let aggregate = stats([lang("Swift", files: 3, code: 300)])
-        let repo = repoStat("a", langs: [lang("Go", files: 1, code: 10)], history: [])
-        XCTAssertEqual(filterAggregateByRepo(aggregate, repos: [repo], repoName: nil), aggregate)
-    }
-
-    func testFilterAggregateByRepoSelectsRepoStats() {
-        let aggregate = stats([lang("Swift", files: 3, code: 300)])
-        let repoLangs = [lang("Go", files: 1, code: 10, comment: 2, blank: 1)]
-        let repo = repoStat("a", langs: repoLangs, history: [])
-        let scoped = filterAggregateByRepo(aggregate, repos: [repo], repoName: "a")
-        XCTAssertEqual(scoped.byLanguage, repoLangs, "scoped Languages come from the repo")
-        XCTAssertEqual(scoped.totalLines, 13)
-    }
-
-    func testFilterAggregateByRepoUnknownFallsBackToAggregate() {
-        let aggregate = stats([lang("Swift", files: 3, code: 300)])
-        let repo = repoStat("a", langs: [lang("Go", files: 1, code: 10)], history: [])
-        // A stale selection that no longer matches any repo must NOT blank the screen.
-        XCTAssertEqual(filterAggregateByRepo(aggregate, repos: [repo], repoName: "gone"),
-                       aggregate)
-    }
-
-    func testFilterRepoStatsScopesToOneOrAll() {
-        let a = repoStat("alpha", langs: [], history: [])
-        let b = repoStat("beta", langs: [], history: [])
-        XCTAssertEqual(filterRepoStats([a, b], repoName: nil).map(\.repoName), ["alpha", "beta"])
-        XCTAssertEqual(filterRepoStats([a, b], repoName: "beta").map(\.repoName), ["beta"])
-        // Unknown name → all (never an empty Repositories/chart card).
-        XCTAssertEqual(filterRepoStats([a, b], repoName: "gone").map(\.repoName),
-                       ["alpha", "beta"])
-    }
-
-    func testFilterHistoryByRepoNilReturnsAggregateHistory() {
-        let now = Date(timeIntervalSince1970: 1_700_000_000)
-        let agg = [CodeStatsPoint(date: now, totalLines: 500, code: 400, comment: 50,
-                                  blank: 50, totalFiles: 9)]
-        let repo = repoStat("a", langs: [], history: [])
-        XCTAssertEqual(filterHistoryByRepo(agg, repos: [repo], repoName: nil), agg)
-    }
-
-    func testFilterHistoryByRepoProjectsRepoNetDelta() {
-        let now = Date(timeIntervalSince1970: 1_700_000_000)
-        let day = now.addingTimeInterval(-2 * 86_400)
-        // A repo grew 240 net (180 code, 60 data) on a day inside the 7d window.
-        let repo = repoStat("a", langs: [], history: [
-            RepoHistoryPoint(date: day, netLines: 240, dayAdded: 300, dayRemoved: 60,
-                             codeAdded: 220, codeRemoved: 40, dataAdded: 80, dataRemoved: 20),
-        ])
-        let scoped = filterHistoryByRepo([], repos: [repo], repoName: "a")
-        // The cumulative netLines (240) becomes totalLines, so the aggregate net delta reads
-        // the repo's own growth over the window.
-        XCTAssertEqual(netLinesDelta(scoped, period: .d7, now: now), 240)
-        // The per-day classified churn carries through, so the per-category deltas split.
-        let byCat = netLinesDeltaByCategory(scoped, period: .d7, now: now)
-        XCTAssertEqual(byCat.code, 220 - 40)       // codeAdded − codeRemoved
-        XCTAssertEqual(byCat.dataProse, 80 - 20)   // dataAdded − dataRemoved
-    }
-
-    func testFilterHistoryByRepoClampsNegativeNetToZero() {
-        let now = Date(timeIntervalSince1970: 1_700_000_000)
-        let day = now.addingTimeInterval(-1 * 86_400)
-        let repo = repoStat("a", langs: [], history: [
-            RepoHistoryPoint(date: day, netLines: -30),
-        ])
-        let scoped = filterHistoryByRepo([], repos: [repo], repoName: "a")
-        XCTAssertEqual(scoped.first?.totalLines, 0, "negative cumulative net clamps to 0")
-    }
-
     // MARK: - Memo caches (SeriesCache + RepoCellsCache)
 
     // Helper: a minimal RepoStats with a single history point.
@@ -869,8 +771,7 @@ final class CodeStatsPresentationTests: XCTestCase {
         return RepoStats(repoPath: "/tmp/\(name)", repoName: name, defaultBranch: "main",
                          stats: cs,
                          history: [RepoHistoryPoint(date: now.addingTimeInterval(-86_400),
-                                                    netLines: netLines)],
-                         delta: .zero)
+                                                    netLines: netLines)])
     }
 
     // MARK: SeriesCache
@@ -1044,5 +945,83 @@ final class CodeStatsPresentationTests: XCTestCase {
         }
 
         XCTAssertEqual(computeCount, 2, "changed scannedAt must invalidate RepoCellsCache")
+    }
+
+    // MARK: - Branches to pick from
+
+    func testCurrentBranchComesFirstAndTheSearchNarrows() {
+        let branches = ["feature/One", "fix/two", "main", "feature/three"].enumerated().map { index, name in
+            BranchTip(name: name, date: Date(timeIntervalSince1970: Double(-index)), isCurrent: name == "main")
+        }
+        XCTAssertEqual(statsBranchRows(branches).map(\.name), ["main", "feature/One", "fix/two", "feature/three"])
+        XCTAssertEqual(statsBranchRows(branches, matching: " ONE ").map(\.name), ["feature/One"])
+        XCTAssertEqual(statsBranchRows(branches, matching: "e/").map(\.name), ["feature/One", "feature/three"])
+        XCTAssertEqual(statsBranchRows(branches, matching: "nothing").map(\.name), [])
+    }
+
+    // MARK: - Numbers that are not whole
+
+    private func repo(_ name: String, history: [RepoHistoryPoint] = [], lines: StatsState = .complete, historyState: StatsState = .complete,
+                      files: Int = 1) -> RepoStats {
+        RepoStats(repoPath: "/tmp/\(name)", repoName: name, defaultBranch: "main",
+                  stats: CodeStats(totalFiles: files, totalLines: 5, code: 5, comment: 0, blank: 0, byLanguage: [],
+                                   scannedAt: Date(timeIntervalSince1970: 0), skippedBinary: 0),
+                  history: history, linesState: lines, historyState: historyState)
+    }
+
+    private let point = RepoHistoryPoint(date: Date(timeIntervalSince1970: 0), netLines: 5)
+
+    func testNoticesSayWhatIsMissingAndWhatHelps() {
+        func notice(_ repo: RepoStats, download: StatsDownload? = nil, canDownload: Bool = true) -> StatsNotice? {
+            statsNotices([repo], downloads: download.map { [repo.repoPath: $0] } ?? [:], canDownload: canDownload).first
+        }
+        XCTAssertNil(notice(repo("a")))
+        XCTAssertNil(notice(repo("a", historyState: .reading(done: 1, total: 2))), "the chart has its own progress")
+        let partial = repo("a", historyState: .notDownloaded)
+        XCTAssertEqual(notice(partial)?.text, "History is not downloaded.")
+        XCTAssertEqual(notice(partial)?.action, .download)
+        XCTAssertNil(notice(partial, canDownload: false)?.action, "no button for what this git cannot do")
+        XCTAssertEqual(notice(partial, download: .running)?.action, .stop)
+        XCTAssertEqual(notice(partial, download: .failed("No network."))?.text, "No network.")
+        let failed = repo("a", history: [point], historyState: .failed("git broke."))
+        XCTAssertEqual(notice(failed)?.text, "git broke. This is the last history read.")
+        XCTAssertEqual(notice(failed)?.action, .retry)
+        XCTAssertEqual(notice(repo("a", historyState: .failed("git broke.")))?.text, "git broke.")
+        // One failure of both is told once.
+        XCTAssertEqual(notice(repo("a", lines: .failed("git broke."), historyState: .failed("git broke.")))?.text, "git broke. These are the last numbers.")
+        XCTAssertEqual(notice(repo("a", lines: .failed("git broke."), files: 0))?.text, "git broke.")
+        // A clone without some of the files: the last whole numbers, those of the rest, or none.
+        XCTAssertEqual(notice(repo("a", lines: .notDownloaded, historyState: .notDownloaded))?.text, "Some files of main are not downloaded. These are the last numbers.")
+        XCTAssertEqual(notice(repo("a", lines: .partial))?.text, "Some files of main are not downloaded. Its lines are counted without them.")
+        XCTAssertEqual(notice(repo("a", lines: .partial))?.action, .download)
+        XCTAssertEqual(notice(repo("a", lines: .notDownloaded, files: 0))?.text, "The files of main are not downloaded.")
+        // Among several, whose it is.
+        XCTAssertEqual(statsNotices([repo("a"), partial], downloads: [:], canDownload: true).map(\.text), ["a: History is not downloaded."])
+    }
+
+    func testHistoryProgressAddsUpTheRepositories() {
+        XCTAssertNil(HistoryProgress([repo("a"), repo("b", historyState: .notDownloaded)]))
+        XCTAssertEqual(HistoryProgress([repo("a", historyState: .reading(done: 0, total: 0))])?.text, "Reading history…")
+        let both = HistoryProgress([repo("a", historyState: .reading(done: 200, total: 1_000)), repo("b", historyState: .reading(done: 300, total: 1_000)), repo("c")])
+        XCTAssertEqual(both?.text, "Reading history… 500 of 2,000 commits")
+        XCTAssertEqual(both?.fraction, 0.25)
+    }
+
+    /// Growth over a period is not zero while the history is missing: it is not known.
+    func testGrowthWithoutHistoryIsNotZero() {
+        let cards = repoCells([repo("a", historyState: .reading(done: 1, total: 9)), repo("b")], period: .d30, now: Date(timeIntervalSince1970: 100))
+        XCTAssertEqual(cards.map(\.triangle.label), ["—", "±0"])
+    }
+
+    func testFileTreeIsBuiltOnceForACount() {
+        let cache = FileTreeCache(), now = Date()
+        var built = 0
+        func nodes(_ scannedAt: Date?, _ ignored: Set<String> = []) { _ = cache.nodes(scannedAt: scannedAt, ignoredFolders: ignored) { built += 1; return [] } }
+        nodes(now); nodes(now)
+        XCTAssertEqual(built, 1)
+        nodes(now, ["a"])
+        XCTAssertEqual(built, 2)
+        nodes(now.addingTimeInterval(1), ["a"])
+        XCTAssertEqual(built, 3)
     }
 }

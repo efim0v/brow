@@ -9,7 +9,7 @@ import DemoFixture
 import GroveCore
 @testable import BrowKit
 
-/// The made-up world the renders of the sessions, the suggestions and the agents draw:
+/// The made-up world the renders of the sessions and the suggestions draw:
 /// the accounts of `MadeUpLimits`/`DemoAccounts` as the notch shows them, and Workspaces
 /// with the snapshot fixture's project as "acme-shop", sessions in it at every state, a
 /// second project waiting on a question, quiet ones, suggested folders and two other
@@ -78,6 +78,8 @@ struct SessionsWorld {
         }
         state.config = config
         state.limitsProvider = store
+        // The queues read the limits by the clock they were made up for, or a limit ends in the middle of the day.
+        state.queues.now = { renderNow }
 
         let now = Date()
         let shop = home + "/Desktop/acme.shop"
@@ -229,16 +231,5 @@ struct SessionsWorld {
                                   groveConfigExists: { true }, watchRunningApps: { _ in NSObject() })
         host.preview(state: state, activation: .on)
         return SessionsWorld(store: store, host: host, state: state, shopID: shopID)
-    }
-
-    /// The made-up agents in the world's Agents tab, keyed by its accounts as the notch has them:
-    /// Personal, Work and Team in the panel's order, whatever names they carry.
-    func showAgents(now: Date, _ graph: (AgentsSnapshot.Accounts) -> AgentGraph) {
-        let accounts = host.agentsAccounts()
-        func key(_ index: Int) -> String { accounts.indices.contains(index) ? accounts[index].key : accounts.first?.key ?? "" }
-        let keys = AgentsSnapshot.Accounts(work: key(1), team: key(2), personal: key(0))
-        host.agents.setAccounts(accounts)
-        host.agents.order = []
-        host.agents.preview(graph: graph(keys), now: now)
     }
 }

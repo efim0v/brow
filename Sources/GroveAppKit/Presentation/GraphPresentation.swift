@@ -61,6 +61,93 @@ public func refChips(_ refs: [String]) -> [RefChip] {
     }
 }
 
+/// The chips a commit row has room for: the first `limit` — the checked-out branch, then
+/// local branches, remote ones and tags, git's order within each — and the rest, which the
+/// row folds into "+N".
+public func visibleRefChips(_ chips: [RefChip], limit: Int = 2) -> (shown: [RefChip], folded: [RefChip]) {
+    let order: [RefKind] = [.head, .local, .remote, .tag]
+    let sorted = order.flatMap { kind in chips.filter { $0.kind == kind } }
+    return (Array(sorted.prefix(limit)), Array(sorted.dropFirst(limit)))
+}
+
+/// `name` in at most `limit` characters, cut in the middle: branch names start alike
+/// ("feature/…") and end in what tells them apart.
+public func middleTruncated(_ name: String, limit: Int) -> String {
+    guard name.count > limit, limit > 1 else { return name }
+    let tail = (limit - 1) / 2
+    return name.prefix(limit - 1 - tail) + "…" + name.suffix(tail)
+}
+
+// MARK: - The lanes' column
+
+/// How wide the lanes are drawn. Every branch alive at once takes a lane, and a busy
+/// repository has dozens: past `maxWidth` the lanes move closer together, down to
+/// `minSpacing`, and past that the last ones are cut off. The commits beside them keep
+/// their room, and take what the lanes of their own rows leave (`textStarts`).
+public struct GraphGutter: Equatable {
+    /// The first lane's centre, and what is kept right of the last one.
+    static let inset: CGFloat = 16
+    static let maxSpacing: CGFloat = 14
+    /// A dot is 7 pt across: closer than this, two neighbours are one blot.
+    static let minSpacing: CGFloat = 5
+    static let maxWidth: CGFloat = 280
+
+    /// Between two lanes.
+    public let spacing: CGFloat
+    public let width: CGFloat
+
+    public init(maxLane: Int) {
+        let lanes = CGFloat(max(0, maxLane))
+        let room = Self.maxWidth - 2 * Self.inset
+        spacing = lanes == 0 ? Self.maxSpacing : min(Self.maxSpacing, max(Self.minSpacing, room / lanes))
+        width = min(Self.maxWidth, 2 * Self.inset + lanes * spacing)
+    }
+
+    public init(_ nodes: [CommitNode]) {
+        self.init(maxLane: nodes.map(\.lane).max() ?? 0)
+    }
+
+    /// Between two places a commit's text can start at.
+    static let textStep: CGFloat = 62
+    /// How far a row looks for wider neighbours. A gap in the lanes shorter than twice this
+    /// does not move the text there and back.
+    static let textReach = 6
+
+    /// Where each row's text starts: right of the lanes drawn in the rows around it. The newest
+    /// commits of a busy repository cross a handful of its lanes, and beside the widest place of
+    /// the whole page they began after a hand's width of nothing. In steps, so that the text
+    /// stands in a few long columns and does not follow every lane; a graph of a few lanes has one.
+    public func textStarts(_ nodes: [CommitNode]) -> [CGFloat] {
+        let lanes = Self.topLanes(nodes)
+        return lanes.indices.map { row in
+            let around = lanes[max(0, row - Self.textReach)...min(lanes.count - 1, row + Self.textReach)]
+            let steps = (CGFloat(around.max() ?? 0) * spacing / Self.textStep).rounded(.up)
+            return min(width, 2 * Self.inset + max(1, steps) * Self.textStep)
+        }
+    }
+
+    /// The last lane drawn in each row, by a commit or by a link passing through: a link keeps
+    /// the higher of its two lanes from the commit down to its parent (`GraphLanesCanvas`).
+    static func topLanes(_ nodes: [CommitNode]) -> [Int] {
+        let rowOf = Dictionary(nodes.enumerated().map { ($0.element.hash, $0.offset) },
+                               uniquingKeysWith: { first, _ in first })
+        /// The last row each lane is drawn in, so far.
+        var ends: [Int] = []
+        func draw(_ lane: Int, to row: Int) {
+            while ends.count <= lane { ends.append(-1) }
+            ends[lane] = max(ends[lane], row)
+        }
+        return nodes.enumerated().map { row, node in
+            draw(node.lane, to: row)
+            for parent in node.parents {
+                guard let parentRow = rowOf[parent] else { continue }
+                draw(max(node.lane, nodes[parentRow].lane), to: parentRow)
+            }
+            return ends.lastIndex { $0 >= row } ?? 0
+        }
+    }
+}
+
 // MARK: - Branch -> workspace-name prefill
 
 /// Default workspace name when creating from a branch: the leaf path component

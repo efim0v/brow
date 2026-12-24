@@ -17,9 +17,11 @@ struct NotchRender {
     let controller: NotchPanelController
     let pet: PetController
 
-    /// Open on `tab`; `host` registers Projects, as Workspaces does while it is on.
+    /// Open on `tab`; `host` registers Projects, as Workspaces does while it is on. `ownWindow`: false
+    /// for a test that draws the model in a window it makes, or lays the panel out once it is open
+    /// (`layOut`): the panel's own shows nothing until then, and is not laid out at each step on the way.
     static func open(store: LimitsStore, clock: PanelClock, tab: NotchTab = .limits, screen: ScreenMetrics,
-                     host: WorkspacesHost? = nil, pinned: Bool = false, keys: Bool = false) throws -> NotchRender {
+                     host: WorkspacesHost? = nil, pinned: Bool = false, keys: Bool = false, ownWindow: Bool = true) throws -> NotchRender {
         let petDir = try Fixture.tempDir("notch-render-pet")
         let pet = PetController(store: store, petStore: PetStore(directory: petDir.path), senses: false,
                                 defaults: UserDefaults(suiteName: "brow-notch-render-\(UUID().uuidString)")!)
@@ -28,6 +30,7 @@ struct NotchRender {
         controller.drivesWindow = false
         controller.screen = { screen }
         controller.now = { clock.now }
+        if !ownWindow { controller.host.rootView = NotchRootView(model: NotchPanelModel(frames: controller.model.frames)) }
         host?.notch = controller
         controller.show()
         controller.openPinned(on: tab)
@@ -38,12 +41,18 @@ struct NotchRender {
         return render
     }
 
+    /// The panel in its own window, laid out as it is now.
+    func layOut() {
+        controller.host.rootView = NotchRootView(model: controller.model)
+        controller.host.layoutSubtreeIfNeeded()
+    }
+
     /// Glim content and at rest, its eyes open: in the header (`expanded`) or on its ledge.
     /// `progress`, how far the open spring has run: the hop takes about half a second from the
     /// instant the outline starts to open, and before that the pet is on its ledge. Set after
     /// opening: opening publishes the words of a pet that has not started.
     func pose(expanded: Bool, at progress: CGFloat = 1) {
-        pet.panel.header = PetText.Header(word: "Content", detail: "Ate 3 % · 2 min ago", moment: nil)
+        pet.panel.header = PetText.Header(word: "Content", detail: "Ate 3% · 2 min ago", moment: nil)
         pet.panel.meter = 22
         let layer = pet.layer
         layer.timeline.segments = [PetSegment(start: 0, behaviour: .idle(.content))]

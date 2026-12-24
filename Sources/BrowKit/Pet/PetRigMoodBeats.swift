@@ -209,8 +209,16 @@ enum PetRigMoodBeats {
         }
     }
 
+    /// Whether a gesture can play at all: at an end of the meter, or carried over from one. Nearly always none
+    /// can, and a pose asks for them several times.
+    private static func hasGestures(_ beat: PetRigBeat) -> Bool {
+        if extreme(beat.behaviour) != nil { return true }
+        guard let previous = beat.previous else { return false }
+        return extreme(previous.behaviour) != nil
+    }
+
     static func gestures(beat: PetRigBeat, scene: PetRigPoser, lookBack: Double = longest) -> [Gesture] {
-        guard let i = beat.index else { return [] }
+        guard let i = beat.index, hasGestures(beat) else { return [] }
         let segments = scene.timeline.segments
         return gestures(in: segments[i], previous: i > 0 ? segments[i - 1] : nil, at: scene.t, lookBack: lookBack,
                         seed: scene.seed, reduceMotion: scene.motion.reduceMotion, cues: scene.timeline.cues)
@@ -223,7 +231,8 @@ enum PetRigMoodBeats {
 
     /// The beats playing at the instant, each with its start.
     static func beats(beat: PetRigBeat, scene: PetRigPoser) -> [(beat: Beat, at: Double)] {
-        playing(beat: beat, scene: scene).compactMap { g in
+        guard hasGestures(beat) else { return [] }
+        return playing(beat: beat, scene: scene).compactMap { g in
             if case .beat(let b) = g.item { return (b, g.at) }
             return nil
         }
@@ -383,8 +392,6 @@ enum PetRigMoodBeats {
         var lift = 0.25
         /// How long a tap takes to go up, and as long again to come down.
         var tapTime = 0.12
-
-        var end: Double { leave + settle }
 
         /// Up quick off the belly, and down again gathering speed, so that it lands rather than settles.
         func offset(_ tau: Double, lag: Double = 0) -> Double {

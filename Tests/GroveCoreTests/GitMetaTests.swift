@@ -31,14 +31,18 @@ final class GitMetaTests: XCTestCase {
 
         let git = GitService()
         let entry = WorktreeEntry(path: wt.path, branch: "feat/x", head: head, isMain: false)
-        let meta = await git.meta(repoPath: repo.path, worktree: entry, relativeTo: "main")
+        let metas = await git.metas(repoPath: repo.path, worktrees: [(entry, "main")])
+        let meta = try XCTUnwrap(metas[wt.path])
+        let fork = await git.forkPoint(repoPath: repo.path, of: "feat/x", from: "main")
+        let dirty = await git.dirtyCount(worktreePath: wt.path)
 
         XCTAssertEqual(meta.baseBranch, "main")
-        XCTAssertEqual(meta.forkPoint, expectedFork, "fork point must equal git merge-base main feat/x")
+        XCTAssertEqual(fork?.commit, expectedFork, "fork point must equal git merge-base main feat/x")
         XCTAssertEqual(meta.ahead, 3, "3 commits on feat/x that are not on main")
         XCTAssertEqual(meta.behind, 1, "main advanced by 1 commit after the fork")
-        XCTAssertEqual(meta.dirtyCount, 2)
-        XCTAssertNotNil(meta.forkDate)
+        XCTAssertEqual(dirty, 2)
+        XCTAssertNotNil(fork?.date)
+        XCTAssertNil(meta.dirtyCount, "the files are read apart from the numbers")
         XCTAssertNotNil(meta.lastCommitDate)
         XCTAssertEqual(meta.lastCommitSubject, "feat c")
     }
@@ -53,16 +57,25 @@ final class GitMetaTests: XCTestCase {
 
         let git = GitService()
         let entry = WorktreeEntry(path: wt.path, branch: "feat/y", head: head, isMain: false)
-        let meta = await git.meta(repoPath: repo.path, worktree: entry, relativeTo: "no-such-branch")
+        let metas = await git.metas(repoPath: repo.path, worktrees: [(entry, "no-such-branch")])
+        let meta = try XCTUnwrap(metas[wt.path])
+        let fork = await git.forkPoint(repoPath: repo.path, of: "feat/y", from: "no-such-branch")
+        let dirty = await git.dirtyCount(worktreePath: wt.path)
 
         XCTAssertEqual(meta.baseBranch, "no-such-branch")
-        XCTAssertNil(meta.forkPoint)
-        XCTAssertNil(meta.forkDate)
+        XCTAssertNil(fork)
         XCTAssertEqual(meta.ahead, 0)
         XCTAssertEqual(meta.behind, 0)
-        XCTAssertEqual(meta.dirtyCount, 0)
+        XCTAssertEqual(dirty, 0)
         // Fields that do not depend on the base are still populated.
         XCTAssertEqual(meta.lastCommitSubject, "base")
         XCTAssertNotNil(meta.lastCommitDate)
+    }
+
+    /// A checkout that is gone has no count of changed files: not zero of them.
+    func testDirtyCountIsUnknownWhereGitCannotLook() async throws {
+        let gone = try Fixture.tempDir("git-meta-gone").appendingPathComponent("nothing-here")
+        let count = await GitService().dirtyCount(worktreePath: gone.path)
+        XCTAssertNil(count)
     }
 }

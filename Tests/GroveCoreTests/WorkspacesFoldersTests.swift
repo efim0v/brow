@@ -12,7 +12,6 @@ final class WorkspacesFoldersTests: XCTestCase {
         XCTAssertEqual(folders.stats, "/Users/u/Library/Application Support/Grove/stats")
         XCTAssertEqual(folders.accountsRoot, "/Users/u/.claude-accounts")
         XCTAssertEqual(folders.canonicalDir, "/Users/u/.claude")
-        XCTAssertEqual(folders.defaultClaudeDir, "/Users/u/.claude")
     }
 
     /// A config file that is not the real one gets EVERYTHING next to it, the stand-in

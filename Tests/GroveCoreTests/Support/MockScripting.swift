@@ -12,6 +12,7 @@ final class MockScripting: CmuxScripting, @unchecked Sendable {
         case newWorkspace(cwd: String, command: String?, focus: Bool)
         case select(tabId: String)
         case close(tabId: String)
+        case type(line: String, terminalId: String)
     }
 
     private let lock = NSLock()
@@ -50,5 +51,9 @@ final class MockScripting: CmuxScripting, @unchecked Sendable {
 
     func closeWorkspace(tabId: String) async throws {
         record(.close(tabId: tabId))
+    }
+
+    func type(_ line: String, terminalId: String) async throws {
+        record(.type(line: line, terminalId: terminalId))
     }
 }

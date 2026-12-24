@@ -17,19 +17,27 @@ struct CardLabel: View {
     }
 }
 
-/// `claude-opus-4-8` → `opus-4-8`, for the session meta line.
-func shortModelName(_ id: String) -> String {
-    id.hasPrefix("claude-") ? String(id.dropFirst("claude-".count)) : id
+/// An account's colour before its name; a quiet white for one the panel does not list.
+public struct AccountDot: View {
+    let color: Color?
+
+    public init(_ color: Color?) { self.color = color }
+
+    public var body: some View {
+        Circle().fill(color ?? .white.opacity(0.45)).frame(width: 7, height: 7).accessibilityHidden(true)
+    }
 }
 
 /// A section's caption: PROJECT FOLDER, WORKSPACES, LOOSE WORKTREES. 10 pt semibold
 /// capitals, a little tracking, in the quietest white.
-struct SectionCaption: View {
+public struct SectionCaption: View {
     let title: String
     @Environment(\.colorSchemeContrast) private var systemContrast
     @Environment(\.renderContrast) private var renderContrast
 
-    var body: some View {
+    public init(title: String) { self.title = title }
+
+    public var body: some View {
         Text(title)
             .font(.system(size: 10, weight: .semibold))
             .tracking(0.6)

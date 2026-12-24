@@ -36,6 +36,10 @@ jobs:
           # The whole history, so the IndexNow step can diff against the previous push.
           fetch-depth: 0
 
+      # A release page without its measured numbers must not go out.
+      - name: Check that the release pages have their numbers
+        run: python3 Scripts/release_page.py check site
+
       - uses: actions/configure-pages@v6
 
       - uses: actions/upload-pages-artifact@v5

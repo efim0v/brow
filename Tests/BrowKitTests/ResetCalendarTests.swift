@@ -85,10 +85,10 @@ final class ResetCalendarTests: XCTestCase {
     /// The endpoint's `18:59:59.641069+00:00` is the 19:00 boundary claude.ai shows; a
     /// mark a fraction before midnight belongs to the day it is really about.
     func testResetInstantsRoundToTheMinuteTheyMean() {
-        XCTAssertEqual(Formatting.resetInstant("2026-09-22T18:59:59.641069+00:00"), date("2026-09-22T19:00:00Z"))
-        XCTAssertEqual(Formatting.resetInstant("2026-09-20T19:59:58.959273+00:00"), date("2026-09-20T20:00:00Z"))
-        XCTAssertEqual(Formatting.resetInstant("2026-09-22T11:00:00+00:00"), date("2026-09-22T11:00:00Z"))
-        XCTAssertNil(Formatting.resetInstant(nil))
+        XCTAssertEqual(RateLimitModel.resetInstant("2026-09-22T18:59:59.641069+00:00"), date("2026-09-22T19:00:00Z"))
+        XCTAssertEqual(RateLimitModel.resetInstant("2026-09-20T19:59:58.959273+00:00"), date("2026-09-20T20:00:00Z"))
+        XCTAssertEqual(RateLimitModel.resetInstant("2026-09-22T11:00:00+00:00"), date("2026-09-22T11:00:00Z"))
+        XCTAssertNil(RateLimitModel.resetInstant(nil))
         let rows = [row("a", name: "icloud", weekly: "2026-09-22T23:59:59.641069+00:00", fable: "2026-09-22T23:59:59.641268+00:00")]
         let marks = ResetCalendar.marks(rows: rows)
         XCTAssertEqual(marks.map(\.at), [date("2026-09-23T00:00:00Z"), date("2026-09-23T00:00:00Z")])
@@ -104,17 +104,17 @@ final class ResetCalendarTests: XCTestCase {
                                  fiveHour: CapturedWindow(usedPercentage: 62, resetsAt: "2026-09-18T15:00:00Z"),
                                  sevenDay: CapturedWindow(usedPercentage: 98, resetsAt: "2026-09-21T21:00:00Z"),
                                  weeklyScoped: nil, weeklyScopedModel: nil)
-        let lower = base.merging(StatuslineReading(capturedAt: now.addingTimeInterval(60),
+        let lower = base.merging(StatuslineReading(readAt: now.addingTimeInterval(60),
                                                    fiveHour: CapturedWindow(usedPercentage: 59, resetsAt: "2026-09-18T15:00:00Z"),
                                                    sevenDay: CapturedWindow(usedPercentage: 97, resetsAt: "2026-09-21T21:00:00Z")))
         XCTAssertEqual(lower.sevenDay?.usedPercentage, 98)
         XCTAssertEqual(lower.fiveHour?.usedPercentage, 62)
         XCTAssertEqual(lower.fetchedAt, now.addingTimeInterval(60), "the date still moves: the number was checked")
-        let higher = base.merging(StatuslineReading(capturedAt: now.addingTimeInterval(120), fiveHour: nil,
+        let higher = base.merging(StatuslineReading(readAt: now.addingTimeInterval(120), fiveHour: nil,
                                                     sevenDay: CapturedWindow(usedPercentage: 99, resetsAt: "2026-09-21T21:00:00Z")))
         XCTAssertEqual(higher.sevenDay?.usedPercentage, 99)
         XCTAssertEqual(higher.fiveHour?.usedPercentage, 62, "a window the capture lacks is kept")
-        let reset = base.merging(StatuslineReading(capturedAt: now.addingTimeInterval(180),
+        let reset = base.merging(StatuslineReading(readAt: now.addingTimeInterval(180),
                                                    fiveHour: CapturedWindow(usedPercentage: 3, resetsAt: "2026-09-18T20:00:00Z"),
                                                    sevenDay: nil))
         XCTAssertEqual(reset.fiveHour?.usedPercentage, 3, "a new window starts from the capture")
@@ -142,8 +142,10 @@ final class ResetCalendarTests: XCTestCase {
     }
 
     func testTierTagCarriesTheRenewalEstimate() {
+        // The day is this Mac's.
+        let noon = Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 10, day: 10, hour: 12))
         XCTAssertEqual(PanelText.accountTag(tier: "default_claude_max_20x", snapshot: nil, status: .ok,
-                                            renewsAt: date("2026-10-10T14:31:29Z"), now: now),
-                       "Max 20x · renews ~10 Oct")
+                                            renewsAt: noon, now: now),
+                       "Ultra · renews ~10 Oct")
     }
 }

@@ -115,10 +115,11 @@ extension PetPosture {
         p.browLiftL = 0.15; p.browLiftR = 0.2; p.browTiltL = 0; p.browTiltR = 0; p.glow = 1.08
     }
 
-    /// Thinking of food: eyes a little wider and more often on the number.
+    /// Thinking of food: eyes a little wider and more often on the number, a small mouth, and one brow up.
+    /// At the size of the strip that brow is what tells it from `content`.
     static let peckish = make(hz: 3.2, zeta: 0.32, breath: 3.9, amp: 0.016, drift: 0.9, food: 0.35) { p in
-        p.eyeSize = 1.06; p.lidL = 1; p.lidR = 1; p.browLiftL = 0.35; p.browLiftR = 0.45; p.browTiltL = 0.06
-        p.browTiltR = 0.06; p.smile = 0.28; p.blush = 0.4
+        p.eyeSize = 1.06; p.lidL = 1; p.lidR = 1; p.browLiftL = 0.1; p.browLiftR = 1.15; p.browTiltL = 0.06
+        p.browTiltR = 0.16; p.smile = 0.16; p.mouthWide = 0.72; p.blush = 0.4
     }
 
     /// Hungry, and hopeful, never sad: a nudge, not a reproach. Big round eyes fixed on the number, brows

@@ -25,9 +25,11 @@ public struct AccountRow: Sendable, Equatable, Identifiable {
     /// The login is dead and only a new sign-in brings it back: the panel's sign-in
     /// button turns orange. See `LimitsStore.needsSignIn`.
     public let needsSignIn: Bool
+    /// Set in the last two days of its sign-in, which the panel then says.
+    public let signIn: AccountLimits.SignIn?
 
     public init(account: DiscoveredAccount, name: String, snapshot: LimitSnapshot?, status: AccountStatus,
-                tokenStatus: String, renewsAt: Date? = nil, needsSignIn: Bool = false) {
+                tokenStatus: String, renewsAt: Date? = nil, needsSignIn: Bool = false, signIn: AccountLimits.SignIn? = nil) {
         self.account = account
         self.name = name
         self.snapshot = snapshot
@@ -35,6 +37,7 @@ public struct AccountRow: Sendable, Equatable, Identifiable {
         self.tokenStatus = tokenStatus
         self.renewsAt = renewsAt
         self.needsSignIn = needsSignIn
+        self.signIn = signIn
     }
 }
 
@@ -223,6 +226,8 @@ public final class LimitsStore: ObservableObject {
     public var panelError: String? { configError ?? footerError }
 
     private let deps: Dependencies
+    /// Beside the snapshots, for whoever wants a pace.
+    private let history: LimitsHistory
     private var accounts: [DiscoveredAccount] = []
     private var snapshots: [String: LimitSnapshot]
     private var lastError: [String: String] = [:]
@@ -272,6 +277,7 @@ public final class LimitsStore: ObservableObject {
     /// panel came up blank until the scan returned (spec, The cycle §5).
     public init(deps: Dependencies) {
         self.deps = deps
+        self.history = LimitsHistory(directory: deps.snapshotStore.directory)
         self.settings = deps.settingsStore.load()
         let file = deps.snapshotStore.loadFile()
         self.snapshots = file.snapshots
@@ -582,6 +588,8 @@ public final class LimitsStore: ObservableObject {
         updateFooter()
         persist(visible: visible)
         recompute()
+        await history.record(visible.compactMap { snapshots[$0.organizationUuid] }, now: deps.now())
+        guard cycle == generation else { return }
         // Last, and never in the way of a reading: the billing facts change about
         // never, so one request per account per day is plenty.
         await refreshSubscriptions(visible, cycle: cycle)
@@ -592,15 +600,17 @@ public final class LimitsStore: ObservableObject {
     /// from ten seconds ago is not "rate limited", whatever the endpoint answered.
     private func applyStatuslineCaptures(_ visible: [DiscoveredAccount], cycle: Int) async {
         guard let source = deps.statusline else { return }
-        let dirs = visible.map { (org: $0.organizationUuid, dirs: [$0.configDir] + $0.aliasDirs) }
+        let dirs = visible.map {
+            (org: $0.organizationUuid, dirs: [$0.configDir] + $0.aliasDirs, known: snapshots[$0.organizationUuid]?.fetchedAt)
+        }
         let readings = await Task.detached {
-            dirs.compactMap { entry in source.latest(configDirs: entry.dirs).map { (entry.org, $0) } }
+            dirs.compactMap { entry in source.latest(configDirs: entry.dirs, newerThan: entry.known).map { (entry.org, $0) } }
         }.value
         guard cycle == generation else { return }
         var changed = false
         for (org, capture) in readings {
             if let current = snapshots[org] {
-                guard capture.capturedAt > current.fetchedAt else { continue }
+                guard capture.readAt > current.fetchedAt else { continue }
                 snapshots[org] = current.merging(capture)
             } else {
                 snapshots[org] = LimitSnapshot(organizationUuid: org, capture: capture)
@@ -1112,6 +1122,8 @@ public final class LimitsStore: ObservableObject {
         if let err = lastError[account.organizationUuid] { status = .error(err) }
         else if let snap, !snap.isStale(now: now) { status = .ok }
         else { status = .stale }
+        let isSignedOut = Self.needsSignIn(account, outcome: tokenOutcome[account.organizationUuid], keychain: keychainState)
+        let signIn = isSignedOut ? nil : Self.signIn([account.configDir], of: account)
         return AccountRow(account: account, name: settings.displayName(for: account),
                           snapshot: snap, status: status,
                           tokenStatus: Self.tokenStatus(account, outcome: tokenOutcome[account.organizationUuid],
@@ -1119,8 +1131,16 @@ public final class LimitsStore: ObservableObject {
                                                         postponed: postponed.contains(account.organizationUuid),
                                                         now: now),
                           renewsAt: subscriptions[account.organizationUuid]?.nextRenewal(after: now),
-                          needsSignIn: Self.needsSignIn(account, outcome: tokenOutcome[account.organizationUuid],
-                                                        keychain: keychainState))
+                          needsSignIn: isSignedOut,
+                          signIn: signIn.flatMap { $0.words(now: now) == nil ? nil : $0 })
+    }
+
+    /// When the sign-in of the first of `dirs` ends that is one of the account's own folders, and
+    /// what renews it; nil when Claude Code has not written it down.
+    static func signIn(_ dirs: [String], of account: DiscoveredAccount) -> AccountLimits.SignIn? {
+        let ends = Dictionary(account.signInEnds.map { (AccountQueue.key($0.key), $0) }) { first, _ in first }
+        return dirs.lazy.compactMap { ends[AccountQueue.key($0)] }.first
+            .map { AccountLimits.SignIn(endsAt: $0.value, command: AddAccountFlow.signInCommand(dir: $0.key)) }
     }
 
     /// Only a login that is really dead lights the sign-in button: the keeper's word for it
@@ -1212,23 +1232,34 @@ public final class LimitsStore: ObservableObject {
 /// account that owns any of the folders asked about, hidden ones included.
 extension LimitsStore: AccountLimitsProviding {
     public func limits(forConfigDirs dirs: [String]) -> AccountLimits? {
-        guard let snapshot = row(forConfigDirs: dirs)?.snapshot else { return nil }
-        return AccountLimits(fiveHour: snapshot.fiveHour?.usedPercentage,
-                             weekly: snapshot.sevenDay?.usedPercentage,
-                             stale: snapshot.isStale(now: deps.now()))
+        guard let row = row(forConfigDirs: dirs), let snapshot = row.snapshot else { return nil }
+        return AccountLimits(
+            fiveHour: snapshot.fiveHour?.usedPercentage, weekly: snapshot.sevenDay?.usedPercentage,
+            stale: snapshot.isStale(now: deps.now()),
+            fiveHourResetsAt: RateLimitModel.resetInstant(snapshot.fiveHour?.resetsAt),
+            weeklyResetsAt: RateLimitModel.resetInstant(snapshot.sevenDay?.resetsAt),
+            noFiveHourLimit: snapshot.noFiveHourLimit,
+            scoped: snapshot.scoped.map {
+                AccountLimits.Scoped(model: $0.model, used: $0.window.usedPercentage,
+                                     resetsAt: RateLimitModel.resetInstant($0.window.resetsAt),
+                                     readAt: snapshot.scopedFetchedAt ?? snapshot.fetchedAt)
+            },
+            readAt: snapshot.fetchedAt, credits: snapshot.credits, signIn: Self.signIn(dirs, of: row.account))
     }
 
     /// The name from Settings › Accounts (else the email or the folder, as the panel has
     /// it) and the plan as the panel writes it.
     public func label(forConfigDirs dirs: [String]) -> AccountLabel? {
         guard let row = row(forConfigDirs: dirs) else { return nil }
-        return AccountLabel(name: row.name, plan: row.account.tier.map(PanelText.tierLabel))
+        return AccountLabel(name: row.name, plan: row.account.knownPlan)
     }
 
+    public func isSignedOut(forConfigDirs dirs: [String]) -> Bool { row(forConfigDirs: dirs)?.needsSignIn ?? false }
+
     private func row(forConfigDirs dirs: [String]) -> AccountRow? {
-        let wanted = Set(dirs.map(WorkspacesAccountJoin.normalized))
+        let wanted = Set(dirs.map(AccountQueue.key))
         return allRows.first { row in
-            !wanted.isDisjoint(with: ([row.account.configDir] + row.account.aliasDirs).map(WorkspacesAccountJoin.normalized))
+            !wanted.isDisjoint(with: ([row.account.configDir] + row.account.aliasDirs).map(AccountQueue.key))
         }
     }
 }

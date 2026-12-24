@@ -62,6 +62,16 @@ if [[ -n "$(find "$CHECK/app" -name '._*' -print -quit)" ]]; then
     echo "release: Brow.zip carries AppleDouble files" >&2
     exit 1
 fi
+# What the app brings along for Claude Code, whole and of this version: the tool, the same one as
+# in brow-cli.zip, and every file of the plugin.
+INSIDE="$CHECK/app/Brow.app/Contents"
+cmp -s dist/brow "$INSIDE/Helpers/brow" || { echo "release: the tool in Brow.app is not dist/brow — rebuild" >&2; exit 1; }
+PLUGIN="$INSIDE/Resources/claude-plugin"
+if ! diff <(cd Resources/claude-plugin && find . -type f | sort) <(cd "$PLUGIN" && find . -type f | sort) >&2 ||
+   [[ "$(plutil -extract version raw "$PLUGIN/.claude-plugin/plugin.json")" != "$VERSION" ]]; then
+    echo "release: the plugin in Brow.app is not that of $VERSION — rebuild" >&2
+    exit 1
+fi
 /usr/bin/unzip -q dist/brow-cli.zip -d "$CHECK/cli"
 if [[ ! -L "$CHECK/cli/grove" || "$(readlink "$CHECK/cli/grove")" != brow ]]; then
     echo "release: brow-cli.zip has no grove -> brow symlink" >&2
@@ -94,7 +104,7 @@ Nothing was uploaded. To publish, by hand and in one sitting:
      (the README's download links serve the latest release, so this makes them $VERSION)
   4. efim0v/homebrew-tap:
      - Casks/brow.rb: version "$VERSION", sha256 "$SUM"
-     - Formula/brow-cli.rb (new; the README already tells people to install it):
+     - Formula/brow-cli.rb:
        url .../releases/download/$VERSION/brow-cli.zip, sha256 "$CLISUM",
        bin.install "brow", "grove" (the zip's grove is a symlink to brow),
        and conflicts_with "grove-cli" (or formula_renames.json: "grove-cli": "brow-cli")

@@ -171,15 +171,6 @@ public struct TranscriptMirror: Sendable {
         return (parent as NSString).appendingPathComponent((target as NSString).lastPathComponent)
     }
 
-    /// The folders among `configDirs` whose `projects/<encodedCwd>` is the same folder as
-    /// `configDir`'s, in `configDirs`' order: `configDir` itself, and every account that
-    /// shares that workspace with it, or shares it into.
-    public static func foldersSharing(encodedCwd: String, with configDir: String, among configDirs: [String]) -> [String] {
-        let folder = sharedFolder(configDir: configDir, encodedCwd: encodedCwd)
-        let sharing = configDirs.filter { sharedFolder(configDir: $0, encodedCwd: encodedCwd) == folder }
-        return sharing.contains(configDir) ? sharing : [configDir] + sharing
-    }
-
     /// One period for a transcript several accounts can reach: the shortest any of them
     /// keeps it for, and restorable only if every one of them is certain of its own.
     static func strictest(_ group: [MirrorAccount]) -> (retentionDays: Int?, mayRestore: Bool) {
@@ -287,9 +278,10 @@ public struct TranscriptMirror: Sendable {
             if let live = st.livePath {
                 if st.mirrorPath == nil {
                     placeMirror(src: live, dst: mp, report: &report)
-                } else if liveStat?.inode != mirrorStat?.inode {
-                    try? fm.removeItem(atPath: mp); placeMirror(src: live, dst: mp, report: &report)
+                } else if let liveStat, liveStat.inode != mirrorStat?.inode {
+                    placeMirror(src: live, dst: mp, report: &report)
                 }
+                // One that has vanished since it was listed: the mirror is the only copy now.
             } else if let existingMirror = st.mirrorPath {
                 guard let account else {
                     report.issues.append("mirror \(ref.file): account \(ref.accountKey) unknown"); continue
@@ -335,36 +327,49 @@ public struct TranscriptMirror: Sendable {
         return report
     }
 
+    /// Whatever stands at `dst` is replaced only once the new file is there: should `src` be gone
+    /// by now, the old one is the only copy.
     private func placeMirror(src: String, dst: String, report: inout ReconcileReport) {
         let fm = FileManager.default
         try? fm.createDirectory(atPath: (dst as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-        do { try ops.hardlink(src, dst); report.linked.append(dst) }
+        let fresh = dst + ".new"
+        try? fm.removeItem(atPath: fresh)
+        defer { try? fm.removeItem(atPath: fresh) }
+        func settle() throws {
+            guard rename(fresh, dst) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        }
+        do { try ops.hardlink(src, fresh); try settle(); report.linked.append(dst) }
         catch {
-            do { try ops.copyFallback(src, dst); report.issues.append("cross-volume snapshot (copy): \(dst)") }
+            do { try ops.copyFallback(src, fresh); try settle(); report.issues.append("cross-volume snapshot (copy): \(dst)") }
             catch { report.issues.append("mirror failed \(dst): \(error.localizedDescription)") }
         }
     }
 
     /// Permanent delete: unlink the mirror(s) for `sessionId` AND every live
-    /// transcript path across `accounts`. After this, `reconcile` finds no mirror
-    /// and will not restore it.
+    /// transcript path across `accounts`, with all that belongs to the session alone: the
+    /// folder beside its transcript (its agents, long outputs), its tasks, the file versions
+    /// it could go back to. After this, `reconcile` finds no mirror and will not restore it.
     public func purge(sessionId: String, accounts: [MirrorAccount], canonicalDir: String) throws {
+        // It becomes part of paths that are deleted.
+        guard !sessionId.isEmpty, !sessionId.contains("/"), !sessionId.hasPrefix(".") else { return }
         let fm = FileManager.default
         let mirrorRoot = Self.mirrorRoot(canonicalDir: canonicalDir)
-        let file = sessionId + ".jsonl"
+        let names = [sessionId + ".jsonl", sessionId]
         // mirror side
         for key in (try? fm.contentsOfDirectory(atPath: mirrorRoot)) ?? [] {
             let keyDir = mirrorRoot + "/" + key
             for cwd in (try? fm.contentsOfDirectory(atPath: keyDir)) ?? [] {
-                let p = keyDir + "/\(cwd)/\(file)"
-                if fm.fileExists(atPath: p) { try fm.removeItem(atPath: p) }
+                for name in names where fm.fileExists(atPath: "\(keyDir)/\(cwd)/\(name)") { try fm.removeItem(atPath: "\(keyDir)/\(cwd)/\(name)") }
             }
         }
         // live side
         for acc in accounts {
             let projects = acc.configDir + "/projects"
             for cwd in (try? fm.contentsOfDirectory(atPath: projects)) ?? [] {
-                let p = projects + "/\(cwd)/\(file)"
+                for name in names where fm.fileExists(atPath: "\(projects)/\(cwd)/\(name)") { try fm.removeItem(atPath: "\(projects)/\(cwd)/\(name)") }
+            }
+            for store in SharedSessionStore.wholesaleDirs {
+                let p = "\(acc.configDir)/\(store)/\(sessionId)"
                 if fm.fileExists(atPath: p) { try fm.removeItem(atPath: p) }
             }
         }
@@ -376,6 +381,7 @@ public struct TranscriptMirror: Sendable {
 /// every ninety seconds asked up to five of them about each of thousands of transcripts.
 struct FileStat: Equatable {
     let inode: UInt64
+    let isLink: Bool
     let links: Int
     let size: Int64
     let mtime: Date
@@ -386,6 +392,7 @@ struct FileStat: Equatable {
         var info = stat()
         guard lstat(path, &info) == 0 else { return nil }
         inode = UInt64(info.st_ino)
+        isLink = info.st_mode & S_IFMT == S_IFLNK
         links = Int(info.st_nlink)
         size = Int64(info.st_size)
         mtime = Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec)

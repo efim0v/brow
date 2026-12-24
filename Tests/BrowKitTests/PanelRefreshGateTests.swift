@@ -170,16 +170,6 @@ final class PanelRefreshGateTests: XCTestCase {
             now: { [clock] in clock.date }))
     }
 
-    private func waitUntil(_ what: String, timeout: TimeInterval = 10,
-                           file: StaticString = #filePath, line: UInt = #line,
-                           _ condition: () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(timeout)
-        while !condition() {
-            if Date() > deadline { return XCTFail("timed out waiting for \(what)", file: file, line: line) }
-            try await Task.sleep(nanoseconds: 2_000_000)
-        }
-    }
-
     private final class Creds: CredentialsReading, @unchecked Sendable {
         private let lock = NSLock()
         private var expiries: [String: Date] = [:]

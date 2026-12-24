@@ -9,12 +9,11 @@ import DemoFixture
 import GroveCore
 @testable import BrowKit
 
-/// Renders of the sessions, the suggestions and the agents in the one window, for review.
+/// Renders of the sessions and the suggestions in the one window, for review.
 /// Every picture is the real view — `NotchPanelController`'s own model, shell and outline at
 /// the frames it computes — drawn from FICTIONAL data: the made-up accounts of
-/// `MadeUpLimits`/`DemoAccounts`, invented projects, sessions, prompts and replies, and an
-/// invented config folder of agents talking. The panel is never ordered in, no refresh runs,
-/// nothing is read from the Mac.
+/// `MadeUpLimits`/`DemoAccounts`, invented projects, sessions, prompts and replies. The panel
+/// is never ordered in, no refresh runs, nothing is read from the Mac.
 ///
 /// Skipped unless `ONE_WINDOW_RENDERS_DIR` is set:
 ///
@@ -25,14 +24,13 @@ final class OneWindowSessionsRenderTests: XCTestCase {
     /// What the renders hold on to: the hosts keep a weak reference to their notch.
     private var kept: [AnyObject] = []
 
-    func testRenderTheSessionsAndTheAgents() async throws {
+    func testRenderTheSessions() async throws {
         guard let path = ProcessInfo.processInfo.environment["ONE_WINDOW_RENDERS_DIR"], !path.isEmpty else {
-            throw XCTSkip("set ONE_WINDOW_RENDERS_DIR to render the sessions and the agents for review")
+            throw XCTSkip("set ONE_WINDOW_RENDERS_DIR to render the sessions for review")
         }
         let out = URL(fileURLWithPath: path, isDirectory: true)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         try renderProjects(into: out)
-        try renderAgents(into: out)
     }
 
     // MARK: - Projects
@@ -146,107 +144,6 @@ final class OneWindowSessionsRenderTests: XCTestCase {
         }
     }
 
-    // MARK: - Agents
-
-    private func renderAgents(into out: URL) throws {
-        func file(_ name: String) -> URL { out.appendingPathComponent(name) }
-        let liveCaption = "Agents: who talks to whom, live — sessions joined by arcs, their agents below, a message on its way"
-
-        // b-10: live, on a light and a dark desktop.
-        for dark in [false, true] {
-            let world = try makeWorld()
-            world.showAgents(now: now) { AgentsSnapshot.live($0, now: now) }
-            let notch = try makeNotch(world, tab: .agents)
-            try RenderKit.write(RenderKit.scene([panel(notch)], dark: dark, caption: liveCaption),
-                                to: file("b-10-agents-live-\(dark ? "dark" : "light").png"))
-        }
-
-        // b-11: one message at 0, 0.5 and 1 s: sent, on its way, arriving (the receiver rings).
-        do {
-            let world = try makeWorld()
-            let frames: [(TimeInterval, String)] = [(0.04, "0.0 s — atlas sends"), (0.5, "0.5 s — on its way"),
-                                                    (0.995, "1.0 s — harbor receives")]
-            var views: [AnyView] = []
-            for (elapsed, label) in frames {
-                world.showAgents(now: now) { AgentsSnapshot.live($0, now: now, flight: elapsed, lumenFlight: nil) }
-                let observer = world.host.agents
-                let scene = observer.scene
-                let layout = AgentsLayout(scene: scene, width: 432)
-                let diagram = AgentsDiagram(observer: observer, scene: scene, layout: layout, reduceMotion: false)
-                    .padding(14)
-                    .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.black))
-                    .environment(\.groveAccent, NotchTheme.cream)
-                    .foregroundStyle(.white)
-                    .snapshotRender()
-                    .environment(\.colorScheme, .dark)
-                views.append(RenderKit.labelled(label, try RenderKit.still(diagram)))
-            }
-            try RenderKit.write(RenderKit.scene(views, caption: "A message in flight: a cream light runs its edge in about a second; the receiver rings as it lands"),
-                                to: file("b-11-agents-in-flight.png"))
-        }
-
-        // b-12: busy.
-        do {
-            let world = try makeWorld()
-            world.showAgents(now: now) { AgentsSnapshot.busy($0, now: now) }
-            let notch = try makeNotch(world, tab: .agents)
-            try RenderKit.write(RenderKit.scene([panel(notch)],
-                                                caption: "Busy: a team of six (+1 more), a session on another Mac, a message held for approval, one quiet session folded"),
-                                to: file("b-12-agents-busy.png"))
-        }
-
-        // b-13: quiet.
-        do {
-            let world = try makeWorld()
-            world.showAgents(now: now) { AgentsSnapshot.live($0, now: now, quiet: true) }
-            let notch = try makeNotch(world, tab: .agents)
-            try RenderKit.write(RenderKit.scene([panel(notch)],
-                                                caption: "Quiet: nothing moves, the edges have cooled to grey, the last messages stay listed"),
-                                to: file("b-13-agents-quiet.png"))
-        }
-
-        // b-14: nothing in the last hour.
-        do {
-            let world = try makeWorld()
-            world.showAgents(now: now) { _ in AgentGraph() }
-            let notch = try makeNotch(world, tab: .agents)
-            try RenderKit.write(RenderKit.scene([panel(notch)],
-                                                caption: "Empty: what the tab will show, and what Brow does and does not do to see it"),
-                                to: file("b-14-agents-empty.png"))
-        }
-
-        // b-15: a session picked.
-        do {
-            let world = try makeWorld()
-            world.showAgents(now: now) { AgentsSnapshot.live($0, now: now, flight: 0.82, lumenFlight: nil) }
-            world.host.agents.selected = world.host.agents.graph.nodes.values.first { $0.name == "harbor" }?.id
-            let notch = try makeNotch(world, tab: .agents)
-            try RenderKit.write(RenderKit.scene([panel(notch)],
-                                                caption: "A session picked: its links stay lit, the rest dims; its messages listed, and Go to session"),
-                                to: file("b-15-agents-selected.png"))
-        }
-
-        // b-16: Reduce Motion.
-        do {
-            let world = try makeWorld()
-            world.showAgents(now: now) { AgentsSnapshot.live($0, now: now) }
-            let notch = try makeNotch(world, tab: .agents)
-            try RenderKit.write(RenderKit.scene([AnyView(panel(notch).environment(\.renderReduceMotion, true))],
-                                                caption: "Reduce Motion: no light runs; the edge that just carried a message glows, then cools"),
-                                to: file("b-16-agents-reduce-motion.png"))
-        }
-
-        // b-17 (Agents half): Increase Contrast.
-        do {
-            let world = try makeWorld()
-            world.showAgents(now: now) { AgentsSnapshot.live($0, now: now) }
-            let notch = try makeNotch(world, tab: .agents)
-            try RenderKit.write(RenderKit.scene([AnyView(panel(notch).environment(\.renderContrast, .increased))],
-                                                caption: "Increase Contrast: grey edges, trunks and pill outlines drawn stronger"),
-                                to: file("b-17-increase-contrast-agents.png"))
-        }
-    }
-
     // MARK: - Review: every height, long names, no notch
 
     /// The states a review walks through besides the set above: the panel on a display without
@@ -262,30 +159,24 @@ final class OneWindowSessionsRenderTests: XCTestCase {
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         func file(_ name: String) -> URL { out.appendingPathComponent(name) }
 
-        // The one window: its three sections side by side, one outline.
+        // The one window: its two sections side by side, one outline.
         do {
             let limits = try makeWorld()
             let projects = try makeWorld()
-            let agents = try makeWorld()
-            agents.showAgents(now: now) { AgentsSnapshot.live($0, now: now) }
             try RenderKit.write(RenderKit.scene([RenderKit.labelled("Limits", panel(try makeNotch(limits, tab: .limits))),
                                                  RenderKit.labelled("Projects", AnyView(panel(try makeNotch(projects, tab: .projects))
-                                                     .environment(\.renderHoveredSession, "s-checkout"))),
-                                                 RenderKit.labelled("Agents", panel(try makeNotch(agents, tab: .agents)))],
-                                                caption: "One window in the notch: Limits, Projects and Agents behind one switch, one outline, one footer"),
+                                                     .environment(\.renderHoveredSession, "s-checkout")))],
+                                                caption: "One window in the notch: Limits and Projects behind one switch, one outline, one footer"),
                                 to: file("r-00-one-window.png"))
         }
 
-        // No notch: Limits, Projects and Agents under the pill.
+        // No notch: Limits and Projects under the pill.
         do {
             let limits = try makeWorld()
             let projects = try makeWorld()
-            let agents = try makeWorld()
-            agents.showAgents(now: now) { AgentsSnapshot.live($0, now: now) }
             let screen = MadeUpLimits.externalScreen
             try RenderKit.write(RenderKit.scene([RenderKit.labelled("Limits", panel(try makeNotch(limits, tab: .limits, screen: screen))),
-                                                 RenderKit.labelled("Projects", panel(try makeNotch(projects, tab: .projects, screen: screen))),
-                                                 RenderKit.labelled("Agents", panel(try makeNotch(agents, tab: .agents, screen: screen)))],
+                                                 RenderKit.labelled("Projects", panel(try makeNotch(projects, tab: .projects, screen: screen)))],
                                                 caption: "A display without a notch: the pill's readouts in the band, square at the top, continuous at the bottom"),
                                 to: file("r-01-no-notch.png"))
         }
@@ -337,30 +228,16 @@ final class OneWindowSessionsRenderTests: XCTestCase {
                                                  RenderKit.labelled("a project", panel(try makeNotch(project, tab: .projects)))],
                                                 caption: "Long names: projects, workspaces, accounts, folders, prompts and commands"),
                                 to: file("r-04-long-names-projects.png"))
-            let agents = try makeWorld(options)
-            agents.showAgents(now: now) { Self.longNamedAgents($0, now: now) }
-            let busy = try makeWorld(options)
-            busy.showAgents(now: now) { Self.manySessions($0, now: now) }
-            try RenderKit.write(RenderKit.scene([RenderKit.labelled("long names", panel(try makeNotch(agents, tab: .agents))),
-                                                 RenderKit.labelled("seven sessions", panel(try makeNotch(busy, tab: .agents)))],
-                                                caption: "Agents with long names, and with more sessions than the row holds"),
-                                to: file("r-05-long-names-agents.png"))
         }
 
-        // What the project's Claude tab did, on the cards: a closed session's menu with Resume as
-        // and each account's limits, and Delete transcript… asking in the card itself.
+        // On the cards: a closed session's menu, and Delete transcript… asking in the card itself.
         do {
             let menu = try makeWorld()
             menu.state.route = .project(menu.shopID)
             menu.state.selectedTab = .workspaces
             let closed = try XCTUnwrap(menu.state.externalSessionsByProject[menu.shopID]?.first { $0.id == "s-sdk" })
             let items = SessionMenu.items(for: SessionRef(session: closed, isLive: false), state: menu.state, onAskDelete: {})
-            let look = HStack(alignment: .top, spacing: -6) {
-                MenuLook(lines: MenuLook.lines(items, open: "resume-as"))
-                if case .submenu(let accounts)? = items.first(where: { $0.id == "resume-as" })?.kind {
-                    MenuLook(lines: MenuLook.lines(accounts, open: nil), width: 290).padding(.top, 52)
-                }
-            }
+            let look = MenuLook(lines: MenuLook.lines(items, open: nil))
             let withMenu = AnyView(panel(try makeNotch(menu, tab: .projects, pinned: true))
                 .environment(\.renderHoveredSession, "s-sdk")
                 .overlay(alignment: .topLeading) { look.offset(x: 424, y: 252) }
@@ -372,7 +249,7 @@ final class OneWindowSessionsRenderTests: XCTestCase {
             try RenderKit.write(RenderKit.scene([RenderKit.labelled("a closed session's ••• menu", withMenu),
                                                  RenderKit.labelled("Delete transcript…, asked in the card",
                                                                     panel(try makeNotch(confirm, tab: .projects, pinned: true)))],
-                                                caption: "The Claude tab's actions, on every session: Resume as with each account's limits, Copy to account, Delete in the card"),
+                                                caption: "A closed session's menu, and Delete asked in the card"),
                                 to: file("r-06-menu-and-delete.png"))
         }
 
@@ -396,13 +273,12 @@ final class OneWindowSessionsRenderTests: XCTestCase {
                                 to: file("r-09-keyboard.png"))
         }
 
-        // From the strip to the open panel: on Limits Glim hops into the header, on Projects and
-        // Agents it stays on its ledge beside the camera.
+        // From the strip to the open panel: on Limits Glim hops into the header, on Projects
+        // it stays on its ledge beside the camera.
         do {
             var rows: [AnyView] = []
-            for tab in [NotchTab.limits, .projects, .agents] {
+            for tab in [NotchTab.limits, .projects] {
                 let world = try makeWorld()
-                world.showAgents(now: now) { AgentsSnapshot.live($0, now: now, flight: 4, lumenFlight: nil) }
                 let notch = try makeNotch(world, tab: tab)
                 var frames: [AnyView] = []
                 for progress in [0.0, 0.35, 0.7, 1.0] {
@@ -417,15 +293,6 @@ final class OneWindowSessionsRenderTests: XCTestCase {
             try RenderKit.write(RenderKit.scene(rows, axis: .vertical,
                                                 caption: "Strip to panel at 0, 35, 70 and 100 %: one outline growing out of the notch, the same size on every section"),
                                 to: file("r-10-strip-to-panel.png"))
-        }
-
-        // The commonest picture: one session and the subagents it started, nobody else talking.
-        do {
-            let world = try makeWorld()
-            world.showAgents(now: now) { Self.oneSessionAndItsAgents($0, now: now) }
-            try RenderKit.write(RenderKit.scene([panel(try makeNotch(world, tab: .agents))],
-                                                caption: "One session and its subagents: the tree under it, a report on its way up"),
-                                to: file("r-12-agents-one-session.png"))
         }
 
         // What went wrong, with its fix, over the list; and Grove.app still running.
@@ -450,18 +317,6 @@ final class OneWindowSessionsRenderTests: XCTestCase {
                                                       addFlow: AddAccountFlow(store: world.store, home: DemoAccounts.home),
                                                       drafts: SettingsDrafts(), workspaces: world.host, navigation: navigation),
                                          appearance: .aqua, to: file("r-14-settings-workspaces-light.png"))
-        }
-
-        // Agents quiet, and with nothing in the last hour.
-        do {
-            let quiet = try makeWorld()
-            quiet.showAgents(now: now) { AgentsSnapshot.live($0, now: now, quiet: true) }
-            let empty = try makeWorld()
-            empty.showAgents(now: now) { _ in AgentGraph() }
-            try RenderKit.write(RenderKit.scene([RenderKit.labelled("quiet", panel(try makeNotch(quiet, tab: .agents))),
-                                                 RenderKit.labelled("nothing in the last hour", panel(try makeNotch(empty, tab: .agents)))],
-                                                caption: "Quiet: nothing moves, the edges cool to grey; empty: what will show, and that Brow only reads"),
-                                to: file("r-11-agents-quiet-and-empty.png"))
         }
 
         // Limits at every height: one to eight accounts, resets spread or on one day, on a 13",
@@ -520,75 +375,6 @@ final class OneWindowSessionsRenderTests: XCTestCase {
                                                     topRightArea: CGRect(x: 964, y: 1085, width: 764, height: 32),
                                                     menuBarHeight: 33, notchHeight: 32,
                                                     visibleFrame: CGRect(x: 0, y: 70, width: 1728, height: 1014))
-
-    /// Sessions and agents whose names are long, as Claude Code derives them from a first prompt.
-    static func longNamedAgents(_ accounts: AgentsSnapshot.Accounts, now: Date) -> AgentGraph {
-        let ws = "/Users/demo/Workspaces/acme.shop"
-        let checkout = AgentsSnapshot.session("checkout-address-step-inline-validation", accounts.work, status: "busy",
-                                              cwd: ws + "/checkout-redesign")
-        let webhooks = AgentsSnapshot.session("payment-webhooks-retry-with-backoff", accounts.team, status: "waiting",
-                                              waitingFor: "permission prompt", cwd: ws + "/fix-payment-webhooks")
-        let sync = AgentsSnapshot.session("offline-sync-conflict-resolution", accounts.personal, status: "idle",
-                                          cwd: "/Users/demo/Code/field-notes")
-        let explorer = AgentsSnapshot.agent("postal-code-formatting-explorer", of: checkout, detail: "explorer")
-        let runner = AgentsSnapshot.agent("checkout-integration-test-runner", of: checkout, detail: "test runner")
-        let reviewer = AgentsSnapshot.agent("security-reviewer", of: webhooks, kind: .teammate, detail: "reviewer")
-        typealias Line = AgentsSnapshot.Line
-        let lines = [
-            Line(from: checkout, to: webhooks, ago: 0.55, text: "Orders now post idempotently — can you rerun the webhook suite against them?",
-                 delivery: .sending),
-            Line(from: runner, to: checkout, ago: 30, text: "9 of 12 pass. Failing: ZIP+4, PO boxes, empty unit.", kind: .subagent),
-            Line(from: webhooks, to: checkout, ago: 50, text: "Rerun done: 41 passed, 1 flaky (clock skew on the signature)."),
-            Line(from: checkout, to: explorer, ago: 200, text: "Find every place we format postal codes.", kind: .subagent),
-            Line(from: reviewer, to: webhooks, ago: 260, text: "The signature check must run before the body is parsed.",
-                 kind: .teammate),
-            Line(from: sync, to: checkout, ago: 420, text: "Can I reuse your address fixtures for the sync tests?"),
-        ]
-        return AgentsSnapshot.graph(nodes: [checkout, webhooks, sync, explorer, runner, reviewer], lines: lines,
-                                    spawns: [(checkout, runner, 700, "Run the checkout tests")], now: now)
-    }
-
-    /// One session that started three subagents, one of them reporting back now.
-    static func oneSessionAndItsAgents(_ accounts: AgentsSnapshot.Accounts, now: Date) -> AgentGraph {
-        let atlas = AgentsSnapshot.session("atlas", accounts.work, status: "busy",
-                                           cwd: "/Users/demo/Workspaces/acme.shop/checkout-redesign")
-        let lumen = AgentsSnapshot.agent("lumen", of: atlas, detail: "test runner")
-        let scout = AgentsSnapshot.agent("scout", of: atlas, detail: "explorer")
-        let probe = AgentsSnapshot.agent("probe", of: atlas, detail: "log reader")
-        typealias Line = AgentsSnapshot.Line
-        let lines = [
-            Line(from: lumen, to: atlas, ago: 0.5, text: "9 of 12 pass. Failing: ZIP+4, PO boxes, empty unit.", kind: .subagent),
-            Line(from: atlas, to: scout, ago: 90, text: "Find every place we format postal codes.", kind: .subagent),
-            Line(from: atlas, to: probe, ago: 150, text: "Which deliveries failed twice in the last day?", kind: .subagent),
-            Line(from: atlas, to: lumen, ago: 200, text: "Run the checkout tests and report the failures.", kind: .subagent),
-        ]
-        return AgentsSnapshot.graph(nodes: [atlas, lumen, scout, probe], lines: lines,
-                                    spawns: [(atlas, lumen, 210, "Run the checkout tests"),
-                                             (atlas, scout, 100, "Map the postal code helpers"),
-                                             (atlas, probe, 160, "Read the webhook logs")],
-                                    now: now)
-    }
-
-    /// Seven sessions on three accounts, most of them talking: more than the row holds.
-    static func manySessions(_ accounts: AgentsSnapshot.Accounts, now: Date) -> AgentGraph {
-        let ws = "/Users/demo/Workspaces/acme.shop"
-        let names = [("atlas", accounts.work, "busy"), ("harbor", accounts.team, "busy"), ("quill", accounts.personal, "idle"),
-                     ("lumen", accounts.work, "waiting"), ("tide", accounts.personal, "idle"), ("orbit", accounts.work, "busy"),
-                     ("kiln", accounts.team, "idle")]
-        let sessions = names.map { AgentsSnapshot.session($0.0, $0.1, status: $0.2,
-                                                          waitingFor: $0.2 == "waiting" ? "input needed" : nil,
-                                                          cwd: ws + "/" + $0.0) }
-        typealias Line = AgentsSnapshot.Line
-        var lines: [Line] = []
-        let pairs = [(0, 1, 0.5), (1, 2, 40.0), (0, 3, 90.0), (3, 4, 150.0), (5, 0, 210.0), (6, 1, 280.0), (2, 5, 330.0)]
-        for (index, pair) in pairs.enumerated() {
-            lines.append(Line(from: sessions[pair.0], to: sessions[pair.1], ago: pair.2,
-                              text: ["Schema change is in.", "Rerun done: all green.", "Can you take the address step?",
-                                     "Fixtures pushed.", "Release notes drafted.", "Nightly is green.",
-                                     "Tokens updated for dark mode."][index]))
-        }
-        return AgentsSnapshot.graph(nodes: sessions, lines: lines, spawns: [], now: now)
-    }
 
     // MARK: - The world
 

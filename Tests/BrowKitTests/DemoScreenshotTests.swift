@@ -26,10 +26,9 @@ import GroveCore
 /// The notch and the panel are the real `EarsView` and `NotchPanelController`'s own outline
 /// (`NotchRender`) through ImageRenderer; the strip of "desktop" behind them is a stand-in. The pet is the real layer posed from a
 /// scripted state at a fixed instant (`demoPet`), so the images are reproducible. The panel's
-/// Projects and Agents sides draw `SessionsWorld`, the made-up projects, sessions and agents the
-/// one window's review renders draw. Settings is the real `SettingsView` in an offscreen window
-/// (its `TabView`/`Form` are AppKit-backed and do not survive ImageRenderer), one image per tab,
-/// with Workspaces hosted on a fixture state.
+/// other pages draw `DemoWorld`: one made-up morning, the same in all of them. Settings is the real `SettingsView` in an offscreen window (its `TabView`/`Form`
+/// are AppKit-backed and do not survive ImageRenderer), one image per tab, with Workspaces hosted
+/// on a fixture state.
 ///
 /// A picture that changes gets a new file name: GitHub and browsers cache an image by its name.
 final class DemoScreenshotTests: XCTestCase {
@@ -44,7 +43,7 @@ final class DemoScreenshotTests: XCTestCase {
     /// The plans in Settings are the ones Workspaces' screenshots print.
     func testTheDemoPlansAreThePanelsOwn() {
         for account in DemoAccounts.all {
-            XCTAssertEqual(PanelText.tierLabel(account.tier), account.plan)
+            XCTAssertEqual(PanelText.planLabel(nil, tier: account.tier), account.plan)
         }
     }
 
@@ -211,7 +210,6 @@ final class DemoScreenshotTests: XCTestCase {
         defer { try? fm.removeItem(atPath: appDir) }
         let now = Self.demoNow()
         let store = try makeStore(now: now, appDir: appDir)
-        let clock = PanelClock(now: { now })
 
         // A 14" MacBook Pro: 1512 x 982 pt, a 185 pt notch, 32 pt tall.
         let screen = ScreenMetrics(frame: CGRect(x: 0, y: 0, width: 1512, height: 982),
@@ -230,28 +228,20 @@ final class DemoScreenshotTests: XCTestCase {
                 .frame(width: frames.collapsed.width, height: frames.collapsed.height))
             try renderOnDesktop(NotchRootView(model: model), canvas: CGSize(width: 640, height: 84),
                                 to: out.appendingPathComponent(placement == .beside
-                                                               ? "brow-notch-collapsed-050.png"
-                                                               : "brow-notch-collapsed-below-050.png"))
+                                                               ? "brow-notch-collapsed-060.png"
+                                                               : "brow-notch-collapsed-below-060.png"))
         }
 
-        // (2) Expanded, with Workspaces off: the limits alone, the calendar on as it is by
-        // default, the pet in its header. Drawn as the app clips it: the controller's own outline
-        // at the height it measures, so a footer the panel cut off would be cut off here too.
-        store.settings.showCalendar = true
-        let limits = try NotchRender.open(store: store, clock: clock, screen: screen)
-        try renderOnDesktop(limits.view(), canvas: CGSize(width: 640, height: 0),
-                            to: out.appendingPathComponent("brow-panel-050.png"))
-
-        // (3) The panel with Workspaces on: Projects, Agents and the screens Workspaces pushes.
+        // (2) The open panel, page by page.
         try await renderTheOneWindow(into: out, now: now)
 
-        // (4) Settings: Accounts, where each card carries its Workspaces section, and
+        // (3) Settings: Accounts, where each card carries its Workspaces section, and
         // Workspaces. General and About only for review (see the type's comment).
         let flow = AddAccountFlow(store: store, home: DemoAccounts.home)
         let workspaces = makeWorkspaces(store: store, appDir: appDir)
         let navigation = SettingsNavigation()
-        var panes: [(SettingsPane, URL)] = [(.accounts, out.appendingPathComponent("brow-settings-accounts.png")),
-                                            (.workspaces, out.appendingPathComponent("brow-settings-workspaces-050.png"))]
+        var panes: [(SettingsPane, URL)] = [(.accounts, out.appendingPathComponent("brow-settings-accounts-060.png")),
+                                            (.workspaces, out.appendingPathComponent("brow-settings-workspaces-060.png"))]
         if let review = ProcessInfo.processInfo.environment["BROW_REVIEW_DIR"], !review.isEmpty {
             let reviewDir = URL(fileURLWithPath: review, isDirectory: true)
             try fm.createDirectory(at: reviewDir, withIntermediateDirectories: true)
@@ -264,6 +254,17 @@ final class DemoScreenshotTests: XCTestCase {
                                             workspaces: workspaces, navigation: navigation),
                                title: "Brow Settings", to: url)
         }
+        // Settings › Claude with the switch on, every account connected.
+        do {
+            let switches = McpSwitches(folder: appDir + "/claude")
+            let access = ClaudeAccess(switches: switches, plugin: { InStepPlugin() })
+            try switches.letClaudeIn(true)
+            access.preview(folders: store.allRows.map(\.account.configDir),
+                           statuses: Dictionary(uniqueKeysWithValues: store.allRows.map { ($0.account.configDir, .known(.inStep)) }))
+            try RenderKit.renderInWindow(ClaudeSettingsTab(access: access, store: store).frame(width: 560, height: 640),
+                                         to: out.appendingPathComponent("brow-settings-claude-060.png"))
+        }
+        try renderMoods(to: out.appendingPathComponent("brow-glim-moods-060.png"))
         // For review: Workspaces turned off, two status lines it captured still running
         // the wrapper — the switches that give them back stay in Accounts and Workspaces.
         if let review = ProcessInfo.processInfo.environment["BROW_REVIEW_DIR"], !review.isEmpty {
@@ -283,95 +284,87 @@ final class DemoScreenshotTests: XCTestCase {
         }
     }
 
-    /// The notch panel with Workspaces on, from the made-up world the one window's review renders
-    /// draw (`SessionsWorld`): the Projects list and the Agents tab, a project with a workspace
-    /// open, the screens pushed over it, and what Projects says while Grove.app runs.
-    ///
-    /// The panel is as tall as the Limits side laid out. Lists hang in the default panel, the
-    /// calendar on; short screens in the panel without the calendar, at its 480 pt floor, so
-    /// they are not drawn over a long run of empty black.
+    /// The panel with everything on, from the one made-up morning (`DemoWorld`). Lists hang in the
+    /// default panel, the calendar on; short screens in the panel without the calendar, at its 480 pt
+    /// floor, so they are not drawn over a long run of empty black.
     @MainActor
     private func renderTheOneWindow(into out: URL, now: Date) async throws {
         // The hosts hold their notch weakly: everything a render draws is kept until it is written.
         var kept: [AnyObject] = []
-        func world(short: Bool = false) throws -> SessionsWorld {
-            var options = SessionsWorld.Options()
-            if short { options.settings = { $0.showCalendar = false } }
-            let world = try SessionsWorld.make(now: now, options)
-            kept.append(world.host)
+        func world(short: Bool = false, queue: [Int] = [1, 0, 2]) throws -> DemoWorld {
+            let world = try DemoWorld.make(now: now, calendar: !short, queue: queue)
+            kept.append(world.base.host)
             return world
         }
-        func notch(_ world: SessionsWorld, on tab: NotchTab, pinned: Bool = false, badges: Bool = true) throws -> NotchRender {
-            let render = try NotchRender.open(store: world.store, clock: PanelClock(now: { now }), tab: tab,
-                                              screen: MadeUpLimits.screen14, host: world.host, pinned: pinned)
-            if badges { world.host.syncBadges(live: world.state.liveSessions, state: world.state) }
+        func notch(_ world: DemoWorld, on tab: NotchTab, pinned: Bool = false, screen: ScreenMetrics = MadeUpLimits.screen14, badges: Bool = true,
+                   _ pose: (NotchPanelController) -> Void = { _ in }) throws -> NotchRender {
+            let render = try NotchRender.open(store: world.store, clock: PanelClock(now: { now }), tab: tab == .questions || tab == .agents ? .projects : tab,
+                                              screen: screen, host: world.base.host, pinned: pinned)
+            world.addRooms(to: render.controller)
+            if badges { world.base.host.syncBadges(live: world.state.liveSessions, state: world.state) }
+            if tab == .questions || tab == .agents { render.controller.openPinned(on: tab) }
+            pose(render.controller)
+            if !pinned { render.controller.unpin() }
+            render.pose(expanded: tab == .limits)
             kept.append(render.controller)
             return render
         }
-        let canvas = CGSize(width: 520, height: 0)
-        func draw<V: View>(_ view: V, _ name: String) throws {
-            try renderOnDesktop(view, canvas: canvas, to: out.appendingPathComponent(name))
+        func draw(_ render: NotchRender, _ name: String, margin: CGFloat = 60, _ change: (AnyView) -> AnyView = { $0 }) throws {
+            let width = render.controller.model.frames.expanded.width + margin
+            try renderOnDesktop(change(AnyView(render.view())), canvas: CGSize(width: width, height: 0), to: out.appendingPathComponent(name))
         }
+
+        // The limits, as they open: the calendar on, Glim in its header.
+        do { try draw(try notch(try world(), on: .limits), "brow-panel-060.png") }
 
         // Projects: suggested folders, each project's sessions by their last exchange, what
         // needs you first; the pointer over a working session shows Go and its menu.
         do {
-            let world = try world()
-            try draw(try notch(world, on: .projects).view().environment(\.renderHoveredSession, "s-checkout"),
-                      "brow-panel-projects-050.png")
-        }
-
-        // Agents: sessions joined by arcs, their subagents and a teammate under them, a message
-        // on its way, and the last ten minutes listed.
-        do {
-            let world = try world()
-            world.showAgents(now: now) { AgentsSnapshot.live($0, now: now) }
-            try draw(try notch(world, on: .agents).view(), "brow-panel-agents-050.png")
+            try draw(try notch(try world(), on: .projects), "brow-panel-projects-060.png") { AnyView($0.environment(\.renderHoveredSession, DemoWorld.checkout)) }
         }
 
         // A project: its workspaces as a tree, one open with a worktree of each repository on
         // the workspace's branch and the sessions in it, the pointer over one.
         do {
             let world = try world()
-            world.state.route = .project(world.shopID)
+            world.state.route = .project(world.base.shopID)
             world.state.selectedTab = .workspaces
-            try draw(try notch(world, on: .projects).view()
-                        .environment(\.snapshotExpandedWorkspaces, ["media-upload"])
-                        .environment(\.renderScrollOffset, Self.workspaceScroll)
-                        .environment(\.renderHoveredSession, "s-mu-1"),
-                      "brow-panel-project-050.png")
+            try draw(try notch(world, on: .projects), "brow-panel-project-060.png") {
+                AnyView($0.environment(\.snapshotExpandedWorkspaces, ["media-upload"]).environment(\.renderScrollOffset, Self.workspaceScroll)
+                    .environment(\.renderHoveredSession, DemoWorld.media))
+            }
         }
 
         // Resume with options…: Brow's accounts in Brow's order, each with its limits.
         do {
             let world = try world()
-            world.state.route = .project(world.shopID)
-            let row = try XCTUnwrap(world.state.recentSessionsByProject[world.shopID]?.first { $0.sessionId == "s-promo" })
+            world.state.route = .project(world.base.shopID)
+            let row = try XCTUnwrap(world.state.recentSessionsByProject[world.base.shopID]?.first { $0.sessionId == "s-promo" })
             world.state.beginResume(row)
-            try draw(try notch(world, on: .projects, pinned: true).view(), "brow-panel-resume-050.png")
+            try draw(try notch(world, on: .projects, pinned: true), "brow-panel-resume-060.png")
         }
 
         // A project's own settings, pushed over the project.
         do {
             let world = try world()
-            world.state.route = .projectSettings(world.shopID)
-            try draw(try notch(world, on: .projects, pinned: true).view(), "brow-panel-project-settings-050.png")
+            world.state.route = .projectSettings(world.base.shopID)
+            try draw(try notch(world, on: .projects, pinned: true), "brow-panel-project-settings-060.png")
         }
 
         // New workspace, pushed over the project: a short form, in the short panel.
         do {
             let world = try world(short: true)
             world.state.createPrefill = CreatePrefill(name: "loyalty-points")
-            world.state.route = .createWorkspace(world.shopID)
-            try draw(try notch(world, on: .projects, pinned: true).view(), "brow-panel-new-workspace-050.png")
+            world.state.route = .createWorkspace(world.base.shopID)
+            try draw(try notch(world, on: .projects, pinned: true), "brow-panel-new-workspace-060.png")
         }
 
         // The project's Graph tab, in the short panel.
         do {
             let world = try world(short: true)
-            world.state.route = .project(world.shopID)
+            world.state.route = .project(world.base.shopID)
             world.state.selectedTab = .graph
-            try draw(try notch(world, on: .projects).view(), "brow-panel-graph-050.png")
+            try draw(try notch(world, on: .projects), "brow-panel-graph-060.png")
         }
 
         // The project's Stats tab. Its `.task` starts a scan of the fixture's made-up path when it
@@ -380,13 +373,14 @@ final class DemoScreenshotTests: XCTestCase {
         // wait off the main actor while the tab is drawn from the fixture's numbers.
         do {
             let world = try world()
-            world.state.route = .project(world.shopID)
+            world.state.route = .project(world.base.shopID)
             world.state.selectedTab = .stats
-            let scan = Task { await world.state.refreshCodeStats(projectID: world.shopID) }
+            let scan = Task { await world.state.refreshCodeStats(projectID: world.base.shopID) }
             for _ in 0..<100 where !world.state.isStatsScanning { await Task.yield() }
             XCTAssertTrue(world.state.isStatsScanning, "the stand-in scan did not start")
+            let render = try notch(world, on: .projects)
             world.state.isStatsScanning = false
-            try draw(try notch(world, on: .projects).view(), "brow-panel-stats-050.png")
+            try draw(render, "brow-panel-stats-060.png")
             await scan.value
         }
 
@@ -394,15 +388,127 @@ final class DemoScreenshotTests: XCTestCase {
         // so no session is counted on the switch.
         do {
             let world = try world(short: true)
-            world.host.preview(state: world.state, activation: .paused)
-            try draw(try notch(world, on: .projects, badges: false).view(), "brow-panel-paused-050.png")
+            world.base.host.preview(state: world.state, activation: .paused)
+            try draw(try notch(world, on: .projects, badges: false), "brow-panel-paused-060.png")
+        }
+
+        // The tree over nearly the whole screen, everything unfolded, one question open beside it.
+        do {
+            let world = try world()
+            try draw(try notch(world, on: .questions, pinned: true, screen: Self.closeScreen) { controller in
+                controller.open(.tree(at: nil))
+                guard let canvas = world.section(controller)?.canvas else { return }
+                world.lookAtAll(canvas, room: Self.closeCanvas, panel: 350)
+                canvas.go(to: DemoWorld.beside)
+            }, "brow-panel-tree-060.png", margin: 40)
+        }
+
+        // The questions: what a morning finds, and the first of them.
+        do { try draw(try notch(try world(), on: .questions, pinned: true), "brow-panel-questions-060.png") }
+        do { try draw(try notch(try world(), on: .questions, pinned: true) { $0.open(.question(DemoWorld.first)) }, "brow-panel-question-060.png") }
+
+        // Agents: who has the test server and who is next, and what the sessions wrote.
+        do { try draw(try notch(try world(short: true), on: .agents, pinned: true), "brow-panel-agents-060.png") }
+
+        // A session's own page.
+        do {
+            let world = try world()
+            world.state.route = .session(DemoWorld.checkout)
+            world.state.sessionPage.show(world.page(), now: Date())
+            try draw(try notch(world, on: .projects, pinned: true), "brow-panel-session-060.png")
+        }
+
+        // The accounts of one session, in their order.
+        do {
+            let world = try world()
+            world.state.route = .queue(DemoWorld.checkout)
+            try draw(try notch(world, on: .projects, pinned: true), "brow-panel-accounts-060.png")
+        }
+
+        // The same session on its way to the next of them.
+        do {
+            let world = try world()
+            world.state.suggestions = []
+            world.state.queues.move(world.ref(), to: SessionsWorld.accountNames[0])
+            world.state.queues.confirm(DemoWorld.checkout)
+            for _ in 0..<2_000 where world.engine.asked.isEmpty { try await Task.sleep(nanoseconds: 2_000_000) }
+            world.engine.say(.step(.starting))
+            for _ in 0..<2_000 where world.state.queues.moves[DemoWorld.checkout]?.phase != .running(.starting) { try await Task.sleep(nanoseconds: 2_000_000) }
+            XCTAssertEqual(world.state.queues.moves[DemoWorld.checkout]?.phase, .running(.starting))
+            try draw(try notch(world, on: .projects, pinned: true), "brow-panel-moving-060.png")
         }
         _ = kept
     }
 
+    /// The same 14" MacBook Pro at "Larger Text": the tree is as wide as this screen, and its words
+    /// are read in a README at two thirds of their size.
+    static let closeScreen = ScreenMetrics(frame: CGRect(x: 0, y: 0, width: 1147, height: 745),
+                                                   topLeftArea: CGRect(x: 0, y: 721, width: 503.5, height: 24),
+                                                   topRightArea: CGRect(x: 643.5, y: 721, width: 503.5, height: 24),
+                                                   menuBarHeight: 25, notchHeight: 24, visibleFrame: CGRect(x: 0, y: 0, width: 1147, height: 720))
+
+    /// What the canvas has on it.
+    static let closeCanvas = CGSize(width: 1070, height: 575)
+
     /// How far the project's screen is scrolled for its picture: past the project folder's
     /// sessions, to the workspaces' tree with the open one.
     private static let workspaceScroll: CGFloat = 250
+
+    /// The plugin is in each account and up to date; nothing is ever run.
+    private struct InStepPlugin: ClaudePluginInstalling {
+        func state(configDir: String) async throws -> ClaudePlugin.State { .inStep }
+        func install(configDir: String) async throws -> ClaudePlugin.State { .inStep }
+        func uninstall(configDir: String) async throws {}
+    }
+
+    /// Glim beside the notch in four moments, each the real rig at a fixed instant.
+    @MainActor
+    private func renderMoods(to url: URL) throws {
+        let moods: [(String, PetFeeling, Double)] = [
+            ("A question waits for you", .needsYou, 0.7), ("A weekly limit is new again", .renewal(PetRenewalShow(kind: .weekly, colors: [2])), 1.2),
+            ("Rubbed for too long", .rubbed(.furious), 1.6), ("You were away for a day", .missedYou, 2.0),
+        ]
+        let frames = PetStage.frames(.beside)
+        let aggregate = PetStage.aggregate(left: 58, right: 72)
+        let strip = PetLayout.window(frames.collapsed, in: frames)
+        let crop = CGRect(x: strip.minX - 12, y: 0, width: 150, height: 52)
+        let scale: CGFloat = 2.6
+        let cells = try moods.map { words, feeling, instant -> (CGImage, String) in
+            let layer = PetLayer()
+            layer.zones = PetStage.zones(frames, aggregate)
+            layer.timeline = PetReelScript([(0, .idle(.content)), (9, .feeling(feeling))], hunger: 22).timeline
+            layer.seed = 7
+            layer.now = { 9 + instant }
+            let model = NotchPanelModel(frames: frames, pet: layer)
+            model.ears = AnyView(EarsView(aggregate: aggregate, frames: frames, drawsBackground: false)
+                .frame(width: frames.collapsed.width, height: frames.collapsed.height))
+            let view = NotchRootView(model: model, outlineProgress: 0).frame(width: frames.expanded.width, height: frames.expanded.height).offset(x: -crop.minX, y: 0)
+                .frame(width: crop.width, height: crop.height, alignment: .topLeading).clipped().environment(\.colorScheme, .dark)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = scale * 2
+            return (try XCTUnwrap(renderer.cgImage), words)
+        }
+        let grid = Grid(horizontalSpacing: 20, verticalSpacing: 26) {
+            ForEach(0..<2, id: \.self) { row in
+                GridRow {
+                    ForEach(0..<2, id: \.self) { column in
+                        let cell = cells[row * 2 + column]
+                        VStack(spacing: 0) {
+                            Image(decorative: cell.0, scale: 2).frame(width: crop.width * scale, height: crop.height * scale)
+                                .background(alignment: .top) { Color(red: 0xFA / 255, green: 0xF4 / 255, blue: 0xE7 / 255).frame(height: 33 * scale) }
+                                .background(Color(red: 0xF3 / 255, green: 0xE8 / 255, blue: 0xD2 / 255))
+                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                            Text(cell.1).font(.system(size: 17, weight: .medium)).foregroundStyle(Color(white: 0.2)).padding(.top, 10)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(26).background(Color.white)
+        let renderer = ImageRenderer(content: grid)
+        renderer.scale = 2
+        try write(NSBitmapImageRep(cgImage: eightBit(try XCTUnwrap(renderer.cgImage))), to: url)
+    }
 
     /// The pet at rest, content, at a fixed instant of a scripted timeline: the same picture on every
     /// run. In the panel it has landed in the header's stage.

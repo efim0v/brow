@@ -11,14 +11,14 @@ public enum WorkspacesAccountJoin {
     /// The Workspaces account that shares a config folder — its own or an alias — with
     /// `account`, if any.
     public static func match(_ account: DiscoveredAccount, in accounts: [AccountConfig]) -> AccountConfig? {
-        let dirs = Set(([account.configDir] + account.aliasDirs).map(normalized))
-        return accounts.first { !dirs.isDisjoint(with: $0.allConfigDirs.map(normalized)) }
+        let dirs = Set(([account.configDir] + account.aliasDirs).map(AccountQueue.key))
+        return accounts.first { !dirs.isDisjoint(with: $0.allConfigDirs.map(AccountQueue.key)) }
     }
 
     /// The notch's account for a Workspaces account, the other way round.
     public static func match(_ account: AccountConfig, in accounts: [DiscoveredAccount]) -> DiscoveredAccount? {
-        let dirs = Set(account.allConfigDirs.map(normalized))
-        return accounts.first { !dirs.isDisjoint(with: ([$0.configDir] + $0.aliasDirs).map(normalized)) }
+        let dirs = Set(account.allConfigDirs.map(AccountQueue.key))
+        return accounts.first { !dirs.isDisjoint(with: ([$0.configDir] + $0.aliasDirs).map(AccountQueue.key)) }
     }
 
     /// The Workspaces accounts no card shows: one whose folder the notch's scan does not
@@ -31,28 +31,33 @@ public enum WorkspacesAccountJoin {
         return accounts.filter { !shown.contains($0.name) }
     }
 
+    /// The accounts whose status line nobody has been asked about, once another account's is
+    /// captured. Brow installs its wrapper only when told to, so an account that signs in
+    /// after that choice was made would stay uncaptured with nothing to say so: Settings
+    /// offers it the same. One the user turned off has had its answer.
+    public static func awaitingCapture(_ accounts: [AccountConfig], cards: [DiscoveredAccount],
+                                       isGone: (AccountConfig) -> Bool = { WorkspacesAccountJoin.isGone($0) }) -> [AccountConfig] {
+        guard accounts.contains(where: \.monitoring) else { return [] }
+        return accounts.filter { account in
+            !account.monitoring && !account.monitoringDisabledByUser && match(account, in: cards) != nil && !isGone(account)
+        }
+    }
+
     /// Whether every folder of `account` is gone — deleted, or on a volume no longer
     /// there. Nothing re-creates it any more (grove#12), so Settings offers to take the
     /// account out of Workspaces.
     public static func isGone(_ account: AccountConfig,
                               exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> Bool {
-        !account.allConfigDirs.map(normalized).contains(where: exists)
+        !account.allConfigDirs.map(AccountQueue.key).contains(where: exists)
     }
 
     /// Workspaces' folders the notch's scan would not find by itself — anything outside
     /// `~/.claude` and `~/.claude-accounts` — so they are scanned too.
     public static func extraDirs(for accounts: [AccountConfig], home: String = NSHomeDirectory()) -> [String] {
         var seen = Set<String>()
-        return accounts.flatMap(\.allConfigDirs).map(normalized).filter { dir in
+        return accounts.flatMap(\.allConfigDirs).map(AccountQueue.key).filter { dir in
             guard dir != home + "/.claude", !dir.hasPrefix(home + "/.claude-accounts/") else { return false }
             return seen.insert(dir).inserted
         }
-    }
-
-    /// Tilde expanded, no trailing slash: the form both halves compare in.
-    static func normalized(_ path: String) -> String {
-        var dir = expandTilde(path)
-        if dir.count > 1 && dir.hasSuffix("/") { dir.removeLast() }
-        return dir
     }
 }

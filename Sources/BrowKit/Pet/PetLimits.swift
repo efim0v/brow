@@ -26,7 +26,8 @@ public enum PetLimits {
     }
 
     /// `E(window, now)`: the tier-weighted average of the effective used % over the visible accounts
-    /// that have a reading, the set the readouts average over; nil when there is none.
+    /// that have a reading and the window at all, the set the readouts average over; nil when there
+    /// is none, so the pet never naps at a 5-hour limit nobody has.
     public static func aggregate(_ accounts: [PetAccount], _ window: PetWindowKind, now: Date,
                                  food: PetFood? = nil) -> Double? {
         aggregate(accounts, window, now: now, food: food, zeroed: [])
@@ -37,13 +38,14 @@ public enum PetLimits {
         var used = 0.0
         var weights = 0.0
         for account in accounts {
-            guard let reading = account.reading else { continue }
-            weights += account.weight
+            guard let reading = account.reading, !(window == .fiveHour && reading.noFiveHourLimit) else { continue }
+            let weight = account.weight(in: window)
+            weights += weight
             guard !zeroed.contains(account.id) else { continue }
             let closed = reading[window]?.resetAt.map {
                 food?.isClosed(account: account.id, window: window, resetAt: $0) ?? false
             } ?? false
-            used += account.weight * effective(reading[window], fetchedAt: reading.fetchedAt, now: now, closed: closed)
+            used += weight * effective(reading[window], fetchedAt: reading.fetchedAt, now: now, closed: closed)
         }
         return weights > 0 ? used / weights : nil
     }
@@ -77,10 +79,10 @@ public enum PetLimits {
         var weights = 0.0
         for account in accounts {
             guard let reading = account.reading else { continue }
-            weights += account.weight
+            weights += account.weeklyWeight
             guard let reset = reading.sevenDay?.resetAt else { continue }
             let start = reset.addingTimeInterval(-PetTuning.Hunger.week)
-            elapsed += account.weight * min(max(now.timeIntervalSince(start) / PetTuning.Hunger.week, 0), 1)
+            elapsed += account.weeklyWeight * min(max(now.timeIntervalSince(start) / PetTuning.Hunger.week, 0), 1)
         }
         return weights > 0 ? elapsed / weights * 100 : 0
     }

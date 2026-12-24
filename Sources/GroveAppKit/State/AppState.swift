@@ -74,9 +74,14 @@ public final class AppState: ObservableObject {
         didSet {
             guard isPanelOpen != oldValue else { return }
             if isPanelOpen { sessionWatch.start() } else { sessionWatch.stop() }
+            if isPanelOpen { repoWatch.start() } else { repoWatch.stop() }
         }
     }
+    /// True while any project is being scanned.
     @Published public var isScanning: Bool = false
+    /// Projects whose folder is not there: a disk that is not connected, or a folder moved or
+    /// deleted. Said on their rows; never scanned. Filled by the scan.
+    @Published public internal(set) var missingProjects: Set<UUID> = []
     @Published public var actionError: String?
     @Published public var graphRepoPath: String?
     @Published public var graphNodes: [CommitNode] = []
@@ -89,29 +94,29 @@ public final class AppState: ObservableObject {
     /// Local branch names per repo (key = repo.path), filled by loadBranches.
     /// Branch pickers fall back to the resolved default while a repo is absent.
     @Published public var branchesByRepo: [String: [String]] = [:]
-    /// Stats-tab per-repo branch override (key = repo.path → chosen branch). Repo paths
-    /// are unique across projects, so a flat dict is fine. Empty ⇒ each repo uses its
-    /// auto-detected default. Fed into GitStatsService.scan as `branchOverrides`; an
-    /// override that no longer names a real branch is silently ignored by the engine.
+    /// The branch picked on the Stats tab, by repository path; without one a repository is
+    /// counted on the branch it has checked out. Saved with the numbers.
     @Published public var selectedStatsBranchByRepo: [String: String] = [:]
-
-    /// Per-project code-stats snapshot (Stage 4), filled lazily by refreshCodeStats
-    /// from the stats screen's .task (NOT the global refresh). Empty until scanned.
-    @Published public var codeStats: [UUID: CodeStats] = [:]
-    /// Per-project code-stats history (the "lines over time" series). Now GIT-derived:
-    /// `refreshCodeStats` OVERWRITES it each scan with the per-day cumulative net-lines
-    /// series summed across the project's repos (no longer an append-only snapshot log).
-    @Published public var codeStatsHistory: [UUID: [CodeStatsPoint]] = [:]
-    /// Per-project per-repo breakdown (current LOC + history + delta per repo), produced
-    /// alongside the aggregate by GitStatsService. Published for a LATER per-repo UI pass;
-    /// the current screen reads only `codeStats`/`codeStatsHistory`.
+    /// Each repository's branches for the Stats tab's pickers, the newest commit first.
+    @Published public var statsBranchesByRepo: [String: [BranchTip]] = [:]
+    /// Per project, every repository's numbers: `refreshCodeStats` fills them in one by one,
+    /// and nothing but the Stats tab asks it to.
     @Published public var repoStats: [UUID: [RepoStats]] = [:]
-    /// Per-project per-file list (project-root-relative path + classified line total +
-    /// language), produced by the same scan that fills `codeStats`. Feeds the stats
-    /// settings page's directory+file tree; honors the folder/.ignorestats exclusions.
+    /// The repositories' lines summed. Empty until the first of them is counted.
+    @Published public var codeStats: [UUID: CodeStats] = [:]
+    /// The repositories' histories summed by day.
+    @Published public var codeStatsHistory: [UUID: [CodeStatsPoint]] = [:]
+    /// Every counted file, by project-relative path, for Stats Settings' tree; nil until it
+    /// asks for them (`refreshCodeStats(listingFiles:)`).
     @Published public var statsFiles: [UUID: [StatFileEntry]] = [:]
-    /// True only while a code-stats scan is in flight (drives the screen's spinner).
+    /// True while something the Stats tab waits for is being counted.
     @Published public var isStatsScanning: Bool = false
+    /// Histories being downloaded, or that could not be, by repository path.
+    @Published public var statsDownloads: [String: StatsDownload] = [:]
+    /// Whether git here can download a partial clone's history in one go; nil until a clone
+    /// needs it.
+    @Published public var canDownloadStatsHistory: Bool?
+    let statsWork = StatsWork()
 
     /// How long Claude Code keeps each account's transcripts (`ClaudeRetention`), by
     /// account name — the strictest of the account's folders. The safety net never keeps
@@ -131,34 +136,8 @@ public final class AppState: ObservableObject {
     /// from scratch on the 15s loop (item 2 perf bug).
     let claude = ClaudeService()
 
-    /// Git-as-source-of-truth code-stats service (per-repo, honors .gitignore via git's
-    /// own engine, excludes worktrees). Stateless value type; the per-project/per-repo
-    /// file cache below survives across refreshes so steady-state scans only re-read
-    /// changed files. Replaces the old filesystem-walk scanner for the stats numbers.
-    private let gitStats = GitStatsService()
-    /// Retained ONLY for `statsDirectoryTree` (the folder-exclusion picker still walks
-    /// the directory skeleton via this; its `scan` is no longer used for the numbers).
-    private let statsScanner = CodeStatsScanner()
-    /// Per-project git-stats file cache, keyed by project UUID then repo path. Mutated
-    /// only on the main actor (the detached scan takes a COPY of the relevant project's
-    /// cache and returns the updated one — same pattern as refreshUsage's off-main work).
-    private var gitStatsCacheByProject: [UUID: [String: RepoFileCache]] = [:]
-    /// Per-project scan serialization. Two scans of the SAME project must never run
-    /// concurrently: both would start from the same cache snapshot and the slower one
-    /// would overwrite the faster's cache on completion, silently dropping mtime
-    /// entries (so the next scan needlessly re-reads those files). A project in
-    /// `statsScanInFlight` has a scan running; a refresh requested meanwhile records
-    /// `statsRescanPending` and is honored once the in-flight scan settles.
-    private var statsScanInFlight: Set<UUID> = []
-    private var statsRescanPending: Set<UUID> = []
-    /// In-flight debounce task for `setStatsBranch` — cancelled and rescheduled on each
-    /// rapid branch pick so N quick switches coalesce to one rescan.
-    private var statsBranchDebounce: Task<Void, Never>?
-
-    /// Debounce interval (seconds) for branch-switch rescans. Default 0.25s in production;
-    /// tests set this to 0 so the debounce fires synchronously and the coalesce assertion
-    /// is deterministic without artificial sleeps.
-    internal var statsBranchDebounceInterval: TimeInterval = 0.25
+    /// What the scans ask git through; tests count and refuse its calls.
+    internal var git = GitService()
 
     /// Test seam: when set, every cmux interaction uses this service instead of
     /// a real `CmuxService()` (which would resolve and invoke the real cmux
@@ -185,14 +164,18 @@ public final class AppState: ObservableObject {
     /// set { _ in true } so a fixture sessions/<pid>.json counts as live.
     internal var liveProcessValidatorOverride: ((Int32) -> Bool)?
 
-    /// Test seam: injects a fixed live-process list into the guards of Share and Resume
-    /// as… (`adoptSession`, `sessionLiveUnderOtherAccount`), bypassing the records and
+    /// Whether a folder or a transcript is there, asked at the moment an action needs it.
+    /// Tests that launch in made-up folders answer for them.
+    internal var fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+
+    /// Test seam: injects a fixed live-process list into every look at what runs that comes
+    /// before an action (`readLiveNow`, `purgeTranscript`), bypassing the records and
     /// the host's processes. nil means the real `allLiveProcesses` call.
     internal var allLiveProcessesOverride: [LiveProcess]?
 
     /// Whether the engine installs the status-line wrapper into an account's
     /// `settings.json` without being asked: at launch for every account not yet
-    /// monitored, and as a side effect of adding, linking or migrating into an account.
+    /// monitored, and as a side effect of adding or linking an account.
     /// Grove.app did. Off unless a host turns it on, and Brow never does: capture is
     /// turned on per account in Settings, or kept where Grove already had it on — so a
     /// user's Claude Code files are edited only when they asked for it, whichever app
@@ -216,15 +199,32 @@ public final class AppState: ObservableObject {
     /// hidden ones left out — which every account picker lists (`accounts`). nil without a
     /// host: Grove's own config.
     @Published public var hostAccounts: [HostAccount]?
+    /// `accounts`, and what it was joined from.
+    var joinedAccounts: (host: [HostAccount], config: [AccountConfig], accounts: [WorkspacesAccount])?
     /// The environment a launch as the account in `configDir` (expanded) starts with: the
     /// host's own, so a session launched here runs as the account it says (Brow: `env -u
     /// CLAUDE_CONFIG_DIR` for `~/.claude`, `CLAUDE_CONFIG_DIR=…` for the others, and its
     /// browser router). nil: GroveCore's.
     public var launchEnvironment: ((String) -> String)?
+    /// The sessions' queues of accounts, and their moves from one to the next.
+    public private(set) lazy var queues = SessionQueues(state: self)
     /// Told when an action hands the user to something else — a terminal, cmux, Finder — so
     /// a host that shows these screens in a panel can close it.
     public var onHandOff: (() -> Void)?
-    /// When the last full `refresh()` finished; nil before the first.
+    /// Opens a page of the host's panel, in whichever section it is (`PanelPlace`); false when
+    /// there is no such page now. nil: these screens stand alone, and only their own open.
+    public var openPlace: ((PanelPlace) -> Bool)?
+    /// The way back from a page the host opened; false when it was not the host that did.
+    public var goBackToPlace: ((PanelPlace) -> Bool)?
+    /// The session whose page was asked for last, as its card knew it: the page of a session no
+    /// list has any more.
+    var openedSession: SessionRef?
+    /// Test seam: what reads for a session's page.
+    var pageReaderOverride: ((SessionPageHead) -> any SessionPageReading)?
+    /// What the session page shows (`SessionScreen`).
+    public let sessionPage = SessionPageModel()
+    /// When the sessions and the projects were last read again (`refresh`, `refreshTick`);
+    /// nil before the first time.
     @Published public internal(set) var lastRefreshAt: Date?
     /// The screen the launch form was opened from, and goes back to.
     public internal(set) var launchOrigin: Route?
@@ -233,6 +233,12 @@ public final class AppState: ObservableObject {
     @Published public var keyboardFocus: String?
     /// Runs the host's folder picker for "Add a folder…"; nil: an open panel of its own.
     public var addFolder: (() -> Void)?
+    /// The questions sessions left in the host's Questions tab, by session; empty without one.
+    @Published public var questionsBySession: [String: SessionQuestionCount] = [:]
+    /// Opens the cards of a session's questions.
+    public var openQuestions: ((String) -> Void)?
+    /// Lets Claude leave questions here. Set while it may not: `QuestionsIntroCard` offers it.
+    @Published public var turnOnQuestions: (() -> Void)?
     /// The screen in front cannot be left now: a workspace is being created, and leaving would
     /// lose its log. Esc and ‹ wait (`goBackForKey`).
     @Published public var blocksBack = false
@@ -266,11 +272,43 @@ public final class AppState: ObservableObject {
     @Published public var accountFilter: String?
     /// Whether rows show the newest prompt and Claude's newest line, or only the session's
     /// title — for screen sharing. The host's setting (Settings › Workspaces).
-    @Published public var showsMessagePreviews = true
+    @Published public var showsMessagePreviews = true {
+        didSet {
+            // The file holds what the rows may show, and no more, from this moment.
+            if showsMessagePreviews != oldValue { saveCache() }
+        }
+    }
     /// The order the Projects list showed when it came into view, kept while it is in view:
     /// rows never move under the pointer. States update in place; the list sorts again the
     /// next time it opens.
     @Published public internal(set) var frozenOrder: ProjectsOrder?
+    /// The project scans that run, one per project.
+    lazy var scans: ScanQueue = {
+        let queue = ScanQueue()
+        queue.onBusyChange = { [weak self] busy in
+            guard let self, self.isScanning != busy else { return }
+            self.isScanning = busy
+        }
+        return queue
+    }()
+    /// Counts what scans have shown, so that a slower re-read of an older picture is told
+    /// from the one now on screen.
+    var snapshotEdition = 0
+    /// When every project was last asked to be scanned (`refresh`).
+    var lastFullScanAt: Date?
+    /// Watches the projects' repositories while the panel is open.
+    lazy var repoWatch = RepoWatch(state: self)
+    /// What `workspaces-cache.json` says now, and the write that waits (`saveCacheSoon`).
+    var savedCache: WorkspacesCache?
+    var cacheSave: Task<Void, Never>?
+    /// Whether the list has had anything to show since the launch.
+    var hasHadRows = false
+    /// Whether the session index has been read since the launch: until then the list is empty,
+    /// or the last launch's with nothing in it running.
+    var hasIndex = false
+    /// Whether the Projects list came into view and waits for the order it will keep
+    /// (`freezeOrder`).
+    var awaitsOrder = false
     /// Watches the sessions while the Projects list is in view.
     lazy var sessionWatch = SessionWatch(state: self)
     /// The folders that are never a project because they are temporary: the system's.
@@ -280,6 +318,16 @@ public final class AppState: ObservableObject {
     /// What the host last read for `account`, by its config folders.
     public func limits(for account: AccountConfig) -> AccountLimits? {
         limitsProvider?.limits(forConfigDirs: account.allConfigDirs.map(expandTilde))
+    }
+
+    /// Whether the host knows the account's login to be dead.
+    func isSignedOut(_ account: AccountConfig) -> Bool {
+        limitsProvider?.isSignedOut(forConfigDirs: account.allConfigDirs.map(expandTilde)) ?? false
+    }
+
+    /// Whether the account has usage credits; nil when the host does not know.
+    func credits(for account: AccountConfig) -> AccountQueue.Reading.Credits? {
+        limitsProvider?.credits(forConfigDirs: account.allConfigDirs.map(expandTilde))
     }
 
     /// What the account is called wherever Workspaces shows it — pickers, session rows,
@@ -296,24 +344,10 @@ public final class AppState: ObservableObject {
         config.accounts.first { $0.name == name }.map(displayName(for:)) ?? name
     }
 
-    /// The account's plan as the host shows it ("Max 20x"); nil when it does not know.
+    /// The account's plan as the host shows it ("Ultra"); nil when it does not know.
     public func plan(for account: AccountConfig) -> String? {
         limitsProvider?.label(forConfigDirs: account.allConfigDirs.map(expandTilde))?.plan
     }
-
-    /// An account as the pickers list it: "Resume as Work — 5h 42% · week 61%". The
-    /// numbers are what Brow says about room; the menu is where the work moves.
-    public func menuTitle(_ verb: String, _ account: AccountConfig) -> String {
-        let name = displayName(for: account)
-        let base = verb.isEmpty ? name : "\(verb) \(name)"
-        guard let label = limits(for: account)?.label else { return base }
-        return "\(base) — \(label)"
-    }
-
-    /// Test observability: incremented each time `runCodeStatsScan` begins a scan. nil
-    /// in production (never read); tests set it to 0 before calling `setStatsBranch`
-    /// and assert it equals 1 after the debounce fires to verify coalescing.
-    internal var statsRescanStartedCount: Int?
 
     /// `folders` defaults to folders beside the config file — see `folders`.
     public init(configStore: ConfigStore, folders: WorkspacesFolders? = nil) {
@@ -323,6 +357,7 @@ public final class AppState: ObservableObject {
         self.config = loaded.config
         self.configIssue = loaded.issue
         self.selectedProjectID = loaded.config.projects.first?.id
+        restoreCache()
     }
 
     /// The real folders: ~/Library/Application Support/Grove/config.json and Claude
@@ -334,14 +369,14 @@ public final class AppState: ObservableObject {
     // MARK: - Navigation (panel state machine)
 
     /// Navigates the panel. Pushes vs pops are classified by route depth
-    /// (deeper-or-equal = forward). Opening a project selects it and kicks
-    /// off a scan so the workspace tree is fresh by the time it settles.
+    /// (deeper-or-equal = forward). Opening a project selects it and asks for a scan of
+    /// it: the one that runs already, when there is one.
     public func open(_ target: Route) {
         routeIsForward = target.depth >= route.depth
         if case .project(let id) = target {
             if id != selectedProjectID { resetGraph() }
             selectedProjectID = id
-            refreshTask = Task { await self.refresh() }
+            refreshTask = Task { await self.scanProject(id) }
         }
         // INSTANT route change — no withAnimation. Animating the route swap made
         // Apple's Liquid Glass framework (DesignLibrary / MaterialProviderBox) recurse
@@ -361,6 +396,7 @@ public final class AppState: ObservableObject {
             cancelLaunch()
             return
         }
+        if let place = route.place, goBackToPlace?(place) == true { return }
         open(route.backRoute)
     }
 
@@ -440,6 +476,7 @@ public final class AppState: ObservableObject {
         config.projects.append(project)
         selectedProjectID = project.id
         persist()
+        if isPanelOpen { scan(project.id) }
     }
 
     /// Why `path` cannot be added next to `projects`; nil when it can.
@@ -465,31 +502,40 @@ public final class AppState: ObservableObject {
 
     public func removeProject(id: UUID) {
         config.projects.removeAll { $0.id == id }
+        scans.cancel(id)
         snapshots.removeValue(forKey: id)
-        // Drop all per-project code-stats state and delete its history file so a
-        // re-added project at the same path starts clean (the UUID differs anyway).
-        // Clear any stats-branch overrides for this project's repos before dropping
-        // repoStats (the only place that maps the project → its repo paths).
-        for repo in repoStats[id] ?? [] {
-            selectedStatsBranchByRepo.removeValue(forKey: repo.repoPath)
-        }
-        codeStats.removeValue(forKey: id)
-        codeStatsHistory.removeValue(forKey: id)
-        repoStats.removeValue(forKey: id)
-        gitStatsCacheByProject.removeValue(forKey: id)
-        statsStore.delete(projectID: id)
+        missingProjects.remove(id)
+        recentSessionsByProject.removeValue(forKey: id)
+        sessionCountByProject.removeValue(forKey: id)
+        forgetStats(projectID: id)
         if selectedProjectID == id {
             selectedProjectID = config.projects.first?.id
             resetGraph()
         }
         persist()
+        // Its sessions leave the disk as well.
+        saveCacheSoon()
+    }
+
+    /// "Remove" on a project whose folder is missing. The folder is looked for once more: a
+    /// disk connected since brings the project back instead.
+    public func removeMissingProject(id: UUID) async {
+        guard let project = config.projects.first(where: { $0.id == id }) else { return }
+        if Self.isFolder(expandTilde(project.path)) { return await scanProject(id, fresh: true) }
+        removeProject(id: id)
+        if case .project(id) = route { goBack() }
     }
 
     /// Replaces the project with the same id; unknown ids are ignored.
     public func updateProject(_ p: ProjectConfig) {
         guard let index = config.projects.firstIndex(where: { $0.id == p.id }) else { return }
+        let before = config.projects[index]
         config.projects[index] = p
         persist()
+        // Another folder or other rules for what is in it: what is shown, or what a scan that
+        // runs is about to show, is of the old ones.
+        let wasLookedAt = snapshots[p.id] != nil || missingProjects.contains(p.id) || scans.isScanning(p.id)
+        if wasLookedAt, !before.isScanned(like: p) { scan(p.id, fresh: true) }
     }
 
     /// Global settings edit (GlobalSettingsScreen); persists like every other config mutation.
@@ -558,12 +604,9 @@ public final class AppState: ObservableObject {
         let fm = FileManager.default
         let known = Set(config.accounts.flatMap(\.allConfigDirs).map(expandTilde))
         // A folder signed in to a login Grove already lists joins that account as an alias.
-        var emailOfAccount: [String: String] = [:]
-        for account in config.accounts {
-            if let email = ClaudeService.identity(claudeJSONPath: claudeJSONPath(for: account))?.email {
-                emailOfAccount[account.name] = email
-            }
-        }
+        // Looked up only once there is such a folder: a launch hardly ever has a new one, its
+        // list waits for this, and these files are large.
+        var emails: [String: String]?
         var added = false
         for folder in ((try? fm.contentsOfDirectory(atPath: root)) ?? []).sorted() where !folder.hasPrefix(".") {
             let path = root + "/" + folder
@@ -572,6 +615,9 @@ public final class AppState: ObservableObject {
                   let email = ClaudeService.identity(claudeJSONPath: path + "/.claude.json")?.email
             else { continue }
             let stored = folders.storedAccountDir(folder)
+            var emailOfAccount = emails ?? config.accounts.reduce(into: [:]) {
+                $0[$1.name] = ClaudeService.identity(claudeJSONPath: claudeJSONPath(for: $1))?.email
+            }
             if let i = config.accounts.firstIndex(where: { emailOfAccount[$0.name] == email }) {
                 config.accounts[i].aliasDirs.append(stored)
             } else {
@@ -579,6 +625,7 @@ public final class AppState: ObservableObject {
                 config.accounts.append(AccountConfig(name: name, configDir: stored))
                 emailOfAccount[name] = email
             }
+            emails = emailOfAccount
             added = true
         }
         if added { persist() }
@@ -602,6 +649,12 @@ public final class AppState: ObservableObject {
     /// process itself.
     public var runningClaude: (@Sendable () -> [RunningClaude])? {
         didSet { claude.runningProcesses = runningClaude }
+    }
+
+    /// The host's record of the sessions it moved between accounts: the lists show such a
+    /// conversation once. nil — a window of its own, a test — shows every session by itself.
+    public var conversations: (@Sendable () -> Conversations)? {
+        didSet { claude.conversations = conversations }
     }
 
     static func locateBrowserRouter() -> String? {
@@ -637,38 +690,7 @@ extension AppState {
     /// take effect on the next scan/creation without restarting. Reuses the
     /// persistent `claude` so its transcript parse-cache survives across scans.
     public var workspaceService: WorkspaceService {
-        WorkspaceService(git: GitService(), claude: claude, cmux: cmux(), config: config)
-    }
-
-    /// Scans the selected project; no-op when nothing is selected. scan() itself
-    /// never throws (per-repo/cmux failures degrade into snapshot.errors).
-    ///
-    /// Usage refresh (account-wide, independent of selection) runs CONCURRENTLY
-    /// with the scan via `async let`, and its heavy file I/O happens off the main
-    /// actor (see refreshUsage), so neither freezes the panel (item 2). Both are
-    /// awaited before returning so tests and the 15s loop stay deterministic.
-    /// Local only: captures, sessions and worktrees. Nothing here touches the
-    /// network — per-account limits are Brow's.
-    public func refresh() async {
-        let started = Date()
-        async let usage: Void = refreshUsage(now: started)
-        async let sessions: Void = refreshSessionIndex()
-        // Scan the selected project every tick (its detail view needs fresh data);
-        // scan the OTHERS once, when they have no snapshot yet, so EVERY project card
-        // shows its "N repos · M ws" count — not only the one that's been opened.
-        if !config.projects.isEmpty {
-            isScanning = true
-            for project in config.projects
-            where project.id == selectedProjectID || snapshots[project.id] == nil {
-                snapshots[project.id] = await workspaceService.scan(project: project)
-            }
-            isScanning = false
-            GroveLog.perf.info("scan \(self.config.projects.count, privacy: .public) projects: \(Int(Date().timeIntervalSince(started) * 1000))ms")
-        }
-        await usage
-        await sessions
-        await reconcileTranscripts()
-        lastRefreshAt = Date()
+        WorkspaceService(git: git, claude: claude, cmux: cmux(), config: config)
     }
 
     /// Refreshes branchesByRepo for `repos`, concurrently (one git call per
@@ -760,29 +782,57 @@ extension AppState {
 // MARK: - Claude / cmux actions
 
 extension AppState {
-    /// Launches Claude (optionally resuming a session) in a NEW cmux workspace
-    /// at `cwd`, focused. cmux is started first when not running.
+    /// Launches Claude (optionally resuming a session) in a NEW cmux workspace, or a new
+    /// Terminal window, at `cwd`, focused. cmux is started first when not running. False when
+    /// it did not start; `actionError` says why.
+    @discardableResult
     public func launchClaude(cwd: String, title: String, account: AccountConfig,
                              resume sessionId: String?,
                              model: String? = nil, effort: String? = nil,
-                             skipPermissions: Bool? = nil) async {
-        handOff()
-        let service = cmux()
+                             skipPermissions: Bool? = nil, arguments: [String] = [],
+                             target: LaunchTarget = .cmux) async -> Bool {
+        guard mayLaunch(in: cwd, resuming: sessionId, accountName: account.name) else { return false }
         // --dangerously-skip-permissions: an explicit per-launch choice (from the
         // config sheet) wins; otherwise resolve the project default by `cwd`, here in
         // the single launch chokepoint so EVERY caller honors the setting.
         ClaudeService.ensureOnboarded(configDir: account.configDir, home: folders.home)
-        let command = ClaudeService.launchCommand(account: account, resume: sessionId,
-                                                  model: model, effort: effort,
-                                                  skipPermissions: skipPermissions ?? effectiveSkipPermissions(cwd: cwd),
-                                                  browser: browserRouter, claude: claudePath?(),
-                                                  environment: launchEnvironment?(expandTilde(account.configDir)))
+        let command = await launchCommand(cwd: cwd, account: account, resume: sessionId, model: model, effort: effort,
+                                          skipPermissions: skipPermissions ?? effectiveSkipPermissions(cwd: cwd), arguments: arguments)
         do {
-            try await service.ensureRunning()
-            try await service.newWorkspace(name: title, cwd: cwd, command: command, focus: true)
+            try await openTerminal(command, title: title, cwd: cwd, target: target)
+            return true
         } catch {
             actionError = String(describing: error)
+            return false
         }
+    }
+
+    /// Whether a session can start in `cwd` now, going on with `sessionId`'s transcript when
+    /// there is one: the row it was asked from may be older than either. Says why not in
+    /// `actionError`, with the panel still open.
+    func mayLaunch(in cwd: String, resuming sessionId: String?, accountName: String) -> Bool {
+        guard fileExists(cwd) else {
+            actionError = "The folder \(displayPath(cwd)) is not there any more."
+            return false
+        }
+        guard let sessionId, !sessionId.isEmpty else { return true }
+        // Beside its folder's others, or — a session that moved — anywhere.
+        guard transcriptPath(sessionId: sessionId, cwd: cwd, accountName: accountName) != nil
+                || claude.session(id: sessionId, cwd: cwd, accounts: config.accounts) != nil else {
+            actionError = Self.transcriptIsGone
+            return false
+        }
+        return true
+    }
+
+    static let transcriptIsGone = "The transcript of this session is not on this Mac any more."
+
+    /// What runs now, read for an action, not taken from the list: a row can be a launch old
+    /// (`workspaces-cache.json`), or a moment behind. The list is brought up to it.
+    func readLiveNow() async -> [LiveProcess] {
+        if let allLiveProcessesOverride { return allLiveProcessesOverride }
+        await refreshLive()
+        return liveSessions
     }
 
     /// An account's default model and effort (Settings › Accounts); a project's own
@@ -812,16 +862,6 @@ extension AppState {
         guard let i = config.projects.firstIndex(where: { $0.id == projectID }) else { return }
         config.projects[i].dangerouslySkipPermissions = on
         persist()
-    }
-
-    /// Relaunches a session under `account` with an EXPLICIT model/effort (a session
-    /// card's "Relaunch with model X"). Cross-account still link-on-demands via
-    /// resumeSession's path; here we go straight to launch with the override.
-    public func relaunchSession(_ session: ClaudeSession, as account: AccountConfig,
-                                model: String?, effort: String?) async {
-        let title = session.title ?? (session.cwd as NSString).lastPathComponent
-        await launchClaude(cwd: session.cwd, title: title, account: account,
-                           resume: session.id, model: model, effort: effort)
     }
 
     /// The project that owns `cwd` (its path or workspacesRoot is a prefix), if any.
@@ -872,60 +912,66 @@ extension AppState {
 
     /// Projects-tab session block tap (item 4): Go to the live cmux workspace
     /// hosting the session if known, else Resume it under its account in a fresh
-    /// workspace. The fast routing path — no snapshot lookup needed.
+    /// workspace. The fast routing path — no snapshot lookup needed. Whether it runs is
+    /// read now, whatever the row says.
     public func openSession(_ row: ProjectSessionRow) async {
         // CLOSED → open the launch sheet (target / account / model / effort) so the
         // user confirms HOW to resume before a new process is spawned.
-        guard row.state != .closed else {
+        guard await readLiveNow().liveProcess(forSessionId: row.sessionId, cwd: row.cwd) != nil else {
             beginResume(row)
             return
         }
+        await focus(sessionId: row.sessionId, cwd: row.cwd, place: row.location, cmuxWorkspaceId: row.cmuxWorkspaceId)
+    }
+
+    /// Brings a session that runs to the front, where it runs.
+    func focus(sessionId: String, cwd: String, place: String, cmuxWorkspaceId: String? = nil) async {
         // LIVE → redirect to the running process; NEVER spawn a duplicate. Try each
         // gate in turn and only fall through on FAILURE — a stale/closed workspace
         // from one path must not dead-end before the others are tried.
         handOff()
         let service = cmux()
         // 1) cmux by workspace id (row, or re-resolved from the hook registry).
-        if let target = row.cmuxWorkspaceId
-            ?? service.claudeSessionWorkspaceMap(hookFile: cmuxHookFile)[row.sessionId],
+        if let target = cmuxWorkspaceId ?? service.claudeSessionWorkspaceMap(hookFile: cmuxHookFile)[sessionId],
            (try? await service.selectWorkspace(target)) != nil {
             return
         }
         // 2) cmux by the session's directory (the registry only tracks the ACTIVE
         //    session per workspace, so most sessions aren't in it).
-        if let ws = await service.workspaceForCwd(row.cwd),
+        if let ws = await service.workspaceForCwd(cwd),
            (try? await service.selectWorkspace(ws.id)) != nil {
             return
         }
         // 3) Apple's Terminal.app, by matching the process's controlling tty.
         let claude = self.claude
-        let sessionId = row.sessionId
         let accounts = config.accounts
         let focused = await Task.detached(priority: .userInitiated) { () -> Bool in
             guard let tty = claude.ttyForSession(sessionId, accounts: accounts) else { return false }
             return TerminalFocus.focusTerminalApp(tty: tty)
         }.value
         if !focused {
-            actionError = "“\(row.location)” is running, but in a terminal Brow can't focus "
+            actionError = "“\(place)” is running, but in a terminal Brow can't focus "
                 + "(not cmux or Terminal.app). Switch to it in your terminal."
         }
     }
 
     /// Seeds the launch/config sheet for `cwd`/`sessionId` with the owning project's
     /// defaults (model / effort / skip-permissions), letting the user override any
-    /// of them — plus the account and target — before the launch runs. `account` is
-    /// recorded as BOTH the chosen and the origin account, so a later account change
-    /// in the sheet is detected as a cross-account resume.
-    private func seedLaunch(sessionId: String?, cwd: String, title: String, account: String) {
+    /// of them — plus the account and target — before the launch runs. `account` is the one
+    /// chosen for them, `origin` the one the session belongs to.
+    private func seedLaunch(sessionId: String?, cwd: String, title: String, account: String, origin: String? = nil) {
         let owner = project(forCwd: cwd)
         let acct = config.accounts.first { $0.name == account }
         launchRequest = LaunchRequest(
             sessionId: sessionId, cwd: cwd, title: title,
-            account: account, originAccount: account,
+            account: account, nextAccounts: sessionId.map { queues.order(of: $0, runningAs: account).upcoming } ?? [],
+            originAccount: origin ?? account,
             model: owner?.defaultModel ?? acct?.defaultModel,
             effort: owner?.defaultEffort ?? acct?.defaultEffort,
             skipPermissions: effectiveSkipPermissions(cwd: cwd),
             target: .cmux)
+        launchRequest?.endsOnCredits = sessionId.flatMap { queues.queues[$0]?.endsOnCredits } ?? false
+        queues.focus = nil
         // The form is a screen of its own, pushed over the one it was asked from.
         if route != .launch {
             launchOrigin = route
@@ -942,20 +988,16 @@ extension AppState {
         if route == .launch { open(origin) }
     }
 
-    /// Presents the launch sheet pre-filled to RESUME `row`'s session.
-    public func beginResume(_ row: ProjectSessionRow) {
-        seedLaunch(sessionId: row.sessionId, cwd: row.cwd, title: row.location, account: row.accountName)
+    /// Presents the launch sheet pre-filled to RESUME a closed session, with the account its
+    /// own button would take.
+    public func beginResume(_ ref: SessionRef) {
+        seedLaunch(sessionId: ref.sessionId, cwd: ref.cwd, title: ref.title, account: queues.offer(for: ref).account, origin: ref.accountName)
     }
+    public func beginResume(_ row: ProjectSessionRow) { beginResume(SessionRef(row: row)) }
 
     /// Presents the launch sheet for a fresh ("New Claude") session in `cwd`.
     public func beginNew(cwd: String, title: String, account: AccountConfig) {
         seedLaunch(sessionId: nil, cwd: cwd, title: title, account: account.name)
-    }
-
-    /// Opens the per-session config/relaunch sheet for a Workspaces-tab session.
-    public func beginConfigure(session: ClaudeSession) {
-        let title = session.title ?? (session.cwd as NSString).lastPathComponent
-        seedLaunch(sessionId: session.id, cwd: session.cwd, title: title, account: session.accountName)
     }
 
     /// Runs the configured launch (Resume or New) at the chosen target. Closes the
@@ -967,34 +1009,16 @@ extension AppState {
             launchOrigin = nil
             open(origin)
         }
-        handOff()
+        if let sessionId = request.sessionId, !sessionId.isEmpty {
+            let ref = SessionRef(sessionId: sessionId, cwd: request.cwd, accountName: request.originAccount, title: request.title,
+                                 isLive: false, lastActivity: Date())
+            return await resume(ref, with: request, isChosen: true)
+        }
         let account = config.accounts.first { $0.name == request.account }
             ?? config.accounts.first ?? AccountConfig(name: "default", configDir: "~/.claude")
-        // Resuming under a DIFFERENT account than the session belongs to needs the
-        // canonical-store linking first (so the new account's claude sees the
-        // transcript); abort the launch if that move is blocked.
-        if let sessionId = request.sessionId, !sessionId.isEmpty {
-            guard prepareResumeAccount(sessionId: sessionId, cwd: request.cwd,
-                                       fromAccount: request.originAccount, to: account) else { return }
-        }
-        switch request.target {
-        case .cmux:
-            await launchClaude(cwd: request.cwd, title: request.title, account: account,
-                               resume: request.sessionId, model: request.model, effort: request.effort,
-                               skipPermissions: request.skipPermissions)
-        case .terminal:
-            ClaudeService.ensureOnboarded(configDir: account.configDir, home: folders.home)
-            let command = ClaudeService.launchCommand(account: account, resume: request.sessionId,
-                                                      model: request.model, effort: request.effort,
-                                                      skipPermissions: request.skipPermissions,
-                                                      browser: browserRouter, claude: claudePath?(),
-                                                      environment: launchEnvironment?(expandTilde(account.configDir)))
-            let cwd = request.cwd
-            let ok = await Task.detached(priority: .userInitiated) {
-                TerminalFocus.launchInTerminal(command: command, cwd: cwd)
-            }.value
-            if !ok { actionError = "Couldn't open Terminal.app for the session." }
-        }
+        await launchClaude(cwd: request.cwd, title: request.title, account: account, resume: nil,
+                           model: request.model, effort: request.effort, skipPermissions: request.skipPermissions,
+                           arguments: queueLaunch(request), target: request.target)
     }
 
     public func goToCmux(_ ws: CmuxWorkspace) async {
@@ -1010,13 +1034,12 @@ extension AppState {
     /// resolves the target workspace id when it builds the row (`cmuxWorkspaceId`
     /// — from the hook registry OR a cmux workspace already sitting in the
     /// session's cwd, which the spec's "Go" requires) and passes it as
-    /// `workspaceId`. When nil, we re-resolve through the hook registry; only on
-    /// a genuine miss do we relaunch Claude with --resume in a fresh workspace.
-    public func goToSession(_ s: ClaudeSession, fallbackCwd: String, fallbackTitle: String,
-                            account: AccountConfig, workspaceId: String? = nil) async {
-        handOff()
+    /// `workspaceId`. When nil, we re-resolve through the hook registry, then ask what
+    /// runs now; only when nothing runs the session is it resumed, in a fresh workspace.
+    public func goToSession(_ s: ClaudeSession, workspaceId: String? = nil) async {
         let service = cmux()
         if let id = workspaceId ?? service.claudeSessionWorkspaceMap(hookFile: cmuxHookFile)[s.id] {
+            handOff()
             do {
                 try await service.selectWorkspace(id)
             } catch {
@@ -1024,13 +1047,11 @@ extension AppState {
             }
             return
         }
-        await launchClaude(cwd: fallbackCwd, title: fallbackTitle, account: account, resume: s.id)
+        await resume(SessionRef(session: s, isLive: false))
     }
 
     /// The canonical store directory: the default account's `~/.claude`
-    /// (`folders.canonicalDir`). Linking roots here; it is never symlinked. Internal so
-    /// views in the same module (a session's menu) can evaluate canShareAcrossAccounts
-    /// without recomputing the path.
+    /// (`folders.canonicalDir`). Linking roots here; it is never symlinked.
     var canonicalDir: String { folders.canonicalDir }
 
     /// The account whose expanded configDir IS the canonical dir, if configured.
@@ -1041,8 +1062,8 @@ extension AppState {
 
     // MARK: - Shared store
 
-    /// Links `account` into the canonical store (wholesale dirs only; per-workspace
-    /// projects symlinks are created lazily on resume). Marks it sharedStore=true and
+    /// Links `account` into the canonical store (wholesale dirs; the folders of `projects/`
+    /// stay the account's own). Marks it sharedStore=true and
     /// persists. No-op for the canonical account. Failures land in actionError.
     public func linkAccount(_ account: AccountConfig) {
         guard canonicalAccount != nil else {
@@ -1058,7 +1079,10 @@ extension AppState {
             // be symlinked into canonical (createSymbolicLink needs a real parent).
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
             do {
-                _ = try SharedSessionStore().ensureLinked(accountDir: dir, canonicalDir: canonicalDir)
+                _ = try SharedSessionStore().ensureLinked(accountDir: dir, canonicalDir: canonicalDir) { kept, backup in
+                    actionError = "Both accounts had \(kept.count == 1 ? "one file" : "\(kept.count) files") of the same name that differ. "
+                        + "This account's are kept in \(displayPath(backup))."
+                }
             } catch {
                 actionError = "Couldn't link “\(displayName(for: account))”: \(error.localizedDescription)"
                 return
@@ -1080,7 +1104,7 @@ extension AppState {
     /// vanished ones it could put back (`restorableTranscripts`) — it puts none back by
     /// itself. No-ops when the feature is disabled or when no canonical account is
     /// configured. Snapshot-render safety comes from the caller not invoking this
-    /// during `ImageRenderer` passes — the same structural guarantee `verifySharedStore`
+    /// during `ImageRenderer` passes
     /// relies on.
     ///
     /// Every account's folder carries Claude Code's own retention for it into the
@@ -1178,73 +1202,20 @@ extension AppState {
         return retention.resolve(configDir: dir, projectCwds: TranscriptCwds.all(configDir: dir, extraFolders: [mirrored]))
     }
 
-    // MARK: - Session migration (Phase 4A4)
-
-    /// Full cross-account session migration: copies the session's transcript,
-    /// aux files, tasks, settings keys, and plugins into the target account's
-    /// configDir — non-destructively (never overwrites). No-op when source and
-    /// target share the same account name. Works while the target account is in use.
-    public func migrateSession(cwd: String, sessionId: String,
-                               from sourceAccount: AccountConfig,
-                               to targetAccount: AccountConfig) async {
-        guard sourceAccount.name != targetAccount.name else { return }
-
-        let fromConfigDir = expandTilde(sourceAccount.configDir)
-        let toConfigDir   = expandTilde(targetAccount.configDir)
-
-        // HOT migration: sessions running under the TARGET account are fine. The
-        // target's hot config files (.claude.json, settings.json, plugin registries)
-        // are merged through HotJSONFile — Claude's own `<file>.lock`, a
-        // compare-before-swap, and no write at all when nothing changes — so a
-        // concurrent claude process neither loses an update nor causes one.
-        let fromHomeJSON  = claudeJSONPath(for: sourceAccount)
-        let toHomeJSON    = claudeJSONPath(for: targetAccount)
-        let mirrorRoot    = TranscriptMirror.mirrorRoot(canonicalDir: canonicalDir)
-        let fromKey       = accountKey(fromConfigDir)
-
-        // Ensure the target's standard directories exist (like linkAccount does).
-        let fm = FileManager.default
-        try? fm.createDirectory(atPath: toConfigDir, withIntermediateDirectories: true)
-        try? fm.createDirectory(atPath: toConfigDir + "/projects", withIntermediateDirectories: true)
-        try? fm.createDirectory(atPath: toConfigDir + "/plugins", withIntermediateDirectories: true)
-
-        let retention = folders.claudeRetention
-        let canonical = canonicalDir
-        let allDirs = config.accounts.flatMap(\.allConfigDirs).map(expandTilde)
-        let report = await Task.detached(priority: .utility) { () -> MigrateReport in
-            // The safety net's copy stands in for a vanished transcript only inside the
-            // window the safety net itself would offer it back in (grove#6): the shortest
-            // period of every account that reaches the session's workspace folder — a
-            // shared one is swept by each of them — project settings included.
-            let reaching = TranscriptMirror.foldersSharing(encodedCwd: ClaudeService.mangle(cwd),
-                                                           with: fromConfigDir, among: allDirs)
-            let period = ClaudeRetention.strictest(reaching.map { Self.resolveFolder($0, retention, canonicalDir: canonical) })
-            let maxAge = (Double(period.days) - TranscriptMirror.restoreMarginDays) * 86_400
-            return SessionMigration.migrateSession(
-                sessionId: sessionId, cwd: cwd,
-                fromConfigDir: fromConfigDir, toConfigDir: toConfigDir,
-                fromHomeJSON: fromHomeJSON, toHomeJSON: toHomeJSON,
-                mirrorRoot: period.isCertain ? mirrorRoot : nil, fromAccountKey: fromKey,
-                mirrorMaxAge: maxAge)
-        }.value
-
-        if let first = report.issues.first { actionError = "Migrate: \(first)" }
-        // Phase 5A: capture usage by default for the target account now that it holds
-        // a real session. Use the persisted entry so the gate reflects prior state.
-        if capturesByDefault, let target = config.accounts.first(where: { $0.name == targetAccount.name }),
-           !target.monitoring {
-            enableMonitoring(target, reportErrors: false)
-        }
-        await refreshSessionIndex()
-    }
-
-    /// Permanent delete of a session's transcript (mirror + live sides), then
-    /// refreshes the session index. Failures land in actionError.
+    /// Permanent delete of a conversation: the session's transcript (mirror + live sides) and all
+    /// that is the session's alone, and the same of the sessions it was before it changed accounts,
+    /// one of which would take its place in the list otherwise. Then refreshes the session
+    /// index. Failures land in actionError.
     public func purgeTranscript(id: String) {
+        let moved = claude.conversations?() ?? Conversations()
+        func session(_ id: String) -> ClaudeSession? { claude.session(id: id, cwd: nil, accounts: config.accounts) }
+        // One that was opened again after it was moved: the copy is another conversation by now.
+        let isContinued = moved.current(of: id) != id && session(moved.current(of: id)) != nil
+        let ids = [id] + (isContinued ? [] : moved.earlier(of: id) { session($0)?.lastActivity })
         // Asked in the row, answered maybe minutes later: a session that started running since
         // would go on writing a file no longer there.
         let live = allLiveProcessesOverride ?? liveService.allLiveProcesses(accounts: config.accounts)
-        if ClaudeService.isSessionLive(among: live, sessionId: id) {
+        if ids.contains(where: { ClaudeService.isSessionLive(among: live, sessionId: $0) }) {
             actionError = "This session is running — close it, then delete its transcript."
             return
         }
@@ -1254,172 +1225,38 @@ extension AppState {
             MirrorAccount(key: accountKey($0), configDir: expandTilde($0))
         }
         do {
-            try TranscriptMirror().purge(sessionId: id, accounts: accts, canonicalDir: canonicalDir)
+            // The oldest first: if one cannot be deleted, those that are left are still one conversation.
+            for id in ids.reversed() {
+                try TranscriptMirror().purge(sessionId: id, accounts: accts, canonicalDir: canonicalDir)
+                queues.save(QueueOrder([]), for: id)
+            }
         } catch {
             actionError = "Couldn't purge transcript: \(error.localizedDescription)"
         }
         Task { await refreshSessionIndex() }
     }
 
-    /// Runs SharedSessionStore.verify across accounts MARKED sharedStore and
-    /// surfaces the first issue through actionError (the existing banner). No
-    /// issues → clears nothing (so it never stomps an unrelated error). Snapshot
-    /// renders skip it (no real ~/.claude access).
-    public func verifySharedStore() {
-        let marked = config.accounts.filter(\.sharedStore).flatMap(\.allConfigDirs).map(expandTilde).filter { $0 != canonicalDir }
-        guard !marked.isEmpty, canonicalAccount != nil else { return }
-        let issues = SharedSessionStore().verify(accountDirs: marked, canonicalDir: canonicalDir)
-        if let first = issues.first {
-            actionError = "Shared store: \(first)"
-        }
+    /// How many of a linked account's links lead nowhere: the sessions behind them cannot be
+    /// seen, and Claude Code cannot keep new ones there.
+    public func brokenLinks(of account: AccountConfig) async -> Int {
+        let dirs = account.allConfigDirs.map(expandTilde).filter { $0 != canonicalDir }
+        return await Task.detached(priority: .utility) { dirs.reduce(0) { $0 + SharedSessionStore().brokenLinks(accountDir: $1) } }.value
     }
 
-    /// Links `account` into the canonical store unless it IS the canonical account
-    /// (never linked to itself). Marks it sharedStore=true and persists. Returns
-    /// nil on success, or an error message describing the failure (caller aborts).
-    private func ensureLinkedForResume(_ account: AccountConfig, mangledCwd: String) -> String? {
-        guard expandTilde(account.configDir) != canonicalDir else { return nil }  // canonical: skip
-        let store = SharedSessionStore()
-        let dir = expandTilde(account.configDir)
-        // The account's CLAUDE_CONFIG_DIR must exist before its wholesale dirs can
-        // be symlinked into canonical (createSymbolicLink needs a real parent).
-        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    /// Gives those links their folders again.
+    public func repairLinks(of account: AccountConfig) {
         do {
-            _ = try store.ensureLinked(accountDir: dir, canonicalDir: canonicalDir)
-            _ = try store.ensureWorkspaceLinked(accountDir: dir, canonicalDir: canonicalDir,
-                                                mangledCwd: mangledCwd)
+            for dir in account.allConfigDirs.map(expandTilde) where dir != canonicalDir {
+                try SharedSessionStore().repairLinks(accountDir: dir, canonicalDir: canonicalDir)
+            }
         } catch {
-            return "Couldn't link “\(displayName(for: account))” to the shared store: \(error.localizedDescription)"
+            actionError = "The links of “\(displayName(for: account))” were not repaired: \(error.localizedDescription)"
         }
-        if let index = config.accounts.firstIndex(where: { $0.name == account.name }),
-           !config.accounts[index].sharedStore {
-            config.accounts[index].sharedStore = true
-            persist()
-        }
-        return nil
-    }
-
-    // MARK: - Session adoption (Phase 2 / Task 4)
-
-    /// Predicate: true when `account` is NOT the canonical/default account, meaning
-    /// its sessions are not yet shared and can benefit from adoption. Pure, static,
-    /// unit-testable. `canonicalDir` is the expanded canonical store path.
-    public static func canShareAcrossAccounts(account: AccountConfig, canonicalDir: String) -> Bool {
-        expandTilde(account.configDir) != canonicalDir
-    }
-
-    /// Brings a session discovered under `account` into the canonical shared store so
-    /// its transcript is reachable from every linked account.
-    ///
-    /// Safety contract:
-    /// - No-op when `account` IS the canonical account (already shared).
-    /// - Aborts with `actionError` when the session is currently live under ANY account
-    ///   (ensureWorkspaceLinked moves the transcript file; moving an open file causes
-    ///   data loss for the running process).
-    /// - On success, refreshes the session index so the UI reflects the new state.
-    ///
-    /// `sessionId` is required to catch sessions that are live via
-    /// `claude --resume <id>` / `--session-id <id>` — these appear in the process
-    /// table with `cwd == ""`, so cwd-only matching misses them (C1 fix).
-    public func adoptSession(cwd: String, sessionId: String, account: AccountConfig) async {
-        // No-op for the canonical/default account — already the root of sharing.
-        guard Self.canShareAcrossAccounts(account: account, canonicalDir: canonicalDir) else { return }
-
-        // SAFETY: refuse if the session is live anywhere. ensureWorkspaceLinked moves
-        // the transcript file; an open file descriptor on the moved file means future
-        // writes from the live claude process go to an unlinked inode (data loss).
-        // ClaudeService.isSessionLive checks BOTH sessionId (table-only --resume path,
-        // cwd=="") AND cwd (fresh sessions) so neither liveness signal is missed.
-        let live = allLiveProcessesOverride ?? liveService.allLiveProcesses(accounts: config.accounts)
-        let mangled = ClaudeService.mangle(cwd)
-        if ClaudeService.isSessionLive(among: live, sessionId: sessionId) {
-            actionError = "This session is running — close it, then Share."
-            return
-        }
-
-        if let error = ensureLinkedForResume(account, mangledCwd: mangled) {
-            actionError = error
-            return
-        }
-
-        await refreshSessionIndex()
-    }
-
-    /// The name of an account (other than `launchAccount`) under which the session
-    /// `sessionId` runs now, or nil. Used to BLOCK a cross-account launch that would have
-    /// two processes writing one transcript (the one real corruption case). Every live
-    /// process is joined to the one session it runs (`ClaudeService.allLiveProcesses`), so
-    /// a plain `claude` in the same folder running another session is no conflict.
-    private func sessionLiveUnderOtherAccount(_ sessionId: String, cwd: String,
-                                              launchAccount: AccountConfig) -> String? {
-        let live = allLiveProcessesOverride ?? liveService.allLiveProcesses(accounts: config.accounts)
-        guard let running = live.first(where: { !sessionId.isEmpty && $0.sessionId == sessionId }),
-              running.accountName != launchAccount.name else { return nil }
-        guard let owner = config.accounts.first(where: { $0.name == running.accountName }) else {
-            return "a running session"
-        }
-        return displayName(for: owner)
     }
 
     /// The engine's reader of live sessions, or a copy whose liveness check a test chose.
     var liveService: ClaudeService {
         liveProcessValidatorOverride.map { claude.withProcessValidator($0) } ?? claude
-    }
-
-    /// Resumes `session` under `account`. Same-account: links nothing, just
-    /// launches `--resume` in the session's cwd. Cross-account (D7, no copy): links
-    /// BOTH the owning and the target account into the canonical store, so the
-    /// transcript physically lives in canonical and is visible to the target, then
-    /// launches `CLAUDE_CONFIG_DIR=<target> claude --resume <id>`. Aborts with an
-    /// actionError (and launches nothing) when: there is no canonical/default
-    /// account to root the share, the owning account is gone from config, linking
-    /// fails, or the same session is live under a DIFFERENT account (concurrency
-    /// guard, added in Task 4).
-    public func resumeSession(_ session: ClaudeSession, as account: AccountConfig) async {
-        guard prepareResumeAccount(sessionId: session.id, cwd: session.cwd,
-                                   fromAccount: session.accountName, to: account) else { return }
-        let title = session.title ?? (session.cwd as NSString).lastPathComponent
-        await launchClaude(cwd: session.cwd, title: title, account: account, resume: session.id,
-                           model: effectiveModel(cwd: session.cwd, account: account),
-                           effort: effectiveEffort(cwd: session.cwd, account: account))
-    }
-
-    /// Prepares a resume that may target a DIFFERENT account than the session
-    /// belongs to: when `account` differs from `fromAccount`, both are linked into
-    /// the canonical store so the transcript is visible under the new account.
-    /// Returns false (and sets `actionError`) when the move is blocked; true when
-    /// same-account (a no-op) or successfully linked. Shared by `resumeSession` and
-    /// the config-sheet `confirmLaunch` path.
-    private func prepareResumeAccount(sessionId: String, cwd: String,
-                                      fromAccount: String, to account: AccountConfig) -> Bool {
-        guard account.name != fromAccount else { return true }
-        if let other = sessionLiveUnderOtherAccount(sessionId, cwd: cwd, launchAccount: account) {
-            actionError = "This session is live under “\(other)” — close it first, "
-                + "then resume as \(displayName(for: account))."
-            return false
-        }
-        guard canonicalAccount != nil else {
-            actionError = "Can't share sessions without a canonical account: add an "
-                + "account whose config dir is ~/.claude (the default account)."
-            return false
-        }
-        guard let owner = config.accounts.first(where: { $0.name == fromAccount }) else {
-            actionError = "Can't resume as \(displayName(for: account)): the owning account "
-                + "“\(fromAccount)” is no longer configured."
-            return false
-        }
-        let mangled = ClaudeService.mangle(cwd)
-        // Link the owner first (so the transcript migrates into canonical),
-        // then the target (so the symlinked store makes it visible).
-        if let error = ensureLinkedForResume(owner, mangledCwd: mangled) {
-            actionError = error
-            return false
-        }
-        if let error = ensureLinkedForResume(account, mangledCwd: mangled) {
-            actionError = error
-            return false
-        }
-        return true
     }
 }
 
@@ -1453,10 +1290,32 @@ extension AppState {
 // MARK: - cmux shell fallback (spec §6.1)
 
 extension AppState {
-    /// Creates a NEW shell-only cmux workspace at `cwd` and focuses it — the
-    /// cmux-button fallback when a workspace has no cmux workspace yet.
+    /// The cmux button's plain click: goes to the cmux workspace that is in `folder`, or opens
+    /// one there. Which there are is asked now: a launch does not ask cmux, and a card can be
+    /// older than a workspace opened since. `known`: the ones the card shows, for a cmux that
+    /// does not answer with its list.
+    public func goToCmux(in folder: String, title: String, known: [CmuxWorkspace]) async {
+        guard !known.isEmpty || mayLaunch(in: folder, resuming: nil, accountName: "") else { return }
+        handOff()
+        let service = cmux()
+        do {
+            try await service.ensureRunning()
+            let all = (try? await service.listWorkspaces()) ?? known
+            if let there = CmuxWorkspace.nearest(to: folder, among: all) {
+                try await service.selectWorkspace(there.id)
+            } else if mayLaunch(in: folder, resuming: nil, accountName: "") {
+                try await service.newWorkspace(name: title, cwd: folder, command: nil, focus: true)
+            }
+        } catch {
+            actionError = String(describing: error)
+        }
+    }
+
+    /// Creates a NEW shell-only cmux workspace at `cwd` and focuses it: the cmux button's
+    /// menu, and its click when nothing of cmux is there (`goToCmux(in:title:known:)`).
     /// `command: nil` means cmux starts its default shell.
     public func openCmuxShell(cwd: String, title: String) async {
+        guard mayLaunch(in: cwd, resuming: nil, accountName: "") else { return }
         handOff()
         let service = cmux()
         do {
@@ -1508,17 +1367,11 @@ extension AppState {
         folders.claudeJSONPath(configDir: account.configDir)
     }
 
-    /// Opens the account's config dir in Finder (`open <configDir>`). Snapshot-safe
-    /// callers gate this off; production reveals the real dir.
-    public func openConfigDir(_ account: AccountConfig) {
-        NSWorkspace.shared.open(URL(fileURLWithPath: expandTilde(account.configDir)))
-    }
-
     /// Installs the grove statusline wrapper for `account`, saving its prior
     /// command into AccountConfig.savedStatusline and marking monitoring=true.
     /// Failures land in actionError; nothing is mutated on failure. This is the
-    /// user-facing toggle; the auto-install sites (addAccount/linkAccount/
-    /// migrateSession) share the same core via `enableMonitoring(_:)`.
+    /// user-facing toggle; the auto-install sites (addAccount/linkAccount)
+    /// share the same core via `enableMonitoring(_:)`.
     public func installMonitoring(_ account: AccountConfig) {
         enableMonitoring(account, reportErrors: true)
     }
@@ -1527,8 +1380,8 @@ extension AppState {
     /// the (idempotent, original-preserving) grove wrapper, repoints its settings.json,
     /// and records monitoring=true + savedStatusline. Best-effort — the whole point of
     /// auto-installing at account-setup time (Phase 5A) is capture-by-default, so a
-    /// failure must never abort the surrounding action (addAccount/linkAccount/
-    /// migrateSession). `reportErrors` surfaces failures in `actionError` only for the
+    /// failure must never abort the surrounding action (addAccount/linkAccount).
+    /// `reportErrors` surfaces failures in `actionError` only for the
     /// explicit user toggle; the auto sites stay silent.
     ///
     /// Re-runs are safe: `StatuslineInstaller.install` recovers the true original from
@@ -1640,154 +1493,6 @@ extension AppState {
                 if !finished.isEmpty { self.persist() }
             }
         }
-    }
-}
-
-// MARK: - Code stats
-
-extension AppState {
-    /// The directory holding per-project code-stats history files: `folders.stats`
-    /// (~/Library/Application Support/Grove/stats in the app).
-    private var statsStoreDir: URL { URL(fileURLWithPath: folders.stats) }
-
-    /// Built fresh from the resolved dir (a value type that just holds the URL). The
-    /// scanner + cache that must persist across ticks live on `self`, not here.
-    private var statsStore: CodeStatsStore { CodeStatsStore(dir: statsStoreDir) }
-
-    /// Scans the project's code per-GIT-REPO (GitStatsService), updates the aggregate
-    /// `codeStats`, the per-repo `repoStats` breakdown, and overwrites
-    /// `codeStatsHistory` with the git-derived per-day series. Built like refreshUsage:
-    /// the project's path, scan depth, excluded repos, and that project's git-stats
-    /// cache are captured OFF the main actor in a `.utility` Task.detached; the git
-    /// subprocesses + file reads happen there so they never freeze the panel. Results
-    /// (and the updated cache) are assigned back on the main actor.
-    /// No-op for an unknown id. `isStatsScanning` brackets the whole operation.
-    public func refreshCodeStats(projectID: UUID, now: Date = Date()) async {
-        // Serialize per project: if a scan for this project is already running, record
-        // that another is wanted and return — the in-flight scan re-runs once when it
-        // finishes (see the tail below). This prevents two scans racing on the shared
-        // mtime cache, while still honoring a refresh requested mid-scan (e.g. after a
-        // folder-exclusion toggle clears the cache).
-        guard !statsScanInFlight.contains(projectID) else {
-            statsRescanPending.insert(projectID)
-            return
-        }
-        await runCodeStatsScan(projectID: projectID, now: now)
-    }
-
-    private func runCodeStatsScan(projectID: UUID, now: Date) async {
-        guard let project = config.projects.first(where: { $0.id == projectID }) else { return }
-        let path = project.path
-        let depth = project.scanDepth
-        let excluded = Set(project.excludedRepos)
-        let excludedFolders = Set(project.statsIgnoredFolders)
-        let cache = gitStatsCacheByProject[projectID] ?? [:]
-        let service = gitStats
-        let branchOverrides = selectedStatsBranchByRepo
-
-        if statsRescanStartedCount != nil { statsRescanStartedCount! += 1 }
-        statsScanInFlight.insert(projectID)
-        statsRescanPending.remove(projectID)
-        isStatsScanning = true
-        let result = await Task.detached(priority: .utility) {
-            () -> (stats: ProjectGitStats, cache: [String: RepoFileCache]) in
-            var local = cache
-            let stats = await service.scan(projectPath: path, scanDepth: depth,
-                                           excludedRepos: excluded, excludedFolders: excludedFolders,
-                                           branchOverrides: branchOverrides,
-                                           now: now, cache: &local)
-            return (stats, local)
-        }.value
-        statsScanInFlight.remove(projectID)
-        isStatsScanning = !statsScanInFlight.isEmpty
-        // A concurrent removeProject (or another refresh) may have run while detached;
-        // only commit if the project still exists.
-        guard config.projects.contains(where: { $0.id == projectID }) else {
-            statsRescanPending.remove(projectID)
-            return
-        }
-        // Aggregate feeds the existing screen; the per-repo breakdown is new.
-        codeStats[projectID] = result.stats.aggregate
-        repoStats[projectID] = result.stats.repos
-        statsFiles[projectID] = result.stats.files
-        gitStatsCacheByProject[projectID] = result.cache
-
-        // History now comes from GIT and is authoritative — OVERWRITE the stored series
-        // each scan (not append/coalesce). The store stays as the cross-launch cache;
-        // the screen reads `codeStatsHistory[id]` unchanged.
-        let history = CodeStatsHistory(points: result.stats.aggregateHistory)
-        try? statsStore.save(projectID: projectID, history: history)
-        codeStatsHistory[projectID] = result.stats.aggregateHistory
-
-        // Populate the branch-switcher menus: the scan already discovered every repo,
-        // so reuse its [RepoStats] to load each repo's local branches into
-        // branchesByRepo (the same source the Graph's branch pickers use).
-        let reposForBranches = result.stats.repos.map {
-            RepoInfo(path: $0.repoPath, dirName: $0.repoName)
-        }
-        await loadBranches(for: reposForBranches)
-
-        // Honor a refresh that arrived while this scan was running (its cache may now
-        // be stale — e.g. a repo-exclusion toggle), serialized strictly after us.
-        if statsRescanPending.remove(projectID) != nil {
-            await runCodeStatsScan(projectID: projectID, now: Date())
-        }
-    }
-
-    /// Stats-tab branch switcher: record the chosen branch for `repoPath` and rescan
-    /// the project so its history/delta reflect the new branch (current LOC is taken
-    /// from the working tree and is branch-independent, so it stays put). The dict
-    /// write is OPTIMISTIC (immediate) so the chip label updates at once; the rescan
-    /// is DEBOUNCED — rapid picks cancel the pending task and schedule a new one so
-    /// N consecutive switches coalesce to one scan. Honors the per-project scan
-    /// serialization via refreshCodeStats.
-    public func setStatsBranch(projectID: UUID, repoPath: String, branch: String) {
-        // Optimistic: the chip shows the new label immediately (no wait for rescan).
-        selectedStatsBranchByRepo[repoPath] = branch
-        // Debounce: cancel any pending rescan and schedule a fresh one after the interval.
-        statsBranchDebounce?.cancel()
-        let interval = statsBranchDebounceInterval
-        statsBranchDebounce = Task {
-            if interval > 0 {
-                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
-            }
-            guard !Task.isCancelled else { return }
-            await refreshCodeStats(projectID: projectID)
-        }
-    }
-
-    /// Excludes (or re-includes) a project-root-relative folder from code-stats
-    /// scans: mutates `ProjectConfig.statsIgnoredFolders`, persists, and clears that
-    /// project's stats cache so the next refresh re-tallies without the stale
-    /// contributions of a folder whose exclusion just changed. No-op for an unknown
-    /// id, or when the requested state already holds.
-    public func setStatsFolderExcluded(projectID: UUID, relativePath: String, excluded: Bool) {
-        guard let i = config.projects.firstIndex(where: { $0.id == projectID }) else { return }
-        var folders = config.projects[i].statsIgnoredFolders
-        let alreadyExcluded = folders.contains(relativePath)
-        if excluded {
-            guard !alreadyExcluded else { return }
-            folders.append(relativePath)
-        } else {
-            guard alreadyExcluded else { return }
-            folders.removeAll { $0 == relativePath }
-        }
-        config.projects[i].statsIgnoredFolders = folders
-        gitStatsCacheByProject[projectID] = [:]
-        persist()
-        // Trigger an immediate rescan so the toggle actually changes the numbers + the
-        // file tree. `refreshCodeStats` serializes per project (queues a clean rescan if
-        // one is already in flight), so rapid toggling never races on the shared cache.
-        Task { await refreshCodeStats(projectID: projectID) }
-    }
-
-    /// I/O-light directory skeleton for the exclusion picker (off the main actor —
-    /// it walks dirs but reads no files).
-    public func statsDirectoryTree(projectID: UUID) async -> DirNode? {
-        guard let project = config.projects.first(where: { $0.id == projectID }) else { return nil }
-        let path = project.path
-        let scanner = statsScanner
-        return await Task.detached(priority: .utility) { scanner.directoryTree(projectPath: path) }.value
     }
 }
 

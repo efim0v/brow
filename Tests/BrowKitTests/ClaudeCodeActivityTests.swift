@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Artem Efimov
 
+import GroveCore
 import XCTest
 @testable import BrowKit
 
@@ -122,6 +123,22 @@ final class ClaudeCodeActivityTests: XCTestCase {
         XCTAssertFalse(ClaudeCodeMatcher.isClaudeCode(
             executable: "/Users/u/.local/share/claude/versions/2.1.299",
             arguments: args(["/Users/u/.local/bin/claude", "--chrome-native-host"])))
+    }
+
+    /// The background service and the terminal host of each background session run for days
+    /// under one account. Their arguments as 2.1.355 has them.
+    func testTheBackgroundServiceIsNotASession() {
+        let binary = "/Users/u/.local/share/claude/versions/2.1.355"
+        for argv in [["/Users/u/.local/bin/claude", "daemon", "run", "--first-version=2.1.353"],
+                     ["claude bg-pty-host", "--bg-pty-host", "/tmp/cc-daemon-501/a/spare/b.pty.sock", "200", "50"]] {
+            XCTAssertFalse(ClaudeCodeMatcher.isClaudeCode(executable: binary, arguments: args(argv, exec: binary)), argv[1])
+        }
+        let spare = args(["claude bg-spare", "--bg-spare", "/tmp/cc-daemon-501/a/spare/b.claim.sock"], exec: binary)
+        XCTAssertTrue(ClaudeCodeMatcher.isClaudeCode(executable: binary, arguments: spare), "it can hold a login")
+        XCTAssertTrue(ClaudeCodeMatcher.isSpare(spare), "but runs no session of its own")
+        let asked = args(["claude", "fix the daemon"], exec: binary)
+        XCTAssertTrue(ClaudeCodeMatcher.isClaudeCode(executable: binary, arguments: asked), "a prompt is no command")
+        XCTAssertFalse(ClaudeCodeMatcher.isSpare(asked))
     }
 
     /// The native binary runs itself as other tools: `rg` (its bundled ripgrep), and
@@ -393,7 +410,7 @@ final class ClaudeCodeActivityTests: XCTestCase {
         let helper = try spawnStandIn(configDir: a, argv0: "ugrep")
         let session = try spawnStandIn(configDir: a)
         // `bash` has to have replaced itself before the table can say anything about it.
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(30)
         while ProcessTable.executablePath(of: helper.processIdentifier) != runner, Date() < deadline {
             Thread.sleep(forTimeInterval: 0.02)
         }

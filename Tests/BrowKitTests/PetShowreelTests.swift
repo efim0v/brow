@@ -11,8 +11,8 @@ import XCTest
 ///
 ///     PET_SHOWREEL_DIR=/path/to/out swift test --filter PetShowreelTests
 ///
-/// `PET_SHOWREEL_ONLY` (a comma-separated list: stills, reel, zoom, poses, meal, below, pill, den, panel)
-/// renders only some of them. Frames go to sub-folders as PNGs; the films are made from them with ffmpeg.
+/// `PET_SHOWREEL_ONLY` (a comma-separated list: stills, reel, zoom, poses, meal, below, pill, den, panel,
+/// feelings, feeling-sheets) renders only some of them; `PET_SHOWREEL_FEELING` only one feeling. Frames go to sub-folders as PNGs; the films are made from them with ffmpeg.
 @MainActor
 final class PetShowreelTests: XCTestCase {
     func testRenderShowreels() async throws {
@@ -39,7 +39,52 @@ final class PetShowreelTests: XCTestCase {
             try film(PetReels.den(.below), crop: PetReels.crop(PetReels.den(.below).frames), scale: 2,
                      to: out.appendingPathComponent("den-below-frames"))
         }
+        if wants("feelings") || wants("feeling-sheets") {
+            try await feelings(out.appendingPathComponent("feelings"), films: wants("feelings"))
+        }
         if wants("idle") { try idle(out.appendingPathComponent("idle-frames")) }
+    }
+
+    // MARK: Feelings
+
+    /// Every feeling: its contact sheet, and its films on the strip at its real size, close up, and (for
+    /// those the panel has words for) in the open panel.
+    func feelings(_ dir: URL, films: Bool) async throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let one = ProcessInfo.processInfo.environment["PET_SHOWREEL_FEELING"]
+        for feeling in PetFeelingReels.all where one == nil || one == feeling.name {
+            try PetStage.writePNG(try PetFeelingReels.sheet(feeling), to: dir.appendingPathComponent("\(feeling.name).png"))
+            guard films else { continue }
+            try film(feeling.reel, crop: PetFeelingReels.real, scale: 2, to: dir.appendingPathComponent("\(feeling.name)-real"))
+            try film(feeling.reel, crop: PetFeelingReels.close, scale: 8, to: dir.appendingPathComponent("\(feeling.name)-close"))
+        }
+        guard films, one == nil || one == "panel" else { return }
+        try await rubbedInThePanel(dir.appendingPathComponent("rubbed-panel"))
+    }
+
+    /// Rubbed in the open panel's header, at twice the strip's size, with the words beside it.
+    func rubbedInThePanel(_ dir: URL) async throws {
+        try? FileManager.default.removeItem(at: dir)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let (store, cleanup) = try await PetPanelStage.store(now: now)
+        defer { cleanup() }
+        let height = NotchPanelController.estimatedExpandedHeight(barCounts: [2], topInset: 40, pet: true)
+        let frames = NotchGeometry.frames(for: PetStage.notched, expandedHeight: height, placement: .beside)
+        let zones = PetLayout.zones(frames: frames, aggregate: store.aggregate, showEars: true, fiveHour: nil)
+        var feeling = PetFeelingReels.rubbing(feet: zones.panel.anchor, scale: Double(zones.panel.scale))
+        feeling.reel.script.dock = [PetDockChange(t: -60, kind: .expand)]
+        let rig = PetRig()
+        let crop = CGRect(x: 0, y: 0, width: 472, height: 150)
+        for n in 0..<Int(feeling.reel.duration * 60) {
+            let t = Double(n) / 60
+            let words = PetPanelStage.words()
+            if let header = feeling.words(t) { words.header = header }
+            let scene = PetPanelStage.Scene(frames: frames, store: store, clock: PanelClock(now: { now }),
+                                            pet: feeling.reel.script.pose(rig, at: t, zones: zones), words: words, progress: 1,
+                                            crop: crop, pointer: feeling.reel.pointer(at: t))
+            try PetStage.writePNG(try PetStage.image(scene, scale: 2), to: dir.appendingPathComponent(String(format: "f%04d.png", n)))
+        }
     }
 
     // MARK: Sheets
@@ -100,7 +145,6 @@ final class PetShowreelTests: XCTestCase {
         cells.append(try cell(.boop(giggle: true), 0.6, "boop: the giggle"))
         cells.append(try cell(.celebrate(.streak(days: 7)), 0.75, "celebrate: a streak"))
         cells.append(try cell(.celebrate(.goodWeek), 0.6, "celebrate: a good week's drum"))
-        cells.append(try cell(.freshWindow, 0.6, "fresh window: a hop"))
         cells.append(try cell(.fallAsleep, 0.5, "fall asleep: the yawn", left: 100))
         cells.append(try cell(.fallAsleep, 1.45, "fall asleep: the head lolls", left: 100))
         cells.append(try cell(.fallAsleep, 2.5, "fall asleep: the curl", left: 100))

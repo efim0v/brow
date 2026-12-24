@@ -122,9 +122,35 @@ struct PetRigPoser {
     var segmentIndex: Int? { PetRigTimeline.index(timeline.segments, at: t) }
 
     func frame() -> PetFrame {
+        let beat = PetRigBeat(segments: timeline.segments, index: segmentIndex, t: t)
+        let (body, box) = pet(beat)
+
+        // 7. Particles and the food.
+        let extras = PetRigParticles.make(body: body, beat: beat, scene: self)
+
+        var frame = PetFrame(pet: body)
+        frame.particles = extras.particles
+        frame.bead = extras.bead
+        frame.glint = extras.glint
+        frame.doorLight = extras.door
+        frame.bodyBox = body.opacity > 0.001 ? box ?? PetBodyGeometry(body).box() : .null
+        frame.canvas = Self.canvas(for: body, extras: extras.points)
+        if case .side(let edge) = zone.den { frame.denEdge = edge }
+        let guards = PetLayout.guards(zone)
+        frame.guardMinX = guards.min
+        frame.guardMaxX = guards.max
+        frame.foodSource = zone.foodSource
+        frame.foodDot = zone.foodDot
+        frame.motion = motion
+        return frame
+    }
+
+    /// The pet itself, layers 1 to 6: all of the frame but its particles and its food. `box` is
+    /// `PetBodyGeometry.box` of that body when the zone clamp ended on it, nil when it still has to be
+    /// measured: it is the dearest part of a pose.
+    func pet(_ beat: PetRigBeat) -> (body: PetBody, box: CGRect?) {
         let segments = timeline.segments
-        let index = segmentIndex
-        let beat = PetRigBeat(segments: segments, index: index, t: t)
+        let index = beat.index
         var posture = PetRigTimeline.posture(segments, index: index, at: t, scene: self)
         if motion.reduceMotion { posture.breathAmp *= PetTuning.Reduced.breath }
 
@@ -176,35 +202,19 @@ struct PetRigPoser {
             body.footR -= 0.6 * flight.airborne
         }
 
+        PetRigExpression.raise(&body)
+
         // 6. Constraints.
         if motion.reduceMotion { PetRigConstraints.reduce(&body) }
         let hiding = PetRigGaze.hideStart(scene: self, beat: beat).map { t - $0 < PetRigGaze.hideLength } ?? false
         let den = PetRigActions.denPose(beat) || hiding
-        PetRigConstraints.clamp(&body, zone: zone, allowDen: den, flying: flight != nil && !(flight?.landed ?? true))
+        let box = PetRigConstraints.clamp(&body, zone: zone, allowDen: den,
+                                          flying: flight != nil && !(flight?.landed ?? true))
         if beat.behaviour.isOff { body.opacity = PetRigActions.offOpacity(beat) }
         body.opacity *= PetRigActions.fadeInAfterOff(beat)
         // Over the black of the strip and the panel, drawing the pet fainter is drawing it dimmer.
         body.opacity *= posture.light
-
-        // 7. Particles and the food.
-        let extras = PetRigParticles.make(body: body, beat: beat, scene: self)
-
-        var frame = PetFrame(pet: body)
-        frame.particles = extras.particles
-        frame.bead = extras.bead
-        frame.glint = extras.glint
-        frame.doorLight = extras.door
-        let geometry = PetBodyGeometry(body)
-        frame.bodyBox = body.opacity > 0.001 ? geometry.box() : .null
-        frame.canvas = Self.canvas(for: body, extras: extras.points)
-        if case .side(let edge) = zone.den { frame.denEdge = edge }
-        let guards = PetLayout.guards(zone)
-        frame.guardMinX = guards.min
-        frame.guardMaxX = guards.max
-        frame.foodSource = zone.foodSource
-        frame.foodDot = zone.foodDot
-        frame.motion = motion
-        return frame
+        return (body, box)
     }
 
     /// The pet's own canvas: 64 × 44 pt at scale 1, 128 × 112 at scale 2, centred on the body and grown
@@ -250,13 +260,6 @@ struct PetRigBeat {
             previous = nil
         }
         elapsed = start.isFinite ? t - start : .infinity
-    }
-
-    /// How long this segment lasts: its planned duration, cut short by the next segment.
-    var length: Double? {
-        let own = behaviour.duration
-        if let end, start.isFinite { return min(own ?? .infinity, end - start) }
-        return own
     }
 }
 
@@ -306,13 +309,6 @@ enum PetRigMeter {
         }
         let k = keys[lo]
         return k.value + k.rate * (t - k.t)
-    }
-
-    /// How much light the pet holds: 1 fed to the crown at H = 0, a little overfull below it, a low glow
-    /// at H = 100. A meal's drop (keyed at its swallow) is eased in as the swallowed light splashes into
-    /// the belly, rather than cut; any other jump eases over 0.6 s; Reduce Motion takes it at once.
-    static func fullness(_ keys: [PetMeterKey], segments: [PetSegment], at t: Double, reduceMotion: Bool) -> Double {
-        light(eased(keys, segments: segments, at: t, reduceMotion: reduceMotion))
     }
 
     /// The meter as the body holds it at `t`: a meal's drop eased in at its splash, any other jump over
@@ -404,8 +400,9 @@ enum PetRigConstraints {
 
     /// Keeps the pose inside the zone: the extremes first, then the box. Reach is given up first (the
     /// body slides back), then lift and stretch, then squash's width; den poses may pass the bounds on
-    /// the den's side. Deterministic, at most six passes.
-    static func clamp(_ body: inout PetBody, zone: PetZone, allowDen: Bool, flying: Bool) {
+    /// the den's side. Deterministic, at most six passes. Returns the box of the body as it leaves it, or nil
+    /// where that one was not measured: in flight, or moved by the last pass too.
+    static func clamp(_ body: inout PetBody, zone: PetZone, allowDen: Bool, flying: Bool) -> CGRect? {
         let maxStretch = Double(zone.maxStretch)
         body.squash = PetCurve.clamp(body.squash, PetTuning.Zone.minimumSquash, maxStretch)
         // The speed stretch along the travel, and its squash on contact, keep the hop's limits: the
@@ -420,7 +417,7 @@ enum PetRigConstraints {
         }
         // In flight the hop's own path keeps the pet inside the opening outline; the zone is where it
         // lands, not where it flies.
-        guard !flying else { return }
+        guard !flying else { return nil }
         let bounds = zone.bounds
         for _ in 0..<6 {
             let box = PetBodyGeometry(body).box()
@@ -472,7 +469,8 @@ enum PetRigConstraints {
                 body.girth = max(1, body.girth - 0.02)
                 moved = true
             }
-            if !moved { break }
+            if !moved { return box }
         }
+        return nil
     }
 }

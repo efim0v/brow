@@ -23,13 +23,12 @@ struct ProjectsTab: View {
     @Environment(\.colorSchemeContrast) private var systemContrast
     @Environment(\.renderContrast) private var renderContrast
     private var increased: Bool { (renderContrast ?? systemContrast) == .increased }
-    @Environment(\.groveAccent) private var accent
 
     var body: some View {
         if state.config.projects.isEmpty {
             ProjectsEmptyState(state: state)
         } else {
-            FadingScrollView {
+            FadingScrollView(remembersPlace: true) {
                 list
             }
         }
@@ -47,8 +46,9 @@ struct ProjectsTab: View {
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                         .padding(.top, 4)
                 }
-            } else if !state.listedSuggestions.isEmpty {
-                SuggestedSection(state: state, suggestions: state.listedSuggestions)
+            } else {
+                if let waited = state.questionsIntro() { QuestionsIntroCard(state: state, session: waited) }
+                if !state.listedSuggestions.isEmpty { SuggestedSection(state: state, suggestions: state.listedSuggestions) }
             }
             ForEach(lists.live) { entry in
                 projectSection(entry)
@@ -110,6 +110,17 @@ struct ProjectHeader: View {
     @Environment(\.groveAccent) private var accent
 
     var body: some View {
+        if state.missingProjects.contains(entry.project.id) {
+            HStack(spacing: 8) {
+                header
+                MissingFolderMark(state: state, project: entry.project)
+            }
+        } else {
+            header
+        }
+    }
+
+    private var header: some View {
         Button { state.open(.project(entry.project.id)) } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(entry.project.name)
@@ -274,8 +285,10 @@ struct SuggestionRow: View {
         return Text.joined(parts)
     }
 
-    /// "~/Code/harbor-api · 2 claude sessions · 1 needs you": the path in the middle cut
-    /// short when it is long, the rest whole.
+    static func sessions(_ count: Int) -> String { count > 1 ? " · \(count) sessions" : "" }
+
+    /// "~/Code/harbor-api · 2 sessions · 1 needs you": the path in the middle cut short when it
+    /// is long, the rest whole. That Claude runs there the caption above has said.
     private var place: some View {
         let quiet = PanelWhite.tertiary(increased)
         let count = suggestion.pids.count
@@ -283,8 +296,7 @@ struct SuggestionRow: View {
         return HStack(spacing: 0) {
             Text(state.displayPath(suggestion.path))
                 .lineLimit(1).truncationMode(.middle)
-            Text(" · " + (count == 1 ? "claude running" : "\(count) claude sessions"))
-                .lineLimit(1).fixedSize()
+            Text(Self.sessions(count)).lineLimit(1).fixedSize()
             if waiting > 0 {
                 Text(" · ").lineLimit(1).fixedSize()
                 Text("\(waiting) need\(waiting == 1 ? "s" : "") you")
@@ -330,7 +342,24 @@ struct QuietProjectsSection: View {
         }
     }
 
-    private func row(_ entry: ProjectsListEntry) -> some View {
+    @ViewBuilder private func row(_ entry: ProjectsListEntry) -> some View {
+        if state.missingProjects.contains(entry.project.id) {
+            HStack(spacing: 8) {
+                Text(entry.project.name)
+                    .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Color.white.opacity(0.5))
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 6)
+                MissingFolderMark(state: state, project: entry.project)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .help(entry.project.path)
+        } else {
+            openRow(entry)
+        }
+    }
+
+    private func openRow(_ entry: ProjectsListEntry) -> some View {
         Button { state.open(.project(entry.project.id)) } label: {
             HStack(spacing: 8) {
                 Text(entry.project.name)
@@ -363,6 +392,30 @@ struct QuietProjectsSection: View {
         .buttonStyle(.plain)
         .help(entry.project.path)
         .accessibilityLabel("\(entry.project.name), nothing running")
+    }
+}
+
+/// "folder is missing" and the one thing to do about it, on the row of a project whose
+/// folder is not there.
+struct MissingFolderMark: View {
+    @ObservedObject var state: AppState
+    @Environment(\.colorSchemeContrast) private var systemContrast
+    @Environment(\.renderContrast) private var renderContrast
+    private var increased: Bool { (renderContrast ?? systemContrast) == .increased }
+    let project: ProjectConfig
+
+    static let help = "Takes the project off Brow's list. Nothing on the disk changes."
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("folder is missing").font(.system(size: 11)).foregroundStyle(PanelWhite.tertiary(increased))
+                .lineLimit(1).fixedSize()
+            Button("Remove") { Task { await state.removeMissingProject(id: project.id) } }
+                .buttonStyle(.plain)
+                .font(.system(size: 11, weight: .semibold)).foregroundStyle(PanelWhite.secondary(increased))
+                .help(Self.help)
+                .accessibilityLabel("Remove \(project.name) from the list")
+        }
     }
 }
 
@@ -505,41 +558,24 @@ struct SessionCardBackground: View {
     }
 }
 
-/// An account where a row names it: its host colour as a dot, then its name.
-struct AccountTag: View {
-    @ObservedObject var state: AppState
-    let accountName: String
-
-    var body: some View {
-        HStack(spacing: 4) {
-            if let dot = state.dot(forAccountNamed: accountName) {
-                Circle().fill(dot).frame(width: 5, height: 5)
-            }
-            Text(state.displayName(forAccountNamed: accountName)).foregroundStyle(.secondary).lineLimit(1)
-        }
-    }
-}
-
 /// The state of a session at a glance, by shape before colour: a working arc in the
 /// accent (still under Reduce Motion, turning once every 1.6 s otherwise), a yellow disc
 /// with "!" for a permission to give or "?" for a question, a white ring with a dot when
 /// the turn is the user's, a grey dashed ring when it is closed. The row says the word too.
-struct SessionStatusGlyph: View {
+public struct SessionStatusGlyph: View {
     let status: SessionState
-    var size: CGFloat = 12
+    let size: CGFloat
     @Environment(\.groveAccent) private var accent
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isSnapshotRender) private var isSnapshotRender
     @Environment(\.groveIsShowing) private var isShowing
 
-    /// How often the working arc is drawn as it turns: 30 times a second, not the display's
-    /// 120 — a 12 pt arc looks no smoother for it — and never while the screens are not on
-    /// the screen (`groveIsShowing`): the notch keeps them, invisible, while it is closed.
-    static func spin(showing: Bool) -> (minimumInterval: Double, paused: Bool) {
-        (1.0 / 30, !showing)
+    public init(status: SessionState, size: CGFloat = 12) {
+        self.status = status
+        self.size = size
     }
 
-    var body: some View {
+    public var body: some View {
         ZStack {
             switch status {
             case .working:
@@ -547,11 +583,8 @@ struct SessionStatusGlyph: View {
                 if reduceMotion || isSnapshotRender {
                     arc
                 } else {
-                    let spin = Self.spin(showing: isShowing)
-                    TimelineView(.animation(minimumInterval: spin.minimumInterval, paused: spin.paused)) { context in
-                        let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
-                        arc.rotationEffect(.degrees(turn * 360))
-                    }
+                    // The notch keeps its screens, invisible, while it is closed.
+                    TurningArc(color: accent, isTurning: isShowing).allowsHitTesting(false)
                 }
             case .needsPermission, .asksYou:
                 Circle().fill(SessionColors.needsYou)

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Brow: Claude Code usage limits of all accounts in the notch</title>
-<meta name="description" content="Free, open-source macOS app: 5-hour and weekly Claude Code limits for one account or many, in the MacBook notch, with reset times and a reset calendar.">
+<meta name="description" content="Free, open-source macOS app: Claude Code limits of every account in the MacBook notch, and one place for the questions your sessions ask.">
 <link rel="canonical" href="https://efimov.page/brow/">
 <link rel="alternate" hreflang="en" href="https://efimov.page/brow/">
 <link rel="alternate" hreflang="ru" href="https://efimov.page/brow/ru/">
@@ -26,17 +26,17 @@
 <meta property="og:locale:alternate" content="zh_CN">
 <meta property="og:url" content="https://efimov.page/brow/">
 <meta property="og:title" content="Brow: Claude Code usage limits of all accounts in the notch">
-<meta property="og:description" content="See the 5-hour and weekly limits of every Claude Code account in the MacBook notch, and when each resets. Free and open source, for macOS 26 or later.">
+<meta property="og:description" content="See the limits of every Claude Code account in the MacBook notch, and answer the questions of all your sessions in one place. Free and open source, for macOS 26 or later.">
 <meta property="og:image" content="https://efimov.page/brow/og.png">
 <meta property="og:image:type" content="image/png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
-<meta property="og:image:alt" content="Brow: “Claude Code usage limits in the MacBook notch”, next to Brow’s panel with the 5-hour and weekly limits of three Claude Code accounts, one with an Opus limit, and when each resets.">
+<meta property="og:image:alt" content="Brow: “Claude Code limits in the MacBook notch”, next to Brow’s panel with the 5-hour and weekly limits of three Claude Code accounts, one with an Opus limit, and when each resets.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Brow: Claude Code usage limits of all accounts in the notch">
-<meta name="twitter:description" content="See the 5-hour and weekly limits of every Claude Code account in the MacBook notch, and when each resets. Free and open source, for macOS 26 or later.">
+<meta name="twitter:description" content="See the limits of every Claude Code account in the MacBook notch, and answer the questions of all your sessions in one place. Free and open source, for macOS 26 or later.">
 <meta name="twitter:image" content="https://efimov.page/brow/og.png">
-<meta name="twitter:image:alt" content="Brow: “Claude Code usage limits in the MacBook notch”, next to Brow’s panel with the 5-hour and weekly limits of three Claude Code accounts, one with an Opus limit, and when each resets.">
+<meta name="twitter:image:alt" content="Brow: “Claude Code limits in the MacBook notch”, next to Brow’s panel with the 5-hour and weekly limits of three Claude Code accounts, one with an Opus limit, and when each resets.">
 
 <script type="application/ld+json">
 {
@@ -46,88 +46,72 @@
       "@type": "SoftwareApplication",
       "@id": "https://efimov.page/brow/#app",
       "name": "Brow",
-      "description": "A free, open-source macOS app that shows the 5-hour limit, the weekly limit and any model-specific weekly limit of each Claude Code account in the MacBook notch, as percent used, and when each one resets. Workspaces, in the same notch panel, gives each feature of a multi-repo project a folder of git worktrees on one branch, runs parallel Claude Code sessions in them, and shows what each session said last and which agents talk to each other.",
+      "description": "A free, open-source macOS app that shows the usage limits of each Claude Code account in the MacBook notch, as percent used, and when each one resets. In the same panel it collects the questions of all Claude Code sessions in one tree, lets sessions of different accounts write to each other, moves a session to another of the user’s own accounts, and gives each feature of a multi-repo project a folder of git worktrees on one branch.",
       "url": "https://efimov.page/brow/",
       "applicationCategory": "DeveloperApplication",
       "operatingSystem": "macOS 26 or later",
       "processorRequirements": "Apple silicon (arm64)",
       "softwareRequirements": "Claude Code",
-      "softwareVersion": "0.5.1",
-      "releaseNotes": "https://github.com/efim0v/brow/releases/tag/0.5.1",
+      "softwareVersion": "0.6",
+      "releaseNotes": "https://efimov.page/brow/0.6/",
       "downloadUrl": "https://github.com/efim0v/brow/releases/latest/download/Brow.zip",
       "inLanguage": "en",
       "isAccessibleForFree": true,
       "license": "https://www.gnu.org/licenses/gpl-3.0.html",
-      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-      "image": "https://efimov.page/brow/media/hero-still-050.webp",
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "USD"
+      },
+      "image": "https://efimov.page/brow/media/hero-still-060.webp",
       "screenshot": [
         {
           "@type": "ImageObject",
-          "url": "https://efimov.page/brow/media/hero-still-050.webp",
+          "url": "https://efimov.page/brow/media/hero-still-060.webp",
           "width": 1280,
           "height": 800,
           "caption": "Brow’s panel under the MacBook notch with the 5-hour and weekly limits of three Claude Code accounts, one with an Opus limit, and when each resets"
         },
         {
           "@type": "ImageObject",
-          "url": "https://efimov.page/brow/media/calendar-still-050.webp",
+          "url": "https://efimov.page/brow/media/calendar-still-060.webp",
           "width": 1280,
           "height": 800,
           "caption": "Brow’s reset calendar with weekly resets and estimated subscription renewals"
-        },
-        {
-          "@type": "ImageObject",
-          "url": "https://efimov.page/brow/media/settings.webp",
-          "width": 1108,
-          "height": 900,
-          "caption": "Brow’s Accounts settings with an account’s email, tier, folder, token state and launch command"
-        },
-        {
-          "@type": "ImageObject",
-          "url": "https://efimov.page/brow/media/panel-project-050.webp",
-          "width": 1040,
-          "height": 1416,
-          "caption": "Workspaces in Brow’s notch panel: the workspaces of a multi-repo project, each a folder of git worktrees on one branch, one open with its Claude Code sessions"
-        },
-        {
-          "@type": "ImageObject",
-          "url": "https://efimov.page/brow/media/panel-projects-050.webp",
-          "width": 1040,
-          "height": 1416,
-          "caption": "Projects in Brow’s notch panel: each Claude Code session with its state, your newest prompt and Claude’s newest line, the ones that need you first"
-        },
-        {
-          "@type": "ImageObject",
-          "url": "https://efimov.page/brow/media/panel-agents-050.webp",
-          "width": 1040,
-          "height": 1416,
-          "caption": "Agents in Brow’s notch panel: Claude Code sessions, their subagents and an agent team messaging each other, live"
         }
       ],
       "featureList": [
         "The 5-hour limit, the weekly limit and any model-specific weekly limit of each Claude Code account, as percent used",
-        "When each limit resets: a countdown within a day, otherwise the date and time",
-        "A reset calendar with weekly resets and estimated subscription renewals on a month grid",
-        "Copy the command that starts Claude Code as a given account",
-        "Sign in again in that account’s own browser profile",
-        "Add an account in one click",
-        "Limit warnings: a macOS notification when an account passes 80% and 95% of a limit, off by default",
-        "Copy my week: a picture of every account’s limits, ready to paste into a chat or a post",
-        "Tokens of idle accounts kept fresh in the background",
-        "Limits checked every 30 seconds, on wake, when the network comes back and on hover",
-        "Glim, a pet beside the notch that eats what your accounts use; its glow is its hunger meter",
-        "Workspaces: a folder per feature with a git worktree of each repository, all on one branch, for parallel Claude Code sessions across several repositories",
-        "Resume as, Copy to account and Share with all accounts move a Claude Code session to another account, and every account picker shows that account’s limits",
-        "Projects: every Claude Code session by its state and its last exchange, what needs you first, and the folders where Claude Code runs offered as projects",
-        "Agents: a live diagram of the Claude Code sessions, subagents and agent teams on the Mac messaging each other",
-        "The brow command-line tool, also installed as grove: scan, workspaces, sessions, create, graph and doctor"
+        "When each limit resets, and a reset calendar with estimated subscription renewals",
+        "Questions: what all Claude Code sessions ask, in one tree, answered from the notch",
+        "Agents: Claude Code sessions of different accounts write to each other and take turns with shared servers",
+        "Move a Claude Code session to another of your own accounts, with its history, subagents and tasks",
+        "An MCP server and a plugin for Claude Code, so that a session can see its limits and wait for a reset",
+        "Workspaces: a folder per feature with a git worktree of each repository, all on one branch",
+        "Projects: every Claude Code session by its state and its last exchange, what needs you first",
+        "A browser profile per account, and a new sign-in in the right one",
+        "Limit warnings as macOS notifications, off by default",
+        "Glim, a pet beside the notch that eats what your accounts use",
+        "The brow command-line tool"
       ],
       "softwareHelp": [
-        { "@type": "CreativeWork", "name": "Brow in detail", "url": "https://github.com/efim0v/brow/blob/main/docs/brow.md" },
-        { "@type": "CreativeWork", "name": "Workspaces in detail", "url": "https://github.com/efim0v/brow/blob/main/docs/workspaces.md" }
+        {
+          "@type": "CreativeWork",
+          "name": "Brow in detail",
+          "url": "https://github.com/efim0v/brow/blob/main/docs/brow.md"
+        },
+        {
+          "@type": "CreativeWork",
+          "name": "Workspaces in detail",
+          "url": "https://github.com/efim0v/brow/blob/main/docs/workspaces.md"
+        }
       ],
-      "author": { "@id": "https://efimov.page/#person" },
-      "sameAs": ["https://github.com/efim0v/brow"]
+      "author": {
+        "@id": "https://efimov.page/#person"
+      },
+      "sameAs": [
+        "https://github.com/efim0v/brow"
+      ]
     },
     {
       "@type": "SoftwareSourceCode",
@@ -136,15 +120,21 @@
       "codeRepository": "https://github.com/efim0v/brow",
       "programmingLanguage": "Swift",
       "license": "https://www.gnu.org/licenses/gpl-3.0.html",
-      "author": { "@id": "https://efimov.page/#person" },
-      "targetProduct": { "@id": "https://efimov.page/brow/#app" }
+      "author": {
+        "@id": "https://efimov.page/#person"
+      },
+      "targetProduct": {
+        "@id": "https://efimov.page/brow/#app"
+      }
     },
     {
       "@type": "Person",
       "@id": "https://efimov.page/#person",
       "name": "Artem Efimov",
       "url": "https://github.com/efim0v",
-      "sameAs": ["https://github.com/efim0v"]
+      "sameAs": [
+        "https://github.com/efim0v"
+      ]
     },
     {
       "@type": "WebPage",
@@ -152,7 +142,9 @@
       "url": "https://efimov.page/brow/",
       "name": "Brow: Claude Code usage limits of all accounts in the notch",
       "inLanguage": "en",
-      "about": { "@id": "https://efimov.page/brow/#app" }
+      "about": {
+        "@id": "https://efimov.page/brow/#app"
+      }
     }
   ]
 }
@@ -317,11 +309,9 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .tour-row { display: grid; grid-template-columns: 16rem minmax(0, 1fr); gap: 40px; align-items: start; margin-top: 72px; }
 .prose + .tour-row { margin-top: 48px; }
 .tour-row h3 { margin-bottom: 8px; }
-.tour-row p { color: var(--muted); font-size: 1rem; }
-.tour-row p + p { margin-top: 12px; }
+.tour-row > div > p { color: var(--muted); font-size: 1rem; }
+.tour-row > div > p + p { margin-top: 12px; }
 .tour-row + .spec { margin-top: 48px; }
-.settings-shot { max-width: 520px; }
-.settings-shot img { border-radius: 8px; box-shadow: 0 0 0 1px var(--rule); }
 @media (max-width: 860px) {
   .tour-row { grid-template-columns: minmax(0, 1fr); gap: 20px; margin-top: 48px; }
 }
@@ -342,13 +332,13 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 
 /* Comparison: one plain table; on a narrow screen it scrolls sideways in its own box */
 .table-scroll { margin-top: 32px; overflow-x: auto; }
-.compare { width: 100%; min-width: 60rem; border-collapse: separate; border-spacing: 0; font-size: .9375rem; line-height: 1.5; }
+.compare { width: 100%; min-width: 46rem; border-collapse: separate; border-spacing: 0; font-size: .9375rem; line-height: 1.5; }
 .compare th, .compare td { padding: 10px 16px 12px 0; border-top: 1px solid var(--rule); text-align: left; vertical-align: top; }
 .compare th { font-weight: 600; }
-.compare tr > :last-child { padding-right: 0; white-space: nowrap; }
+.compare tr > :last-child { padding-right: 0; }
 .compare tbody tr:last-child > * { border-bottom: 1px solid var(--rule); }
-/* Where the table scrolls (content narrower than 60rem), the tool names stay in view */
-@media (max-width: 1007px) {
+/* Where the table scrolls (content narrower than 46rem), the tool names stay in view */
+@media (max-width: 783px) {
   .compare tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--paper); box-shadow: inset -1px 0 0 var(--rule); }
   .compare tr > :nth-child(2) { padding-left: 12px; }
 }
@@ -397,12 +387,12 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 .faq h3 + p { margin-top: 4px; }
 .faq p + p { margin-top: 10px; }
 
-/* Workspaces: a window brings its own rounded corners, so its hairline follows them;
-   the launch sheet is square and gets the settings shot's frame */
-.window-shot { max-width: 440px; }
-.window-shot img { filter: drop-shadow(0 0 1px var(--window-edge)); }
-.sheet-shot { max-width: 340px; }
-.sheet-shot img { border-radius: 10px; box-shadow: 0 0 0 1px var(--rule); }
+/* A picture of the panel is no larger than the panel itself */
+.shot { max-width: 41.25rem; }
+.shot.tall { max-width: 33.25rem; }
+.shot img { border-radius: 12px; }
+.wide { margin-top: 40px; }
+.new { margin-top: 14px; font-size: 1rem; }
 
 /* Footer */
 .site-footer { color: var(--muted); font-size: .875rem; }
@@ -454,306 +444,94 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <div class="wrap">
       <div class="prose">
         <h1 id="hero-title">Claude Code usage limits for every account, in the MacBook notch</h1>
-        <p class="lead">Brow is a free, open-source macOS app that shows the 5-hour limit, the weekly limit and any model-specific weekly limit of each Claude Code account, as percent used, and when each one resets. It works with one account, which it finds in <code class="nowrap">~/.claude</code> by itself, or with several. And <a href="#workspaces">Workspaces</a>, in the same panel, runs parallel Claude Code sessions on a product split across several repositories.</p>
+        <p class="lead">Brow is a small Mac app. It shows how much each of your Claude Code accounts has used and when the limits reset. It also collects the questions your sessions ask, so you answer them in one place.</p>
+        <p class="new">New in 0.6: <a href="/brow/0.6/">agents that talk across accounts, and every question in one tree</a>.</p>
         <p class="actions">
           <a class="button" href="https://github.com/efim0v/brow/releases/latest/download/Brow.zip">Download Brow</a>
           <a href="https://github.com/efim0v/brow">Source on GitHub</a>
         </p>
         <p class="brew">Or with Homebrew: <code class="select-all nowrap">brew install --cask efim0v/tap/brow</code></p>
       </div>
-      <p class="meta"><span>Free and open source</span>&nbsp;· <span>macOS 26 or later</span>&nbsp;· <span>Apple silicon</span>&nbsp;· <span>Version 0.5.1,</span> <span><time datetime="2026-11-29">29 November 2026</time> (<a href="https://github.com/efim0v/brow/blob/main/CHANGELOG.md">changelog</a>)</span>&nbsp;· <a href="#install">Install notes</a></p>
+      <p class="meta"><span>Free and open source</span>&nbsp;· <span>macOS 26 or later</span>&nbsp;· <span>Apple silicon</span>&nbsp;· <span>Version 0.6 (<a href="https://github.com/efim0v/brow/blob/main/CHANGELOG.md">changelog</a>)</span>&nbsp;· <a href="#install">Install notes</a></p>
 
       <figure class="hero-shot">
-        <picture>
-          <source media="(prefers-reduced-motion: reduce)" srcset="media/hero-still-050.webp" type="image/webp">
-          <img src="media/hero-050.webp" width="1280" height="800" fetchpriority="high" alt="Glim takes a bite as the 5-hour number goes up; hovering the MacBook notch opens Brow’s panel with each Claude Code account’s 5-hour and weekly limits and Glim hops into its header; the launch command of the account with room is copied and Claude Code starts as that account">
-        </picture>
-        <figcaption>Hover the notch: every account’s 5-hour and weekly limits open out of it. Copy an account’s launch command and Claude Code starts as that account. <span class="demo-note">All demos show made-up demo data.</span></figcaption>
+        <img src="media/hero-still-060.webp" data-loop="media/hero-060.webp" width="1280" height="800" fetchpriority="high" alt="Glim takes a bite as the 5-hour number goes up; hovering the MacBook notch opens Brow’s panel with each Claude Code account’s 5-hour and weekly limits and Glim hops into its header; the launch command of the account with room is copied and Claude Code starts as that account">
+        <figcaption>Hover the notch and the limits open out of it. <span class="demo-note">Everything in these pictures is made up.</span></figcaption>
       </figure>
     </div>
   </section>
 
   <section class="section" id="tour" aria-labelledby="tour-title">
     <div class="wrap">
-      <div class="prose">
+      <div class="prose text">
         <h2 id="tour-title">Which Claude account has room, and when each limit resets</h2>
-        <p>With several accounts, Brow shows at a glance which one is close to its limit, which has room, and when each one frees up.</p>
+        <p>One account or six, you see it at a glance: which one is nearly full, which has room, and when each one frees up. A plan without a 5-hour limit just doesn’t show one.</p>
       </div>
-
       <div class="tour-row">
         <div>
-          <h3>Reset times and a reset calendar</h3>
-          <p>Each limit shows when it resets: within a day as a countdown, “resets in 3&nbsp;h 12&nbsp;min”, and further out as a date and time, “resets 22&nbsp;Sep 02:00”.</p>
-          <p>The calendar marks every account’s weekly resets and estimated subscription renewals. Point at a day to see what frees up.</p>
+          <h3>Reset times and a calendar</h3>
+          <p>A reset less than a day away is a countdown. A later one has its date and time.</p>
+          <p>The calendar has the weekly resets of all accounts and the likely renewal dates. Point at a day to see what frees up.</p>
         </div>
         <figure>
-          <picture>
-            <source media="(prefers-reduced-motion: reduce)" srcset="media/calendar-still-050.webp" type="image/webp">
-            <img src="media/calendar-050.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Brow’s reset calendar: each account’s weekly resets and estimated subscription renewals on a month grid; pointing at a day shows which limit resets or which subscription renews">
-          </picture>
+          <img src="media/calendar-still-060.webp" data-loop="media/calendar-060.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Brow’s reset calendar: each account’s weekly resets and estimated subscription renewals on a month grid; pointing at a day shows which limit resets or which subscription renews">
         </figure>
       </div>
-
       <div class="tour-row">
         <div>
-          <h3>Sign in again in that account’s own browser profile</h3>
-          <p>When an account’s sign-in expires, one click next to it starts <code class="nowrap">claude auth login</code> for that account and opens the browser profile that belongs to it, already signed in to that account. Other accounts stay signed in.</p>
+          <h3>Sign in again, in the right browser</h3>
+          <p>When a sign-in has expired, or ends within two days, Brow says so. One click next to the account runs <code>claude auth login</code> and opens its own browser profile. The other accounts stay signed in.</p>
         </div>
         <figure>
-          <picture>
-            <source media="(prefers-reduced-motion: reduce)" srcset="media/signin-still-050.webp" type="image/webp">
-            <img src="media/signin-050.webp" width="1280" height="800" loading="lazy" decoding="async" alt="An expired Claude Code sign-in: one click runs claude auth login for that account and opens its own browser profile, already signed in to claude.ai">
-          </picture>
+          <img src="media/signin-still-060.webp" data-loop="media/signin-060.webp" width="1280" height="800" loading="lazy" decoding="async" alt="An expired Claude Code sign-in: one click runs claude auth login for that account and opens its own browser profile, already signed in to claude.ai">
         </figure>
       </div>
-
       <div class="tour-row">
         <div>
-          <h3>Two numbers beside the notch, or a pill on other displays</h3>
-          <p>Collapsed, Brow shows how much of the 5-hour limit and of the weekly limit is used across your accounts. The dot beside each number turns orange at 70% and red at 90%. Hover and the panel opens.</p>
-          <p>The readouts can also sit in a strip below the notch. On a display without a notch, Brow shows a pill instead.</p>
+          <h3>Two numbers by the notch</h3>
+          <p>That’s all you see until you hover. The dots turn orange at 70% and red at 90%. On a display without a notch, Brow is a small pill at the top.</p>
         </div>
         <figure>
-          <img src="media/notch-050.webp" width="1280" height="240" loading="lazy" decoding="async" alt="Brow collapsed beside the MacBook notch: 54% of the 5-hour limit used across all accounts on the left with Glim beside it, 72% of the weekly limit on the right">
+          <img src="media/notch-060.webp" width="1280" height="240" loading="lazy" decoding="async" alt="Brow beside the MacBook notch: 58% of the 5-hour limit on the left with Glim next to it, 72% of the weekly limit on the right, across all accounts">
         </figure>
       </div>
-
-      <div class="tour-row">
-        <div>
-          <h3>Every account in Settings</h3>
-          <p>Settings → Accounts lists each account with its email, tier, folder, token state and launch command. <strong>Sign in…</strong> adds another account: Brow creates the folder and opens Anthropic’s own sign-in in Terminal.</p>
-        </div>
-        <figure class="settings-shot">
-          <img src="media/settings.webp" width="1108" height="900" loading="lazy" decoding="async" alt="Brow’s Accounts settings: an Add an account row with a Sign in button, then an account card with name, email, tier, folder, token state, launch command and its Workspaces section">
-        </figure>
-      </div>
-    </div>
-  </section>
-
-  <section class="section" id="glim" aria-labelledby="glim-title">
-    <div class="wrap">
-      <div class="prose">
-        <h2 id="glim-title">Glim, a small pet that eats your limits</h2>
-        <p>Glim lives in the black beside the 5-hour readout and eats what your accounts use. When the 5-hour number goes up, a bead of light pops out of it, flies to Glim and is eaten. The number stays as it was.</p>
-      </div>
-
-      <div class="tour-row">
-        <div>
-          <h3>Its glow is its hunger meter</h3>
-          <p>Fed, Glim glows bright; hungry, its light dims. Hours at the Mac without Claude Code make it hungry, then famished, and a hungry Glim looks hopeful, never sad. Fed far past the brim, it is stuffed and pats its belly.</p>
-          <p>Step away for ten minutes and it dozes off. It never gets hungry while you are gone.</p>
-        </div>
-        <figure>
-          <picture>
-            <source media="(prefers-reduced-motion: reduce)" srcset="media/glim-still-050.webp" type="image/webp">
-            <img src="media/glim-050.webp" width="1280" height="305" loading="lazy" decoding="async" alt="Glim beside the MacBook notch eats twice as the 5-hour number goes up, falls asleep when the 5-hour limit reaches 100 %, wakes at the reset, hides behind the camera when the weekly limit reaches 100 % and comes back out at the weekly reset">
-          </picture>
-        </figure>
-      </div>
-
+      <h3 id="features" class="wide">And for each account</h3>
       <dl class="spec">
-        <div>
-          <dt>A used-up limit is a nap</dt>
-          <dd>When the 5-hour limit is used up, Glim falls asleep full, with a small smile, until the window resets. When the weekly limit is used up, it hides in its den behind the camera and comes out at the weekly reset.</dd>
-        </div>
-        <div>
-          <dt>It comes into the panel with you</dt>
-          <dd>Hover the notch and Glim hops into the panel’s header, next to its state, its last meal and a hunger meter. Its eyes follow the pointer, and a click on it boops it.</dd>
-        </div>
-        <div>
-          <dt>It stays out of the way</dt>
-          <dd>Glim never covers a number, makes no sound and sends no notification. It draws only while you can see it, and it follows Reduce Motion. It is on by default; <span class="nowrap">Settings → General</span> → <strong>Show the pet</strong> turns it off.</dd>
-        </div>
-        <div>
-          <dt>It keeps to itself</dt>
-          <dd>Glim sends nothing anywhere and reads no transcripts. To perk up when you start Claude Code, it has macOS tell it when an account’s <code>history.jsonl</code> is written, and it never opens the file.</dd>
-        </div>
+        <div><dt>Limit warnings</dt><dd>A macOS notification at 80% and at 95%, if you want one. Off by default.</dd></div>
+        <div><dt>The launch command</dt><dd>One button copies the line that starts Claude Code as that account.</dd></div>
+        <div><dt>A new account</dt><dd>One click makes the folder and opens Anthropic’s own sign-in.</dd></div>
+        <div><dt>Fresh numbers</dt><dd>Brow checks every 30 seconds and tells you the age of what you see.</dd></div>
+        <div><dt>Copy my week</dt><dd>A picture of your limits for a chat or a post. Names only if you say so, emails never.</dd></div>
       </dl>
     </div>
   </section>
 
-  <section class="section" id="features" aria-labelledby="features-title">
+  <section class="section" id="questions" aria-labelledby="questions-title">
     <div class="wrap">
-      <h2 id="features-title">What Brow does for each account</h2>
-      <dl class="spec">
-        <div>
-          <dt>Every account at a glance</dt>
-          <dd>For each account: the 5-hour limit, the weekly limit and any model-specific weekly limit, as percent used, with the time until each resets.</dd>
-        </div>
-        <div>
-          <dt>A reset calendar</dt>
-          <dd>Weekly resets and estimated subscription renewals on a month grid, so you can see which account frees up when.</dd>
-        </div>
-        <div>
-          <dt>Limit warnings</dt>
-          <dd>Turn them on and Brow posts a macOS notification when an account passes 80% and 95% of a limit, once per level until it resets. Off by default.</dd>
-        </div>
-        <div>
-          <dt>Copy my week</dt>
-          <dd>One button copies a picture of your limits, ready to paste into a chat or a post. Accounts are numbered unless you choose to show their names, and emails never appear.</dd>
-        </div>
-        <div>
-          <dt>Copy the launch command</dt>
-          <dd>One button copies the command that starts Claude Code as that account.</dd>
-        </div>
-        <div>
-          <dt>Sign in again, in that account’s own browser</dt>
-          <dd>Each account gets a separate browser profile, with its own cookies, history and saved logins, so signing in to one never disturbs another. A second button opens that profile directly.</dd>
-        </div>
-        <div>
-          <dt>Add an account in one click</dt>
-          <dd>Brow creates the account folder and opens Anthropic’s own sign-in flow.</dd>
-        </div>
-        <div>
-          <dt>Tokens kept fresh</dt>
-          <dd>Brow renews each account’s token in the background, so the numbers do not go stale, also while Claude Code sessions sit open in that account. A session at work gets the first go.</dd>
-        </div>
-        <div>
-          <dt>Checked every 30 seconds</dt>
-          <dd>Brow checks the limits every 30 seconds, again when the Mac wakes or the network comes back, and on hover when the numbers on screen are older than 30 seconds. The panel says how old they are.</dd>
-        </div>
-      </dl>
-      <p class="spec-note">Separate browser profiles need Google Chrome, Chromium, Brave or Edge. Without one of them, links open in your default browser, with no isolation. More on pacing, refresh and layout options is in <a href="https://github.com/efim0v/brow/blob/main/docs/brow.md">Brow in detail</a>.</p>
+      <div class="prose text">
+        <h2 id="questions-title">Every question in one tree</h2>
+        <p>When a session needs a decision, it leaves the question in Brow and does something else meanwhile.</p>
+          <p>The tree opens from the notch over nearly the whole screen: your projects, the branches, and under each branch what is asked and what is being done. You answer right there. The answer goes back to the session that asked.</p>
+          <p>Permission prompts stay in the terminal. Brow shows you which one.</p>
+      </div>
+      <figure class="wide">
+        <img src="media/question-still-060.webp" data-loop="media/question-060.webp" width="1280" height="800" loading="lazy" decoding="async" alt="Glim waves: a session has a question. The panel opens and grows into the tree of all projects. The question “Keep the 25 MB limit, or raise it for video?” opens beside it, gets the answer Claude suggests, and the session goes back to work">
+        <figcaption>Claude Code’s own <a href="https://code.claude.com/docs/en/agent-view">agent view</a> shows which of your background sessions needs you, for one account folder at a time. This tree has all accounts in it. <a href="/brow/0.6/">See how questions work in Brow 0.6</a>.</figcaption>
+      </figure>
     </div>
   </section>
 
-  <section class="section" id="accounts" aria-labelledby="accounts-title">
+  <section class="section" id="agents" aria-labelledby="agents-title">
     <div class="wrap">
       <div class="prose text">
-        <h2 id="accounts-title">Several Claude Code accounts on one Mac</h2>
-        <p>Claude Code keeps each account in its own configuration folder: <code class="nowrap">~/.claude</code> for the default account, and any other folder you point <code class="nowrap">CLAUDE_CONFIG_DIR</code> at. <a href="https://code.claude.com/docs/en/authentication#log-in-with-multiple-accounts">Anthropic’s documentation</a> describes this as the way to stay signed in to several accounts at once, such as a work and a personal one.</p>
-        <p>Brow reads <code class="nowrap">~/.claude</code> and every folder in <code class="nowrap">~/.claude-accounts/</code>. In <span class="nowrap">Settings → Accounts</span>, <strong>Sign in…</strong> creates the next free folder, <code class="nowrap">~/.claude-accounts/account-N</code>, and starts <code class="nowrap">claude auth login</code> for it in Terminal; <strong>Existing folder…</strong> adds a folder you already use. Each account then has a button that copies its launch command, such as <code>CLAUDE_CONFIG_DIR='…' BROWSER='…' claude</code>, so Claude Code starts as that account and opens links in that account’s browser profile.</p>
-        <p>Each folder keeps its own sign-in. Claude Code stores it in the macOS Keychain under a name tied to the folder: <code>Claude Code-credentials</code> for <code class="nowrap">~/.claude</code>, <code>Claude Code-credentials-&lt;hash&gt;</code> for any other folder. Check Anthropic’s <a href="https://www.anthropic.com/legal/consumer-terms">Consumer Terms</a> for your plans.</p>
-        <p>Step by step: <a href="/brow/multiple-claude-accounts/">Use multiple Claude Code accounts on one Mac</a>. When one account runs out, Workspaces carries a session over to another: <a href="/brow/move-session-to-another-account/">Continue a Claude Code session on another account</a>.</p>
+        <h2 id="agents-title">Agents that talk across accounts</h2>
+        <p>Claude Code sessions can already write to each other, as long as they run on the same account. Brow connects your accounts.</p>
+          <p>They can ask each other things and take turns on a shared server. You see who has it and until when.</p>
       </div>
-    </div>
-  </section>
-
-  <section class="section" id="compare" aria-labelledby="compare-title">
-    <div class="wrap">
-      <div class="prose">
-        <h2 id="compare-title">How Brow compares with /usage, ccusage and menu-bar trackers</h2>
-        <p>There are several ways to see Claude Code usage. The first three rows come from Anthropic’s documentation, the others from each tool’s own site or README.</p>
-      </div>
-      <div class="table-scroll" role="region" aria-labelledby="compare-title" tabindex="0">
-        <table class="compare">
-          <thead>
-            <tr>
-              <th scope="col">Tool</th>
-              <th scope="col">What it shows</th>
-              <th scope="col">Where it lives</th>
-              <th scope="col">Several Claude accounts at once</th>
-              <th scope="col">Other providers</th>
-              <th scope="col">Platforms</th>
-              <th scope="col">Licence, price</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row"><a href="https://code.claude.com/docs/en/costs"><code>/usage</code> in Claude Code</a></th>
-              <td>Plan usage bars for the signed-in account</td>
-              <td>Inside Claude Code</td>
-              <td>No: the account the session runs as</td>
-              <td>—</td>
-              <td>Wherever Claude Code runs</td>
-              <td>Part of Claude Code</td>
-            </tr>
-            <tr>
-              <th scope="row"><a href="https://support.claude.com/en/articles/17007452-what-is-a-limit-reset">claude.ai Settings → Usage</a></th>
-              <td>Usage of the signed-in account</td>
-              <td>Web, Claude Desktop</td>
-              <td>No</td>
-              <td>—</td>
-              <td>Browser, Claude Desktop</td>
-              <td>Part of Claude</td>
-            </tr>
-            <tr>
-              <th scope="row"><a href="https://code.claude.com/docs/en/statusline">Status line <code>rate_limits</code></a></th>
-              <td>5-hour and 7-day percent used and reset time, for your own status-line script; Pro and Max only</td>
-              <td>Claude Code status line</td>
-              <td>No: the session’s account</td>
-              <td>—</td>
-              <td>Wherever Claude Code runs</td>
-              <td>Part of Claude Code</td>
-            </tr>
-            <tr>
-              <th scope="row"><a href="https://ccusage.com/">ccusage</a></th>
-              <td>Token usage and estimated cost from local usage logs</td>
-              <td>Terminal</td>
-              <td>Not stated</td>
-              <td>Codex, OpenCode, Gemini CLI and others</td>
-              <td>Not stated</td>
-              <td>MIT, free</td>
-            </tr>
-            <tr>
-              <th scope="row"><a href="https://github.com/Maciek-roboblog/Claude-Code-Usage-Monitor">Claude Code Usage Monitor</a></th>
-              <td>Terminal monitor of tokens, messages and cost, with predictions</td>
-              <td>Terminal</td>
-              <td>Scans several config folders; no side-by-side view described</td>
-              <td>Not stated</td>
-              <td>Python 3.9+; install commands for macOS, Linux and Windows</td>
-              <td>MIT, free</td>
-            </tr>
-            <tr>
-              <th scope="row"><a href="https://codexbar.app/">CodexBar</a></th>
-              <td>Usage windows, credits, costs and resets per provider</td>
-              <td>macOS menu bar, plus a CLI and widgets</td>
-              <td>Not stated</td>
-              <td>Many, including Codex, Cursor and Gemini</td>
-              <td>macOS 14+; the CLI also on Linux</td>
-              <td>MIT, free</td>
-            </tr>
-            <tr>
-              <th scope="row"><a href="https://claudetracker.com/">Claude Tracker</a></th>
-              <td>Claude 5-hour, weekly and per-model usage; threshold notifications</td>
-              <td>Menu bar, plus a HUD at the notch</td>
-              <td>Yes, “every account at once”</td>
-              <td>Not stated</td>
-              <td>macOS 14+, Apple silicon and Intel</td>
-              <td>MIT, free</td>
-            </tr>
-            <tr>
-              <th scope="row"><a href="https://u4c.fi5h.xyz/">Usage4Claude</a></th>
-              <td>Claude and Codex 5-hour, weekly and extra usage; notifications</td>
-              <td>Menu bar</td>
-              <td>Several accounts, switched from the menu bar</td>
-              <td>Codex</td>
-              <td>macOS 13+, Intel and Apple silicon</td>
-              <td>MIT, free</td>
-            </tr>
-            <tr>
-              <th scope="row"><a href="https://claudebar.tddworks.com/">ClaudeBar</a></th>
-              <td>Quotas of many AI coding tools; notifications at warning levels and resets</td>
-              <td>Menu bar</td>
-              <td>Not stated</td>
-              <td>Many, including Codex, Gemini and Copilot</td>
-              <td>macOS 15+</td>
-              <td>Apache-2.0, free</td>
-            </tr>
-            <tr>
-              <th scope="row">Brow</th>
-              <td>5-hour, weekly and model-specific weekly limits per account; reset times; a reset calendar; a browser profile per account; limit warnings</td>
-              <td>Beside the MacBook notch; a pill on other displays</td>
-              <td>Yes, side by side</td>
-              <td>Claude only</td>
-              <td>macOS 26+, Apple silicon</td>
-              <td>GPL-3.0, free</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <p class="table-note small">Checked on <time datetime="2026-10-13">13 October 2026</time>. “Not stated” means the tool’s own page does not say. Claude Tracker is the new name of Claude Usage Tracker.</p>
-      <div class="prose text">
-        <ul class="reqs">
-          <li>Want the numbers inside Claude Code: <code>/usage</code>, or a status-line script on Pro and Max.</li>
-          <li>Want token and cost reports: ccusage.</li>
-          <li>Want a terminal dashboard with predictions: Claude Code Usage Monitor.</li>
-          <li>Use Codex, Gemini or other providers too: CodexBar or ClaudeBar.</li>
-          <li>Need an Intel Mac or an older macOS: Usage4Claude (macOS 13+) or Claude Tracker (macOS 14+).</li>
-          <li>Want several Claude accounts side by side at the notch, with a reset calendar and a browser profile per account: Brow.</li>
-        </ul>
-        <p>Brow’s own limits: it covers Claude only; it needs macOS 26 or later, and the prebuilt app is Apple silicon only; and the build is not notarized, so the first launch needs <strong>Open Anyway</strong>.</p>
-      </div>
+      <figure class="wide shot">
+        <img src="media/panel-agents-060.webp" width="1320" height="1016" loading="lazy" decoding="async" alt="The Agents tab in Brow: checkout-redesign has the server test-box for 24 more minutes and media-upload is next, offline-maps has staging for 11. Below, two messages between sessions on different accounts">
+        <figcaption><a href="/brow/claude-code-sessions-different-accounts/">Can Claude Code sessions on two accounts talk to each other?</a> I tried it without Brow.</figcaption>
+      </figure>
     </div>
   </section>
 
@@ -761,73 +539,88 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <div class="wrap">
       <div class="prose text">
         <h2 id="workspaces-title">Workspaces: parallel Claude Code sessions across several repositories</h2>
-        <p>Brow tells you which account has room; Workspaces moves the work there. It is the Projects and Agents sides of the notch panel, behind a switch at its top: Grove, which used to be a separate app, is now part of Brow.</p>
-        <p>Claude Code works best when it sees the whole product in one folder. When the product is split across repositories, parallel sessions trip over branches: one checks out a branch in the server repository, and another, working on a different feature, is suddenly looking at the wrong code. Workspaces gives each feature a folder of its own, with a git worktree of each repository you pick, all on one branch. Claude Code starts there and sees the whole product, and no session can switch the branch under another.</p>
+        <p>With several repositories, one session switches a branch and another is suddenly looking at the wrong code.</p>
+          <p>A workspace is a folder for one feature. It holds a git worktree of each repository you need, all on one branch. Claude Code starts there and sees the whole product.</p>
       </div>
-
       <div class="tour-row">
         <div>
           <h3>One branch across every repository</h3>
-          <p>A new workspace takes a name and a click. Brow runs <code class="nowrap">git worktree add</code> in each repository, names the branch from your template, <code class="nowrap">feat/{name}</code> by default, seeds shared files such as <code>CLAUDE.md</code> and runs the post-create hooks you set. A workspace can fork from another one, and each shows its branches, its uncommitted changes and its Claude Code sessions.</p>
-          <p>The Graph and Stats tabs show each repository’s commit graph and the lines of code across the project.</p>
+          <p>Type a name, press Create. Brow makes the worktrees and the branch, brings your <code>CLAUDE.md</code> along and runs your setup script.</p>
+          <p><a href="/brow/multiple-repositories/">Run Claude Code across multiple repositories</a>, step by step, also with plain git.</p>
         </div>
-        <figure class="window-shot">
-          <img src="media/panel-project-050.webp" width="1040" height="1416" loading="lazy" decoding="async" alt="A project called acme-shop in Brow’s notch panel: its workspaces in a tree, media-upload open with worktrees of acme_client and acme_server on feat/media-upload, its two Claude Code sessions, and the New session, Resume, cmux and Child buttons">
+        <figure class="shot">
+          <img src="media/panel-project-060.webp" width="1320" height="1416" loading="lazy" decoding="async" alt="The project acme-shop in Brow with its workspaces. In media-upload there is a worktree of acme_client and one of acme_server, both on feat/media-upload, and a session with two questions">
         </figure>
       </div>
-
-      <div class="tour-row">
+      <div class="tour-row" id="move">
         <div>
-          <h3>Move a session to the account with room</h3>
-          <p>Each session has a menu. <strong>Resume as</strong> continues the session under another account without copying it. <strong>Copy to account</strong> copies it in full, even into an account that is in use. <strong>Share with all accounts</strong> makes it visible to every linked account.</p>
-          <p>Every account picker shows that account’s 5-hour and weekly use as the notch last read it, under the name you gave it in <span class="nowrap">Settings → Accounts</span>.</p>
+          <h3>Move a session to another account</h3>
+          <p>Open the ⋯ menu on a session, choose <strong>Move to</strong>, and it goes on under another of your accounts. History, subagents and tasks come along. The original stays where it was.</p>
+          <p>You can also list the accounts for a session, in your order. Then one button takes it to the next. Nothing moves until you click.</p>
+          <p><a href="/brow/move-session-to-another-account/">Move a session to another account</a>, with a table of what goes along.</p>
         </div>
-        <figure class="window-shot">
-          <img src="media/panel-resume-050.webp" width="1040" height="1416" loading="lazy" decoding="async" alt="Resume with options in Brow’s notch panel, for a session in checkout-promo-codes: Personal, Work and Team, each with its 5-hour and weekly use, Work at 78% and 61%; open in cmux or Terminal, the model, the effort and Skip permission prompts">
+        <figure class="shot tall">
+          <img src="media/panel-moving-060.webp" width="1064" height="1416" loading="lazy" decoding="async" alt="A session moves from the Work account, 96% used, to Personal: Brow has checked it, ended it on Work and is starting it on Personal">
         </figure>
       </div>
-
-      <div class="tour-row">
-        <div>
-          <h3>What each session said last</h3>
-          <p><strong>Projects</strong> lists every Claude Code session by its state, such as needs permission, asks you, working or your turn, with your newest prompt and Claude’s newest line. What needs you comes first, and the number on the switch counts it. Folders where Claude Code runs that are no project yet are offered as projects.</p>
-          <p>The previews come from the end of each transcript and stay on your Mac. <span class="nowrap">Settings → Workspaces</span> → <strong>Show message previews</strong> turns them off for sharing your screen.</p>
-        </div>
-        <figure class="window-shot">
-          <img src="media/panel-projects-050.webp" width="1040" height="1416" loading="lazy" decoding="async" alt="Projects in Brow’s notch panel: two suggested folders with Add, then acme-shop’s sessions, one that needs permission to run a command, one asking a question and one working, each with your newest prompt and Claude’s newest line, and field-notes with a session asking you">
-        </figure>
-      </div>
-
-      <div class="tour-row">
-        <div>
-          <h3>Who talks to whom</h3>
-          <p><strong>Agents</strong> draws the Claude Code agents on this Mac as they message each other: sessions joined by arcs, each one’s subagents and agent-team members under it, and every message as a light that runs from the sender to the receiver. Under the picture, the last ten minutes are listed.</p>
-          <p>It reads only what Claude Code already writes, only while the panel is open, and never joins a conversation.</p>
-        </div>
-        <figure class="window-shot">
-          <img src="media/panel-agents-050.webp" width="1040" height="1416" loading="lazy" decoding="async" alt="Agents in Brow’s notch panel: the sessions harbor, atlas and quill joined by arcs, a message on its way from atlas to harbor, the subagents probe, lumen and scout and the teammate reviewer under their sessions, and the messages of the last ten minutes">
-        </figure>
-      </div>
-
       <dl class="spec">
-        <div>
-          <dt>Where to find it</dt>
-          <dd>In the notch panel: while Workspaces is on, a switch at its top goes between <strong>Limits</strong>, <strong>Projects</strong> and <strong>Agents</strong>. Workspaces stays off until you turn it on in <span class="nowrap">Settings → Workspaces</span> and add a project. <strong>Show Projects</strong> in Brow’s menu and opening Brow again from Finder or Spotlight open the panel on Projects.</dd>
-        </div>
-        <div>
-          <dt>The <code>brow</code> command-line tool</dt>
-          <dd><code>scan</code>, <code>workspaces</code>, <code>sessions</code>, <code>create</code>, <code>graph</code> and <code>doctor</code>, each with <code>--json</code>. Install it with <code class="nowrap">brew install efim0v/tap/brow-cli</code>. It keeps <code>grove</code> as a second name, so scripts written for Grove’s tool work unchanged.</dd>
-        </div>
-        <div>
-          <dt>cmux or Terminal.app</dt>
-          <dd>Sessions open in <a href="https://cmux.dev">cmux</a>, which is recommended, or, from the New session and Resume with options form, in Terminal.app. A workspace is an ordinary folder, so you can also start Claude Code in it from any terminal.</dd>
-        </div>
-        <div>
-          <dt>Coming from Grove</dt>
-          <dd>Brow finds your Grove projects, accounts and settings and runs them in Workspaces. Quit Grove.app first: while it runs, Workspaces waits. <a href="https://github.com/efim0v/brow#coming-from-grove">What changes</a>.</dd>
-        </div>
+        <div><dt>What each session said last</dt><dd>Projects lists every session with your last question and Claude’s last answer. The ones that need you are first. Click one for its tokens and its subagents.</dd></div>
+        <div><dt>Agents see their own limits</dt><dd>Tell Claude “go evenly, don’t run into the weekly limit”. It asks Brow how much is left, and it can wait for a reset. That’s a small MCP server inside the app.</dd></div>
+        <div><dt>The <code>brow</code> command</dt><dd>Workspaces, sessions, moves and turns from the terminal: <code class="nowrap">brew install efim0v/tap/brow-cli</code>. <a href="https://github.com/efim0v/brow/blob/main/docs/workspaces.md">Workspaces in detail</a>.</dd></div>
+        <div><dt>Coming from Grove</dt><dd>Grove is part of Brow now, and your projects come along. <a href="https://github.com/efim0v/brow#coming-from-grove">What changes</a>.</dd></div>
       </dl>
-      <p class="spec-note">Step by step: <a href="/brow/multiple-repositories/">Run Claude Code across multiple repositories</a> and <a href="/brow/move-session-to-another-account/">Continue a Claude Code session on another account</a>. More in <a href="https://github.com/efim0v/brow/blob/main/docs/workspaces.md">Workspaces in detail</a>.</p>
+    </div>
+  </section>
+
+  <section class="section" id="glim" aria-labelledby="glim-title">
+    <div class="wrap">
+      <div class="prose text">
+        <h2 id="glim-title">Glim, a small pet that eats your limits</h2>
+        <p>Glim lives in the black beside the notch. When the number goes up, a bead of light pops out, and Glim eats it. A used-up limit is a nap until the reset. Rub it too long and it gets angry. It never covers a number and makes no sound, and Settings can send it away.</p>
+      </div>
+      <figure class="wide">
+        <img src="media/glim-still-060.webp" data-loop="media/glim-060.webp" width="1280" height="305" loading="lazy" decoding="async" alt="Glim beside the MacBook notch eats twice as the 5-hour number goes up, falls asleep when the 5-hour limit reaches 100%, wakes at the reset, hides behind the camera when the weekly limit reaches 100% and comes back out at the weekly reset">
+      </figure>
+    </div>
+  </section>
+
+  <section class="section" id="accounts" aria-labelledby="accounts-title">
+    <div class="wrap">
+      <div class="prose text">
+        <h2 id="accounts-title">Several Claude Code accounts on one Mac</h2>
+        <p>Claude Code keeps each account in a folder of its own: <code class="nowrap">~/.claude</code>, or any folder you name in <code class="nowrap">CLAUDE_CONFIG_DIR</code>. That’s <a href="https://code.claude.com/docs/en/authentication#log-in-with-multiple-accounts">Anthropic’s own way</a> to stay signed in to several accounts. Brow finds <code class="nowrap">~/.claude</code> and everything in <code class="nowrap">~/.claude-accounts/</code>.</p>
+          <p>Brow is for accounts that are all yours. It does not raise any limit, and <a href="https://www.anthropic.com/legal/consumer-terms">Anthropic’s terms</a> apply to each account.</p>
+          <p>Step by step: <a href="/brow/multiple-claude-accounts/">Use multiple Claude Code accounts on one Mac</a>.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="compare" aria-labelledby="compare-title">
+    <div class="wrap">
+      <div class="prose text">
+        <h2 id="compare-title">How Brow compares with /usage, ccusage and menu-bar trackers</h2>
+        <p>There are other good ways to see your usage. On an Intel Mac or an older macOS, look at Usage4Claude or Claude Tracker. For Codex or Gemini, at CodexBar or ClaudeBar. Brow knows only Claude.</p>
+      </div>
+      <div class="table-scroll" role="region" aria-labelledby="compare-title" tabindex="0">
+        <table class="compare">
+          <thead>
+            <tr><th scope="col">Tool</th><th scope="col">Several Claude accounts at once</th><th scope="col">What it shows</th><th scope="col">Where it lives</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row"><a href="https://code.claude.com/docs/en/costs"><code>/usage</code> in Claude Code</a></th><td>No: the account the session runs as</td><td>Plan usage bars for the signed-in account</td><td>Inside Claude Code</td></tr>
+            <tr><th scope="row"><a href="https://support.claude.com/en/articles/17007452-what-is-a-limit-reset">claude.ai Settings → Usage</a></th><td>No</td><td>Usage of the signed-in account</td><td>Web, Claude Desktop</td></tr>
+            <tr><th scope="row"><a href="https://code.claude.com/docs/en/statusline">Status line <code>rate_limits</code></a></th><td>No: the session’s account</td><td>5-hour and 7-day percent used and reset time, for your own status-line script; Pro and Max only</td><td>Claude Code status line</td></tr>
+            <tr><th scope="row"><a href="https://ccusage.com/">ccusage</a></th><td>Not stated</td><td>Token usage and estimated cost from local usage logs</td><td>Terminal</td></tr>
+            <tr><th scope="row"><a href="https://github.com/Maciek-roboblog/Claude-Code-Usage-Monitor">Claude Code Usage Monitor</a></th><td>Scans several config folders; no side-by-side view described</td><td>Terminal monitor of tokens, messages and cost, with predictions</td><td>Terminal</td></tr>
+            <tr><th scope="row"><a href="https://codexbar.app/">CodexBar</a></th><td>Not stated</td><td>Usage windows, credits, costs and resets per provider</td><td>macOS menu bar, plus a CLI and widgets</td></tr>
+            <tr><th scope="row"><a href="https://claudetracker.com/">Claude Tracker</a></th><td>Yes, “every account at once”</td><td>Claude 5-hour, weekly and per-model usage; threshold notifications</td><td>Menu bar, plus a HUD at the notch</td></tr>
+            <tr><th scope="row"><a href="https://u4c.fi5h.xyz/">Usage4Claude</a></th><td>Several accounts, switched from the menu bar</td><td>Claude and Codex 5-hour, weekly and extra usage; notifications</td><td>Menu bar</td></tr>
+            <tr><th scope="row"><a href="https://claudebar.tddworks.com/">ClaudeBar</a></th><td>Not stated</td><td>Quotas of many AI coding tools; notifications at warning levels and resets</td><td>Menu bar</td></tr>
+            <tr><th scope="row">Brow</th><td>Yes, side by side</td><td>5-hour, weekly and model-specific weekly limits per account; reset times; a reset calendar; a browser profile per account; limit warnings</td><td>Beside the MacBook notch; a pill on other displays</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="table-note small">From each tool’s own page, checked on <time datetime="2026-10-13">13 October 2026</time>. “Not stated” means the page doesn’t say.</p>
     </div>
   </section>
 
@@ -837,48 +630,40 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <div class="install">
         <ol class="steps">
           <li>
-            <h3>Install Brow</h3>
-            <p>With Homebrew:</p>
+            <h3>Install it</h3>
             <pre><code class="select-all">brew install --cask efim0v/tap/brow</code></pre>
-            <p>Or download <a href="https://github.com/efim0v/brow/releases/latest/download/Brow.zip">Brow.zip</a> from the <a href="https://github.com/efim0v/brow/releases/latest">latest release</a>, unzip it and move <code class="nowrap">Brow.app</code> to <code class="nowrap">/Applications</code>.</p>
-            <p>The <code>brow</code> command-line tool installs with <code class="nowrap">brew install efim0v/tap/brow-cli</code>, or comes as <code class="nowrap">brow-cli.zip</code> in the same release. Either way you also get <code>grove</code>, a second name for the same tool.</p>
+            <p>Or download <a href="https://github.com/efim0v/brow/releases/latest/download/Brow.zip">Brow.zip</a>, unzip it and move <code class="nowrap">Brow.app</code> to <code class="nowrap">/Applications</code>.</p>
           </li>
           <li>
             <h3>Allow the first launch</h3>
-            <p>The build is signed ad hoc and is not notarized by Apple, so macOS blocks the first launch, whichever way you installed it.</p>
-            <p>Open <strong>System Settings → Privacy &amp; Security</strong>, find the message about Brow under Security and click <strong>Open Anyway</strong>, then confirm with your login password. The button is there for about an hour after the blocked launch.</p>
+            <p>Apple hasn’t notarized Brow, so macOS stops the first launch.</p>
+          <p>Open <strong>System Settings → Privacy &amp; Security</strong>, find the line about Brow, click <strong>Open Anyway</strong> and enter your password. The button is there for about an hour.</p>
           </li>
           <li>
             <h3>Find it in the notch</h3>
-            <p>Brow has no Dock icon: hover the notch to open the panel. The ⚙ in the panel opens Settings, and <strong>Launch at login</strong> is in Settings → General.</p>
-            <p>If macOS withholds an account’s Keychain item, that account shows an orange key. Click it and choose <strong>Always Allow</strong>.</p>
-            <p>To start using Workspaces, open <span class="nowrap">Settings → Workspaces</span>, turn it on and add a project. The panel then has <strong>Projects</strong> and <strong>Agents</strong> beside <strong>Limits</strong>.</p>
+            <p>There’s no Dock icon. Hover the notch, and the ⚙ in the panel opens Settings.</p>
+          <p>An orange key next to an account means macOS holds its sign-in back. Click it and choose <strong>Always Allow</strong>.</p>
+          <p>Projects: <span class="nowrap">Settings → Workspaces</span>. Questions and messages: <span class="nowrap">Settings → Claude</span> → <strong>Let Claude use Brow</strong>. Both are off until you turn them on.</p>
           </li>
         </ol>
         <aside aria-label="Requirements and checks">
           <div id="requirements">
             <h3>Requirements</h3>
             <ul class="reqs">
-              <li>macOS 26 or later</li>
-              <li>A Mac with Apple silicon (the prebuilt app is arm64 only)</li>
+              <li>macOS 26 or later, Apple silicon</li>
               <li><a href="https://claude.com/claude-code">Claude Code</a></li>
-              <li>A MacBook with a notch for the notch layout; other displays show a pill</li>
-              <li>Google Chrome, Chromium, Brave or Edge for separate browser profiles</li>
-              <li>For Workspaces: git, and <a href="https://cmux.dev">cmux</a> (recommended) or Terminal.app</li>
+              <li>Chrome, Chromium, Brave or Edge for a browser profile per account</li>
+              <li>git for Workspaces, and <a href="https://cmux.dev">cmux</a> or Terminal</li>
             </ul>
           </div>
           <div>
             <h3>Check the download</h3>
-            <p>The release includes <code class="nowrap">SHA256SUMS.txt</code>. With it in the folder you downloaded to, run:</p>
+            <p>With <code class="nowrap">SHA256SUMS.txt</code> from the release in the same folder:</p>
             <pre><code>shasum -a 256 -c --ignore-missing SHA256SUMS.txt</code></pre>
-          </div>
-          <div>
-            <h3>Build it yourself</h3>
-            <p>Brow is a Swift package. You need Xcode; the steps are in the <a href="https://github.com/efim0v/brow#build">README</a>.</p>
           </div>
         </aside>
       </div>
-      <p class="licence">Brow is licensed under the <a href="https://github.com/efim0v/brow/blob/main/LICENSE">GNU GPL v3</a>; version 0.2.0 and earlier were released under the MIT License. <a href="https://github.com/efim0v/brow">The source</a>, <a href="https://github.com/efim0v/brow/releases">the releases</a> and <a href="https://github.com/efim0v/brow/issues">the issue tracker</a> are on GitHub.</p>
+      <p class="licence">Brow is free under the <a href="https://github.com/efim0v/brow/blob/main/LICENSE">GNU GPL v3</a>. You can <a href="https://github.com/efim0v/brow#build">build it yourself</a> with Xcode.</p>
     </div>
   </section>
 
@@ -886,40 +671,15 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     <div class="wrap">
       <h2 id="privacy-title">What Brow does on your machine</h2>
       <dl class="facts">
-        <div>
-          <dt>Your token, read from the Keychain</dt>
-          <dd>Brow reads each account’s Claude Code sign-in token from the macOS Keychain and uses it only to call Anthropic’s usage and profile endpoints on <code class="nowrap">api.anthropic.com</code>. Those endpoints are not a documented public API and may change.</dd>
-        </div>
-        <div>
-          <dt>No analytics, no update check</dt>
-          <dd>No token is written to disk or logged, and nothing is sent anywhere else.</dd>
-        </div>
-        <div>
-          <dt>The fallback token refresh is on by default</dt>
-          <dd>If the normal refresh stops working, Brow runs a tiny <code class="nowrap">claude -p</code> request, which spends a little limit and starts that account’s 5-hour window. Turn it off in Settings → Accounts.</dd>
-        </div>
-        <div>
-          <dt>One browser profile per account</dt>
-          <dd>Each is a separate directory under <code>~/Library/Application Support/Brow/browser-profiles/</code>. Brow sets the profile’s name and allows third-party cookies in it so that sign-in works.</dd>
-        </div>
-        <div>
-          <dt>Signing in opens Terminal</dt>
-          <dd>Sign-in runs <code class="nowrap">claude auth login</code> in Terminal, and macOS asks once for permission to control it.</dd>
-        </div>
-        <div>
-          <dt>Settings and readings on disk</dt>
-          <dd>Brow keeps its settings and the last readings in <code>~/Library/Application Support/Brow</code>. It also keeps a pacing record for the usage endpoint, with each account’s last reading, in <code>~/Library/Application Support/Grove/oauth-usage-ledger.json</code>; that folder is Grove’s, which is now part of Brow.</dd>
-        </div>
-        <div>
-          <dt>Glim notices prompts without reading them</dt>
-          <dd>With Glim on, Brow asks macOS to tell it when each account’s <code>history.jsonl</code> is written, so Glim can perk up when you start Claude Code. It never reads the file. Glim’s own state, such as its hunger and the days it was fed, is in <code>~/Library/Application Support/Brow/pet.json</code>.</dd>
-        </div>
-        <div>
-          <dt>Workspaces, only once you turn it on</dt>
-          <dd>It edits an account’s <code>settings.json</code> only if you turn on status-line capture for that account, runs git in your repositories, drives cmux, and keeps a transcript safety net only if you turn that on. To show what runs, it reads Claude Code’s session records, the end of each session’s transcript and, while the panel is open, the messages agents send each other; none of it leaves your Mac. <a href="https://github.com/efim0v/brow#what-brow-does-on-your-machine">The README</a> lists all of it.</dd>
-        </div>
+        <div><dt>It reads your sign-in token</dt><dd>From the macOS Keychain, only to ask Anthropic how much you’ve used. It is never written to disk. The two addresses it asks on <code class="nowrap">api.anthropic.com</code> aren’t a documented API and may change.</dd></div>
+        <div><dt>Nothing else leaves your Mac</dt><dd>No analytics, no update check.</dd></div>
+        <div><dt>Once in a while it uses a little of a limit</dt><dd>If a token can’t be renewed the normal way, Brow runs one tiny <code class="nowrap">claude -p</code> request. You can turn that off in <span class="nowrap">Settings → Accounts</span>.</dd></div>
+        <div><dt>It keeps a few files</dt><dd>Settings, the last readings, questions, answers and the messages between sessions are in <code>~/Library/Application Support/Brow</code>, on your Mac.</dd></div>
+        <div><dt>It adds a plugin to Claude Code, if you say so</dt><dd><strong>Let Claude use Brow</strong> installs it in all your accounts, also ones you add later, with Claude Code’s own command. Untick the ones you want left out. Switch it off and it’s taken out.</dd></div>
+        <div><dt>It ends a session only to move it</dt><dd>And only when you ask. The original conversation stays where it was. Sign-ins are never copied.</dd></div>
+        <div><dt>Workspaces reads and runs git</dt><dd>It reads your transcripts for the last messages and the tokens, and runs git for branches, history and new worktrees. It never deletes a worktree or a branch on its own.</dd></div>
       </dl>
-      <p class="small">Brow is an independent tool, not affiliated with or endorsed by Anthropic.</p>
+      <p class="small">The full list is <a href="https://github.com/efim0v/brow#what-brow-does-on-your-machine">in the README</a>. Brow is an independent tool, not affiliated with or endorsed by Anthropic.</p>
     </div>
   </section>
 
@@ -929,85 +689,27 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
       <div class="faq">
         <div>
           <h3>How do I check my Claude Code usage limits?</h3>
-          <p>In Claude Code, run <code>/usage</code>; Pro and Max subscribers see their plan usage bars there. On claude.ai or in Claude Desktop, open Settings → Usage. Both show the account you are signed in to. Brow shows every account at once, with each limit and when it resets.</p>
+          <p>In Claude Code, type <code>/usage</code>. On claude.ai, open Settings → Usage. Both show the account you are signed in to. Brow shows all of them at once.</p>
         </div>
         <div>
-          <h3>When does the Claude weekly limit reset, and on which day?</h3>
-          <p>Weekly limits reset once every week, on the account’s usual day and time. Brow shows each account’s next reset as a countdown when it is less than a day away, and otherwise as a date and time, for example “resets 22&nbsp;Sep 02:00”. The reset calendar puts every account’s weekly resets on one month grid.</p>
-        </div>
-        <div>
-          <h3>How does the 5-hour limit work?</h3>
-          <p>Paid plans have a session limit that resets every five hours. Brow shows how much of it each account has used and how long until it resets.</p>
+          <h3>When do the limits reset?</h3>
+          <p>The weekly limit resets once a week, on the account’s own day and time. Pro and Max also have a limit that resets every five hours. A <a href="https://support.claude.com/en/articles/17728952-what-is-the-ultra-plan">verified Ultra account</a> doesn’t have that one.</p>
         </div>
         <div>
           <h3>What does “You’ve hit your session limit” mean?</h3>
-          <p>Claude Code shows it when an account has used up its usage window. The message says when the window resets, and switching models with <code>/model</code> does not restore access. “You’ve hit your weekly limit” works the same way. Brow shows which of your other accounts still has room, and one click copies the command that starts Claude Code as that account.</p>
+          <p>The account has used up its five hours. The message says when it resets, and another model won’t help. In an open session, Claude Code can wait and go on by itself after the reset.</p>
         </div>
         <div>
-          <h3>Can I see the limits of several Claude Code accounts at once?</h3>
-          <p>Yes. Brow reads <code class="nowrap">~/.claude</code> and every folder in <code class="nowrap">~/.claude-accounts/</code>, and shows each account’s limits side by side. Claude Code keeps each account in its own configuration folder, chosen with <code class="nowrap">CLAUDE_CONFIG_DIR</code>; see <a href="/brow/multiple-claude-accounts/">Use multiple Claude Code accounts on one Mac</a>.</p>
+          <h3>Can sessions on different accounts message each other?</h3>
+          <p>Not by themselves: they don’t see each other. With Brow they can. <a href="/brow/claude-code-sessions-different-accounts/">What I found when I tried it</a>.</p>
         </div>
         <div>
-          <h3>Can I continue a Claude Code session under another account?</h3>
-          <p>Yes, with Workspaces. In the session’s menu, <strong>Resume as</strong> continues it under another account without copying it, <strong>Copy to account</strong> makes a full copy, and <strong>Share with all accounts</strong> moves it into a store that every linked account can see. Brow refuses a move that would give a session two writers. Step by step: <a href="/brow/move-session-to-another-account/">Continue a Claude Code session on another account</a>.</p>
-        </div>
-        <div>
-          <h3>Can Claude Code work on several repositories at once?</h3>
-          <p><code class="nowrap">--add-dir</code> gives a session more directories, on whatever branch each checkout is on. A workspace puts a git worktree of each repository, all on the feature’s branch, under the folder Claude Code starts in, so parallel sessions never switch each other’s branches. Claude Code’s own <code class="nowrap">--worktree</code> covers the one repository you run it in. Guide: <a href="/brow/multiple-repositories/">Run Claude Code across multiple repositories</a>.</p>
+          <h3>Can I move a session to another account?</h3>
+          <p>Yes, by hand or with a button in Brow. <a href="/brow/move-session-to-another-account/">Here is how, and what goes along</a>.</p>
         </div>
         <div>
           <h3>Does Brow use up my limits?</h3>
-          <p>Only through the fallback token refresh, and you can turn that off. Reading the limits is a request to Anthropic’s usage endpoint, not to a model. An idle account’s token is kept fresh with <code class="nowrap">claude doctor</code>, which makes no model call.</p>
-          <p>The fallback is on by default. When <code class="nowrap">claude doctor</code> did not renew a token in the token’s last 4½ minutes, Brow runs a one-turn <code class="nowrap">claude -p</code> request on Haiku. That spends a sliver of the account’s limit and starts its 5-hour window. It runs at most once every 30 minutes per account. <span class="nowrap">Settings → Accounts</span> → <strong>Allow <code class="nowrap">claude -p</code> fallback</strong> turns it off.</p>
-        </div>
-        <div>
-          <h3>Is Brow a menu bar app? Does it work without a notch?</h3>
-          <p>No. Brow has no Dock icon and no item in the menu bar. The limits sit at the top of the main display: on a MacBook with a notch, two readouts beside the notch or in a strip below it; on a display without a notch, such as an external one, a pill at the top centre. Workspaces, once you turn it on, is in the same panel. If you use Brow for Workspaces only, <span class="nowrap">Settings → General</span> turns the notch off, and Projects opens from Brow’s menu or when you open Brow again.</p>
-        </div>
-        <div>
-          <h3>How do I open Projects?</h3>
-          <p>Hover the notch and pick <strong>Projects</strong> on the switch at the top of the panel; it is there while Workspaces is on. <strong>Show Projects</strong> in Brow’s menu, which the menu bar shows while Brow’s Settings window is in front, and opening Brow again from Finder or Spotlight open the panel on Projects, pinned. With the notch turned off in <span class="nowrap">Settings → General</span>, those two are the way in.</p>
-        </div>
-        <div>
-          <h3>Does Brow send notifications?</h3>
-          <p>Yes, if you turn them on in <span class="nowrap">Settings → General → Notifications</span>: Brow posts a macOS notification when an account passes 80% and 95% of its 5-hour or weekly limit, once per level until the limit resets. The levels can be changed. The dot next to each readout also turns orange at 70% and red at 90%.</p>
-        </div>
-        <div>
-          <h3>Is there a desktop widget?</h3>
-          <p>No. Brow lives at the notch, or in a pill on other displays: hover it to open the panel.</p>
-        </div>
-        <div>
-          <h3>Does Glim use much battery?</h3>
-          <p>It draws only while the screen is on and you are at the Mac: 30 frames a second at rest, 60 to 120 for a second or two while it eats or moves, and nothing when the screen is locked or asleep, when you have been away for ten minutes, or when Glim is off. It follows Reduce Motion.</p>
-        </div>
-        <div>
-          <h3>How often does Brow update the numbers?</h3>
-          <p>It checks them every 30 seconds, again on wake and when the network returns, and on hover when the numbers on screen are older than 30 seconds. Anthropic’s usage endpoint is rate-limited, so a check that comes too soon reuses the last reading. The panel shows how old the numbers are.</p>
-        </div>
-        <div>
-          <h3>Is Brow free and open source?</h3>
-          <p>Yes. Brow is free, and <a href="https://github.com/efim0v/brow">its source is on GitHub</a> under the GNU GPL v3. Version 0.2.0 and earlier were released under the MIT License.</p>
-        </div>
-        <div>
-          <h3>Where does Brow read my token, and does anything leave my Mac?</h3>
-          <p>From the Keychain item Claude Code keeps for each account folder, or from <code class="nowrap">.credentials.json</code> in that folder when Claude Code keeps the sign-in there. Brow uses the access token only and leaves renewing it to Claude Code.</p>
-          <p>Brow’s own requests go to <code>api.anthropic.com/api/oauth/usage</code> and, about once a day per account, <code>api.anthropic.com/api/oauth/profile</code>, and nowhere else. It has no analytics and no update check, and Workspaces makes no network requests of its own. The <code class="nowrap">claude</code> and <code>git</code> commands Brow runs make their usual connections, and the browser profiles open claude.ai.</p>
-        </div>
-        <div>
-          <h3>How is Brow different from ccusage or <code>/usage</code>?</h3>
-          <p><code>/usage</code> shows the plan usage of the account the session runs as. ccusage reports token usage and estimated cost from local usage logs. Brow shows the limits Anthropic reports for every account, side by side, with reset times and a calendar.</p>
-        </div>
-        <div>
-          <h3>My Claude Code login expired. How do I sign in to the right account?</h3>
-          <p>When a stored login cannot be refreshed, Claude Code reports “Login expired&nbsp;· Please run /login”. In Brow, the sign-in button next to that account runs <code class="nowrap">claude auth login</code> for it. It also opens the browser profile that belongs to that account, so the sign-in lands in the right account. Other accounts stay signed in.</p>
-        </div>
-        <div>
-          <h3>Which Macs does Brow run on?</h3>
-          <p>macOS 26 or later; the prebuilt app is Apple silicon only. The notch layout is for MacBooks with a notch; other displays show a pill.</p>
-        </div>
-        <div>
-          <h3>Is Brow made by Anthropic?</h3>
-          <p>No. Brow is made by Artem Efimov and is not affiliated with or endorsed by Anthropic.</p>
+          <p>Reading the limits costs nothing. The tiny fallback request does, a little. And with <strong>Let Claude use Brow</strong> on, each session starts with a few hundred more tokens, because it is told what Brow can do. When an answer or a message wakes a session, Claude reads the conversation again, as it does for any message from you.</p>
         </div>
       </div>
     </div>
@@ -1017,7 +719,7 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
 <footer class="site-footer">
   <div class="wrap">
     <div>
-      <p>Brow&nbsp;· <a href="https://github.com/efim0v/brow/blob/main/LICENSE">GNU GPL v3</a>&nbsp;· <a href="https://github.com/efim0v/brow/blob/main/CHANGELOG.md">Changelog</a>&nbsp;· <a href="https://github.com/efim0v/brow/releases">Releases</a>&nbsp;· <a href="https://github.com/efim0v/brow/issues">Issues</a>&nbsp;· <a href="https://github.com/efim0v/brow">GitHub</a>&nbsp;· <a href="#workspaces">Workspaces</a></p>
+      <p><a href="/brow/0.6/">Brow 0.6</a>&nbsp;· <a href="https://github.com/efim0v/brow/blob/main/LICENSE">GNU GPL v3</a>&nbsp;· <a href="https://github.com/efim0v/brow/blob/main/CHANGELOG.md">Changelog</a>&nbsp;· <a href="https://github.com/efim0v/brow/releases">Releases</a>&nbsp;· <a href="https://github.com/efim0v/brow/issues">Issues</a>&nbsp;· <a href="https://github.com/efim0v/brow">GitHub</a>&nbsp;· <a href="#workspaces">Workspaces</a></p>
       <p>Brow is made by <a href="https://github.com/efim0v">Artem Efimov</a>. It is an independent tool, not affiliated with or endorsed by Anthropic. All demos show made-up demo data.</p>
       <nav class="lang" aria-label="Language">
         <a href="/brow/" hreflang="en" lang="en" aria-current="page">English</a>&nbsp;·
@@ -1027,6 +729,19 @@ figcaption { max-width: 40rem; margin-top: 12px; color: var(--muted); font-size:
     </div>
   </div>
 </footer>
+<script>
+/* The still pictures show first. Their loops are large: each one comes when it is near, and none with Reduce Motion. */
+if (!matchMedia('(prefers-reduced-motion: reduce)').matches && 'IntersectionObserver' in window) addEventListener('load', () => {
+  const near = new IntersectionObserver(seen => seen.forEach(e => {
+    if (!e.isIntersecting) return;
+    near.unobserve(e.target);
+    const loop = new Image();
+    loop.onload = () => { e.target.src = loop.src; };
+    loop.src = e.target.dataset.loop;
+  }), { rootMargin: '300px' });
+  document.querySelectorAll('img[data-loop]').forEach(i => near.observe(i));
+});
+</script>
 <!-- Cloudflare Web Analytics --><script defer src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "3374c5e48ad2466996fbc654cddff0d5"}'></script>
 </body>
 </html>

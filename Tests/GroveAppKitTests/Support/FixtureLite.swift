@@ -10,11 +10,12 @@ import Foundation
 /// plan's CONTRACT (Task 17) sanctions this small, documented duplication.
 /// Keep it tiny and in sync by hand if the original grows.
 enum FixtureLite {
-    /// Unique directory under the system temporary directory. Callers need not clean up.
+    /// Unique directory under the system temporary directory, deleted when the test process ends.
     static func tempDir(_ label: String) throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("grove-appkit-tests-\(label)-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        Leftovers.add(url)
         return url
     }
 
@@ -24,6 +25,11 @@ enum FixtureLite {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/zsh")
         process.arguments = ["-c", command]
+        // Not the git settings, the hooks or the author of whoever runs the tests. And no upkeep: git
+        // starts it after a commit, and it goes on in the repository while the test copies it.
+        process.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
+            .merging(["GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_COUNT": "1",
+                      "GIT_CONFIG_KEY_0": "maintenance.auto", "GIT_CONFIG_VALUE_0": "false"]) { $1 }
         if let cwd { process.currentDirectoryURL = cwd }
         let outPipe = Pipe()
         let errPipe = Pipe()
@@ -75,5 +81,22 @@ enum FixtureLite {
     /// test fixtures must not depend on the code under test.
     private static func q(_ s: String) -> String {
         "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+}
+
+/// The folders this run of the tests has made. They go when it ends: a full run would leave half a
+/// gigabyte.
+private enum Leftovers {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var folders: [URL] = []
+    private static let atTheEnd: Void = { atexit { Leftovers.delete() } }()
+
+    static func add(_ folder: URL) {
+        _ = atTheEnd
+        lock.withLock { folders.append(folder) }
+    }
+
+    private static func delete() {
+        for folder in lock.withLock({ folders }) { try? FileManager.default.removeItem(at: folder) }
     }
 }

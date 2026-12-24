@@ -43,6 +43,9 @@ public final class WorkspacesHost: ObservableObject {
     /// Opens Brow's Settings window where the screens ask for it: a project's gear goes
     /// to Workspaces, an account's link to Accounts.
     public var openSettings: ((WorkspacesSettingsLink) -> Void)?
+    /// For the notices of sessions; set before `start`. nil: none are sent.
+    var poster: NotificationPosting?
+    private(set) var queueWatch: QueueWatch?
     /// The notch panel: where the Projects section lives, and what closes on a hand-off.
     public weak var notch: NotchPresenting? {
         didSet { syncSection() }
@@ -62,12 +65,6 @@ public final class WorkspacesHost: ObservableObject {
     private let engineLock: WorkspacesEngineLock
     private var engine: WorkspacesEngine?
     private lazy var section = ProjectsSection(host: self)
-    /// Who talks to whom among the agents of Brow's accounts: the Agents section's reader,
-    /// watching only while the panel is open (and half a minute after).
-    public let agents: AgentsObserver
-    private lazy var agentsSection = AgentsSection(host: self)
-    /// Keeps the Agents switch's dot on what the reader saw, and its accounts on the notch's.
-    private var agentsWatch: Set<AnyCancellable> = []
     /// Keeps the running-apps watch alive while started.
     private var runningAppsWatch: AnyObject?
     /// Grove.app instances `quitGrove()` asked to quit, watched until they have.
@@ -79,6 +76,8 @@ public final class WorkspacesHost: ObservableObject {
     private var storeWatch: AnyCancellable?
     /// Keeps the switch's "needs you" count and the "N live" chips on what runs.
     private var liveWatch: AnyCancellable?
+    /// Keeps the panel as wide as the page in front asks.
+    private var pageWatch: AnyCancellable?
     /// Keeps the rows' previews on or off as Settings has them.
     private var previewsWatch: AnyCancellable?
     /// Brings the panel back for an error that follows a hand-off.
@@ -87,6 +86,9 @@ public final class WorkspacesHost: ObservableObject {
     /// brings the panel back to show it.
     private var lastHandOff: Date?
     private var started = false
+    /// Told what runs whenever that changes, and that nothing does once Workspaces is off: the pet's.
+    public var liveChanged: (([LiveProcess]) -> Void)?
+    let sessionRecords = PetSessionRecords()
 
     /// Starts telling `onChange` about every app that launches or quits, for as long as
     /// the returned object is kept.
@@ -108,11 +110,8 @@ public final class WorkspacesHost: ObservableObject {
                 }),
                 groveConfigExists: (() -> Bool)? = nil,
                 watchRunningApps: RunningAppsWatch? = nil,
-                runningClaude: (@Sendable () -> [RunningClaude])? = nil,
-                readsAgents: Bool = false) {
+                runningClaude: (@Sendable () -> [RunningClaude])? = nil) {
         self.store = store
-        // Tests and renders read no agents: the app asks for it.
-        self.agents = AgentsObserver(reads: readsAgents)
         self.folders = folders
         self.groveGuard = groveGuard
         self.runningClaude = runningClaude
@@ -149,11 +148,10 @@ public final class WorkspacesHost: ObservableObject {
         storeWatch = nil
         errorWatch = nil
         liveWatch = nil
+        pageWatch = nil
         previewsWatch = nil
         clearBadges()
         notch?.sections.unregister(.projects)
-        notch?.sections.unregister(.agents)
-        stopAgents()
         engineLock.release()
         started = false
     }
@@ -201,10 +199,13 @@ public final class WorkspacesHost: ObservableObject {
             engine?.stopEngine()
             engine = nil
             state = nil
+            queueWatch?.end()
+            queueWatch = nil
             accountsWatch = nil
             storeWatch = nil
             errorWatch = nil
             liveWatch = nil
+            pageWatch = nil
             previewsWatch = nil
             clearBadges()
             store.runtimeExtraDirs = []
@@ -224,6 +225,7 @@ public final class WorkspacesHost: ObservableObject {
                 storeWatch = nil
                 errorWatch = nil
                 liveWatch = nil
+                pageWatch = nil
                 previewsWatch = nil
             }
             let engine = ensureEngine()
@@ -244,81 +246,21 @@ public final class WorkspacesHost: ObservableObject {
             }
         }
         syncSection()
+        // A notice in place of the page, or the page in place of the notice.
+        if next != previous { notch?.sections.pageChanged() }
         reloadDormantAccounts()
     }
 
-    /// The notch has Projects and Agents sections exactly while Workspaces is wanted.
+    /// The notch has a Projects section exactly while Workspaces is wanted.
     private func syncSection() {
         guard let notch else { return }
         if activation.isWanted {
             notch.sections.register(.projects, section)
-            notch.sections.register(.agents, agentsSection)
             notch.badges.openAccount = { [weak self] dir in self?.openAccount(configDir: dir) }
-            watchAgents()
         } else {
             notch.sections.unregister(.projects)
-            notch.sections.unregister(.agents)
             notch.badges.openAccount = nil
-            stopAgents()
         }
-    }
-
-    // MARK: - Agents
-
-    /// The notch's visible accounts as the Agents tab watches them: each with its alias
-    /// folders, named and coloured as Limits shows it.
-    func agentsAccounts() -> [AgentsAccount] {
-        store.rows.enumerated().map { index, row in
-            AgentsAccount(name: row.name, dot: NotchTheme.account(index),
-                          configDirs: [row.account.configDir] + row.account.aliasDirs)
-        }
-    }
-
-    /// Feeds the reader the notch's accounts, keeps them in step, and puts what it saw
-    /// on the switch.
-    private func watchAgents() {
-        agents.setAccounts(agentsAccounts())
-        agents.place = { [weak self] cwd in self?.state?.placeDescription(ofCwd: cwd) }
-        guard agentsWatch.isEmpty else { return }
-        // `@Published` fires in willSet: the new value is the argument.
-        agents.$isLive
-            .removeDuplicates()
-            .sink { [weak self] live in
-                MainActor.assumeIsolated {
-                    guard let badges = self?.notch?.badges, badges.agentsActive != live else { return }
-                    badges.agentsActive = live
-                }
-            }
-            .store(in: &agentsWatch)
-        store.objectWillChange
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.agents.setAccounts(self.agentsAccounts())
-                }
-            }
-            .store(in: &agentsWatch)
-    }
-
-    private func stopAgents() {
-        agentsWatch.removeAll()
-        agents.stop()
-        if let badges = notch?.badges, badges.agentsActive { badges.agentsActive = false }
-    }
-
-    /// "Go to session" on the Agents tab: as Go on a session row — its cmux workspace, else
-    /// a resume — as the Workspaces account whose folders it runs in.
-    func goToSession(_ node: AgentNode) {
-        guard let state, activation == .on, let sessionId = node.sessionId,
-              let cwd = node.cwd ?? node.live?.cwd else { return }
-        let dirs = Set((agents.account(key: node.account)?.configDirs ?? []).map(NotchBadges.key))
-        let account = state.config.accounts.first { !dirs.isDisjoint(with: $0.allConfigDirs.map(NotchBadges.key)) }
-            ?? state.defaultLaunchAccount
-        guard let account else { return }
-        SessionMenu.primary(SessionRef(sessionId: sessionId, cwd: cwd, accountName: account.name, title: node.name,
-                                       isLive: node.live != nil, lastActivity: Date()),
-                            state: state)
     }
 
     // MARK: - Status lines captured while Workspaces is not on
@@ -470,12 +412,15 @@ public final class WorkspacesHost: ObservableObject {
             self?.lastHandOff = Date()
             self?.notch?.dismiss(.handOff)
         }
+        connectPages(state)
         state.addFolder = { [weak self] in self?.addFolder() }
         state.hostAccounts = hostAccounts()
         // The sessions that keep no record of their own, and the folders to suggest: Brow's
         // look at the kernel's process table, which the engine never takes itself.
         state.runningClaude = runningClaude
+        state.conversations = Conversations.reader(folder: HarnessFolder(root: folders.cacheFile.deletingLastPathComponent()))
         state.showsMessagePreviews = store.settings.workspaces.showMessagePreviews
+        connectQueues(state)
         self.state = state
         watchStore(state)
         watchLive(state)
@@ -502,12 +447,45 @@ public final class WorkspacesHost: ObservableObject {
         return engine
     }
 
+    /// Pages the screens open and go back from: in this section and in the panel's others.
+    private func connectPages(_ state: AppState) {
+        state.openPlace = { [weak self] in self?.notch?.open($0) ?? false }
+        state.goBackToPlace = { [weak self] in self?.notch?.goBack(from: $0) ?? false }
+    }
+
+    // MARK: - The sessions' queues of accounts
+
+    /// The queues' file and the engine that moves sessions, beside the config this host runs on,
+    /// and the notices of sessions whose account is nearly full.
+    private func connectQueues(_ state: AppState) {
+        let sessions = folders == .live() ? SessionFolders.live()
+            : SessionFolders(root: folders.cacheFile.deletingLastPathComponent().appendingPathComponent("sessions", isDirectory: true))
+        let harness = HarnessFolder(root: folders.cacheFile.deletingLastPathComponent())
+        let claude: @MainActor @Sendable () -> String = { [weak store] in
+            store.flatMap { $0.settings.claudePath ?? $0.claudeDetected } ?? ClaudeService.claudeExecutable()
+        }
+        let browser = state.browserRouter
+        state.queues.store = QueueFiles(folders: sessions)
+        state.queues.mover = SessionEngine(folders: sessions, claude: claude) {
+            guard let shipped = SupervisorTool.shipped() else { throw GroveError.io("The brow tool is missing from this copy of Brow.") }
+            return SessionMover(.init(folders: sessions, store: try HarnessStore(folder: harness), claude: await claude(), tool: try SupervisorTool.install(shipped, in: sessions),
+                                      environment: { _ in browser.map { ["BROWSER": $0] } ?? [:] }))
+        }
+        state.queues.supervise = { command in
+            guard let shipped = SupervisorTool.shipped() else { return command }
+            return SupervisorTool.supervised(command, tool: try SupervisorTool.install(shipped, in: sessions))
+        }
+        if let poster { queueWatch = QueueWatch(state: state, poster: poster, open: { [weak self] in _ = self?.notch?.open($0) }) }
+        // What a quit in the middle of a move left behind, before anything is moved again.
+        Task { await state.queues.recover() }
+    }
+
     // MARK: - Brow's accounts in the pickers
 
     /// The notch's visible accounts, in its order, with its names, plans and colours.
     func hostAccounts() -> [HostAccount] {
         store.rows.enumerated().map { index, row in
-            HostAccount(name: row.name, plan: row.account.tier.map(PanelText.tierLabel), email: row.account.email,
+            HostAccount(name: row.name, plan: row.account.knownPlan, email: row.account.email,
                         configDirs: [row.account.configDir] + row.account.aliasDirs,
                         dot: NotchTheme.account(index))
         }
@@ -521,6 +499,7 @@ public final class WorkspacesHost: ObservableObject {
             .sink { [weak self, weak state] _ in
                 MainActor.assumeIsolated {
                     guard let self, let state else { return }
+                    state.queues.refreshLimits()
                     let accounts = self.hostAccounts()
                     guard accounts != state.hostAccounts else { return }
                     state.hostAccounts = accounts
@@ -532,7 +511,7 @@ public final class WorkspacesHost: ObservableObject {
     // MARK: - The switch's marks and the chips
 
     /// Keeps the switch's "needs you" count and each account's "N live" chip on what runs,
-    /// and the rows' previews on what Settings says.
+    /// the panel's width on the page in front, and the rows' previews on what Settings says.
     private func watchLive(_ state: AppState) {
         liveWatch = state.$liveSessions
             .receive(on: RunLoop.main)
@@ -541,6 +520,16 @@ public final class WorkspacesHost: ObservableObject {
                     guard let self, let state else { return }
                     self.syncBadges(live: live, state: state)
                 }
+            }
+        // The value each publisher sends is the one about to be set, so the width is compared
+        // on what it sends, and the section asked for it a turn later.
+        pageWatch = Publishers.CombineLatest3(state.$route, state.$selectedTab, state.$graphNodes)
+            .map { route, tab, graph in route.preferredContentWidth(tab: tab, graph: graph) }
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.notch?.sections.pageChanged() }
             }
         previewsWatch = store.$settings
             .map(\.workspaces.showMessagePreviews)
@@ -563,28 +552,42 @@ public final class WorkspacesHost: ObservableObject {
         }
         var byDir: [String: Int] = [:]
         for row in store.rows {
-            let dirs = Set(([row.account.configDir] + row.account.aliasDirs).map(NotchBadges.key))
+            let dirs = Set(([row.account.configDir] + row.account.aliasDirs).map(AccountQueue.key))
             let count = state.config.accounts
-                .filter { !dirs.isDisjoint(with: $0.allConfigDirs.map(NotchBadges.key)) }
+                .filter { !dirs.isDisjoint(with: $0.allConfigDirs.map(AccountQueue.key)) }
                 .reduce(0) { $0 + (byAccount[$1.name] ?? 0) }
-            if count > 0 { byDir[NotchBadges.key(row.account.configDir)] = count }
+            if count > 0 { byDir[AccountQueue.key(row.account.configDir)] = count }
         }
         if badges.liveByConfigDir != byDir { badges.liveByConfigDir = byDir }
+        liveChanged?(live)
+    }
+
+    /// The pet's look at the sessions while Projects does not read them itself: it rides the presence
+    /// check that wakes Brow every 5 s anyway, comes only while the pet can be seen, and opens only the
+    /// records written since the last one.
+    public func lookAtSessions() {
+        guard activation == .on, let state, let liveChanged, !state.isPanelOpen else { return }
+        let dirs = Set(state.config.accounts.flatMap(\.allConfigDirs).map(expandTilde)).sorted()
+        Task(priority: .utility) { [weak self, sessionRecords] in
+            guard let live = await sessionRecords.look(in: dirs), let self, self.activation == .on else { return }
+            liveChanged(live)
+        }
     }
 
     private func clearBadges() {
         guard let badges = notch?.badges else { return }
         if badges.projectsNeedYou != 0 { badges.projectsNeedYou = 0 }
         if !badges.liveByConfigDir.isEmpty { badges.liveByConfigDir = [:] }
+        liveChanged?([])
     }
 
     /// An account's "N live" chip: Projects, narrowed to that account.
     func openAccount(configDir: String) {
         guard let state, activation == .on else { return }
-        let key = NotchBadges.key(configDir)
-        let row = store.rows.first { NotchBadges.key($0.account.configDir) == key }
-        let dirs = Set(([configDir] + (row?.account.aliasDirs ?? [])).map(NotchBadges.key))
-        guard let account = state.config.accounts.first(where: { !dirs.isDisjoint(with: $0.allConfigDirs.map(NotchBadges.key)) })
+        let key = AccountQueue.key(configDir)
+        let row = store.rows.first { AccountQueue.key($0.account.configDir) == key }
+        let dirs = Set(([configDir] + (row?.account.aliasDirs ?? [])).map(AccountQueue.key))
+        guard let account = state.config.accounts.first(where: { !dirs.isDisjoint(with: $0.allConfigDirs.map(AccountQueue.key)) })
         else { return }
         state.filter(account: account.name)
         state.searchQuery = ""
@@ -640,6 +643,7 @@ public final class WorkspacesHost: ObservableObject {
         self.dormantAccounts = dormant
         isPreview = true
         state?.hostAccounts = hostAccounts()
+        if let state { connectPages(state) }
         syncSection()
     }
 

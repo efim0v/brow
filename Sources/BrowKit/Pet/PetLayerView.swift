@@ -5,12 +5,12 @@ import SwiftUI
 
 /// The pet's layer in `NotchRootView`: a frame view woken by the layer's `PetFrameClock` at the rate
 /// `PetFramePolicy` asks for, posing the pet afresh at every tick and drawing it on its own small canvas,
-/// which moves with it. The layer covers the window, in the window's coordinates, inside the outline's
-/// clip: the shape that grows on hover cuts the pet exactly as it cuts the panel, and the canvas masks the
-/// camera itself. It takes no click; the boop is the panel controller's hit test against the posed body.
+/// which moves with it. The layer covers the panel at its narrow width, whatever the page in front asks for,
+/// and is inside the outline's clip: the shape that grows on hover cuts the pet exactly as it cuts the panel,
+/// and the canvas masks the camera itself. It takes no click; the boop is the panel controller's hit test against the posed body.
 struct PetLayerView: View {
     @ObservedObject var layer: PetLayer
-    /// `frames.expanded.size`.
+    /// `NotchPanelModel.petSize`.
     let size: CGSize
     let expanded: Bool
 

@@ -3,6 +3,7 @@
 
 import Darwin
 import Foundation
+import GroveCore
 
 /// Why Brow thinks Claude Code is using an account right now.
 public enum ClaudeCodeUse: Sendable, Equatable {
@@ -123,11 +124,7 @@ public final class ClaudeCodeActivity: ClaudeCodeActivityProbing, @unchecked Sen
             guard let cwd, cwd.hasPrefix("/") else { return nil }
             path = cwd + "/" + path
         }
-        if let resolved = realpath(path, nil) {
-            defer { free(resolved) }
-            return String(cString: resolved)
-        }
-        return URL(fileURLWithPath: path).standardizedFileURL.path
+        return resolvedPath(path) ?? URL(fileURLWithPath: path).standardizedFileURL.path
     }
 
     /// When the account's prompt history was last written, if it is a plain file of the

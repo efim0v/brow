@@ -66,6 +66,22 @@ final class StatuslineInstallerTests: XCTestCase {
         XCTAssertEqual(saved, original, "re-install keeps the user's original, not the wrapper")
     }
 
+    /// A command of several lines, with a tab, quotes and backslashes in it, is the user's own to the letter.
+    func testACommandOfSeveralLinesComesBackWhole() throws {
+        let original = "IN=$(cat)\n\tprintf '%s\\012' \"it's mine\"\n"
+        try JSONSerialization.data(withJSONObject: ["statusLine": ["type": "command", "command": original]])
+            .write(to: URL(fileURLWithPath: settingsPath()))
+        XCTAssertEqual(try installer.install(configDir: configDir.path), original)
+        XCTAssertEqual(try installer.install(configDir: configDir.path), original, "over the wrapper of the first time")
+        XCTAssertTrue(try installer.restoreBakedOriginal(configDir: configDir.path))
+        XCTAssertEqual((try readSettings()["statusLine"] as? [String: Any])?["command"] as? String, original)
+        // A wrapper of 0.5.2, which wrote the lines out as they are.
+        let script = installer.scriptPath(forConfigDir: configDir.path)
+        try "#!/bin/sh\nGROVE_USAGE_DIR='/u'\nGROVE_ORIG='IN=$(cat)\necho '\\''it'\\'''\nexport GROVE_ORIG\n"
+            .write(toFile: script, atomically: true, encoding: .utf8)
+        XCTAssertEqual(StatuslineInstaller.bakedOriginal(inScriptAt: script), "IN=$(cat)\necho 'it'")
+    }
+
     // MARK: - uninstall restores the saved original
 
     func testUninstallRestoresTheSavedOriginalCommand() throws {

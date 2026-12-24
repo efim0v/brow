@@ -40,9 +40,9 @@ public enum ResetCalendar {
                 guard let at else { return }
                 marks.append(CalendarMark(accountID: row.id, accountName: row.name, colorIndex: index, kind: kind, at: at))
             }
-            add(.weekly("Weekly"), Formatting.resetInstant(row.snapshot?.sevenDay?.resetsAt))
+            add(.weekly("Weekly"), RateLimitModel.resetInstant(row.snapshot?.sevenDay?.resetsAt))
             if let scoped = row.snapshot?.weeklyScoped {
-                add(.weekly(row.snapshot?.weeklyScopedModel ?? "Model"), Formatting.resetInstant(scoped.resetsAt))
+                add(.weekly(row.snapshot?.weeklyScopedModel ?? "Model"), RateLimitModel.resetInstant(scoped.resetsAt))
             }
             add(.renewal, row.renewsAt)
         }
@@ -146,11 +146,6 @@ public enum ResetCalendar {
     }
 
     private static func formatter(_ format: String, _ calendar: Calendar) -> DateFormatter {
-        let f = DateFormatter()
-        f.dateFormat = format
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = calendar
-        f.timeZone = calendar.timeZone
-        return f
+        DateFormats.formatter(format, timeZone: calendar.timeZone, calendar: calendar.identifier)
     }
 }

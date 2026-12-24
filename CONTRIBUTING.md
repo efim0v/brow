@@ -11,12 +11,13 @@ Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## What fits in Brow
 
-Brow has two surfaces ([What it does](README.md#what-it-does)):
+Brow has three parts ([What it does](README.md#what-it-does)):
 
-- **the notch**: the 5-hour and weekly limits of every Claude Code account on the Mac, one-click sign-in for each, and the pet that eats what they use;
-- **Workspaces**, the Projects side of the same notch panel: workspaces of git worktrees across several repositories, the Claude Code sessions in them, and moving sessions between accounts — with the commit graph, the code statistics and the `brow` command-line tool.
+- **the notch**: the limits of every Claude Code account on the Mac, one-click sign-in for each, and the pet that eats what they use;
+- **Workspaces**: worktrees across several repositories, the Claude Code sessions in them and their moves between accounts, the commit graph and the code statistics;
+- **what sessions do with Brow**: questions to the user, messages, turns with shared things, and their own limits, through one Claude Code plugin and the `brow` tool.
 
-Fixes and improvements to either are welcome, and so are fixes for a Mac or display that Brow draws wrongly on. Problems with Claude Code itself belong in [anthropics/claude-code](https://github.com/anthropics/claude-code/issues), and problems with cmux in [manaflow-ai/cmux](https://github.com/manaflow-ai/cmux/issues). If Brow reports cmux as unavailable while cmux is running, read [`docs/troubleshooting.md`](docs/troubleshooting.md) first.
+Fixes and improvements to any of them are welcome, and so are fixes for a Mac or display that Brow draws wrongly on. Problems with Claude Code itself belong in [anthropics/claude-code](https://github.com/anthropics/claude-code/issues), and problems with cmux in [manaflow-ai/cmux](https://github.com/manaflow-ai/cmux/issues). If Brow reports cmux as unavailable while cmux is running, read [`docs/troubleshooting.md`](docs/troubleshooting.md) first.
 
 Three things to keep in mind:
 
@@ -69,7 +70,7 @@ To run what you built:
 
   The notch's shots are drawn at 09:41 today, and Workspaces' ages count back from the moment of the render, so the pictures change from one day to the next. Commit them only with a change that alters what they show, and under a new file name: GitHub and browsers cache an image by its name.
 
-[Layout](README.md#layout) in the README says where the code lives. [`docs/brow.md`](docs/brow.md) and [`docs/workspaces.md`](docs/workspaces.md) describe the behaviour in detail, and [`docs/architecture.md`](docs/architecture.md) lists the modules and the contracts between them.
+[Layout](README.md#layout) in the README says where the code lives. [`docs/brow.md`](docs/brow.md), [`docs/workspaces.md`](docs/workspaces.md), [`docs/mcp.md`](docs/mcp.md) and [`docs/bus.md`](docs/bus.md) describe the behaviour in detail, and [`docs/architecture.md`](docs/architecture.md) lists the modules and the contracts between them.
 
 ## Style
 

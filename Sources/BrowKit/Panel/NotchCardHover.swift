@@ -8,7 +8,7 @@ import SwiftUI
 /// Which session card the pointer is over, decided from the controller's own mouse monitors,
 /// as the calendar's day is (`CalendarHoverTracker`): SwiftUI's `onHover` does not fire in
 /// this non-activating panel, and a card shows its Go or Resume and its menu only under the
-/// pointer. The cards report their frames (`SessionCardFrames`, the hosting view's space);
+/// pointer. The cards report their frames (`SessionCardFrames`, in the host's space);
 /// `update(pointer:)` hit-tests and publishes only when the card under the pointer changes.
 @MainActor
 final class NotchCardHover: ObservableObject {

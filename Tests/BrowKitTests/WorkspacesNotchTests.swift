@@ -93,7 +93,7 @@ final class WorkspacesNotchTests: XCTestCase {
         state.onHandOff?()
         XCTAssertEqual(notch.dismissals, [.handOff])
         state.actionError = "cmux isn't running, so Go can't switch to the session."
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await waitUntil("the panel to come back") { !notch.opened.isEmpty }
         XCTAssertEqual(notch.opened, [.projects])
 
         // Settings from a project's gear closes the panel too.
@@ -123,11 +123,10 @@ final class WorkspacesNotchTests: XCTestCase {
         XCTAssertFalse(state.isPanelOpen)
         try await Task.sleep(nanoseconds: 120_000_000)
         section.visibilityChanged(false)
-        try await Task.sleep(nanoseconds: 250_000_000)
+        try await Task.sleep(nanoseconds: 250_000_000)      // nothing is to happen
         XCTAssertFalse(state.isPanelOpen, "passed over: never open")
         section.visibilityChanged(true)
-        try await Task.sleep(nanoseconds: 400_000_000)
-        XCTAssertTrue(state.isPanelOpen)
+        try await waitUntil("the section to count as open") { state.isPanelOpen }
         section.visibilityChanged(false)
         XCTAssertFalse(state.isPanelOpen)
     }
@@ -210,6 +209,7 @@ final class FakeNotch: NotchPresenting {
     private(set) var opened: [NotchTab] = []
     private(set) var dismissals: [NotchDismissal] = []
     private(set) var outside: [NotchTab] = []
+    private(set) var places: [PanelPlace] = []
     private var showing: NotchTab?
 
     func openPinned(on tab: NotchTab) {
@@ -217,7 +217,10 @@ final class FakeNotch: NotchPresenting {
         showing = tab
     }
 
-    func isShowing(_ tab: NotchTab) -> Bool { showing == tab }
+    func open(_ place: PanelPlace) -> Bool { places.append(place); return false }
+    func goBack(from place: PanelPlace) -> Bool { false }
+    func pin() {}
+    func endWriting() -> Bool { false }
 
     func dismiss(_ reason: NotchDismissal) {
         dismissals.append(reason)

@@ -23,6 +23,26 @@ final class ProjectsSection: NotchSection {
         self.host = host
     }
 
+    /// The page's own; the notice about Grove.app is a few lines.
+    var preferredContentWidth: CGFloat {
+        guard let state = host.state, host.activation == .on else { return NotchGeometry.contentWidth }
+        return state.route.preferredContentWidth(tab: state.selectedTab, graph: state.graphNodes)
+    }
+
+    var place: PanelPlace? { host.state?.route.place }
+
+    func show(_ place: PanelPlace) -> Bool {
+        guard let route = Route(place: place), let state = host.state, host.activation == .on else { return false }
+        state.open(route)
+        return true
+    }
+
+    func wayBack() -> @MainActor () -> Void {
+        guard let state = host.state else { return {} }
+        let route = state.route
+        return { [weak state] in state?.open(route) }
+    }
+
     func content(layout: NotchShellLayout) -> AnyView {
         AnyView(ProjectsSectionView(host: host, width: layout.contentWidth))
     }
@@ -42,7 +62,7 @@ final class ProjectsSection: NotchSection {
         guard let state = host.state else { return false }
         switch state.route {
         case .createWorkspace, .launch, .projectSettings, .statsSettings: return true
-        case .projects, .project, .otherSessions: return false
+        case .projects, .project, .otherSessions, .session, .queue: return false
         }
     }
 
@@ -53,25 +73,30 @@ final class ProjectsSection: NotchSection {
 
     func escape() -> Bool {
         guard let state = host.state else { return false }
-        if search.isOpen || !state.searchQuery.isEmpty {
+        if state.route.isSearched, search.isOpen || !state.searchQuery.isEmpty {
             search.close()
             state.searchQuery = ""
             return true
         }
-        return state.goBackForKey()
+        return state.answerMove(false) || state.goBackForKey()
     }
 
     func handleKey(_ key: NotchKey) -> Bool {
         guard let state = host.state, host.activation == .on else { return false }
+        if let queueKey = Self.queueKey(key, in: state.route) { return state.queueKey(queueKey) }
         switch key {
         case .find:
+            guard state.route.isSearched else { return false }
             search.open()
             return true
         case .up, .down:
+            if case .session = state.route { state.movePageFocus(by: key == .up ? -1 : 1); return true }
             guard state.route == .projects else { return false }
             state.moveKeyboardFocus(by: key == .up ? -1 : 1)
             return true
         case .open:
+            if state.answerMove(true) { return true }
+            if case .session = state.route { state.openFocusedPageRow(); return true }
             // The launch form's own ↩ (its default button) when it is in front.
             guard state.route == .projects else { return false }
             if let suggestion = state.focusedSuggestion {
@@ -82,8 +107,14 @@ final class ProjectsSection: NotchSection {
             SessionMenu.primary(SessionRef(row: row), state: state)
             return true
         case .openWithOptions:
+            if state.moveKey() { return true }
+            if case .session(let id) = state.route { return state.resumeWithOptions(id) }
             guard state.route == .projects, let row = state.focusedSessionRow, row.state == .closed else { return false }
             state.beginResume(row)
+            return true
+        case .right:
+            guard state.route == .projects, let row = state.focusedSessionRow else { return false }
+            state.openPage(of: SessionRef(row: row))
             return true
         case .delete:
             // ⌫ turns a focused suggestion down.
@@ -91,8 +122,25 @@ final class ProjectsSection: NotchSection {
             state.dismissSuggestion(suggestion)
             state.moveKeyboardFocus(by: 0)
             return true
-        case .tab:
+        case .tab, .left, .digit, .raise, .lower, .zoomIn, .zoomOut, .zoomToFit, .undo, .later, .drop, .text:
             return false
+        }
+    }
+
+    /// The keys of a list of accounts. ↩ is the launch form's own button, so there only space chooses.
+    private static func queueKey(_ key: NotchKey, in route: Route) -> QueueKey? {
+        switch route {
+        case .queue: break
+        case .launch where key != .open: break
+        default: return nil
+        }
+        switch key {
+        case .up: return .up
+        case .down: return .down
+        case .open, .text(" "): return .toggle
+        case .raise: return .raise
+        case .lower: return .lower
+        default: return nil
         }
     }
 
@@ -100,6 +148,8 @@ final class ProjectsSection: NotchSection {
     /// the switch's count of sessions that need the user is current wherever it is looked at.
     func panelOpenChanged(_ open: Bool) {
         guard open, let state = host.state, host.activation == .on else { return }
+        state.queues.refresh()
+        state.queues.rehearse()
         Task { await state.refreshLive() }
     }
 
@@ -141,6 +191,12 @@ final class ProjectsSearch: ObservableObject {
     func close() { isOpen = false }
 }
 
+private extension Route {
+    /// A page opened from anywhere has nothing to look through. The search it was opened from
+    /// waits for the way back, and leaves it the keys and Esc.
+    var isSearched: Bool { place == nil }
+}
+
 /// What the section shows: Workspaces' screens, or why they wait.
 struct ProjectsSectionView: View {
     @ObservedObject var host: WorkspacesHost
@@ -166,13 +222,11 @@ struct ProjectsAccessory: View {
     @ObservedObject var host: WorkspacesHost
     @ObservedObject var search: ProjectsSearch
     @FocusState private var focused: Bool
-    @Environment(\.isSnapshotRender) private var isSnapshotRender
 
     var body: some View {
         HStack(spacing: 2) {
             if let state = host.state, host.activation == .on {
-                ProjectsAccessoryControls(state: state, host: host, search: search, focused: $focused,
-                                          isSnapshotRender: isSnapshotRender)
+                ProjectsAccessoryControls(state: state, host: host, search: search, focused: $focused)
             }
         }
         .onChange(of: search.focusRequest) { _, _ in focused = true }
@@ -186,17 +240,22 @@ private struct ProjectsAccessoryControls: View {
     let host: WorkspacesHost
     @ObservedObject var search: ProjectsSearch
     var focused: FocusState<Bool>.Binding
-    let isSnapshotRender: Bool
+    @Environment(\.switchIsCrowded) private var isCrowded
 
     var body: some View {
-        if let name = state.accountFilter {
+        if !state.route.isSearched {
+            EmptyView()
+        } else if let name = state.accountFilter {
             AccountFilterChip(state: state, accountName: name)
         } else {
-            SearchControl(state: state, search: search, focused: focused, isSnapshotRender: isSnapshotRender)
-            Button { host.addFolder() } label: { NotchIconLabel(symbol: "plus") }
-                .buttonStyle(.plain)
-                .help("Add a folder as a project")
-                .accessibilityLabel("Add a folder as a project")
+            SearchControl(words: $state.searchQuery, isOpen: search.isOpen, open: search.open, focused: focused)
+            // Four sections and an open search leave no room for it.
+            if !(isCrowded && (search.isOpen || !state.searchQuery.isEmpty)) {
+                Button { host.addFolder() } label: { NotchIconLabel(symbol: "plus") }
+                    .buttonStyle(.plain)
+                    .help("Add a folder as a project")
+                    .accessibilityLabel("Add a folder as a project")
+            }
         }
     }
 }
@@ -228,26 +287,27 @@ struct AccountFilterChip: View {
 
 /// The search: a magnifier, or the field it opens into — 168 pt, or what the switch row
 /// leaves beside the sections' names (never less than `minWidth`).
-private struct SearchControl: View {
-    @ObservedObject var state: AppState
-    @ObservedObject var search: ProjectsSearch
+struct SearchControl: View {
+    @Binding var words: String
+    let isOpen: Bool
+    let open: () -> Void
     var focused: FocusState<Bool>.Binding
-    let isSnapshotRender: Bool
+    @Environment(\.isSnapshotRender) private var isSnapshotRender
     static let width: CGFloat = 168
-    static let minWidth: CGFloat = 96
+    static let minWidth: CGFloat = 88
 
     var body: some View {
-        if search.isOpen || !state.searchQuery.isEmpty {
+        if isOpen || !words.isEmpty {
             HStack(spacing: 5) {
                 Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(.secondary)
                 if isSnapshotRender {
-                    Text(state.searchQuery.isEmpty ? "Search" : state.searchQuery)
+                    Text(words.isEmpty ? "Search" : words)
                         .font(.system(size: 12))
-                        .foregroundStyle(state.searchQuery.isEmpty ? Color.secondary : Color.white)
+                        .foregroundStyle(words.isEmpty ? Color.secondary : Color.white)
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    TextField("Search", text: $state.searchQuery)
+                    TextField("Search", text: $words)
                         .textFieldStyle(.plain)
                         .font(.system(size: 12))
                         .focused(focused)
@@ -257,7 +317,7 @@ private struct SearchControl: View {
             .frame(minWidth: Self.minWidth, maxWidth: Self.width, minHeight: 24, maxHeight: 24)
             .background(Capsule().fill(Color.white.opacity(0.08)))
         } else {
-            Button { search.open() } label: { NotchIconLabel(symbol: "magnifyingglass") }
+            Button { open() } label: { NotchIconLabel(symbol: "magnifyingglass") }
                 .buttonStyle(.plain)
                 .help("Search (⌘F)")
                 .accessibilityLabel("Search")
@@ -271,7 +331,7 @@ struct ProjectsFooterStatus: View {
 
     var body: some View {
         if let state = host.state, host.activation != .paused {
-            ProjectsFooterLine(host: host, state: state)
+            ProjectsFooterLine(host: host, state: state, page: state.sessionPage)
         } else {
             Self.label(host.activation == .paused ? "Paused while Grove runs" : "")
         }
@@ -286,9 +346,11 @@ struct ProjectsFooterStatus: View {
     static func line(host: WorkspacesHost, state: AppState, now: Date) -> String {
         if host.activation == .paused { return "Paused while Grove runs" }
         switch state.route {
-        case .launch: return "↩ start · esc back"
+        case .launch: return state.launchRequest?.isResume == true ? "space add or remove · ↩ resume" : "space add or remove · ↩ start"
         case .createWorkspace: return "tab next · ↩ create · esc back"
         case .projectSettings, .statsSettings: return "esc back"
+        case .session(let id): return state.sessionPage.page.flatMap { $0.id == id ? $0.footer(now: now) : nil } ?? "esc back"
+        case .queue: return "↩ add or remove · ⌥↑↓ order · for this session only"
         default: break
         }
         if !state.searchQuery.isEmpty {
@@ -332,10 +394,11 @@ struct ProjectsFooterStatus: View {
 private struct ProjectsFooterLine: View {
     @ObservedObject var host: WorkspacesHost
     @ObservedObject var state: AppState
+    @ObservedObject var page: SessionPageModel
     @Environment(\.groveIsShowing) private var isShowing
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 5, paused: !isShowing)) { context in
+        TimelineView(WhileShowing(every: 5, isShowing)) { context in
             ProjectsFooterStatus.label(ProjectsFooterStatus.line(host: host, state: state, now: context.date))
         }
     }

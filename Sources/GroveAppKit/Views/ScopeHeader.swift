@@ -16,11 +16,13 @@ import GroveCore
 ///
 /// The hover highlight is live-only by nature (snapshots never hover), so no
 /// isSnapshotRender gate is needed: the idle state draws opacity 0.
-struct BackButton: View {
+public struct BackButton: View {
     let action: () -> Void
     @State private var hovered = false
 
-    var body: some View {
+    public init(action: @escaping () -> Void) { self.action = action }
+
+    public var body: some View {
         Button(action: action) {
             Image(systemName: "chevron.left")
                 .font(.system(size: 14, weight: .medium))
@@ -38,7 +40,7 @@ struct BackButton: View {
 
 /// Shared header for scoped screens: "‹ title", the subtitle under it (what the screen is
 /// about: a project, a place), the screen's own actions on the right.
-struct ScopeHeader<Actions: View>: View {
+public struct ScopeHeader<Actions: View>: View {
     let title: String
     var subtitle: String? = nil
     /// CreateWorkspaceScreen disables back (and with it Esc) while a creation
@@ -48,7 +50,16 @@ struct ScopeHeader<Actions: View>: View {
     @ViewBuilder var actions: () -> Actions
     @Environment(\.groveHost) private var host
 
-    var body: some View {
+    public init(title: String, subtitle: String? = nil, backDisabled: Bool = false, onBack: @escaping () -> Void,
+                @ViewBuilder actions: @escaping () -> Actions) {
+        self.title = title
+        self.subtitle = subtitle
+        self.backDisabled = backDisabled
+        self.onBack = onBack
+        self.actions = actions
+    }
+
+    public var body: some View {
         HStack(spacing: 6) {
             BackButton(action: onBack)
                 .disabled(backDisabled)
@@ -62,6 +73,7 @@ struct ScopeHeader<Actions: View>: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .help(subtitle)
                 }
             }
             Spacer(minLength: 8)
@@ -74,7 +86,7 @@ struct ScopeHeader<Actions: View>: View {
 }
 
 extension ScopeHeader where Actions == EmptyView {
-    init(title: String, subtitle: String? = nil, backDisabled: Bool = false, onBack: @escaping () -> Void) {
+    public init(title: String, subtitle: String? = nil, backDisabled: Bool = false, onBack: @escaping () -> Void) {
         self.init(title: title, subtitle: subtitle, backDisabled: backDisabled, onBack: onBack, actions: { EmptyView() })
     }
 }

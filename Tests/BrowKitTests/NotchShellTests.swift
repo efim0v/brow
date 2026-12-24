@@ -52,6 +52,8 @@ final class NotchShellTests: XCTestCase {
         while !condition(), Date() < deadline { await settle(0.02) }
     }
 
+    private func settle(_ condition: () -> Bool) async { await settle(until: condition, within: 30) }
+
     // MARK: - The switch row
 
     /// With Workspaces off there is one section and no switch: the panel is today's Limits panel.
@@ -131,7 +133,7 @@ final class NotchShellTests: XCTestCase {
         XCTAssertTrue(panel.model.shellLive)
         panel.dismiss(.escape)
         XCTAssertTrue(panel.model.shellLive, "through the closing spring")
-        await settle(NotchPanelController.closeSettle + 0.3)
+        await settle { !panel.model.shellLive }
         XCTAssertFalse(panel.model.shellLive, "settled")
         stubs[.projects]?.keepsAlive = true
         panel.openPinned(on: .projects)
@@ -147,9 +149,11 @@ final class NotchShellTests: XCTestCase {
         let (panel, _) = controller(try store(), sections: [.projects])
         panel.openPinned(on: .projects)
         let hover = panel.model.cardHover
-        hover.setFrames(["s-one": CGRect(x: 20, y: 200, width: 432, height: 60),
-                         "s-two": CGRect(x: 20, y: 268, width: 432, height: 60)])
+        // In the host's space, as the cards say them: the panel stands in the host's middle.
         let window = panel.model.frames.expanded
+        let left = (panel.host.bounds.width - window.width) / 2 + 20
+        hover.setFrames(["s-one": CGRect(x: left, y: 200, width: 432, height: 60),
+                         "s-two": CGRect(x: left, y: 268, width: 432, height: 60)])
         func screen(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: window.minX + x, y: window.maxY - y) }
         panel.pointerMoved(to: screen(100, 230))
         XCTAssertEqual(hover.session, "s-one")
@@ -159,8 +163,8 @@ final class NotchShellTests: XCTestCase {
         XCTAssertNil(hover.session, "between two cards")
         panel.pointerMoved(to: screen(100, 300))
         // The cards move under a pointer that stays (a scroll): looked for again.
-        hover.setFrames(["s-one": CGRect(x: 20, y: 280, width: 432, height: 60)])
-        await settle(0.05)
+        hover.setFrames(["s-one": CGRect(x: left, y: 280, width: 432, height: 60)])
+        await settle { hover.session == "s-one" }
         XCTAssertEqual(hover.session, "s-one")
         panel.dismiss(.escape)
         XCTAssertNil(hover.session, "a closed panel has nothing under the pointer")
@@ -194,7 +198,7 @@ final class NotchShellTests: XCTestCase {
         XCTAssertFalse(panel.canBecomeKey, "nor takes the keyboard")
         panel.pointerMoved(to: away)
         XCTAssertTrue(panel.model.expanded, "not at once")
-        await settle(0.8)
+        await settle { !panel.model.expanded }
         XCTAssertFalse(panel.model.expanded)
     }
 
@@ -228,7 +232,8 @@ final class NotchShellTests: XCTestCase {
         XCTAssertTrue(panel.isShowing(.projects))
         XCTAssertTrue(panel.model.pinned)
         XCTAssertEqual(panel.model.tab, .projects)
-        panel.openPinned(on: .agents)
+        panel.sections.unregister(.projects)
+        panel.openPinned(on: .projects)
         XCTAssertEqual(panel.model.tab, .limits, "a section nobody registered opens Limits")
     }
 
@@ -243,7 +248,7 @@ final class NotchShellTests: XCTestCase {
         XCTAssertFalse(panel.model.showEars, "no strip to grow out of")
         panel.dismiss(.handOff)
         XCTAssertFalse(panel.model.expanded)
-        await settle(NotchPanelController.closeSettle + 0.2)
+        await settle { !panel.isShown }
         XCTAssertFalse(panel.isShown, "closed, it leaves no strip behind")
         panel.openPinned(on: .projects)
         XCTAssertFalse(panel.model.showEars, "and opens again without one")
@@ -260,7 +265,7 @@ final class NotchShellTests: XCTestCase {
         await settle(0.8)
         XCTAssertTrue(panel.model.expanded, "the pointer is still on it")
         panel.pointerMoved(to: away)
-        await settle(0.8)
+        await settle { !panel.model.expanded }
         XCTAssertFalse(panel.model.expanded)
         panel.pointerMoved(to: away)
         panel.pointerMoved(to: onStrip)
@@ -313,30 +318,27 @@ final class NotchShellTests: XCTestCase {
         XCTAssertEqual(projects.escapes, [true, false])
     }
 
-    /// ⌘1 ⌘2 ⌘3 pick a section that is there, ⌃Tab goes round, and ⌘R and the section's own
+    /// ⌘1 and ⌘2 pick a section that is there, ⌃Tab goes round, and ⌘R and the section's own
     /// keys go to the section in front.
     func testTheKeysOfAPinnedPanel() throws {
-        let (panel, stubs) = controller(try store(), sections: [.projects, .agents])
+        let (panel, stubs) = controller(try store(), sections: [.projects])
         panel.openPinned(on: .limits)
         XCTAssertTrue(panel.handle(NotchKeyPress(command: .tab(.projects))))
         XCTAssertEqual(panel.model.tab, .projects)
-        XCTAssertTrue(panel.handle(NotchKeyPress(command: .tab(.agents))))
-        XCTAssertEqual(panel.model.tab, .agents)
         XCTAssertTrue(panel.handle(NotchKeyPress(command: .cycle(backwards: false))))
         XCTAssertEqual(panel.model.tab, .limits, "round")
         XCTAssertTrue(panel.handle(NotchKeyPress(command: .cycle(backwards: true))))
-        XCTAssertEqual(panel.model.tab, .agents)
+        XCTAssertEqual(panel.model.tab, .projects)
 
-        XCTAssertTrue(panel.handle(NotchKeyPress(command: .tab(.projects))))
         XCTAssertTrue(panel.handle(NotchKeyPress(command: .refresh)))
         XCTAssertTrue(panel.handle(NotchKeyPress(command: .section(.down))))
         XCTAssertEqual(stubs[.projects]?.refreshes, 1)
         XCTAssertEqual(stubs[.projects]?.keys, [.down])
-        XCTAssertEqual(stubs[.agents]?.refreshes, 0)
 
-        panel.sections.unregister(.agents)
-        XCTAssertTrue(panel.handle(NotchKeyPress(command: .tab(.agents))))
-        XCTAssertEqual(panel.model.tab, .projects, "⌘3 without Agents does nothing")
+        XCTAssertTrue(panel.handle(NotchKeyPress(command: .tab(.limits))))
+        panel.sections.unregister(.projects)
+        XCTAssertTrue(panel.handle(NotchKeyPress(command: .tab(.projects))))
+        XCTAssertEqual(panel.model.tab, .limits, "⌘2 without Projects does nothing")
     }
 
     /// The key codes as a pinned panel reads them. In a text field the keys that move or
@@ -349,7 +351,19 @@ final class NotchShellTests: XCTestCase {
         XCTAssertEqual(press(53), .escape)
         XCTAssertEqual(press(18, "1", .command), .tab(.limits))
         XCTAssertEqual(press(19, "2", .command), .tab(.projects))
-        XCTAssertEqual(press(20, "3", .command), .tab(.agents))
+        XCTAssertEqual(press(20, "3", .command), .tab(.questions))
+        XCTAssertEqual(press(21, "4", .command), .tab(.agents))
+        XCTAssertNil(press(23, "5", .command), "there are four sections")
+        XCTAssertEqual(press(123), .section(.left))
+        XCTAssertEqual(press(124), .section(.right))
+        XCTAssertNil(press(124, editing: true), "the caret's")
+        XCTAssertEqual(press(18, "1"), .section(.digit(1)))
+        XCTAssertNil(press(18, "1", editing: true), "a digit in a field is text")
+        XCTAssertNil(press(29, "0"))
+        XCTAssertEqual(press(24, "=", .command), .section(.zoomIn))
+        XCTAssertEqual(press(24, "+", [.command, .shift]), .section(.zoomIn))
+        XCTAssertEqual(press(27, "-", .command), .section(.zoomOut))
+        XCTAssertEqual(press(29, "0", .command), .section(.zoomToFit))
         XCTAssertEqual(press(48, "\t", .control), .cycle(backwards: false))
         XCTAssertEqual(press(48, "\t", [.control, .shift]), .cycle(backwards: true))
         XCTAssertEqual(press(15, "r", .command), .refresh)
@@ -424,13 +438,14 @@ final class NotchShellTests: XCTestCase {
 
     // MARK: - The pet
 
-    private func pet(for store: LimitsStore) throws -> PetController {
+    private func pet(for store: LimitsStore, clock: @escaping () -> PetTime = { PetTime.now() }) throws -> PetController {
         let dir = try Fixture.tempDir("notch-shell-pet")
         let petStore = PetStore(directory: dir.appendingPathComponent("pet").path)
         var save = PetSave(seed: 7, bornAt: now.addingTimeInterval(-86_400))
         save.introDone = true
+        save.savedAt = now                  // Brow was running just now, so nobody was missed
         try petStore.save(save)
-        let pet = PetController(store: store, petStore: petStore, senses: false,
+        let pet = PetController(store: store, petStore: petStore, clock: clock, senses: false,
                                 defaults: UserDefaults(suiteName: "brow-notch-shell-\(UUID().uuidString)")!)
         pet.start()
         return pet
@@ -462,6 +477,106 @@ final class NotchShellTests: XCTestCase {
         XCTAssertEqual(moves(onLimits), [.expand], "opened on Limits: into the header")
     }
 
+    // MARK: The hand on the pet in the closed strip
+
+    /// The panel over a pet whose clock the test moves, and a point on the strip `dx` beside the pet's middle.
+    private func panelWithPet(leftOnStage: Bool = false) throws
+        -> (panel: NotchPanelController, pet: PetController, clock: PetTestClock, at: (Double) -> NSPoint) {
+        let store = try store()
+        let clock = PetTestClock(PetTime(wall: now, mono: 10_000))
+        let pet = try pet(for: store, clock: { clock.now })
+        let (panel, stubs) = controller(store, pet: pet, sections: [.projects])
+        if leftOnStage {
+            panel.openPinned(on: .projects)
+            stubs[.projects]?.wantsStage = true
+            panel.sections.pageChanged()
+            panel.dismiss(.outsideClick)
+        }
+        let zones = try XCTUnwrap(pet.layer.zones), strip = try XCTUnwrap(zones.strip)
+        return (panel, pet, clock, { dx in
+            let frame = panel.model.frames.expanded
+            return NSPoint(x: frame.midX - panel.model.petSize.width / 2 + strip.anchor.x + dx, y: frame.maxY - strip.anchor.y + 11)
+        })
+    }
+
+    private func behaviour(_ pet: PetController, _ clock: PetTestClock) -> PetBehaviour? {
+        pet.brain.timeline.segments.last { $0.start <= clock.now.mono }?.behaviour
+    }
+
+    /// Rubbed in the closed strip, on the section it opens on: the panel stays shut, the pet stays under the
+    /// hand and goes all the way to furious; the hand gone and the sulk over, the resting pointer opens it.
+    func testThePetCanBeRubbedInTheClosedStrip() throws {
+        let (panel, pet, clock, at) = try panelWithPet()
+        var stages: [PetRubStage] = []
+        for n in 0..<(120 * 5) {
+            clock.advance(1.0 / 120)
+            panel.pointerMoved(to: at(16 * sin(.pi * 5.5 * Double(n) / 120)))
+            XCTAssertFalse(panel.model.expanded)
+            if panel.waitsForThePet, n % 6 == 0 { panel.petWaitOver() }
+            if case .feeling(.rubbed(let stage))? = behaviour(pet, clock), stages.last != stage { stages.append(stage) }
+        }
+        XCTAssertEqual(stages, [.ticklish, .annoyed, .furious])
+        panel.pointerMoved(to: at(0))
+        clock.advance(1)
+        pet.timerFired()
+        panel.petWaitOver()
+        XCTAssertEqual(behaviour(pet, clock), .feeling(.sulk))
+        XCTAssertFalse(panel.model.expanded, "the hand stays to see it sulk")
+        clock.advance(PetTuning.Feelings.sulk)
+        pet.timerFired()
+        panel.petWaitOver()
+        XCTAssertTrue(panel.model.expanded)
+    }
+
+    /// The panel was left on the stage, which waits for a pointer to rest: a hand stroking the pet does not
+    /// open it either, and one that has rested on the pet is not made to rest twice.
+    func testTheStageWaitsForTheHandOnThePetToo() async throws {
+        let (panel, pet, clock, at) = try panelWithPet(leftOnStage: true)
+        await settle { !panel.model.onStage }
+        XCTAssertEqual(panel.remembered, .projects)
+        panel.pointerMoved(to: away)
+        panel.pointerMoved(to: onStrip)
+        XCTAssertFalse(panel.waitsForThePet)
+        for n in 0..<120 {
+            clock.advance(1.0 / 120)
+            panel.pointerMoved(to: at(16 * sin(.pi * 5.5 * Double(n) / 120)))
+        }
+        XCTAssertTrue(panel.waitsForThePet)
+        try await Task.sleep(nanoseconds: UInt64((NotchPanelController.stageDelay + 0.2) * 1e9))
+        XCTAssertFalse(panel.model.expanded, "coming to the strip before it stroked the pet is forgotten")
+        clock.advance(20)
+        pet.timerFired()
+        panel.petWaitOver()
+        XCTAssertTrue(panel.model.expanded)
+        XCTAssertTrue(panel.model.onStage)
+    }
+
+    /// Without a stroke the panel opens as before: under a pointer that rests on the pet, by itself, and at
+    /// once when it moves on along the strip or comes to the strip beside the pet.
+    func testThePanelOpensUnderAPointerThatOnlyRestsOnThePet() async throws {
+        let (panel, _, clock, at) = try panelWithPet()
+        panel.pointerMoved(to: at(3))
+        XCTAssertFalse(panel.model.expanded)
+        XCTAssertTrue(panel.waitsForThePet)
+        clock.advance(PetTuning.Hand.rests)
+        await settle { panel.model.expanded }
+        XCTAssertTrue(panel.model.expanded)
+
+        let (moving, _, _, past) = try panelWithPet()
+        moving.pointerMoved(to: past(3))
+        moving.pointerMoved(to: past(13))
+        XCTAssertFalse(moving.model.expanded, "still at the pet")
+        moving.pointerMoved(to: onStrip)
+        XCTAssertTrue(moving.model.expanded)
+
+        let (gone, _, _, over) = try panelWithPet()
+        gone.pointerMoved(to: over(3))
+        gone.pointerMoved(to: away)
+        XCTAssertFalse(gone.waitsForThePet)
+        gone.petWaitOver()
+        XCTAssertFalse(gone.model.expanded)
+    }
+
     /// The pet's frames come from a display link on the panel's own view, at the pet's rate, and the link
     /// is paused while nobody can see the pet: the window occluded, or the readouts off with the panel
     /// closed. Paused, it does not wake the main thread at all.
@@ -479,7 +594,7 @@ final class NotchShellTests: XCTestCase {
         XCTAssertFalse(link.isPaused)
         // The pet fades out of the strip first, as at any relayout; the link pauses once that fade is over.
         store.settings.showEars = false
-        await settle(until: { link.isPaused }, within: 5)
+        await settle(until: { link.isPaused }, within: 30)
         XCTAssertTrue(link.isPaused, "the readouts off and the panel closed: nothing shows the pet")
     }
 

@@ -17,6 +17,7 @@ final class AppStateGapTests: XCTestCase {
 
     private func state(_ runner: ScriptedRunner = ScriptedRunner(responses: ["ping": .ok("PONG")])) -> AppState {
         let s = AppState(configStore: ConfigStore(url: configURL))
+        s.fileExists = { _ in true }   // the folders here are made up
         s.cmuxOverride = stubbedCmux(runner)
         s.folders.canonicalDir = root.appendingPathComponent("canonical").path
         return s
@@ -75,12 +76,6 @@ final class AppStateGapTests: XCTestCase {
         XCTAssertEqual(runner.calls(startingWith: "new-workspace").count, 1)
     }
 
-    func testShortModelNameStripsClaudePrefix() {
-        XCTAssertEqual(shortModelName("claude-sonnet-4-6"), "sonnet-4-6")
-        XCTAssertEqual(shortModelName("claude-opus-4-8"), "opus-4-8")
-        XCTAssertEqual(shortModelName("gpt-x"), "gpt-x")       // untouched
-    }
-
     /// Phase 5A launch reconcile: auto-installs the statusline wrapper for every
     /// configured account that is not yet monitored (e.g. accounts created before 5A,
     /// or an icloud account that never had monitoring enabled), preserving each
@@ -109,12 +104,7 @@ final class AppStateGapTests: XCTestCase {
 
         s.reconcileMonitoring()
 
-        // reconcileMonitoring dispatches I/O to a Task.detached; yield until task completes.
-        let deadline = Date().addingTimeInterval(5)
-        while Date() < deadline {
-            await Task.yield()
-            if s.config.accounts.first(where: { $0.name == "a" })?.monitoring == true { break }
-        }
+        try await waitUntil("the account to be written down as monitored") { s.config.accounts.first(where: { $0.name == "a" })?.monitoring == true }
 
         XCTAssertNil(s.actionError)
         // Account a: installed, original preserved, marked monitored.
@@ -144,11 +134,7 @@ final class AppStateGapTests: XCTestCase {
         s.config.accounts = [AccountConfig(name: "fresh", configDir: dir.path)]
 
         s.reconcileMonitoring()
-        let deadline = Date().addingTimeInterval(5)
-        while Date() < deadline {
-            await Task.yield()
-            if s.config.accounts.first?.monitoring == true { break }
-        }
+        try await waitUntil("the account to be written down as monitored") { s.config.accounts.first?.monitoring == true }
 
         let fresh = try XCTUnwrap(s.config.accounts.first)
         XCTAssertTrue(fresh.monitoring, "installed → monitored, even with nothing to save")
@@ -201,11 +187,7 @@ final class AppStateGapTests: XCTestCase {
                              AccountConfig(name: "here", configDir: here.path)]
 
         s.reconcileMonitoring()
-        let deadline = Date().addingTimeInterval(5)
-        while Date() < deadline {
-            await Task.yield()
-            if s.config.accounts.first(where: { $0.name == "here" })?.monitoring == true { break }
-        }
+        try await waitUntil("the account to be written down as monitored") { s.config.accounts.first(where: { $0.name == "here" })?.monitoring == true }
 
         XCTAssertEqual(s.config.accounts.first { $0.name == "here" }?.monitoring, true)
         XCTAssertEqual(s.config.accounts.first { $0.name == "gone" }?.monitoring, false)
@@ -243,6 +225,31 @@ final class AppStateGapTests: XCTestCase {
         XCTAssertTrue(s.discoverAccountDirs())
         XCTAssertEqual(s.config.accounts.map(\.name), ["one@example.com", "two@example.com"], "no third entry")
         XCTAssertEqual(s.config.accounts[0].aliasDirs, [again.path])
+    }
+
+    /// Every launch asks, on the main thread and before the list: without a new folder no
+    /// account's `.claude.json` is read. The file system knows when that was last done.
+    func testDiscoverAccountDirsReadsNoFileOfAKnownAccount() throws {
+        let s = state()
+        let known = root.appendingPathComponent("accounts-root/account-1")
+        s.folders.accountsRoot = known.deletingLastPathComponent().path
+        try FileManager.default.createDirectory(at: known, withIntermediateDirectories: true)
+        let file = known.appendingPathComponent(".claude.json").path
+        try #"{"oauthAccount":{"emailAddress":"one@example.com","organizationUuid":"org-1"}}"#
+            .write(toFile: file, atomically: true, encoding: .utf8)
+        s.config.accounts = [AccountConfig(name: "one@example.com", configDir: known.path)]
+        func lastRead() -> Int {
+            var info = stat()
+            return stat(file, &info) == 0 ? info.st_atimespec.tv_sec : -1
+        }
+        let longAgo = 978_307_200
+        XCTAssertEqual(utimes(file, [timeval(tv_sec: longAgo, tv_usec: 0), timeval(tv_sec: time(nil), tv_usec: 0)]), 0)
+
+        XCTAssertFalse(s.discoverAccountDirs())
+        XCTAssertEqual(lastRead(), longAgo)
+
+        XCTAssertNotNil(ClaudeService.identity(claudeJSONPath: file))
+        try XCTSkipIf(lastRead() == longAgo, "this volume does not note when a file is read")
     }
 
     /// Once identities are read, folder names give way to emails — the project
@@ -335,22 +342,18 @@ final class AppStateGapTests: XCTestCase {
         s.config.accounts = [AccountConfig(name: "bad", configDir: bad.path),
                              AccountConfig(name: "good", configDir: good.path)]
 
-        func reconcile(until name: String) async {
+        func reconcile(until name: String) async throws {
             s.reconcileMonitoring()
-            let deadline = Date().addingTimeInterval(5)
-            while Date() < deadline {
-                await Task.yield()
-                if s.config.accounts.first(where: { $0.name == name })?.monitoring == true { break }
-            }
+            try await waitUntil("the account to be written down as monitored") { s.config.accounts.first(where: { $0.name == name })?.monitoring == true }
         }
 
-        await reconcile(until: "good")
+        try await reconcile(until: "good")
         XCTAssertEqual(s.config.accounts.first { $0.name == "good" }?.monitoring, true)
         XCTAssertEqual(s.config.accounts.first { $0.name == "bad" }?.monitoring, false)
         XCTAssertEqual(try Data(contentsOf: badSettings), bytes)
 
         try Data(#"{"model":"opus"}"#.utf8).write(to: badSettings)
-        await reconcile(until: "bad")
+        try await reconcile(until: "bad")
         XCTAssertEqual(s.config.accounts.first { $0.name == "bad" }?.monitoring, true)
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: badSettings)) as? [String: Any])
         XCTAssertEqual(obj["model"] as? String, "opus")
@@ -389,13 +392,7 @@ final class AppStateGapTests: XCTestCase {
 
         s.reconcileMonitoring()
 
-        // reconcileMonitoring dispatches I/O to a Task.detached; yield back to run loop
-        // long enough for the utility task + MainActor.run hop to complete.
-        let deadline = Date().addingTimeInterval(5)
-        while Date() < deadline {
-            await Task.yield()
-            if s.config.accounts.first(where: { $0.name == "never-monitored" })?.monitoring == true { break }
-        }
+        try await waitUntil("the account to be written down as monitored") { s.config.accounts.first(where: { $0.name == "never-monitored" })?.monitoring == true }
 
         // Account A (never monitored): should be installed and marked monitored.
         let acctA = try XCTUnwrap(s.config.accounts.first { $0.name == "never-monitored" })

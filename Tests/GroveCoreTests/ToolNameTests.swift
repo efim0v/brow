@@ -44,5 +44,23 @@ final class ToolNameTests: XCTestCase {
         XCTAssertTrue(text.hasPrefix("brow — "))
         XCTAssertFalse(text.contains("grove"))
         XCTAssertTrue(text.contains("  brow doctor [--json]"))
+        XCTAssertTrue(text.contains("  brow session <id> [--json]"))
+        XCTAssertTrue(text.contains("  brow plugin install <account folder>..."))
+        XCTAssertTrue(text.contains("  brow move <session> --to <account>"))
+        XCTAssertFalse(text.contains("orchestration"), "Grove's words stay with Grove's name")
+    }
+
+    /// `brow queue --help` says what `brow help` says about it, and no command is missing there.
+    func testEveryCommandHasHelp() {
+        let text = ToolName.usage("brow")
+        for command in ["scan", "workspaces", "sessions", "create", "graph", "doctor", "session", "move", "queue", "run", "plugin", "mcp", "hook"] {
+            let part = ToolName.usage("brow", of: command)
+            XCTAssertTrue(part?.contains("  brow \(command)") == true || part?.contains("| brow \(command)") == true, command)
+            XCTAssertTrue(text.contains(part ?? "?"), command)
+        }
+        for command in ["ask", "questions", "bus"] {
+            XCTAssertNil(ToolName.usage("brow", of: command), "\(command) has a text of its own")
+            XCTAssertTrue(text.contains("  brow \(command) "), command)
+        }
     }
 }

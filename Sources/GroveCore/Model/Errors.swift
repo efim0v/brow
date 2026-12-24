@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Artem Efimov
 
+import Foundation
+
+extension Error {
+    /// What went wrong, as the user reads it. Described as it is, an error with words of its own
+    /// shows its type's names instead.
+    public var inWords: String { (self as? LocalizedError)?.errorDescription ?? String(describing: self) }
+}
+
 public enum GroveError: Error, CustomStringConvertible {
     case processFailed(command: String, exitCode: Int32, stderr: String)
     case timeout(command: String)

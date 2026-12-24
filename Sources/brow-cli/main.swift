@@ -122,7 +122,8 @@ func cmdWorkspaces(_ rest: [String]) async -> Int32 {
         return 2
     }
     let project = adhocProject(path: parsed.positionals[0])
-    let snapshot = await makeWorkspaceService().scan(project: project)
+    // Throws only when cancelled, and nothing here cancels it.
+    guard let snapshot = try? await makeWorkspaceService().scan(project: project) else { return 1 }
     if parsed.flags.contains("--json") {
         printJSON(snapshotJSON(snapshot))
     } else {
@@ -141,18 +142,15 @@ func cmdSessions(_ rest: [String]) async -> Int32 {
     // /private/var spellings of the same directory still match live processes.
     let cwd = canonicalPath(absolutePath(parsed.positionals[0]))
     let claude = ClaudeService()
-    let accounts = GroveConfig.defaultConfig.accounts
-    var sessions: [ClaudeSession] = []
-    for account in accounts {
-        sessions.append(contentsOf: claude.sessions(for: cwd, account: account))
-    }
+    claude.conversations = Conversations.reader()
+    let accounts = knownAccounts()
+    let sessions = claude.sessions(for: cwd, accounts: accounts)
     // Single source of truth (file records ∪ process table), matched by session id
     // OR cwd so resumed (id, no cwd) and fresh (cwd, no id) sessions both resolve.
     let sessionIds = Set(sessions.map { $0.id })
     let live = claude.allLiveProcesses(accounts: accounts).filter { p in
         (!p.sessionId.isEmpty && sessionIds.contains(p.sessionId)) || canonicalPath(p.cwd) == cwd
     }
-    sessions.sort { $0.lastActivity > $1.lastActivity }
     if parsed.flags.contains("--json") {
         printJSON(sessions.map { sessionJSON($0, live: live) })
     } else {
@@ -196,7 +194,7 @@ func cmdCreate(_ rest: [String]) async -> Int32 {
     let project = adhocProject(path: parsed.positionals[0])
     let name = parsed.positionals[1]
     let service = makeWorkspaceService()
-    let snapshot = await service.scan(project: project)
+    guard let snapshot = try? await service.list(project: project) else { return 1 }
 
     var repos = snapshot.repos
     if let filter = parsed.options["--repos"] {
@@ -308,8 +306,12 @@ func cmdDoctor(_ rest: [String]) async -> Int32 {
     // cmux is recommended, not required: the launch sheet can open a session in Terminal.app.
     tools.append(await checkTool(runner, name: "cmux", required: false,
                                  candidates: ["cmux", "/Applications/cmux.app/Contents/Resources/bin/cmux"]))
+    let folders = SessionFolders.live()
+    let copy = await CopyRehearsal(folders: folders, runner: runner).again()
+    let moves = MoveJournals(folders: folders).all()
     if parsed.flags.contains("--json") {
-        printJSON(DoctorJSON(tools: tools))
+        printJSON(DoctorJSON(tools: tools, copy: copy.map { .init(claude: $0.version, lost: $0.lost.map(\.rawValue)) },
+                             failedMoves: moves.failing.map { .init(count: $0.moves, sinceClaude: $0.since) }, unknown: moves.news))
     } else {
         for tool in tools {
             if tool.found {
@@ -318,6 +320,16 @@ func cmdDoctor(_ rest: [String]) async -> Int32 {
                 print("✗ \(tool.name)  not found\(tool.required ? "" : " (optional)")")
             }
         }
+        // Not a reason to exit with 1: a session can be moved all the same.
+        if let copy {
+            let claude = copy.version.map { "Claude Code \($0)" } ?? "Claude Code"
+            print(copy.loss.map { "✗ copy  \(claude) lost of a test conversation: \($0)" } ?? "✓ copy  \(claude) copies a test conversation whole")
+        }
+        if let failing = moves.failing {
+            let claude = failing.since.map { ", since Claude Code \($0)" } ?? ""
+            print("✗ moves  the last \(failing.moves == 1 ? "one" : "\(failing.moves)") did not go through\(claude)")
+        }
+        if let news = moves.news { print("  new in Claude Code's files: \(news)") }
     }
     return tools.contains { $0.required && !$0.found } ? 1 : 0
 }
@@ -326,20 +338,40 @@ func cmdDoctor(_ rest: [String]) async -> Int32 {
 
 let usageText = ToolName.usage(toolName)
 
-let argv = Array(CommandLine.arguments.dropFirst())
+var argv = Array(CommandLine.arguments.dropFirst())
+// `brow help move` is `brow move --help`.
+if argv.count > 1, argv[0] == "help" { argv = [argv[1], "--help"] }
 guard let command = argv.first else {
     eprint(usageText)
     exit(2)
 }
 let rest = Array(argv.dropFirst())
+if ["--help", "-h"].contains(rest.first) {
+    let text: String? = switch command {
+    case "ask", "questions": questionsUsage()
+    case "bus": busUsage()
+    default: ToolName.usage(toolName, of: command)
+    }
+    if let text { print(text); exit(0) }
+}
 let status: Int32
 switch command {
 case "scan":       status = await cmdScan(rest)
 case "workspaces": status = await cmdWorkspaces(rest)
 case "sessions":   status = await cmdSessions(rest)
+case "session":    status = await cmdSession(rest)
 case "create":     status = await cmdCreate(rest)
 case "graph":      status = await cmdGraph(rest)
 case "doctor":     status = await cmdDoctor(rest)
+case "move":       status = await cmdMove(rest)
+case "queue":      status = await cmdQueue(rest)
+case "run":        status = cmdRun(rest)
+case "mcp":        status = await cmdMcp(rest)
+case "hook":       status = cmdHook(rest)
+case "plugin":     status = await cmdPlugin(rest)
+case "ask":        status = cmdAsk(rest)
+case "questions":  status = cmdQuestions(rest)
+case "bus":        status = cmdBus(rest)
 case "version", "--version":
     print(BrowVersion.current)
     status = 0
@@ -349,6 +381,8 @@ case "help", "--help", "-h":
 default:
     eprint("unknown command: \(command)")
     eprint(usageText)
-    status = 2
+    // Not 2: the plugin of an app just updated may call for something this tool does not know
+    // yet (`ClaudePluginLinks`), and from some hooks a 2 wakes the session and gives it this text.
+    status = 1
 }
 exit(status)

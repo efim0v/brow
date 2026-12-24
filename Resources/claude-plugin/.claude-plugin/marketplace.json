@@ -1,0 +1,8 @@
+{
+  "name": "brow-app",
+  "description": "Comes with the Brow app. Brow keeps it up to date.",
+  "owner": { "name": "Artem Efimov" },
+  "plugins": [
+    { "name": "brow", "source": "./", "description": "Limits, questions and messages between sessions, through the Brow app." }
+  ]
+}

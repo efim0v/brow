@@ -4,14 +4,11 @@
 import Foundation
 import GroveCore
 
-/// The windows a limit warning can be about: the 5-hour, the weekly and the
-/// model-scoped weekly one (Fable, Opus).
-public enum LimitWindowKind: String, Sendable, CaseIterable { case fiveHour, weekly, weeklyScoped }
-
 /// One notification Brow wants on screen, now or at `deliverAt`.
 public struct LimitNotice: Sendable, Equatable {
-    /// `.test` is the Settings button's notice, never produced by `LimitWarnings`.
-    public enum Kind: Sendable, Equatable { case warning(level: Int), reset, test }
+    /// `.test` is the Settings button's notice, `.queue` a session's (`QueueWatch`), neither
+    /// ever produced by `LimitWarnings`.
+    public enum Kind: Sendable, Equatable { case warning(level: Int), reset, test, queue(QueueNotice) }
     /// `limit.<org>.<kind>.<periodEpoch>`: the same id for every level of one period, so
     /// the 95 replaces the 80 in Notification Center instead of stacking under it.
     /// A reset notice is `reset.<org>.<kind>.<periodEpoch>`. The model-scoped kind
@@ -22,6 +19,17 @@ public struct LimitNotice: Sendable, Equatable {
     public let body: String
     /// nil: now. For `.reset`, the reset instant itself.
     public let deliverAt: Date?
+    /// The notice's one button, "Move to Personal"; nil: none.
+    public var action: String?
+}
+
+/// What the notice of a session's queue is about, and what its button does.
+public struct QueueNotice: Sendable, Equatable {
+    public var session: String
+    /// The account its button moves the session to, by its name in Grove's config.
+    public var account: String
+    /// The button says that the session goes on for money there.
+    public var onCredits = false
 }
 
 /// Decides which readings deserve a notification. Pure: the rows, the settings and
@@ -36,11 +44,6 @@ public struct LimitWarnings: Sendable {
     public static let defaultLevels = [80, 95]
     /// The Settings picker's choices, in its order.
     public static let presets: [[Int]] = [[80, 95], [70, 90], [90]]
-    /// Two readings of one window whose reset instants are this close are the same
-    /// period. Absorbs the endpoint's `…:59.64` vs `:00` (see `Formatting.resetInstant`);
-    /// two 5-hour periods are never this close.
-    static let samePeriod: TimeInterval = 600
-
     /// What a notice calls an account: the name set in Settings, or "Account N" by its
     /// place in `rows`, the panel's order, as on the week card. Never `row.name`, which
     /// falls back to the email.
@@ -66,9 +69,6 @@ public struct LimitWarnings: Sendable {
 
     public init() {}
 
-    /// The next fresh reading of every window is a baseline.
-    public mutating func reset() { seen.removeAll() }
-
     public mutating func evaluate(rows: [AccountRow], settings: BrowSettings,
                                   now: Date, timeZone: TimeZone = .current) -> [LimitNotice] {
         let levels = Self.sanitized(settings.notifyThresholds)
@@ -89,7 +89,7 @@ public struct LimitWarnings: Sendable {
             for (kind, window, stale, model) in windows {
                 // A persisted or stale reading, a window that has not started and one
                 // whose reset has passed say nothing about now: no notice, no baseline.
-                guard !stale, let window, let reset = Formatting.resetInstant(window.resetsAt), reset > now
+                guard !stale, let window, let reset = RateLimitModel.resetInstant(window.resetsAt), reset > now
                 else { continue }
                 let key = Key(org: row.id, kind: kind, model: model)
                 let used = window.usedPercentage
@@ -97,7 +97,7 @@ public struct LimitWarnings: Sendable {
                 let previous: Double
                 let period: Date
                 switch seen[key] {
-                case let entry? where abs(entry.period.timeIntervalSince(reset)) <= Self.samePeriod:
+                case let entry? where abs(entry.period.timeIntervalSince(reset)) <= RateLimitModel.samePeriod:
                     (baseline, previous, period) = (false, entry.highest, entry.period)
                 case .some:
                     (baseline, previous, period) = (false, 0, reset)   // a new period counts from 0
@@ -153,12 +153,8 @@ public enum NoticeText {
                             now: Date, timeZone: TimeZone) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = timeZone
         let sameDay = calendar.isDate(reset, inSameDayAs: now)
-        f.dateFormat = sameDay ? "HH:mm" : "d MMM HH:mm"
-        let when = sameDay ? "at \(f.string(from: reset))" : f.string(from: reset)
+        let when = (sameDay ? "at " : "") + DateFormats.text(reset, sameDay ? "HH:mm" : "d MMM HH:mm", timeZone: timeZone)
         return "\(Formatting.percent(used)) of the \(windowName(kind, model: model)) used. Resets \(when)."
     }
 

@@ -236,6 +236,8 @@ struct WorkspacesAccountSection: View {
     /// What the last change made here could not do: sharing that could not link, a
     /// settings.json the capture switch could not edit, a setting not saved.
     @State private var failure: String?
+    /// Links of a shared account that lead nowhere.
+    @State private var brokenLinks = 0
 
     private var current: AccountConfig {
         state.config.accounts.first { $0.name == account.name } ?? account
@@ -246,13 +248,25 @@ struct WorkspacesAccountSection: View {
         LabeledContent("Share sessions") {
             if expandTilde(account.configDir) == state.folders.canonicalDir {
                 Text("The default account: the others share into it").font(.caption).foregroundStyle(.secondary)
+            } else if brokenLinks > 0 {
+                HStack(spacing: 8) {
+                    Text(brokenLinks == 1 ? "One shared folder is missing" : "\(brokenLinks) shared folders are missing")
+                        .font(.caption).foregroundStyle(.orange)
+                    Button("Repair") {
+                        run { state.repairLinks(of: account) }
+                        Task { brokenLinks = await state.brokenLinks(of: account) }
+                    }
+                    .help("Makes the folders in ~/.claude again that this account's links lead to")
+                }
             } else if account.sharedStore {
                 Label("Shared with the default account", systemImage: "link").font(.caption)
             } else {
                 Button("Share sessions") { run { state.linkAccount(account) } }
-                    .help("Links this account's session stores into ~/.claude, so Resume as… works in both directions")
+                    .help("Keeps this account's tasks and file history in ~/.claude, one place for all accounts. "
+                          + "To resume a session on another account you don't need it.")
             }
         }
+        .task(id: account.configDir) { brokenLinks = await state.brokenLinks(of: account) }
         // What it does is said once, under the account cards (`CaptureFootnote`).
         Toggle("Capture the status line", isOn: Binding(
             get: { current.monitoring },
@@ -260,15 +274,13 @@ struct WorkspacesAccountSection: View {
             .help(CaptureFootnote.capturing)
         LabeledContent("Default model") {
             ModelPicker(model: Binding(get: { current.defaultModel },
-                                           set: { model in run { state.setAccountModel(name: account.name, model: model) } }))
+                                       set: { model in run { state.setAccountModel(name: account.name, model: model) } }),
+                        accounts: state.config.accounts, offersNewer: true, alignment: .trailing)
         }
         LabeledContent("Default effort") {
-            Picker("", selection: Binding(get: { current.defaultEffort },
-                                          set: { effort in run { state.setAccountEffort(name: account.name, effort: effort) } })) {
-                Text("(default)").tag(String?.none)
-                ForEach(ClaudeService.effortLevels, id: \.self) { Text($0).tag(String?.some($0)) }
-            }
-            .labelsHidden().fixedSize()
+            EffortPicker(effort: Binding(get: { current.defaultEffort },
+                                         set: { effort in run { state.setAccountEffort(name: account.name, effort: effort) } }),
+                         model: account.defaultModel)
         }
         if let failure { FailureNote(text: failure) }
     }

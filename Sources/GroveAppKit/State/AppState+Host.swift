@@ -10,7 +10,7 @@ import GroveCore
 public struct HostAccount: Equatable, Sendable {
     /// What the user called it (else its email).
     public var name: String
-    /// "Max 20x"; nil when the host does not know.
+    /// "Ultra"; nil when the host does not know.
     public var plan: String?
     /// The login's email, which names the account in Grove's config.
     public var email: String?
@@ -51,13 +51,18 @@ extension AppState {
                 WorkspacesAccount(config: $0, name: displayName(for: $0), plan: plan(for: $0), dot: nil)
             }
         }
+        // Asked for by every card of a list, several times each.
+        if let joined = joinedAccounts, joined.host == hostAccounts, joined.config == config.accounts { return joined.accounts }
+        let known = config.accounts.map { (config: $0, dirs: $0.allConfigDirs.map(AccountQueue.key)) }
         var seen = Set<String>()
-        return hostAccounts.compactMap { host in
-            let dirs = Set(host.configDirs.map(Self.normalizedDir))
-            guard let config = config.accounts.first(where: { !dirs.isDisjoint(with: $0.allConfigDirs.map(Self.normalizedDir)) }),
+        let accounts = hostAccounts.compactMap { host -> WorkspacesAccount? in
+            let dirs = Set(host.configDirs.map(AccountQueue.key))
+            guard let config = known.first(where: { !dirs.isDisjoint(with: $0.dirs) })?.config,
                   seen.insert(config.name).inserted else { return nil }
             return WorkspacesAccount(config: config, name: host.name, plan: host.plan, dot: host.dot)
         }
+        joinedAccounts = (hostAccounts, config.accounts, accounts)
+        return accounts
     }
 
     /// The picker's entry for an account by its name in Grove's config.
@@ -65,12 +70,7 @@ extension AppState {
         accounts.first { $0.config.name == name }
     }
 
-    /// The host's dot for an account by its name in Grove's config; nil without one.
-    public func dot(forAccountNamed name: String) -> Color? {
-        workspacesAccount(named: name)?.dot
-    }
-
-    /// An account as a picker lists it: "Resume as Work — 5h 42% · week 61%".
+    /// An account as a picker lists it: "Work — 5h 42% · week 61%".
     public func menuTitle(_ verb: String, _ account: WorkspacesAccount) -> String {
         let base = verb.isEmpty ? account.name : "\(verb) \(account.name)"
         guard let label = limits(for: account.config)?.label else { return base }
@@ -85,9 +85,9 @@ extension AppState {
         guard let hostAccounts else { return false }
         var added = false
         for host in hostAccounts {
-            let dirs = host.configDirs.map(Self.normalizedDir)
+            let dirs = host.configDirs.map(AccountQueue.key)
             guard let first = dirs.first else { continue }
-            let known = config.accounts.contains { !Set(dirs).isDisjoint(with: $0.allConfigDirs.map(Self.normalizedDir)) }
+            let known = config.accounts.contains { !Set(dirs).isDisjoint(with: $0.allConfigDirs.map(AccountQueue.key)) }
             guard !known else { continue }
             let folder = (first as NSString).lastPathComponent
             let name = AccountNaming.uniqueName(email: host.email ?? folder, folder: folder,
@@ -105,12 +105,6 @@ extension AppState {
     static func storedDir(_ dir: String) -> String {
         let home = NSHomeDirectory()
         return dir == home ? "~" : dir.hasPrefix(home + "/") ? "~" + dir.dropFirst(home.count) : dir
-    }
-
-    static func normalizedDir(_ path: String) -> String {
-        var dir = expandTilde(path)
-        if dir.count > 1 && dir.hasSuffix("/") { dir.removeLast() }
-        return dir
     }
 
     // MARK: - Handing off
@@ -139,6 +133,30 @@ extension AppState {
         return now.timeIntervalSince(lastRefreshAt) >= 10
     }
 
+    // MARK: - Pages opened from anywhere
+
+    /// Opens a page of the panel, in whichever section it is; Back on it returns here.
+    public func go(to place: PanelPlace) {
+        if openPlace?(place) == true { return }
+        if let route = Route(place: place) { open(route) }
+    }
+
+    /// Opens the session's page: a click on its card, → on a focused one.
+    public func openPage(of ref: SessionRef) {
+        openedSession = ref
+        go(to: .session(ref.sessionId))
+    }
+
+    /// What is known of a session by its id: from the lists, where it is newest, or from the
+    /// card that opened its page.
+    public func session(id: String) -> SessionRef? { pageHead(of: id)?.ref }
+
+    /// What a session is called in a notification, which whoever looks at the screen can read. One
+    /// without a title is listed by what was last typed into it; here it goes by its folder.
+    public func noticeTitle(of ref: SessionRef) -> String {
+        ref.title == pageHead(of: ref.sessionId)?.preview?.prompt ? (ref.cwd as NSString).lastPathComponent : ref.title
+    }
+
     // MARK: - A session's menu
 
     /// Copies the session's id.
@@ -156,7 +174,7 @@ extension AppState {
         let folder = ClaudeService.mangle(cwd)
         for dir in dirs.map(expandTilde) {
             let path = dir + "/projects/" + folder + "/" + sessionId + ".jsonl"
-            if FileManager.default.fileExists(atPath: path) { return path }
+            if fileExists(path) { return path }
         }
         return nil
     }
@@ -164,7 +182,7 @@ extension AppState {
     /// Shows the transcript in Finder, selected. A hand-off.
     public func revealTranscript(sessionId: String, cwd: String, accountName: String) {
         guard let path = transcriptPath(sessionId: sessionId, cwd: cwd, accountName: accountName) else {
-            actionError = "The transcript of this session is not on this Mac any more."
+            actionError = Self.transcriptIsGone
             return
         }
         handOff()

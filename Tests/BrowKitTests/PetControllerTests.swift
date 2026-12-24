@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Artem Efimov
 
+import GroveCore
 import SwiftUI
 import XCTest
 @testable import BrowKit
@@ -52,8 +53,7 @@ final class PetControllerTests: XCTestCase {
         XCTAssertNil(s.pet.layer.frame(at: s.clock.now.mono))
         await s.store.bootstrap()
         XCTAssertTrue(s.store.hasScanned)
-        try await Task.sleep(nanoseconds: 50_000_000)
-        XCTAssertEqual(s.pet.brain.condition, .noAccounts)
+        try await waitUntil("the brain to hear of no accounts") { s.pet.brain.condition == .noAccounts }
         XCTAssertFalse(s.pet.layer.timeline.segments.isEmpty)
     }
 
@@ -101,6 +101,95 @@ final class PetControllerTests: XCTestCase {
         XCTAssertEqual(saved(), 1300, accuracy: 1, "written on quit")
     }
 
+    // MARK: Feelings
+
+    /// The pointer rubbed over the pet by the controller's own monitors makes it ticklish; in the panel's
+    /// header as on the strip.
+    func testRubbingWithThePointerReachesTheBrain() async throws {
+        let s = try await setup()
+        for expanded in [false, true] {
+            s.pet.dockChanged(expanded: expanded)
+            s.clock.advance(5)
+            let zones = try XCTUnwrap(s.pet.layer.zones)
+            let zone = expanded ? zones.panel : try XCTUnwrap(zones.strip)
+            for n in 0..<90 {
+                s.clock.advance(1.0 / 120)
+                let x = 10 * Double(zone.scale) * sin(2 * .pi * 3 * Double(n) / 120)
+                s.pet.pointerMoved(to: CGPoint(x: Double(zone.anchor.x) + x, y: Double(zone.anchor.y) - 10 * Double(zone.scale)))
+            }
+            guard case .feeling(.rubbed)? = s.pet.brain.timeline.segments.last(where: { $0.start <= s.clock.now.mono })?.behaviour
+            else { return XCTFail("rubbed, expanded: \(expanded)") }
+        }
+    }
+
+    /// The sessions are looked at with the presence checks, and not while nobody is at the Mac.
+    func testTheSessionsAreLookedAtWithThePresenceChecks() async throws {
+        let s = try await setup()
+        var looks = 0
+        s.pet.lookAtSessions = { looks += 1 }
+        for idle in [0.0, 5, 700, 705] {
+            s.clock.advance(5)
+            s.pet.sensed(.presence(PetPresence(inputIdle: idle)), at: s.clock.now)
+        }
+        XCTAssertEqual(looks, 2)
+        // Nor while nobody can see the pet.
+        for hidden in [PetPresence(screenLocked: true), PetPresence(displayAsleep: true)] {
+            s.clock.advance(5)
+            s.pet.sensed(.presence(hidden), at: s.clock.now)
+        }
+        s.pet.windowVisibility(false)
+        s.clock.advance(5)
+        s.pet.sensed(.presence(PetPresence()), at: s.clock.now)
+        XCTAssertEqual(looks, 2)
+        s.pet.windowVisibility(true)
+        s.pet.sensed(.presence(PetPresence()), at: s.clock.now)
+        XCTAssertEqual(looks, 3)
+    }
+
+    /// Turned off and on with three sessions waiting, one answered is nobody calling.
+    func testAnAnswerAfterThePetWasOffIsNotACall() async throws {
+        let s = try await setup()
+        func waiting(_ count: Int) -> [LiveProcess] {
+            (0..<count).map { LiveProcess(pid: Int32($0 + 1), sessionId: "s\($0)", cwd: "/tmp/made-up", status: "waiting",
+                                          accountName: "made-up", waitingFor: "permission prompt", entrypoint: "cli") }
+        }
+        func calls() -> Int { s.pet.brain.timeline.segments.filter { $0.behaviour == .feeling(.needsYou) }.count }
+        s.pet.sessions(waiting(3))
+        s.clock.advance(5)
+        s.pet.timerFired()
+        XCTAssertEqual(calls(), 1)
+        s.store.settings.showPet = false
+        try await waitUntil("the pet to go") { s.pet.brain.condition == .off }
+        s.clock.advance(1300)                       // past the brain's memory and the limit on small feelings
+        s.store.settings.showPet = true
+        try await waitUntil("the pet to come back") { s.pet.brain.condition != .off }
+        s.pet.sessions(waiting(2))
+        s.clock.advance(5)
+        s.pet.timerFired()
+        XCTAssertEqual(calls(), 0)
+    }
+
+    /// Quitting stamps `pet.json`; the next launch reads how long Brow was closed, and once it has saved, the
+    /// stamp is gone, so a crash after that is not taken for the old quit.
+    func testAQuitIsStampedAndTheNextLaunchKnowsHowLongItWas() async throws {
+        let s = try await setup()
+        XCTAssertNil(s.pet.brain.closedFor.flatMap { $0 >= PetTuning.Missed.tooLong ? $0 : nil })
+        s.pet.flush()
+        let store = PetStore(directory: s.petFile.deletingLastPathComponent().path)
+        XCTAssertNotNil(store.load(now: t0).save.closing)
+
+        let boot = PetUptime.now()
+        let later = PetTestClock(PetTime(wall: t0.addingTimeInterval(3 * 86_400), mono: 50))
+        let next = PetController(store: s.store, petStore: store, clock: { later.now }, senses: false,
+                                 defaults: UserDefaults(suiteName: "brow-pet-tests-\(UUID().uuidString)")!,
+                                 uptime: { PetUptime(boot: boot.boot, seconds: boot.seconds + 3 * 86_400) })
+        next.layout(frames: PetStage.frames(.beside), aggregate: s.store.aggregate, showEars: true)
+        next.start()
+        XCTAssertEqual(try XCTUnwrap(next.brain.closedFor), 3 * 86_400, accuracy: 60)
+        XCTAssertEqual(next.brain.timeline.segments.last { $0.start <= 50 }?.behaviour, .feeling(.missedYou))
+        XCTAssertNil(store.load(now: later.now.wall).save.closing)
+    }
+
     // MARK: The pointer, the dock, the layout
 
     /// Every move goes on the track, which keeps 2 s and the sample before them; the brain hears the
@@ -136,8 +225,7 @@ final class PetControllerTests: XCTestCase {
         s.pet.pointerMoved(to: CGPoint(x: eyes.x - 60, y: eyes.y + 80))
         XCTAssertEqual(s.pet.layer.rate, .fps(60))
         s.clock.advance(0.6)
-        try await Task.sleep(nanoseconds: 700_000_000)
-        XCTAssertEqual(s.pet.layer.rate, .fps(30), "the eyes are idle again")
+        try await waitUntil("the eyes to be idle again") { s.pet.layer.rate == .fps(30) }
     }
 
     /// The timer walked the way the app walks it, each firing a moment after the deadline it was set
@@ -313,8 +401,7 @@ final class PetControllerTests: XCTestCase {
         let s = try await setup()
         s.clock.advance(1)
         s.store.settings.showPet = false
-        try await Task.sleep(nanoseconds: 50_000_000)
-        XCTAssertEqual(s.pet.brain.condition, .off)
+        try await waitUntil("the pet to be off") { s.pet.brain.condition == .off }
         XCTAssertEqual(s.pet.layer.rate, .fps(60))
         XCTAssertFalse(s.pet.layer.isOn)
         s.clock.advance(0.5)
@@ -332,8 +419,7 @@ final class PetControllerTests: XCTestCase {
         let seed = s.pet.brain.seed
         s.clock.advance(1)
         s.store.settings.showNotch = false
-        try await Task.sleep(nanoseconds: 50_000_000)
-        XCTAssertEqual(s.pet.brain.condition, .off)
+        try await waitUntil("the pet to be off") { s.pet.brain.condition == .off }
         XCTAssertFalse(s.pet.layer.isOn)
         s.clock.advance(0.5)
         s.pet.timerFired()
@@ -342,8 +428,7 @@ final class PetControllerTests: XCTestCase {
         XCTAssertNil(s.pet.brain.nextDeadline(after: s.clock.now))
         s.clock.advance(60)
         s.store.settings.showNotch = true
-        try await Task.sleep(nanoseconds: 50_000_000)
-        XCTAssertTrue(s.pet.layer.isOn)
+        try await waitUntil("the pet to be on again") { s.pet.layer.isOn }
         XCTAssertEqual(s.pet.brain.condition, .awake(.content))
         XCTAssertEqual(s.pet.brain.seed, seed, "the same pet")
     }

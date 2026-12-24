@@ -39,16 +39,20 @@ public struct RegisteredSession: Sendable, Equatable {
     public let entrypoint: String?
     /// The session's name in Claude Code's own list.
     public let name: String?
+    /// The user gave it that name (`/rename`); otherwise Claude Code made it up.
+    public let isNamedByUser: Bool
     public let startedAt: Date?
     public let statusUpdatedAt: Date?
     /// The process's start time as `ps -o lstart=` prints it in UTC, for telling a reused pid.
     public let procStart: String?
     /// The config dir the record was found in: the account the session runs as.
     public let configDir: String
+    /// A job of this conversation goes on in the background, in a process of its own.
+    public let hasBackgroundTwin: Bool
 
     public init(pid: Int32, sessionId: String, cwd: String, status: Status?, waitingFor: String? = nil,
-                kind: String? = nil, entrypoint: String? = nil, name: String? = nil, startedAt: Date? = nil,
-                statusUpdatedAt: Date? = nil, procStart: String? = nil, configDir: String) {
+                kind: String? = nil, entrypoint: String? = nil, name: String? = nil, isNamedByUser: Bool = false, startedAt: Date? = nil,
+                statusUpdatedAt: Date? = nil, procStart: String? = nil, configDir: String, hasBackgroundTwin: Bool = false) {
         self.pid = pid
         self.sessionId = sessionId
         self.cwd = cwd
@@ -57,10 +61,25 @@ public struct RegisteredSession: Sendable, Equatable {
         self.kind = kind
         self.entrypoint = entrypoint
         self.name = name
+        self.isNamedByUser = isNamedByUser
         self.startedAt = startedAt
         self.statusUpdatedAt = statusUpdatedAt
         self.procStart = procStart
         self.configDir = configDir
+        self.hasBackgroundTwin = hasBackgroundTwin
+    }
+}
+
+extension RegisteredSession {
+    /// Where Claude Code keeps the conversation; nil when there is nothing to read yet.
+    var transcript: String? {
+        let projects = AccountQueue.key(configDir) + "/projects/"
+        let file = "/" + sessionId + ".jsonl"
+        let expected = projects + ClaudeService.mangle(cwd) + file
+        if access(expected, R_OK) == 0 { return expected }
+        // A session that has gone into a worktree keeps its transcript where it began.
+        return ((try? FileManager.default.contentsOfDirectory(atPath: projects)) ?? [])
+            .map { projects + $0 + file }.first { access($0, R_OK) == 0 }
     }
 }
 
@@ -70,13 +89,22 @@ public enum SessionRegistry {
     /// running session, no subprocess.
     public static func sessions(configDir: String,
                                 isLive: (RegisteredSession) -> Bool = SessionRegistry.isLive) -> [RegisteredSession] {
+        recordPaths(configDir: configDir)
+            .compactMap { record(atPath: $0, configDir: configDir) }
+            .filter(isLive)
+            .sorted { $0.pid < $1.pid }
+    }
+
+    /// The records in `configDir`, live or left behind, in no order. For a caller that looks often and
+    /// opens only what was written since.
+    public static func recordPaths(configDir: String) -> [String] {
         let dir = (configDir as NSString).expandingTildeInPath + "/sessions"
-        guard let names = try? FileManager.default.contentsOfDirectory(atPath: dir) else { return [] }
-        return names.filter(isRecordName).compactMap { name in
-            guard let data = FileManager.default.contents(atPath: dir + "/" + name),
-                  let record = parse(data, configDir: configDir), isLive(record) else { return nil }
-            return record
-        }.sorted { $0.pid < $1.pid }
+        return ((try? FileManager.default.contentsOfDirectory(atPath: dir)) ?? []).filter(isRecordName).map { dir + "/" + $0 }
+    }
+
+    /// One record as it is on disk, nil when it does not parse; whether it is live is `isLive`'s to say.
+    public static func record(atPath path: String, configDir: String) -> RegisteredSession? {
+        FileManager.default.contents(atPath: path).flatMap { parse($0, configDir: configDir) }
     }
 
     /// `<pid>.json` and nothing else: the folder also holds each session's inbox key
@@ -90,9 +118,7 @@ public enum SessionRegistry {
     /// The controlling terminal of `pid` (`/dev/ttys025`), from the kernel; nil when it has
     /// none (a session in an editor, a background job) or the pid is gone.
     public static func terminal(of pid: Int32) -> String? {
-        var info = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        guard let info = ProcessTable.info(of: pid) else { return nil }
         // NODEV (all bits set): no controlling terminal.
         guard info.e_tdev != UInt32.max, let name = devname(dev_t(bitPattern: info.e_tdev), S_IFCHR) else { return nil }
         let tty = String(cString: name)
@@ -114,10 +140,11 @@ public enum SessionRegistry {
             kind: object["kind"] as? String,
             entrypoint: object["entrypoint"] as? String,
             name: object["name"] as? String,
+            isNamedByUser: object["nameSource"] as? String == "user",
             startedAt: date(object["startedAt"]),
             statusUpdatedAt: date(object["statusUpdatedAt"]),
             procStart: object["procStart"] as? String,
-            configDir: configDir)
+            configDir: configDir, hasBackgroundTwin: object["parkedJobId"] is String)
     }
 
     static func date(_ value: Any?) -> Date? {
@@ -137,18 +164,14 @@ public enum SessionRegistry {
 
     /// When `pid` started, from the kernel; nil when it is gone.
     public static func startDate(of pid: Int32) -> Date? {
-        var info = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        guard let info = ProcessTable.info(of: pid) else { return nil }
         return Date(timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec) + TimeInterval(info.pbi_start_tvusec) / 1_000_000)
     }
 
     /// When `pid` started, as `LC_ALL=C TZ=UTC ps -o lstart= -p <pid>` prints it
     /// ("Sun Oct 19 08:05:09 2026"), from the kernel and without running `ps`.
     public static func startTime(of pid: Int32) -> String? {
-        var info = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        guard let info = ProcessTable.info(of: pid) else { return nil }
         var seconds = time_t(info.pbi_start_tvsec)
         var t = tm()
         guard gmtime_r(&seconds, &t) != nil, (0..<7).contains(t.tm_wday), (0..<12).contains(t.tm_mon) else { return nil }
